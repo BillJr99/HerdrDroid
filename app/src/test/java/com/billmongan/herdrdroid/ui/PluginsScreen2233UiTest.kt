@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -46,7 +47,7 @@ class PluginsScreen2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    private val approvals = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
+    private val approvals = FakePlugins.Entry("1.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
     private val setting = "plugin-setting-APPROVAL_NOTICE"
 
     private fun rig(test: AskRig.() -> Unit) {
@@ -65,6 +66,8 @@ class PluginsScreen2233UiTest {
         open(); settled(); settled(b.server.id)
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("coordinator-advice-${a.server.id}").assertIsOn()
+        rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
         for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-button-${p.key}").assertExists()
         rule.onNodeWithText("Agent cross-server messaging").performScrollTo().assertExists()
@@ -72,6 +75,19 @@ class PluginsScreen2233UiTest {
         // Two of the same control on one page are told apart by what they say.
         rule.onNodeWithContentDescription("Lower quota limit").assertExists()
         rule.onNodeWithContentDescription("Lower quota limit for questions and approvals").assertExists()
+    }
+
+    @Test fun coordinatorAdviceDefaultsOnAndRemembersEachServersChoice() = rig {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
+        b.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
+        open(); settled(); settled(b.server.id)
+        rule.onNodeWithText("Ask the coordinator for a recommendation").assertExists()
+        val first = rule.onNodeWithTag("coordinator-advice-${a.server.id}")
+        first.assertIsOn().performScrollTo().performClick().assertIsOff()
+        rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertIsOn()
+        assertEquals(setOf(a.server.id), AppPrefs(app).coordinatorAdviceOff)
+        first.performClick().assertIsOn()
+        assertTrue(AppPrefs(app).coordinatorAdviceOff.isEmpty())
     }
 
     @Test fun anInstallShowsTheSettingsAndARemovalHidesThem() = rig {

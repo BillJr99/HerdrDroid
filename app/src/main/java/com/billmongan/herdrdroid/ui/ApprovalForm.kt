@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -92,8 +91,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
     val results = batch.resultsAt(place)
     val coding = batch.pendingAt(place)
     if (asked.isEmpty() && putOff.isEmpty() && results.isEmpty() && coding.isEmpty() && held.isEmpty()) return
-    /** Long commands that were on the screen from their first line to their last. */
-    val read = remember { mutableStateMapOf<String, Boolean>() }
+    val read = batch.read
     val scroll = rememberScrollState()
     Column((if (maxHeight == null) Modifier else Modifier.heightIn(max = maxHeight).verticalScroll(scroll)).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("ask-form"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (results.isNotEmpty()) FormCard(null) {
@@ -213,7 +211,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), own = own)
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own)
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
@@ -234,7 +232,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val mark = hint?.let { recommender(it.by, own = own) }
+        val mark = hint?.let { recommender(it.by, it.coordinator, own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
@@ -276,9 +274,13 @@ private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordin
  * can't close, as its reason does, so neither can pass for the app's own words.
  */
 private fun recommender(by: String, coordinator: Boolean = false, own: Boolean = false): String =
-    "Suggested by " + if (coordinator) "the coordinator" else if (own) "the agent that asks" else quoted(by)
+    "Suggested by " + when {
+        own -> "the agent that asks"
+        coordinator -> "the coordinator " + quoted(by)
+        else -> quoted(by)
+    }
 private fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
-private fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
+internal fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, hint.coordinator, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
 private const val NO_HINT = "No recommendation. Read the command and decide."
@@ -367,7 +369,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boo
 }
 
 @Composable
-private fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag: String = "ask-command") {
+internal fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag: String = "ask-command") {
     val shown = remember(text) { inert(text) }
     Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
         Text(commandText(shown), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono, maxLines = lines, overflow = TextOverflow.Ellipsis,
@@ -379,7 +381,7 @@ private fun CommandText(text: String, lines: Int, seen: Modifier = Modifier, tag
 
 /** Calls [onSeen] once every part of this text was on the screen, from its first line to its last. */
 @Composable
-private fun Modifier.onceSeen(identity: Any, onSeen: () -> Unit): Modifier {
+internal fun Modifier.onceSeen(identity: Any, onSeen: () -> Unit): Modifier {
     val told = rememberUpdatedState(onSeen)
     val upTo = remember(identity) { floatArrayOf(0f) }
     return onGloballyPositioned { at ->

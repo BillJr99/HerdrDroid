@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * hd2220-menu-card-missing: a four-question Claude AskUserQuestion menu with four single-select questions
- * (3/3/3/2 options) shows its card in Chat and answers all four on a fake session.
+ * (3/3/3/2 options) shows its card in Chat and answers all four on a fake session, with one tap each.
  *
  * The fixture is the synthetic, sanitized set in `captures/hd2220-four-questions`: invented wording, the
  * reported question and option lengths, the reported menu shape and the app's 133-column dialog format. No
@@ -89,19 +89,14 @@ internal class FourQuestionMenuAcceptanceTest {
                     app.untilShown("question ${i + 2}") {
                         assertTrue("the card does not show question ${i + 2}:\n${app.report()}", app.has("Question ${i + 2}"))
                     }
-                } else {
-                    app.untilShown("the review") {
-                        assertTrue("the review does not list the answers:\n${app.report()}", app.has("Review your answers"))
-                        for (answer in expected) {
-                            assertTrue("the review does not list $answer:\n${app.report()}", app.has(answer))
-                        }
-                    }
                 }
             }
 
-            // Submit the review; the card goes away and the four answers reached the agent.
-            app.answer("Submit answers")
-            app.untilShown("the card to go away") { assertFalse(app.has("Review your answers")) }
+            // 2.3.0: the last answer submits the set, with no tap on the review; then the card goes away.
+            app.untilShown("the card to go away") {
+                assertEquals("the review was not submitted:\n${app.report()}", 5, boundaries.size)
+                assertFalse(app.has("Review your answers"))
+            }
             app.settle()
 
             // The taps are the rows the fixture's own review lists.

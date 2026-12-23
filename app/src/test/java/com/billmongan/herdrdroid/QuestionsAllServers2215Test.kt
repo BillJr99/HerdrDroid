@@ -145,7 +145,7 @@ class QuestionsAllServers2215Test {
             do {
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
                 if (!vm.answerInFlight(side.id, "p1") && vm.approveAllPending == null) return
-                if (vm.approveAllPending != null) vm.confirmApproveAll()
+                if (vm.approveAllPending != null) { confirms++; vm.confirmApproveAll() }
                 Thread.sleep(1)
             } while (System.nanoTime() < deadline)
             fail("Answer handler did not finish on ${side.id}")
@@ -157,8 +157,11 @@ class QuestionsAllServers2215Test {
             val feedback: (String) -> Unit = { note(it); vm.questionsFeed.note(e.key, vm.questionsRefusal(t, it)) }
             if (typed != null) vm.answerTyped(t, p, choice, typed, feedback = feedback) { }
             else vm.answerChoice("p1", p, choice, target = t, feedback = feedback)
-            if (vm.approveAllPending != null) vm.confirmApproveAll()
+            if (vm.approveAllPending != null) { confirms++; vm.confirmApproveAll() }
         }
+
+        /** How often the last answer asked for a second tap. */
+        var confirms = 0
 
         fun close() {
             vm.questionsFeed.hide()
@@ -219,6 +222,12 @@ class QuestionsAllServers2215Test {
         return Outcome(true, side.sent.toList(), said)
     }
 
+    private val LASTING = setOf(
+        "kiro choice derived-1.4.9/0902-trust-options-page-and-scope-page.txt",
+        "muse choice captured-2.2.12-ci/trust-134.txt",
+        "pi choice derived-1.4.9/0502-project-trust.txt",
+    )
+
     @Test fun everyHarnessAnswersTheSameOnASecondServer() {
         val report = mutableListOf<String>()
         val failures = mutableListOf<String>()
@@ -235,6 +244,10 @@ class QuestionsAllServers2215Test {
                     try {
                         rig.read()
                         val onB = answerOn(rig, rig.b, kind)
+                        // 2.3.0: the taps of each card kind and agent. One; a second only for a permission that lasts.
+                        // These screens' first choice trusts a folder or tool from now on.
+                        val lasts = kind == "approval-always" || "$agent $kind $name" in LASTING
+                        if (rig.confirms > if (lasts) 1 else 0) failures += "$agent $kind $name: ${1 + rig.confirms} taps"
                         if (rig.a.sent.isNotEmpty()) failures += "$agent $kind $name: the open server saw keys meant for the other: ${rig.a.sent}"
                         val onA = answerOn(rig, rig.a, kind)
                         if (!onA.readable) { report += "$agent|$kind|$name|read-only or unreadable on both: ${onA.why}"; continue }

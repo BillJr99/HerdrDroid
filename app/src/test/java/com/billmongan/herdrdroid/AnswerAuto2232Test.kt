@@ -152,7 +152,9 @@ class AnswerAuto2232Test {
         frame = done
         give(p, AnswerAct.Pick(p.choices.first()))
         ends()
-        assertEquals(AnswerPhase.DROPPED, held()?.phase)
+        // 2.3.0: nothing is left to do, so no held row: a toast says why.
+        drainWithTime { vm.toast != null }
+        assertNull(held())
         assertEquals(emptyList<String>(), sent)
     }
 
@@ -164,7 +166,8 @@ class AnswerAuto2232Test {
         status(Status.NEEDS_YOU)
         vm.giveCardAnswer("p1", pane, p, AnswerAct.Pick(p.choices.first()), "answer")
         ends()
-        assertEquals(OCCUPANT_REFUSAL, held()?.note)
+        assertNull(held())
+        assertEquals(OCCUPANT_REFUSAL, vm.toast)
         assertEquals(emptyList<String>(), sent)
     }
 

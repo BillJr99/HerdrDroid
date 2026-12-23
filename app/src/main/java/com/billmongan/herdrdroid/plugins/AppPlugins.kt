@@ -36,6 +36,8 @@ internal enum class PluginNeed(val key: String, val why: String) {
  */
 internal enum class PluginSetting(val key: String, val label: String, val does: String, val perServer: Boolean = true) {
     APPROVAL_NOTICE("approval-notice", "Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
+    COORDINATOR_ADVICE("coordinator-advice", "Ask the coordinator for a recommendation",
+        "If you set a coordinator, it can suggest an answer. You decide whether to approve."),
     MESSAGE_PAUSE("message-pause", "Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
     ;
 
@@ -71,14 +73,14 @@ internal enum class AppPlugin(
     val needs: List<PluginNeed> get() = spec.needs
     /** Where the app shows it, which needs no switch. */
     val shows: String get() = spec.shows
-    /** The switches that an install turns on for that server. */
+    /** The settings shown for this plugin. */
     val settings: List<PluginSetting> get() = spec.settings.map { PluginSetting.forKey(it.key) }
     /** The file that answers `info`, which proves that the plugin runs. */
     val answersInfo: String? get() = spec.answers
     /** What it can do without, but then does less: the row says so. */
     val better: PluginNeed? get() = spec.better
     /** Those of [settings] that an install turns on and a removal turns off. */
-    val switches: List<PluginSetting> get() = settings.filter { it.perServer }
+    val switches: List<PluginSetting> get() = settings.filter { it.perServer && it != PluginSetting.COORDINATOR_ADVICE }
     /** The folder in this repository. */
     val source: String get() = "plugins/$key"
     /** The files that decide which version a copy is: all but the README. */
@@ -497,6 +499,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
                 own?.let { "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is." },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
+                "The app asks the coordinator for a recommendation by default if you set one. You can turn this off for each server.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "It uses no sudo and deletes nothing.",
             ).joinToString("\n\n") + restart

@@ -1178,28 +1178,49 @@ private suspend fun AppViewModel.noticeConfirmation(
     }
 }
 
+/** Coordinator requests use the same occupant, draft and latest screen checks as other notices. */
+internal suspend fun AppViewModel.sendAdvice(
+    server: String, batch: com.billmongan.herdrdroid.questions.AdviceBatch, current: () -> Boolean,
+): Boolean {
+    if (!noticeLock.tryLock()) return false
+    try {
+        val s = noticeRecipients().singleOrNull { it.server.id == server && sameOccupant(it.pane, batch.target) } ?: return false
+        fun allowed(): Boolean {
+            val pane = paneOn(server, s.pane.id) ?: return false
+            return current() && sameOccupant(pane, s.pane) && paneIsPrivate(server, pane) != true &&
+                com.billmongan.herdrdroid.questions.adviceReady(pane, promptTurnClear(server, pane.id)) &&
+                !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
+        }
+        return allowed() && sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+    } finally {
+        noticeLock.unlock()
+    }
+}
+
 /** Keep ambiguous writes deduplicated, and count only proven pre-input refusals against retry. */
-private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boolean): NoticeDelivery {
+private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boolean, advice: (() -> Boolean)? = null): NoticeDelivery {
+    fun active() = advice?.invoke() ?: noticeActive(cards, s.server.id)
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
+        if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(route.pane, true)) return held
         // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
         val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // Fail closed: a screen that can't be read is not known to be free of a limit or a question.
         if (screen == null) return NoticeDelivery(NoticeOutcome.HELD, unread = true)
         run {
-            if (!noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(screen)?.let { return NoticeDelivery(NoticeOutcome.HELD, limited = it) }
+            if (advice != null || !noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(screen)?.let { return NoticeDelivery(NoticeOutcome.HELD, limited = it) }
             if (route.pane.status == Status.NEEDS_YOU ||
                 detectPrompt(com.billmongan.herdrdroid.herdr.forPhone(screen), false, route.pane.agent, null) != null)
                 return NoticeDelivery(NoticeOutcome.HELD, waiting = true)
         }
-        val confirm = noticeConfirmation(route.pane, text, {
-            noticeActive(cards, s.server.id) && promptRelay.isCurrent(route) &&
+        val confirm = if (advice != null) null else noticeConfirmation(route.pane, text, {
+            active() && promptRelay.isCurrent(route) &&
                 route.port.pane(route.pane.id, route.connection)?.let { sameOccupant(it, route.pane) } == true
         }) { cursor -> route.port.noticeHistory(route.pane, cursor, route.connection) }
         var refusal: com.billmongan.herdrdroid.herdr.RelayRefusal? = null
         return when (promptRelay.send(route, text, refused = { refusal = it }) {
-            noticeActive(cards, s.server.id) && promptRelay.isCurrent(route)
+            active() && promptRelay.isCurrent(route)
         }) {
             RelayResult.SENT, RelayResult.UNCERTAIN -> NoticeDelivery(NoticeOutcome.POSSIBLY_SENT, confirm = confirm)
             RelayResult.DRAFT, RelayResult.REFUSED ->
@@ -1211,7 +1232,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
     val connection = h.connectionIdentity ?: return held
     if (hermesUnconfirmed(s.pane.id)) return held
     val server = s.server.id
-    fun allowed() = noticeActive(cards, s.server.id) && current?.id == server && herdr === h && h.connectionIdentity === connection &&
+    fun allowed() = active() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
         link == Link.CONNECTED && promptTurnClear(server, s.pane.id)
     var limitedNow: String? = null
     var waitingNow = false
@@ -1221,7 +1242,8 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
         override suspend fun viewport(id: String) =
             quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null } }
         override fun blocked(fresh: Pane, viewport: String): Boolean {
-            if (!noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
+            if (advice != null || !noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
+            if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(fresh, true)) return true
             if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) ||
                 blocksNormalSend(fresh, viewport)) return true
@@ -1238,8 +1260,8 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
         // 2.2.7: a notice too long to type goes as a checked file.
         override suspend fun upload(name: String, bytes: ByteArray) = h.uploadVerified(name, bytes)
     }
-    val confirm = noticeConfirmation(s.pane, text, {
-        noticeActive(cards, s.server.id) && current?.id == server && herdr === h && h.connectionIdentity === connection &&
+    val confirm = if (advice != null) null else noticeConfirmation(s.pane, text, {
+        active() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             h.relayPane(s.pane.id, connection)?.let { sameOccupant(it, s.pane) } == true
     }) { cursor -> h.noticeHistory(s.pane, cursor, transcriptScript, connection) }
     val result = localPromptSend.send(server, Occupant.of(s.pane), text, ::allowed, port)

@@ -112,7 +112,7 @@ class PluginChecks2233Test {
 
     @Test fun whatAServerHadIsKeptWhileItCantBeAskedAndAfterARestart() = rig {
         assertEquals("never looked", null, vm.pluginChecks.known(a.server.id, AppPlugin.APPROVALS))
-        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, ours + "approvals")
         check()
         a.plugins.listWorks = false; check()
         assertTrue(state(AppPlugin.APPROVALS) is PluginState.Unknown)
@@ -151,7 +151,7 @@ class PluginChecks2233Test {
             val work = run(p, PluginAct.INSTALL)
             assertFalse("${p.key}: ${work.text}", work.failed)
             assertEquals(p.files.map { "${p.key}/$it" }.toSet(), a.plugins.uploaded.keys)
-            assertEquals(PluginState.Installed("1.0.0", true), state(p))
+            assertEquals(PluginState.Installed(checkNotNull(vm.pluginChecks.bundled(p)), true), state(p))
             assertFalse(a.plugins.ran.any { "sudo" in it || Regex("""\brm\b""").containsMatchIn(it) })
             assertFalse(run(p, PluginAct.REMOVE).failed)
             assertEquals(p != AppPlugin.HERDR_BRIDGE, state(p) is PluginState.Absent)
@@ -161,9 +161,9 @@ class PluginChecks2233Test {
     @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()
-        assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = "1.0.0", changed = true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = "1.1.0", changed = true), state(AppPlugin.APPROVALS))
         assertEquals("an update turns on nothing", "Updated and checked.", run(AppPlugin.APPROVALS, PluginAct.UPDATE).text)
-        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed("1.1.0", true), state(AppPlugin.APPROVALS))
         assertFalse(a.plugins.ran.any { "/work/mine" in it })
     }
 
@@ -211,10 +211,10 @@ class PluginChecks2233Test {
     @Test fun withoutTheFilesOnlyTheVersionTells() = rig {
         a.plugins.hashWorks = false
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, ours + "cogload")
-        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals", PluginFiles.CHANGED)
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, ours + "approvals", PluginFiles.CHANGED)
         check()
         assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
-        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed("1.1.0", true), state(AppPlugin.APPROVALS))
     }
 
     // ---- the settings of a plugin ----
@@ -245,6 +245,15 @@ class PluginChecks2233Test {
         run(AppPlugin.APPROVALS, PluginAct.UPDATE); assertFalse(told())
         a.plugins.herdr.getValue("herdrdroid.approvals").enabled = false
         run(AppPlugin.APPROVALS, PluginAct.ENABLE); assertFalse(told())
+    }
+
+    @Test fun reinstallKeepsTheCoordinatorOptOut() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        vm.changeCoordinatorAdvice(a.server.id, false)
+        assertFalse(run(AppPlugin.APPROVALS, PluginAct.REMOVE).failed)
+        assertFalse(run(AppPlugin.APPROVALS, PluginAct.INSTALL).failed)
+        assertFalse(vm.pluginChecks.on(a.server.id, PluginSetting.COORDINATOR_ADVICE))
+        assertTrue(vm.pluginChecks.on(b.server.id, PluginSetting.COORDINATOR_ADVICE))
     }
 
     @Test fun aRemoveTurnsItsSettingsOffForThatServerOnly() = rig {

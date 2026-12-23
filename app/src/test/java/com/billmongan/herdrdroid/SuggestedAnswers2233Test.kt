@@ -29,6 +29,7 @@ class SuggestedAnswers2233Test {
     private val AskRig.form get() = vm.waiting.batch
     private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
     private fun AskRig.pick(id: String = "Q-1") = form.pickOf(row(id))
+    private fun AskRig.hint() = vm.waiting.hintOf(row("Q-1"))
     private fun AskRig.sendAll() { form.send(place, rows()); idle() }
 
     @Test fun oneTapOnSendAndThenTheCodeAnswersEverySuggestedRequest() = rig {
@@ -49,6 +50,39 @@ class SuggestedAnswers2233Test {
         assertEquals(listOf(0, 0, 0, 0), listOf(a.decided.size, a.answers.size, a.stdin.size, form.pending.size))
         form.code("123456"); idle()
         assertEquals("a code without Send goes nowhere", 0, a.stdin.size)
+    }
+
+    @Test fun coordinatorAdviceWinsOnlyWhenValidAndCurrent() = rig {
+        a.ask("Q-1")
+        a.suggest("Q-1", "no", by = "claude", reason = "It is not needed.")
+        val directory = File(a.hints, "coordinator").apply { mkdirs() }
+        val file = File(directory, "Q-1.json")
+        File(a.hints, "Q-1.json").copyTo(file)
+        a.suggest("Q-1") { put("coordinator", true) }
+        read()
+        val advice = requireNotNull(hint())
+        assertTrue(advice.coordinator)
+        assertEquals("claude", advice.by)
+        assertEquals(false, advice.approve)
+        assertEquals(NO, pick())
+        assertTrue(a.decided.isEmpty() && a.answers.isEmpty() && form.pending.isEmpty())
+
+        val valid = file.readText()
+        for (invalid in listOf("{", valid.replace(advice.digest, AskSide.digestOf("old")), valid.replace("Q-1", "Q-2"))) {
+            file.writeText(invalid)
+            read()
+            val fallback = requireNotNull(hint())
+            assertEquals(false, fallback.coordinator)
+            assertTrue(fallback.approve)
+            assertEquals(YES, pick())
+        }
+        File(a.hints, "Q-1.json").delete()
+        read()
+        assertNull(hint())
+        file.writeText(valid)
+        read()
+        assertEquals(advice, hint())
+        assertEquals(NO, pick())
     }
 
     @Test fun itCountsOnlyForTheRequestAsItIsNow() = rig {

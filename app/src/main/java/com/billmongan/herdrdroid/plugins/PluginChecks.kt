@@ -47,9 +47,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
 
     /** Whether [server] had [plugin] when it last answered; null: it never did. */
     fun known(server: String, plugin: AppPlugin): Boolean? = seen["$server|${plugin.key}"]
-    /** The same; before the first answer, a setting of the plugin that is on speaks for it. A pause can always be ended. */
+    /** The same; before the first answer, only switches turned on by installation count. A pause can always be ended. */
     fun has(server: String, plugin: AppPlugin): Boolean =
-        plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.settings.any { on(server, it) }
+        plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.switches.any { on(server, it) }
 
     private fun keep(server: String, got: Map<AppPlugin, PluginState>) {
         val now = got.mapNotNull { (p, s) -> when (s) { is PluginState.Installed -> true; is PluginState.Absent -> false; else -> null }?.let { "$server|${p.key}" to it } }
@@ -79,12 +79,16 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Whether [setting] is on for [server]. */
     fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
+        PluginSetting.COORDINATOR_ADVICE -> vm.coordinatorAdviceEnabled(server)
         PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
     }
 
     /** Turns the settings of [plugin] on or off for [server], and gives the names of those that this changed. */
     fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.switches.filter { on(server, it) != on }.onEach {
-        when (it) { PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on); PluginSetting.MESSAGE_PAUSE -> Unit }
+        when (it) {
+            PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on)
+            PluginSetting.COORDINATOR_ADVICE, PluginSetting.MESSAGE_PAUSE -> Unit
+        }
     }.map { it.label }
 
     /** Looks at [server] now. */

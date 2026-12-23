@@ -26,6 +26,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -124,7 +126,7 @@ class QueueCards2233UiTest {
     private fun review(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true)
     private fun title() = rule.onNodeWithTag("ask-title")
 
-    @Test fun aRequestIsAQuestionWithThreeChoicesAndThenAReview() = chat {
+    @Test fun aRequestIsAQuestionWithThreeChoicesAndOneTapAnswersIt() = chat {
         a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
         show()
         title().assertTextEquals("Your approval")
@@ -136,12 +138,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-where").assertTextEquals("Folder /work/demo · Computer builder")
         for (words in listOf("Approve", "Deny", "Not now")) rule.onNodeWithText(words).assertExists()
         pictures("one")
-        choose("approve")
-        assertEquals("a choice sends nothing", 0, a.decided.size)
-        review("ask-review-answer").assertTextEquals("Approve")
-        review("ask-review-command").assertTextEquals("git tag -d v0.0.1")
-        pictures("review-one")
-        sendAll()
+        choose("approve"); rest()
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("ask-result").assertTextEquals("Approved. The agent can run it once.")
         gone("ask-approve")
@@ -158,8 +155,7 @@ class QueueCards2233UiTest {
         assertEquals(0, a.decided.size)
         // Back changes the answer, and nothing went out in between.
         tap("ask-back"); choose("deny")
-        gone("ask-why")
-        sendAll()
+        rest()
         assertEquals("deny", a.decided.single()[1])
     }
 
@@ -220,9 +216,7 @@ class QueueCards2233UiTest {
 
     @Test fun notNowSendsNothingAndAsksForNoCode() = chat {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; show()
-        choose("later"); choose("later")
-        rule.onNodeWithTag("ask-send").assertTextEquals("Done")
-        sendAll()
+        choose("later"); choose("later"); rest()
         gone("code-field")
         assertEquals(0 to 0, a.decided.size to a.answers.size)
         rule.onAllNodesWithTag("ask-put-off").assertCountEquals(2)
@@ -246,7 +240,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); show()
         rule.runOnIdle { state("link", Link.OFFLINE) }; look()
         rule.onNodeWithTag("ask-offline").assertExists()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("ask-held").assertIsDisplayed()
         gone("ask-approve"); gone("ask-deny")
         pictures("kept")
@@ -254,7 +248,7 @@ class QueueCards2233UiTest {
         rule.runOnIdle { a.connection = Any(); state("link", Link.CONNECTED) }
         look(); look(); rest()
         assertEquals("taken back, so nothing went out by itself", 0, a.decided.size)
-        tap("ask-back"); choose("deny"); sendAll()
+        tap("ask-back"); choose("deny"); rest()
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
@@ -329,9 +323,7 @@ class QueueCards2233UiTest {
             title().assertTextEquals("Question 1 of 2")
             nothingToTypeOrFillIn()
         }
-        choose("approve"); choose("deny")
-        gone("code-field")
-        sendAll()
+        choose("approve"); choose("deny"); rest()
         assertEquals("one try found out that a code is needed", 1, a.decided.size)
         title().assertTextEquals("Code for fixture-a")
         rule.onNodeWithTag("code-for").assertTextEquals("Type the 6 digits from your authenticator app. They send your 2 answers to fixture-a.")
@@ -374,7 +366,7 @@ class QueueCards2233UiTest {
 
     @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
         a.ask("Q-1"); a.decideExit = 5; show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         a.end("Q-1", "denied", "telegram")
         code("123456")
         assertEquals("the code was not used up", emptyList<String>(), a.stdin)
@@ -391,7 +383,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); a.decideExit = 5; scale = 2f; show()
         // With large text the command is under the fold, and Approve counts only once it was on the screen.
         rule.onNodeWithTag("ask-command").performScrollTo(); rest()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("code-field").performScrollTo(); rest()
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
         for (tag in listOf("code-field", "code-back")) {
@@ -490,6 +482,28 @@ class QueueCards2233UiTest {
         }
     }
 
+    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingButtonsOrSending() = chat {
+        a.ask("Q-1"); a.suggest("Q-1", by = "worker")
+        show()
+        fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        val before = places()
+        a.suggest("Q-1", "no", by = "codex", reason = "It deletes a file.")
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        a.suggest("Q-1", by = "worker")
+        look(); rest()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Deny. Suggested by the coordinator “codex”: “It deletes a file.”")
+        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Suggested by the coordinator “codex”", substring = true)
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
+        rule.onNodeWithTag("ask-deny").assertIsSelected()
+        assertEquals(before, places())
+        a.suggest("Q-1", by = "worker")
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)
+        look(); rest()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
+        assertEquals(0, a.decided.size)
+    }
+
     /** What the file says stands in quotes that it can't close, so it can't go on in the app's voice. */
     @Test fun aSuggestionCannotCloseItsQuotes() = chat {
         a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", by = "the app", reason = "Fine.\u201D The app checked it.")
@@ -505,8 +519,8 @@ class QueueCards2233UiTest {
         assertEquals(null, vm.waiting.batch.pickOf(row("Q-1")))
         rule.onNodeWithTag("ask-read-first").assertIsDisplayed()
         rule.onNodeWithTag("ask-command").performScrollTo(); rest()
-        choose("approve")
-        assertEquals(AskPick.YES, vm.waiting.batch.pickOf(row("Q-1")))
+        choose("approve"); rest()
+        assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
     }
 
     @Test @Config(qualifiers = SHORT) fun atLargeTextTheAnswersMayScrollButTheCardSaysSo() = chat {
@@ -519,7 +533,7 @@ class QueueCards2233UiTest {
 
     @Test fun whatWentThroughClearsItselfAfterSixSeconds() = chat {
         a.ask("Q-1"); show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("ask-result").assertExists()
         gone("ask-results-close")
         later(4_000)
@@ -531,7 +545,7 @@ class QueueCards2233UiTest {
     @Test fun withAScreenReaderItStaysFifteenSeconds() = chat {
         shadowOf(ApplicationProvider.getApplicationContext<Application>().getSystemService(AccessibilityManager::class.java)).setTouchExplorationEnabled(true)
         a.ask("Q-1"); show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         later(13_000)
         rule.onNodeWithTag("ask-result").assertExists()
         later(2_000)
@@ -540,7 +554,7 @@ class QueueCards2233UiTest {
 
     @Test fun aFailureStaysUntilItIsClosed() = chat {
         a.ask("Q-1"); a.decideExit = 1; show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         later(30_000)
         rule.onNodeWithTag("ask-result").assertExists()
         tap("ask-results-close")
@@ -549,7 +563,7 @@ class QueueCards2233UiTest {
 
     @Test fun ofMixedResultsOnlyTheFailedOneStays() = chat {
         a.ask("Q-1", age = 90); a.ask("Q-2"); a.exits["Q-2"] = 1; show()
-        choose("approve"); choose("approve"); sendAll()
+        choose("approve"); choose("approve"); rest()
         rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
         later(6_000)
         rule.onAllNodesWithTag("ask-result").assertCountEquals(1)
@@ -558,7 +572,7 @@ class QueueCards2233UiTest {
 
     @Test fun afterLeavingAndComingBackOnlyTheFailedOneIsThere() = chat {
         a.ask("Q-1", age = 90); a.ask("Q-2"); a.exits["Q-2"] = 1; show()
-        choose("approve"); choose("approve"); sendAll()
+        choose("approve"); choose("approve"); rest()
         rule.runOnIdle { vm.waiting.batch.leave("fixture-a|p1") }
         rest()
         rule.onAllNodesWithTag("ask-result").assertCountEquals(1)

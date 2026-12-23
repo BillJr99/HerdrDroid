@@ -364,7 +364,7 @@ class SuccessiveCardAnswerTest {
         frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
         answer(card, index = 1)
         assertTrue(sent.isEmpty())
-        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertEquals(OMP_ANSWERED_NOTE, vm.toast)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
@@ -375,7 +375,7 @@ class SuccessiveCardAnswerTest {
         frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
-        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertEquals(OMP_ANSWERED_NOTE, vm.toast)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
