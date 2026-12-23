@@ -16,6 +16,8 @@ import com.billmongan.herdrdroid.away.AwayEvent
 import com.billmongan.herdrdroid.away.AwayKind
 import com.billmongan.herdrdroid.away.AwaySummary
 import com.billmongan.herdrdroid.away.AwayWhen
+import com.billmongan.herdrdroid.away.save
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.store.AppPrefs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
