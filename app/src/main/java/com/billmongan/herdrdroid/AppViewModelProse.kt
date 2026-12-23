@@ -26,6 +26,8 @@ import kotlinx.coroutines.withContext
 /** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). */
 internal data class ProseWait(val serverId: String, val serverLabel: String, val pane: Pane, val question: TextQuestion, val mark: String, val since: Long) {
     val key: String get() = "$serverId|${pane.id}"
+    /** Under the agent's name in a list. */
+    fun line(): String = "Waiting on you: " + question.words
 }
 
 /**
@@ -95,7 +97,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val mark = markOf(q, item)
         val same = was?.takeIf { it.mark.substringBefore('/') == mark.substringBefore('/') && Follows.key(serverId, it.pane) == Follows.key(serverId, p) }
         if (same != null && same.mark == mark && same.pane == p) return
-        val label = vm.servers.firstOrNull { it.id == serverId }?.label ?: return
+        val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         held[key] = ProseWait(serverId, label, p, q, mark, same?.since ?: System.currentTimeMillis())
         if (same == null) vm.refreshWaitingSummaryAndTile()
     }
@@ -176,6 +178,3 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         }
     }
 }
-
-/** Without a pane's own row: the words for "Waiting on you" in a list. */
-internal fun ProseWait.line(): String = "Waiting on you: " + question.words

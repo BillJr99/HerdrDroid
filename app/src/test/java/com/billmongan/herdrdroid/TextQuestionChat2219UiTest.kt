@@ -114,6 +114,18 @@ class TextQuestionChat2219UiTest {
         rule.onNodeWithTag("text-question-send").performClick()
     }
 
+    /** 2.2.33: the open pane is listed as waiting while its card shows, and Dismiss clears both, for this message. */
+    @Test fun theCardAndTheListsAgreeAndDismissClearsBoth() =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
+            rule.onNodeWithTag("text-question-title").assertIsDisplayed()
+            rule.onAllNodesWithText("Want me to push the branch?").assertCountEquals(1)
+            rule.runOnIdle { assertEquals("Waiting on you: Want me to push the branch?", f.vm.sessions().single().asks) }
+            rule.onNodeWithTag("text-question-dismiss").performClick()
+            rule.waitForIdle()
+            gone("text-question")
+            rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
+        }
+
     @Test fun anAnsweredQuestionHasNoReplyCard() =
         chat("● $ask\n\n❯ yes\n\n$box", Status.IDLE, listOf(TextItem("t", ask), UserItem("u", "yes"))) { gone("text-question") }
 

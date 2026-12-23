@@ -97,6 +97,19 @@ class WaitingOnYou2233UiTest {
         assertEquals(tops.sorted(), tops)
     }
 
+    /** An agent that is done and whose message asks: its question, the way to its chat, and Dismiss. Never an approval. */
+    @Test fun aQuestionInAMessageIsARowOfItsOwn() {
+        val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))
+        val w = com.billmongan.herdrdroid.ProseWait("desk", "Desk", Pane("p1", "t1", "w1", "claude", Status.DONE, "", "/garden", tabLabel = "beds", terminalId = "t"), q, "1", now - 240_000)
+        rule.setContent { QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
+            asks = listOf(ask("old", 90)), prose = listOf(w), onProseOpen = { events += "chat" }, onProseDismiss = { events += "dismiss" }) }
+        rule.onNodeWithText("Desk · waiting 4m").assertIsDisplayed()
+        assertTrue(top("Want me to plant the beans now?") < top("Makes the file old."))
+        rule.onNodeWithTag("prose-open").performClick()
+        rule.onNodeWithTag("prose-dismiss").performClick()
+        rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
+    }
+
     @Test fun anAnsweredRowGoesAndTheNextOneTakesItsPlace() {
         var asks by mutableStateOf(listOf(ask("one", 9, Undo.UNKNOWN), ask("two", 5)))
         rule.setContent { List_(asks) }
