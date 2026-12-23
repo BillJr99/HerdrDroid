@@ -3084,8 +3084,10 @@ internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
  * or a pane with no known agent, is typing (from Grok's review: never type over real text).
  */
 fun isComposerHint(agent: String?, text: String): Boolean {
-    val hints = agent?.lowercase()?.let(::canonicalAgent)?.let { COMPOSER_HINTS[it] } ?: return false
-    return text.trim().replace(Regex("""\s+"""), " ") in hints
+    val key = agent?.lowercase()?.let(::canonicalAgent) ?: return false
+    val norm = text.trim().replace(Regex("""\s+"""), " ")
+    // 2.2.33: Claude's `Try "..."` examples count on a plain read too, by their exact forms.
+    return norm in COMPOSER_HINTS[key].orEmpty() || key == "claude" && PLACEHOLDER_PATTERNS["claude"].orEmpty().any { it.matches(norm) }
 }
 
 /**
@@ -3108,21 +3110,24 @@ fun inputLineOf(screen: String, agent: String? = null, menuWrite: Boolean = fals
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)?.let {
         if (it.isEmpty() && !menuWrite && AgentComposers.clearKey(agent) != null) AgentComposers.UNSURE_BLANK else it
     }
-    val (raw, typed) = inputRow(screen) ?: return null
+    // 2.2.33: in "!" mode Claude's box has no prompt glyph: a queued "❯" row above it is not the input line.
+    if (agent.equals("claude", true) && claudeBashModeComposer(screen)) return null
+    val (raw, typed, above) = inputRow(screen) ?: return null
     if (typed.isEmpty()) return ""
     // A row read with its styles is judged only by how it is drawn: the same words as a known hint
     // in normal type are typing (from Grok's review). The hint list is for plain reads.
     // 2.2.13: a Claude box of several rows is never empty, whatever its first row is drawn like (composerDraftOf counts the rows).
     if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent) &&
         !(agent.equals("claude", ignoreCase = true) && composerDraftOf(screen, agent) != null)) "" else typed
-    return if (isComposerHint(agent, typed)) "" else typed
+    return if (plainHint(agent, typed, raw, above)) "" else typed
 }
 
 private val INPUT_LEAD = Regex("""^[\s\u00A0│┃|]*[>❯›»][\s\u00A0]*""")
 private val ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)""")
 
 /** The composer's row as read (styles kept) and the text typed in it, or null with no input line (see [inputLineOf]). */
-private fun inputRow(screen: String): Pair<String, String>? {
+/** The composer row as read, what is typed on it, and the row above it. */
+private fun inputRow(screen: String): Triple<String, String, String?>? {
     val lead = INPUT_LEAD
     // Not an input line (from a review): a menu row ("❯ 1. Yes"), a ">>" or ">>>" prompt or nested quote.
     // 2.2.12: a bracketed menu row ("❯ [1] Switch anyway", Hermes's confirm panel) is no input row either.
@@ -3142,7 +3147,7 @@ private fun inputRow(screen: String): Pair<String, String>? {
         ?: return null
     val row = rows[i]
     val content = if (framed.matches(row)) row.trimEnd().dropLast(1) else row
-    return rawRows[i] to content.replace(lead, "").trim()
+    return Triple(rawRows[i], content.replace(lead, "").trim(), rows.getOrNull(i - 1))
 }
 
 /**
@@ -3334,7 +3339,8 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
     // only, so a transcript row that starts with a glyph ("❯ git status" in a tool's output) is never their draft.
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)
         ?.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
-    if (agent.equals("claude", true)) claudeBashModeDraft(screen)?.let { return it }
+    // 2.2.33: a box in "!" mode is the box, empty or not: a queued message above it is not looked at instead.
+    if (agent.equals("claude", true) && claudeBashModeComposer(screen)) return claudeBashModeDraft(screen)
     val rawRows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") }).takeLast(48)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     /** Where a box rule starts and how wide it is, or null for any other row. */
@@ -3401,7 +3407,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
             // A placeholder shows only in an empty box, so it is judged on a one-row draft only.
             if (rawTyped.isEmpty()) return null
             if (raw.contains('\u001B')) { if (isPlaceholderText(raw, rawTyped, agent)) return null }
-            else if (isComposerHint(agent, rawTyped)) return null
+            else if (plainHint(agent, rawTyped, row, rows.getOrNull(first - 1))) return null
         }
         val typed = withoutGhost(raw, rawTyped, leadLen, agent, multiRow)
         val text = (listOf(typed) + more).joinToString("\n").trim('\n')
