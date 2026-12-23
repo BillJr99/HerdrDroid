@@ -269,6 +269,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("approvalNoticeServers", v).apply()
 
+    /** 2.3.0: the servers where a command card offers "Run as me". None until the user turns it on. */
+    var runAsMeServers: Set<String>
+        get() = prefs.getStringSet("runAsMeServers", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("runAsMeServers", v).apply()
+
     /** 2.2.33: hours until a notice may be repeated in one session, 0 for once: messaging, and questions and approvals. */
     var crossServerNoticeHours: Int
         get() = prefs.getInt("crossServerNoticeHours", 0)

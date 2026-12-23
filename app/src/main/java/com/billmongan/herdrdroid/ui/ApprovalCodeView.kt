@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -119,6 +124,17 @@ internal fun ApprovalCodeSettings(vm: AppViewModel, lock: PhoneLock = THIS_PHONE
         Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
             Text(s.label, color = Palette.Ink, fontSize = 15.sp)
             Text(state.words, color = if (state == CodeState.SET) Palette.Ink else Palette.Muted, fontSize = 14.sp, modifier = Modifier.polite())
+            val on = s.id in vm.runAsMeServers
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch) { vm.changeRunAsMe(s.id, it) }.testTag("run-as-me-switch"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Run as me", color = Palette.Ink, fontSize = 15.sp)
+                    Text("A command card can run its command with your own login, after a code from your authenticator app.", color = Palette.Muted, fontSize = 13.sp)
+                }
+                Switch(checked = on, onCheckedChange = null)
+            }
+            if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
+                Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
             if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
@@ -162,11 +178,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     fun start() = lock(context, { problem = it }) { ok -> if (ok) code.create(typed) }
     fun confirm() { if (ready) { val c = typed; typed = ""; code.confirm(c) } }
     val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
-        OutlinedTextField(typed, { typed = it.filter { c -> c in '0'..'9' }.take(6) }, label = { Text(label) }, singleLine = true,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { done() }),
-            modifier = Modifier.fillMaxWidth().testTag("code-setup-field"))
+        CodeField(label, typed, "code-setup-field", { typed = it }, done)
     }
     FieldDialog(
         onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
@@ -212,6 +224,15 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         dismissButton = { if (setup.step != CodeStep.DONE) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
     )
 }
+
+/** Where a 6-digit code is typed. The caller keeps it in its composition only. */
+@Composable
+internal fun CodeField(label: String, typed: String, tag: String, onTyped: (String) -> Unit, onDone: () -> Unit) =
+    OutlinedTextField(typed, { onTyped(it.filter { c -> c in '0'..'9' }.take(6)) }, label = { Text(label) }, singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier.fillMaxWidth().testTag(tag))
 
 /** Black on white in both themes, with the quiet edge that scanners need. */
 @Composable

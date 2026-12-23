@@ -1,12 +1,13 @@
 package com.billmongan.herdrdroid.herdr
 
-import com.billmongan.herdrdroid.ssh.ExecResult
+import kotlinx.coroutines.channels.Channel
+import org.json.JSONObject
 
 /*
- * 2.2.33: "Run in my shell". A command that only the user's own login may run is run over the
- * app's own SSH login, the same one the Waiting on you list decides with: no agent, no pane, no typing. Nothing here
- * changes the environment or pretends to be a terminal; a tool that still refuses says so itself. Only the user's tap on
- * a card, and then on its confirmation, reaches this. It never decides an approval: see [shellRefusal].
+ * "Run as me" (2.3.0; "Run in my shell" in the previews of 2.2.33). A command runs over the app's own SSH login, the same
+ * one the Waiting on you list decides with: no agent, no pane, no typing. The server's own code tool checks the user's
+ * one-time code in the step that starts the command. Nothing here pretends to be a terminal; a tool that still refuses says
+ * so itself. Only the user's tap on a card, and then on its form, reaches this. It never decides an approval: see [shellRefusal].
  */
 
 internal const val SHELL_APPROVAL = "Not run here: it names a tool that decides approvals. Answer on the request's queue card instead, or use Run."
@@ -82,9 +83,8 @@ internal fun shellFile(command: String): ShellFile? {
     return ShellFile(interpreter.ifEmpty { null }, path, args)
 }
 
-/** The most of a script file the confirmation shows; a longer one can't be run from here. */
+/** The most bytes of a command, or of the script file it runs, that the form shows; a longer one can't be run from here. */
 internal const val SHELL_FILE_MAX = 60_000
-private const val SHELL_SECONDS = 600L
 private const val READ_SECONDS = 20L
 
 private fun inFolder(folder: String) = "cd -- ${shq(folder)} || { echo 'The folder is gone.' >&2; exit 1; }\n"
@@ -101,17 +101,41 @@ internal suspend fun Herdr.readShellFile(connection: Any, folder: String, file: 
 }
 
 /**
- * Runs [command] in [folder] in a login shell of the user's own. For a [file], [content] is what the confirmation showed,
- * and exactly that runs, whatever the file holds by now; [file] only names it to the script.
+ * 2.3.0: one talk with the server's side of "Run as me" (assets/run_as_me.py, docs/run-as-me.md). The program and the
+ * request, with the user's code in it, are its first two lines on standard input. They are in no command line and no log.
  */
-internal suspend fun Herdr.runInOwnShell(connection: Any, folder: String, command: String, file: ShellFile?, content: String?,
-                                         allowed: () -> Boolean): ExecResult {
-    val line = if (file != null && content != null)
-        "bash -lc " + shq(inFolder(folder) + "exec ${file.interpreter ?: shebang(content)} -c \"\$1\" ${file.path}${file.args}") + " - " + shq(content)
-    else "bash -lc " + shq(inFolder(folder) + command)
-    // Closed stdin: a command that asks a question gets no answer, and says so, instead of hanging.
-    return commands?.input(line, ByteArray(0), connection)
-        ?: ssh.execInputNow(line, ByteArray(0), SHELL_SECONDS, connection, WritePermit(allowed))
+internal class RunAsMe(program: ByteArray, request: JSONObject) {
+    internal val typed = Channel<String>(Channel.UNLIMITED).apply {
+        trySend(java.util.Base64.getEncoder().encodeToString(program))
+        trySend(request.toString())
+    }
+    /** Starts the next command. The program starts none by itself, so after a lost link at most one is in doubt. */
+    fun go() { typed.trySend("go") }
+    fun stop() { typed.trySend("stop") }
+}
+
+/** One command for the program. For a [file], [content] is what the form showed, and exactly that runs; [file] only names it to the script. */
+internal fun runAsMeStep(command: String, file: ShellFile?, content: String?): JSONObject =
+    if (file == null || content == null) JSONObject().put("line", command)
+    else JSONObject().put("line", "exec ${file.interpreter ?: shebang(content)} -c \"\$1\" ${file.path}${file.args}").put("script", content)
+
+private const val LOADER = """import sys,base64;exec(compile(base64.b64decode(sys.stdin.buffer.readline()),"run_as_me.py","exec"))"""
+
+/** Holds [run]'s talk on [connection] or not at all; [permit] is claimed right before anything is sent. [onEvent] gets each reply, on any thread. */
+internal suspend fun Herdr.runAsMe(connection: Any, run: RunAsMe, permit: WritePermit, onEvent: (JSONObject) -> Unit): Int {
+    val command = "sh -c " + shq("exec $PY -I -c '$LOADER'")
+    val open = StringBuilder()
+    fun take(text: String) {
+        open.append(text)
+        while (true) {
+            val end = open.indexOf("\n").takeIf { it >= 0 } ?: return
+            // A login that prints a greeting is not the program.
+            runCatching { JSONObject(open.substring(0, end)) }.getOrNull()?.let(onEvent)
+            open.delete(0, end + 1)
+        }
+    }
+    commands?.let { permit.admit(); return it.terminal(command, connection, run.typed, ::take) }
+    return ssh.execTerminal(command, connection, run.typed, pty = false, permit = permit, onText = ::take)
 }
 
 private fun shebang(content: String) = if (Regex("""^#![^\n]*[/ ]sh\b""").containsMatchIn(content)) "sh" else "bash"

@@ -83,18 +83,21 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     fun refresh(serverId: String) {
         vm.viewModelScope.launch {
             if (serverId !in status) status = status + (serverId to CodeStatus(CodeState.ASKING))
-            status = status + (serverId to look(serverId))
+            check(serverId)
         }
     }
+
+    /** What the server says now. */
+    suspend fun check(serverId: String): CodeStatus = look(serverId).also { status = status + (serverId to it) }
 
     private suspend fun look(serverId: String): CodeStatus {
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity ?: return CodeStatus(CodeState.AWAY)
         return try {
             val queue = client.where(connection, vm.approvalTool(serverId), QUEUE_TOOL)
-            if (queue.isEmpty()) return CodeStatus(CodeState.NO_QUEUE)
             val tool = client.where(connection, vm.codeTool(serverId), CODE_TOOL)
-            if (tool.isEmpty()) return CodeStatus(CodeState.NO_TOOL, queue)
+            // The code tool also serves "Run as me", so it counts without a queue (2.3.0).
+            if (tool.isEmpty()) return CodeStatus(if (queue.isEmpty()) CodeState.NO_QUEUE else CodeState.NO_TOOL, queue)
             val r = client.code(connection, serverId, "", "status", "--json")
             val state = when {
                 r.exit < 0 -> CodeState.AWAY
@@ -180,5 +183,6 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         }
     }
 
-    private fun sixDigits(code: String) = code.length == 6 && code.all { it in '0'..'9' }
 }
+
+internal fun sixDigits(code: String) = code.length == 6 && code.all { it in '0'..'9' }

@@ -175,7 +175,7 @@ internal fun askTerminalCommand(item: AskItem, tool: String = ""): String = askQ
 
 internal suspend fun Herdr.askQueueTerminal(connection: Any, item: AskItem, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, tool: String = "", onText: (String) -> Unit): Int {
     val command = askTerminalCommand(item, tool)
-    return commands?.terminal(command, connection, typed, onText) ?: ssh.execTerminal(command, connection, typed, onText)
+    return commands?.terminal(command, connection, typed, onText) ?: ssh.execTerminal(command, connection, typed, onText = onText)
 }
 
 /** [text] as plain characters: each one that does not show, or that turns the text around, is written out as its number. */

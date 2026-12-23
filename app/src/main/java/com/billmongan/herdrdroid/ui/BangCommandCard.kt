@@ -37,13 +37,19 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.SHELL_APPROVAL
+import com.billmongan.herdrdroid.questions.AsMe
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
@@ -57,6 +63,7 @@ import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
 import com.billmongan.herdrdroid.questions.stopBangSteps
 import com.billmongan.herdrdroid.questions.ShellRun
+import com.billmongan.herdrdroid.questions.asMe
 import com.billmongan.herdrdroid.questions.askShellRun
 import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.turnOver
@@ -166,7 +173,10 @@ internal fun BangCommandCard(
     onMissed: () -> Unit = {},
     onStop: () -> Unit = {},
     shell: ShellRun? = null,
+    asMe: AsMe = AsMe.OFF,
     onShell: () -> Unit = {},
+    onSetUp: () -> Unit = {},
+    onQueue: () -> Unit = {},
     onCopyText: (String) -> Unit = {},
     onEdit: () -> Unit = {},
 ) {
@@ -186,6 +196,7 @@ internal fun BangCommandCard(
     /** Lines below the edge of the box; null until it is laid out. */
     var more by remember(card.displayed) { mutableStateOf<Int?>(null) }
     val seen = opened || more == 0
+    val ranAsMe = shell != null && run.state == BangState.RAN
     val offersRun = shell?.running != true && (run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
         modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)) { if (offersRun) onMissed() }.testTag("bang-card")) {
@@ -210,13 +221,18 @@ internal fun BangCommandCard(
             BangCommands.warning(card.request.command)?.let {
                 Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bang-warning"))
             }
-            shell?.let { ShellResult(it, onCopyText) }
+            shell?.let { s ->
+                ShellResult(s, onCopyText)
+                if (s.line == SHELL_APPROVAL) OutlinedButton(onClick = onQueue, modifier = Modifier.testTag("shell-queue")) { Text("Open the approval requests") }
+                if (s.terminal && !s.running && copyOnly == null) OutlinedButton(onClick = { if (mayHaveRun) again = onNewTab else onNewTab() },
+                    modifier = Modifier.testTag("shell-terminal")) { Text("Run in a terminal tab") }
+            }
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
-            else Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
+            else if (!ranAsMe) Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
                 color = if (run.note != null && offersRun) Palette.OrangeInk else Palette.Muted, modifier = Modifier.testTag("bang-state"))
             if (copyOnly == null && (run.state == BangState.FAILED || run.state == BangState.MAYBE)) ReportButton(bangStateText(card, run), known = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (copyOnly == null) {
+                if (copyOnly == null && !ranAsMe) {
                     Button(onClick = { if (mayHaveRun) again = onRun else onRun() }, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
                         val rest = card.several && run.sent + run.unsure > 0
                         Text(when (run.state) {
@@ -228,9 +244,13 @@ internal fun BangCommandCard(
                     }
                 }
                 // The user's own choice, never the first button and never taken for them.
-                if (copyOnly == null) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) {
-                    Text("Run in my shell")
+                if (asMe != AsMe.OFF && card.blank == null && !card.masked && !ranAsMe) {
+                    if (asMe == AsMe.READY) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) { Text("Run as me") }
+                    else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me needs the code tool. Opens Settings" }.testTag("bang-shell-setup")) {
+                        Text("Needs the code tool")
+                    }
                 }
+                shell?.stop?.takeIf { shell.running }?.let { OutlinedButton(onClick = it, modifier = Modifier.testTag("shell-stop")) { Text("Stop") } }
                 if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
@@ -263,6 +283,10 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard, t
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val run = vm.bangRun(card)
+    // Whether the server can check a code, for the button's words. The form asks again.
+    LaunchedEffect(card.serverId, card.serverId in vm.runAsMeServers, vm.link) {
+        if (card.serverId in vm.runAsMeServers && vm.link == Link.CONNECTED) vm.waiting.code.refresh(card.serverId)
+    }
     BangCommandCard(card, run,
         onRun = { vm.runBangCommand(card) },
         onCopy = { copyBangCommand(context, card); vm.flashNote("Copied the command.") },
@@ -272,11 +296,14 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") },
         onStop = { vm.stopBangSteps(card) },
         shell = vm.bangCards.shells[card.key],
+        asMe = vm.asMe(card.serverId),
         onShell = { vm.askShellRun(card) },
+        onSetUp = { vm.screen = Screen.Settings(vm.screen) },
+        onQueue = { vm.screen = Screen.Questions },
         onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
         onEdit = { vm.editBangCard(card) })
     vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
-        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask) }, onCancel = { vm.bangCards.shellAsk = null })
+        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask, it) }, onCancel = { vm.bangCards.shellAsk = null })
     }
 }
 
