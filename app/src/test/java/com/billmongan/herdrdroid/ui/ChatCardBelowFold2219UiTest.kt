@@ -71,6 +71,8 @@ class ChatCardBelowFold2219UiTest {
     private fun aTallCardOpensAtItsEnd(late: Boolean) {
         val rows = (1..80).map { OneRow(TextItem("t$it", "Reply line $it, long enough to fill a row of the chat.")) }
         val card = mutableStateOf(if (late) null else "tall")
+        val state = LazyListState()
+        val follow = ChatFollow()
         rule.setContent {
             TranscriptChat(
                 rows = rows, working = false, workingLabel = "", agentName = "Claude",
@@ -78,7 +80,7 @@ class ChatCardBelowFold2219UiTest {
                 actions = ChatActions(onQuote = {}),
                 footer = { card.value?.let { androidx.compose.foundation.layout.Column { (1..90).forEach { n -> Text("Card row $n") } } } },
                 footerKey = card.value,
-                state = remember { LazyListState() }, follow = remember { ChatFollow() }, modifier = Modifier.fillMaxSize(),
+                state = state, follow = follow, modifier = Modifier.fillMaxSize(),
             )
         }
         rule.waitForIdle()
