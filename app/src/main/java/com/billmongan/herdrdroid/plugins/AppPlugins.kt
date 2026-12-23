@@ -333,11 +333,11 @@ internal suspend fun installPlugin(
     finally { synchronized(installing) { installing.remove(mine) } }
 }
 
-/** Writes standard input to [file], which is taken away again when it is not the file with [sum]. */
+/** Writes standard input to [file] and fails when it is not the file with [sum]. A broken [file] stays for the next upload to replace: an install never deletes. */
 internal fun uploadCommand(file: String, sum: String): String =
     "cat > $file && { h=\$(sha256sum < $file 2>/dev/null || shasum -a 256 < $file 2>/dev/null || " +
         "python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
-        "{ rm -f $file; echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
+        "{ echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
 
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
