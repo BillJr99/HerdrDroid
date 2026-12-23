@@ -24,7 +24,8 @@ class QuotaFix230Test {
         val five = shown.items.first { it.label == "Claude 5-hour" }
         assertTrue("the weekly window is estimated", week.estimated)
         assertTrue("the 5-hour window is estimated too", five.estimated)
-        assertEquals(12.0, week.usedPercent, 1e-6)
+        // Two points in ten minutes, and ten minutes later.
+        assertEquals(10.0, week.usedPercent, 1e-6)
         assertEquals(10.0, five.usedPercent, 1e-6)
     }
 

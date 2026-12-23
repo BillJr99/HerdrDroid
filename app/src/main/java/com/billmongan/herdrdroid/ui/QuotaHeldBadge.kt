@@ -39,8 +39,10 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
 }
 
 internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null): String {
-    // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure.
-    val realPercent = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
+    // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure. Only a reset that has
+    // passed estimates less than that, and then the window is no longer at its limit.
+    val last = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
+    val realPercent = if (figure?.estimated == true && last != null) minOf(last, figure.usedPercent) else last
     return when {
     held != null -> held
     figure == null && QuotaProfiles.noPlan(agent) -> quotaMissing(reading, agent)

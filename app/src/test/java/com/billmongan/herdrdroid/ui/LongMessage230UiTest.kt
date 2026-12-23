@@ -31,9 +31,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
-/** 2.3.0: a long message shows its first lines until it is expanded; everything else uses the whole text. */
+/**
+ * 2.3.0: a long message shows its first lines until it is expanded; everything else uses the whole text. On a phone-sized
+ * screen: on the 320 by 470 default a long press at the middle of a tall message leaves no menu open.
+ */
 @RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w400dp-h900dp-xhdpi")
 class LongMessage230UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()

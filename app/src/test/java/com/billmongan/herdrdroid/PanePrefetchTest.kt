@@ -204,6 +204,12 @@ class PanePrefetchTest {
                 assertSame(connection, expectedConnection)
                 return ok("""{"result":{"plugins":[]}}""")
             }
+            // 2.3.0: the screen and then the pane's record in one command.
+            Regex("""^(.*) && echo (\S+) && '/fixture/herdr' 'pane' 'get' 'waiting'$""").matchEntire(command)?.let {
+                val (read, mark) = it.destructured
+                val screen = immediate(read, timeoutSeconds, expectedConnection)
+                return if (screen.exit != 0) screen else ok(screen.out + "\n$mark\n" + """{"result":{"pane":${pane("waiting", "blocked", terminal)}}}""")
+            }
             val m = Regex("""^'/fixture/herdr' 'pane' 'read' '([^']+)' '--source' '(visible|recent)'(?: '--lines' '\d+')?(?: '--format' 'ansi')?$""")
                 .matchEntire(command) ?: throw AssertionError("Unexpected command: $command")
             val (id, source) = m.destructured
