@@ -102,7 +102,7 @@ A reply can carry `masked: true`: a part of the command is hidden even in the wh
 
 The app reads the lists again right before it sends your answers, and again before it sends a code. If one of the requests changed or is gone, it sends none of them and shows what changed.
 
-The app sends no decision when it is locked, when the server is not connected, when the request on the page is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part. **Run in my shell** refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
+The app sends no decision when it is locked, when the server is not connected, when the request on the page is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
 
