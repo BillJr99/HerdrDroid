@@ -111,7 +111,7 @@ class ClaudeNeedsYouCard214Test {
         assertTrue(fallback.unreadQuestion)
         assertTrue(fallback.terminalReview)
         assertTrue(fallback.choices.isEmpty())
-        assertTrue(fallback.question.startsWith("Claude is waiting for you"))
+        assertTrue(fallback.question.startsWith("Claude waits for you"))
         assertNull(menuKeys(fallback, Choice("Yes", "1", false)))
         // A parsed card is kept as it is.
         val parsed = card("hook-subagent")
