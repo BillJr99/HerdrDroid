@@ -318,7 +318,9 @@ class MultiQuestionBacktrack2216Test {
         val entry = vm.questionsFeed.entries.single()
         val prompt = checkNotNull(entry.prompt)
         vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Staged", fromQuestions = true))
-        repeat(60) { if (sent.size < 2) { settle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)) } }
+        // The reads take real time on their own threads, and each look must have one: the fake clock alone outruns them.
+        repeat(600) { if (sent.size < 2) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(10) } }
+        settle()
         val now = vm.questionsFeed.entries.singleOrNull()
         assertEquals("held ${vm.heldAnswer(entry.source.serverId, entry.source.pane.id)?.run { "$phase $note" }}; notice ${vm.notice}; " +
             "asked ${prompt.shownParts().tabs}; entry ${now?.state} ${now?.prompt?.shownParts()?.tabs} ${now?.prompt?.choices?.map { it.label }}",
