@@ -662,7 +662,7 @@ After a remove, the row offers **Remove leftovers**, which lists every path from
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
-The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
+The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and, except for **Remove leftovers** after you confirm it, deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
 
 An update of the Board keeps your cards and their history. A version from before December 2026 had a "todo" column. Its cards are shown in "backlog" now, and an agent that still writes "todo" gets "backlog". The app checks that the new copy opens the same board, and goes back to your own copy if it does not.
 

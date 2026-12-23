@@ -61,22 +61,24 @@ internal class PluginChecks(private val vm: AppViewModel) {
     internal data class PartialWarning(val on: List<String>, val missing: List<String>)
 
     /** The partial warning for [plugin], or null when every checked server agrees or it was dismissed. */
+    /** The servers whose last answer had [plugin], live or not. The text never calls an offline server missing. */
+    fun installedIds(plugin: AppPlugin): List<String> =
+        vm.servers.filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.id }.sorted()
+
     fun partialWarning(plugin: AppPlugin): PartialWarning? {
         val live = vm.servers.filter { vm.serverLive(it.id) }
         val on = live.filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.label }.sorted()
         val missing = live.filter { states[it.id]?.get(plugin) is PluginState.Absent }.map { it.label }.sorted()
         if (on.isEmpty() || missing.isEmpty()) return null
-        val ids = live.filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.id }.sorted()
-        if (dismissedPartials[plugin.key] == ids) return null
+        // An offline server keeps its last answer in the dismissed set, so losing it while away still shows.
+        if (dismissedPartials[plugin.key] == installedIds(plugin)) return null
         return PartialWarning(on, missing)
     }
 
     /** Hides the partial warning for [plugin] until another server gains or loses it. */
     fun dismissPartial(plugin: AppPlugin) {
-        val ids = vm.servers.filter { vm.serverLive(it.id) }
-            .filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.id }.sorted()
         // Reassigned, not mutated in place, so the screen recomposes.
-        dismissedPartials = (dismissedPartials + (plugin.key to ids)).toMutableMap()
+        dismissedPartials = (dismissedPartials + (plugin.key to installedIds(plugin))).toMutableMap()
         prefs.edit().putString("partial_dismissed", JSONObject(dismissedPartials as Map<*, *>).toString()).apply()
     }
 
@@ -190,11 +192,19 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
         if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
-        if (state(server, plugin) is PluginState.Installed) {
-            work[key] = PluginWork("Still installed there: remove the plugin first.", failed = true); return
-        }
-        work[key] = PluginWork("Removing leftovers...", running = true)
+        work[key] = PluginWork("Checking the server first...", running = true)
         vm.viewModelScope.launch {
+            // The last look can be old: look now, and stop if the plugin is back or the read fails.
+            val fresh = try { check(server).await()[plugin] }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { work[key] = PluginWork("The leftovers could not be removed: the server did not answer.", failed = true); return@launch }
+            if (fresh is PluginState.Installed) {
+                work[key] = PluginWork("Still installed there: remove the plugin first.", failed = true); return@launch
+            }
+            if (fresh !is PluginState.Absent) {
+                work[key] = PluginWork("The leftovers could not be removed: the server did not answer.", failed = true); return@launch
+            }
+            work[key] = PluginWork("Removing leftovers...", running = true)
             val result = try {
                 removeLeftovers(plugin, client, connection,
                     stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },

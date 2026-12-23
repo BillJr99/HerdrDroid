@@ -178,8 +178,11 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-${plugin.key}")) }
         TextButton(onClick = { showSaves = !showSaves }, modifier = Modifier.testTag("plugin-saves-${plugin.key}")) { Text("What this saves on the server") }
-        if (showSaves) plugin.leaves.forEach { leaf ->
-            Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-path-${plugin.key}"))
+        if (showSaves) {
+            if (plugin.leaves.isEmpty()) Text("Nothing beyond its own files.", color = Palette.Muted, fontSize = 13.sp)
+            else plugin.leaves.forEach { leaf ->
+                Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-path-${plugin.key}"))
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
@@ -205,8 +208,8 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
                 when (s) { PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having); PluginSetting.MESSAGE_PAUSE -> MessagePauseSettings(vm) }
             }
         } }
-        // The message pause is global: it shows whenever it is on, even with the plugin nowhere.
-        if (plugin.settings.any { !it.perServer && checks.on(server.id, it) }) {
+        // The message pause shows once: when a server has the plugin, so it can be started here, and always while on.
+        if (plugin.settings.any { !it.perServer } && (having.isNotEmpty() || plugin.settings.any { !it.perServer && checks.on(server.id, it) })) {
             Column(Modifier.testTag("plugin-setting-MESSAGE_PAUSE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MessagePauseSettings(vm)
             }

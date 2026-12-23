@@ -105,7 +105,8 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("plugin-button-approvals").assertTextContains("Install")
         // A fresh answer that the plugin is gone hides its settings, though their values stay.
         rule.onNodeWithTag(setting).assertDoesNotExist()
-        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
+        // The pause shows while a server has the plugin, so it can be started here.
+        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertExists()
     }
 
     /** What an app that is updated had stored: the keys are the old ones, and nothing is lost while its group is hidden. */

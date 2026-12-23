@@ -476,11 +476,37 @@ private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): Stri
 internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? =
     herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
 
-/** Whether [path] from [plugin]'s manifest may be deleted as a leftover: the same rule the manifest check enforces. */
+/** A manifest path without its trailing slashes, which the shell must never see. */
+internal fun trimmedLeaf(path: String): String = path.trimEnd('/')
+
+/**
+ * Whether [path] from [plugin]'s manifest may be deleted as a leftover: the same rule the manifest check
+ * enforces, compared after the trim. A link hiding behind a trailing slash does not pass.
+ */
 internal fun leafAllowed(plugin: AppPlugin, path: String): Boolean {
-    if (path.isEmpty() || path == "." || !LEAF_RE.matches(path) || ".." in path.split("/")) return false
-    return path == plugin.home || path == ".local/state/herdr-${plugin.key}" ||
-        path.startsWith(".local/state/herdr/plugins/${plugin.id}/")
+    val t = trimmedLeaf(path)
+    if (t.isEmpty()) return false
+    val parts = t.split('/')
+    if (parts.any { it.isEmpty() || it == "." } || !LEAF_RE.matches(t) || ".." in parts) return false
+    return t == plugin.home || t == ".local/state/herdr-${plugin.key}" ||
+        t.startsWith(".local/state/herdr/plugins/${plugin.id}/")
+}
+
+/**
+ * The shell that removes one leftover [path] (already trimmed). Every folder from $HOME down to the leaf
+ * must be no link, else nothing runs and the shell says the link is left alone; with no $HOME it does
+ * nothing and says that. The rm is one quoted word, never a glob, and a read-back says what is left.
+ */
+internal fun leftoverRemoveCommand(path: String): String {
+    val quoted = "\"\$HOME/$path\""
+    return "H=\${HOME%/}; if [ -z \"\$H\" ]; then echo 'no HOME, left alone'; exit 4; fi; " +
+        "if [ -L \"\$H\" ]; then echo 'a link, left alone'; exit 3; fi; " +
+        "d=$quoted; while :; do " +
+        "if [ -L \"\$d\" ]; then echo 'a link, left alone'; exit 3; fi; " +
+        "[ \"\$d\" = \"\$H\" ] && break; " +
+        "d=\$(dirname \"\$d\"); case \"\$d/\" in \"\$H\"/*) ;; *) echo 'a link, left alone'; exit 3;; esac; " +
+        "done; " +
+        "rm -rf $quoted; test ! -e $quoted && test ! -L $quoted || { echo 'still there'; exit 1; } # leftover $path"
 }
 
 /**
@@ -502,21 +528,18 @@ internal suspend fun removeLeftovers(
     val kept = mutableListOf<String>()
     val leftAlone = mutableListOf<String>()
     for (path in PluginSpecs.spec(plugin.key).leaves) {
+        val trimmed = trimmedLeaf(path)
         if (!leafAllowed(plugin, path)) {
             kept += "$path (not allowed, left alone)"
             continue
         }
         if (!stillCurrent()) throw java.io.IOException("The server connection changed during removal. Reconnect and retry.")
-        onProgress("Removing $path...")
-        val quoted = "\"\$HOME/$path\""
-        val said = herdr.now(
-            "if [ -L $quoted ]; then echo 'a link, left alone'; exit 3; fi; " +
-                "rm -rf $quoted; test ! -e $quoted && test ! -L $quoted || { echo 'still there'; exit 1; } # leftover $path",
-            connection,
-        )
-        if (said.exit == 0) removed += path
-        else if (said.exit == 3) leftAlone += "$path (a link, left alone)"
-        else kept += path
+        onProgress("Removing $trimmed...")
+        val said = herdr.now(leftoverRemoveCommand(trimmed), connection)
+        if (said.exit == 0) removed += trimmed
+        else if (said.exit == 3) leftAlone += "$trimmed (a link, left alone)"
+        else if (said.exit == 4) kept += "$trimmed (no HOME, left alone)"
+        else kept += trimmed
     }
     return LeftoverResult(removed, kept, leftAlone)
 }
