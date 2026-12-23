@@ -708,3 +708,23 @@ captures/hd2232-render/muse/narrow-q2	CARD	Which games should we bring?	[ ] Ches
 captures/hd2232-render/muse/narrow-q2-submit	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
 captures/hd2232-render/muse/narrow-review	CARD	Review answers before submit	Snack: Apples | Games: Chess | Submit answers | Interrupt turn	
 captures/hd2233-ask/dotted-tabs-94	CARD	Test each green one Recommended we table two	Page on can trip sheet (Recommended) | Table wide it collection | Keep test each | Type something else	
+captures/hd230-grok/dashboard	NONE			Grok's dashboard asks nothing; its card comes from herdr's status
+captures/hd230-grok/question	CARD		Always allow: ssh -o BatchMode=yes user@192.0.2.6 docker run --rm -v host-doc… | Yes, proceed | No, reject (type to add feedback) | Never allow: ssh -o | Yes, and don't ask again for anything (always-approve mode)
+captures/hd230-grok/working	NONE			a session at work asks nothing
+captures/hd230-pi/phone-07	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-08	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-09	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-10	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-11	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-12	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-13	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-14	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-15	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-16	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-17	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-long-20	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-long-3	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-long-80	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/wide-20	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/wide-3	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/wide-80	REVIEW	pi asks for an answer; part of its prompt is off screen

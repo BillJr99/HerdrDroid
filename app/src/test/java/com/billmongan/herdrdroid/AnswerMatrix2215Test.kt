@@ -31,7 +31,8 @@ class AnswerMatrix2215Test {
                 f.readSelectedPane()
                 val prompt = f.displayed()
                 assertTrue("$agent $name renders choices", prompt.choices.isNotEmpty())
-                f.answer(prompt, index = 0)
+                // The row the card lists first: Grok's approval box draws its standing row above Yes (2.3.0).
+                f.answer(prompt, index = prompt.choices.indexOf(prompt.answerRows().first()))
                 f.drainWithTime { !f.vm.answerInFlight("p1") }
                 assertTrue("$agent $name: the answer was delivered, not dropped", f.sent.isNotEmpty())
             } finally {
