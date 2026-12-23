@@ -96,6 +96,34 @@ internal suspend fun Herdr.askQueueShow(connection: Any, item: AskItem): ExecRes
 internal suspend fun Herdr.askQueueDecide(connection: Any, item: AskItem, approve: Boolean): ExecResult =
     askQueue(connection, "decide", item.id, if (approve) "approve" else "deny", "--digest", item.digest, "--via", "app")
 
+/** Answers [picks] in one go with a [code] from the user's authenticator, which goes over standard input and into no command line. */
+internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskItem, Boolean>>, code: String): ExecResult {
+    fun part(word: String, yes: Boolean) = picks.filter { it.second == yes }.map { "${it.first.id}:${it.first.digest}" }.let { if (it.isEmpty()) it else listOf(word) + it }
+    val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray())
+    val typed = "$code\n".toByteArray()
+    return commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection)
+}
+
+/**
+ * How [id] ended in what the tool printed to an answer, as the exit code that one decision would have had; null when it
+ * says nothing of it.
+ */
+internal fun answeredExit(r: ExecResult, id: String): Int? {
+    if (r.out.lineSequence().any { it.startsWith("$id approved: ") || it.startsWith("$id denied: ") }) return 0
+    val why = r.err.lineSequence().firstOrNull { it.startsWith("NOT answered: $id ") } ?: return null
+    return when { "already decided" in why -> 4; "masked" in why -> 6; "changed" in why -> 3; else -> 1 }
+}
+
+private val LIST_COMMAND = Regex("""(?:[\w./~-]*[-/])?ask-queue(?:[ \t]+list)?""")
+/** A line, or a piece in backticks, that names the list: "! ask-queue", also after a shell's own prompt mark. */
+private val LIST_LINE = Regex("""(?:^|[!$#>\u276f%`])[ \t]*${LIST_COMMAND.pattern}[ \t]*(?:$|`)""", RegexOption.MULTILINE)
+
+/** Whether [command] (without its "!") only prints an approval queue's list. */
+internal fun isQueueList(command: String): Boolean = LIST_COMMAND.matches(command.trim())
+/** Whether [text], from any pane, names the list. It only chooses what is shown: a card is never built from it. */
+internal fun namesQueueList(text: String): Boolean = LIST_LINE.containsMatchIn(text)
+internal fun AskItem.namedIn(text: String): Boolean = Regex("""(?<![\w-])${Regex.escape(id)}(?![\w-])""").containsMatchIn(text)
+
 /** What [askTerminalCommand] ends with when neither yes nor no was typed. */
 internal const val ASK_NO_ANSWER = 90
 

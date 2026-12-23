@@ -12613,11 +12613,7 @@ class AppViewModel internal constructor(
             bangCards.beginRow(q.id)
             why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
-                typing = {
-                    started = true
-                    updateQueued(q.id) { it.copy(sentAt = seenNow()) }
-                    waiting.printed.typing(q.serverId, q.paneId, q.text, lastItem(q.paneId))
-                }, allowed = allowed)
+                typing = { started = true; updateQueued(q.id) { it.copy(sentAt = seenNow()) } }, allowed = allowed)
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.SUBMITTED || why == Herdr.BangSend.UNCONFIRMED
         }
     }

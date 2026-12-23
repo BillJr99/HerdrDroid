@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.questions.ASK_CODE
 import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.AskRow
@@ -52,6 +57,8 @@ import com.billmongan.herdrdroid.questions.Undo
 import com.billmongan.herdrdroid.questions.askConfirmWhy
 import com.billmongan.herdrdroid.questions.inert
 import com.billmongan.herdrdroid.questions.inertLine
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.delay
 
 /*
@@ -187,13 +194,13 @@ internal fun AskWholeDialog(row: AskRow, name: String, state: AskCardState, conf
 
 /** The second look at several at once: each request with its command, and why it needs the look. */
 @Composable
-private fun AskAllDialog(rows: List<AskRow>, name: String, whole: (AskRow) -> String?, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+private fun AskAllDialog(rows: List<AskRow>, name: (AskRow) -> String, whole: (AskRow) -> String?, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     modifier = Modifier.testTag("queue-all-dialog"),
-    title = { Text("Approve all ${rows.size}?") },
+    title = { Text(if (rows.size == 1) "Approve this?" else "Approve all ${rows.size}?") },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("$name may run each one once. Nothing is sent until you confirm.", color = Palette.Ink, fontSize = 14.sp)
+            Text("${rows.map(name).distinct().singleOrNull() ?: "The agents"} may run each one once. Nothing is sent until you confirm.", color = Palette.Ink, fontSize = 14.sp)
             rows.forEach { r -> key(r.key) {
                 Column {
                     Text(inertLine(r.item.summary), color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -248,6 +255,84 @@ internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean 
     modifier = Modifier.fillMaxWidth().testTag("code-field"),
 )
 
+/** The newest text in [pane]'s chat: the end of its log, or what its terminal shows for one without a log. */
+private fun AppViewModel.newestText(pane: Pane): String =
+    if (transcriptPaneId == pane.id && liveItems.isNotEmpty()) liveItems.takeLast(NEWEST_ITEMS).mapNotNull { (it as? TextItem)?.text ?: (it as? UserItem)?.text }.joinToString("\n")
+    else if (paneTextPane == pane.id) stripAnsi(paneText) else ""
+
+/**
+ * Requests on a server that takes answers only with a code: a choice for each, one field for the code and one Send, since
+ * a code works for one line. The code is in no saved state and is gone from the field once it is sent.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (AskRow) -> AskCardState, busy: Boolean, note: String?,
+                         onSend: (List<Pair<AskRow, Boolean>>, String) -> Unit) {
+    // By the whole request: one that changed has no choice any more.
+    val choices = remember { mutableStateMapOf<String, Boolean>() }
+    val seen = remember { mutableStateMapOf<String, Boolean>() }
+    var code by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf<List<Pair<AskRow, Boolean>>?>(null) }
+    val picks = rows.mapNotNull { r -> choices[r.key]?.let { r to it } }.filter { (r, yes) -> !yes || state(r).let { !it.masked && (it.whole != null || r.item.command.isBlank()) } }
+    LaunchedEffect(rows) { if (asked?.any { it.first !in rows } == true) asked = null }
+    fun send(p: List<Pair<AskRow, Boolean>>) { val c = code; code = ""; asked = null; onSend(p, c) }
+    Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).tapsOnlyAtRest(rows.map { it.key }).testTag("code-card")) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (rows.size == 1) "Answer this request with a code" else "Answer these ${rows.size} requests with a code", color = Palette.OrangeInk, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).testTag("code-rows"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                rows.forEach { r -> key(r.key) {
+                    val s = state(r)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        s.note?.takeIf { it != ASK_CODE }?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite()) }
+                        Text("${name(r)}: ${inertLine(r.item.summary)}", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        if (r.item.reason.isNotBlank()) Text("Why it asks: ${inertLine(r.item.reason)}", color = Palette.Muted, fontSize = 13.sp)
+                        if (r.item.command.isBlank()) Text("The command is not shown, because the pane is private.", color = Palette.Muted, fontSize = 13.sp)
+                        else if (s.whole == null) Text(if (s.note == null || s.note == ASK_CODE) "Reading the whole command…" else "Only the start of the command is known here.", color = Palette.Muted, fontSize = 13.sp)
+                        else Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
+                            Text(commandText(remember(s.whole) { inert(s.whole) }), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
+                                modifier = Modifier.padding(8.dp).onceSeen(r.key) { if (r.key !in seen) seen[r.key] = true })
+                        }
+                        Text(undoText(r.item.undo), color = if (r.item.undo == Undo.YES) Palette.Green else Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (r.item.cwd.isNotBlank()) Text("Folder ${inertLine(r.item.cwd)}", color = Palette.Muted, fontSize = 13.sp)
+                        if (s.masked) Text(CODE_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("code-masked-${r.item.id}"))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!s.masked) CodeMark("Approve", "code-yes-${r.item.id}", choices[r.key] == true, !busy && (s.whole != null || r.item.command.isBlank())) { choices[r.key] = true }
+                            CodeMark("Deny", "code-no-${r.item.id}", choices[r.key] == false, !busy) { choices[r.key] = false }
+                            CodeMark("Leave", "code-leave-${r.item.id}", choices[r.key] == null, !busy) { choices.remove(r.key) }
+                        }
+                    }
+                } }
+            }
+            note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("code-note")) }
+            CodeField(code, { code = it }, enabled = !busy)
+            Button(onClick = {
+                // One that can't be undone, or was not read to its end, gets a second look.
+                if (picks.any { (r, yes) -> yes && (askConfirmWhy(r.item) != null || r.key !in seen && r.item.command.isNotBlank()) }) asked = picks else send(picks)
+            }, enabled = !busy && code.length == 6 && picks.isNotEmpty(), modifier = Modifier.testTag("code-send")) {
+                Text(if (busy) "Sending…" else if (picks.isEmpty()) "Send" else "Send ${picks.size} ${if (picks.size == 1) "answer" else "answers"}")
+            }
+        }
+    }
+    asked?.let { p -> AskAllDialog(p.filter { it.second }.map { it.first }, name, { state(it).whole }, onConfirm = { send(p) }, onDismiss = { asked = null }) }
+}
+
+@Composable
+private fun CodeMark(label: String, tag: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    FilterChip(selected = selected, onClick = onClick, enabled = enabled, label = { Text(label) }, modifier = Modifier.testTag(tag))
+
+internal const val CODE_MASKED = "Part of this command is hidden, so it can't be approved with a code. You can deny it, and the agent can ask again without the hidden part."
+private const val NEWEST_ITEMS = 8
+
+/** [AskCodeCard] with what [vm] knows of [rows], all on [server]. */
+@Composable
+internal fun AskCodeCardFor(vm: AppViewModel, server: String, rows: List<AskRow>) {
+    val waiting = vm.waiting
+    AskCodeCard(rows, waiting.chat::nameOf, { r -> AskCardState(waiting.wholeOf(r), waiting.noteOf(r), waiting.busy(r), waiting.hidden(r)) },
+        waiting.codeBusy(server), waiting.codeNote(server)) { picks, code -> waiting.sendWithCode(server, picks, code) }
+}
+
 /** "2 more requests wait in other chats". */
 internal fun othersText(n: Int): String = if (n == 1) "1 more request waits in another chat" else "$n more requests wait in other chats"
 
@@ -261,15 +346,15 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     AskTerminalHost(vm)
     val server = vm.current?.id ?: return
     if (pane == null) return
-    PanePrintedQueue(vm, server, pane)
     val waiting = vm.waiting
     val chat = waiting.chat
-    val all = chat.rows(server, pane)
-    val done = chat.done(server, pane)
-    val others = chat.others(server, pane)
-    if (all.isEmpty() && done.isEmpty() && others == 0) return
     /** The cards that were on screen, which a question does not send away. */
     val placed = remember(server, paneId) { HashSet<String>() }
+    val all = chat.rows(server, pane, vm.newestText(pane))
+    val done = chat.done(server, pane, placed)
+    val others = chat.others(server, all)
+    val asked = chat.listOpen(server, pane)
+    if (all.isEmpty() && done.isEmpty() && others == 0 && !asked) return
     val rows = all.filter { !questionOpen || it.noteKey in placed }
     rows.forEach { placed += it.noteKey }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -284,9 +369,12 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     fun approve(r: AskRow) { if (askConfirmWhy(r.item) == null && chat.seen(r)) chat.tap(r, true) else page = r to true }
 
     val openList = { vm.screen = Screen.Questions }
-    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+    if (asked && all.isEmpty() && live) AskLine("Nothing waits for your approval. Tap to close.", "queue-none") { chat.closeList(server, pane) }
+    val withCode = waiting.needsCode(server)
+    if (withCode) { if (rows.isNotEmpty()) AskCodeCardFor(vm, server, rows) }
+    else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
         rows.forEach { r -> key(r.key) {
-            ChatAskCard(r, pane.agentName, state(r), now, compact = rows.size > 1, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },
+            ChatAskCard(r, chat.nameOf(r), state(r), now, compact = rows.size > 1, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },
                 onApprove = { approve(r) }, onDeny = { chat.tap(r, false) }, onShowAll = { page = r to false },
                 onTerminal = { chat.openTerminal(r) }, onCancelHold = { chat.cancelHold(r) })
         } }
@@ -296,7 +384,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).polite().testTag("queue-done"))
     } }
     val free = rows.filter { chat.heldFor(it) == null }
-    if (free.size > 1) {
+    if (free.size > 1 && !withCode) {
         if (free.all(chat::seen)) FlowRow(Modifier.padding(horizontal = 12.dp).tapsOnlyAtRest(free.map { it.key }), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val can = free.filterNot(waiting::hidden)
             if (can.size > 1) Button(onClick = { if (can.all { askConfirmWhy(it.item) == null }) chat.all(can, true) else allAsked = can }, enabled = !chat.allBusy(),
@@ -313,12 +401,12 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
         val r = waiting.current(asked)
         // Gone, or answered: there is nothing left to look at. Changed: the new one, without the yes to the old one.
         LaunchedEffect(r?.key) { if (r == null) page = null else if (r.key != asked.key) page = r to false }
-        if (r != null) AskWholeDialog(r, pane.agentName, state(r), confirm && r.key == asked.key, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },
+        if (r != null) AskWholeDialog(r, chat.nameOf(r), state(r), confirm && r.key == asked.key, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },
             onApprove = { if (confirm || askConfirmWhy(r.item) == null) { page = null; chat.tap(r, true) } else page = r to true },
             onDeny = { page = null; chat.tap(r, false) }, onTerminal = { page = null; chat.openTerminal(r) }, onDismiss = { page = null })
     }
     allAsked?.let { asked ->
-        AskAllDialog(asked, pane.agentName, waiting::wholeOf, onConfirm = { allAsked = null; chat.all(asked, true) }, onDismiss = { allAsked = null })
+        AskAllDialog(asked, chat::nameOf, waiting::wholeOf, onConfirm = { allAsked = null; chat.all(asked, true) }, onDismiss = { allAsked = null })
     }
 }
 

@@ -212,11 +212,32 @@ class AskQueue2233Test {
         assertEquals("text that can't be seen", ODD_COMMAND, askConfirmWhy(plain.copy(command = "echo a\u202Eb")))
     }
 
+    // ---- the list line and the code ----
+
+    @Test fun theListLineGetsARunCardEveryTime() {
+        fun asked(vararg items: com.billmongan.herdrdroid.transcript.Item, settled: Set<String> = emptySet()) =
+            com.billmongan.herdrdroid.herdr.BangCommands.requests(items.toList(), settled = { it in settled }).map { it.command }
+        fun text(key: String, lead: String = "") = com.billmongan.herdrdroid.transcript.TextItem(key, "$lead\n```\n! demo-ask-queue\n```")
+        val you = com.billmongan.herdrdroid.transcript.UserItem("u", "hi")
+        val cmd = listOf("demo-ask-queue")
+        for (lead in listOf("", "Three approvals wait.", "If you want to see them, run:", "You ran this before:")) assertEquals(lead, cmd, asked(you, text("a", lead)))
+        assertEquals("again after a run", cmd, asked(you, text("a"), com.billmongan.herdrdroid.transcript.UserItem("r", "! demo-ask-queue"), text("b")))
+        val gone = setOf("item a\ndemo-ask-queue")
+        assertEquals("again in the same turn after a dismissal", cmd, asked(you, text("a"), text("b"), settled = gone))
+        assertEquals("not twice for one message", emptyList<String>(), asked(you, text("a"), settled = gone))
+    }
+
+    @Test fun theCodeIsMaskedWhereverALineWithItIsKept() {
+        val line = "! demo-ask-queue answer 123456 yes 1"
+        for (kept in listOf(com.billmongan.herdrdroid.herdr.redactSecrets(line), com.billmongan.herdrdroid.diag.Redact.text(line),
+            com.billmongan.herdrdroid.herdr.redactSecrets(line.replace("123456", "123 456")))) assertFalse(kept, "123" in kept || "456" in kept)
+    }
+
     // ---- never by voice, never from a notification ----
 
     @Test fun nothingInVoiceOrNotificationsCanDecideARequest() {
         val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java") }.first { it.isDirectory }
-        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\bwaiting\.(?:decide|settle)\b|\bchat\.(?:tap|all|type|openTerminal)\b|::openTerminal\b|\baskQueueTerminal\b""")
+        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\baskQueueAnswer\b|\banswerWithCode\b|\bsendWithCode\b|\bwaiting\.(?:decide|settle)\b|\bchat\.(?:tap|all|type|openTerminal)\b|::openTerminal\b|\baskQueueTerminal\b""")
         val users = main.walkTopDown().filter { it.extension == "kt" && names.containsMatchIn(it.readText()) }.map { it.name }.toSet()
         assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QueueCards.kt", "QuestionsScreen.kt", "QueueCardsView.kt"), users)
     }

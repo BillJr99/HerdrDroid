@@ -45,10 +45,10 @@ internal class AskSide(id: String) : Herdr.Commands {
     val decided = mutableListOf<List<String>>()
 
     fun ask(id: String, command: String = "touch $id.txt", undo: String = "yes", age: Long = 60, cut: Boolean = false, digest: String = digestOf(id + command),
-            tab: String = "tab", summary: String = "Makes $id.") {
+            tab: String = "tab", summary: String = "Makes $id.", agent: String = "claude") {
         val now = System.currentTimeMillis() / 1000
         items[id] = JSONObject().put("id", id).put("status", "open").put("created", now - age).put("expires", now - age + 86_400)
-            .put("pane", "worker").put("tab", tab).put("agent", "claude").put("host", "builder").put("cwd", "/work/demo").put("card", "")
+            .put("pane", "worker").put("tab", tab).put("agent", agent).put("host", "builder").put("cwd", "/work/demo").put("card", "")
             .put("command", command).put("cut", cut).put("summary", summary).put("reason", "The rules ask first.").put("undo", undo).put("digest", digest)
     }
 
@@ -70,12 +70,49 @@ internal class AskSide(id: String) : Herdr.Commands {
         return terminalExit
     }
 
+    /** The code that the tool takes now, once; null: it knows no codes. */
+    var code: String? = "123456"
+    /** What came over standard input, and the arguments of each answer. */
+    val stdin = mutableListOf<String>()
+    val answers = mutableListOf<List<String>>()
+    var answerBreaks = false
+    /** Every other command, such as one that types into a pane. */
+    val others = mutableListOf<String>()
+    override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
+        check(expectedConnection === connection) { "an answer on another connection" }
+        val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
+        stdin += input.decodeToString()
+        answers += args
+        if (answerBreaks) throw java.io.IOException("broken pipe")
+        val now = code ?: return ExecResult(2, "", "usage: demo-ask-queue")
+        check(args.take(2) == listOf("answer", "-"))
+        if (input.decodeToString() != "$now\n") return ExecResult(7, "", "demo-ask-queue: the code was not accepted: it is wrong, too old or already used. Nothing changed.\n")
+        code = "used"
+        val out = StringBuilder(); val err = StringBuilder()
+        var yes = false
+        var exit = 0
+        for (w in args.drop(2)) {
+            if (w == "yes" || w == "no") { yes = w == "yes"; continue }
+            val (id, digest) = w.split(':')
+            val item = items[id]
+            fun no(n: Int, why: String) { if (exit == 0) exit = n; err.append("NOT answered: $id $why\n") }
+            when {
+                item == null || item.getString("digest") != digest -> no(3, "has changed or is gone. Look at the list again.")
+                item.getString("status") != "open" -> no(4, "is already decided: ${item.getString("status")}")
+                yes && item.optBoolean("masked") -> no(6, "has a masked part, so it is approved only in a terminal")
+                else -> { end(id, if (yes) "approved" else "denied", "code"); out.append("$id ${if (yes) "approved" else "denied"}: $id, worker. Made up.\n") }
+            }
+        }
+        return ExecResult(exit, out.toString(), err.toString())
+    }
+
     fun pane() = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = "worker", scrollOffset = 0, terminalId = "t-${server.id}")
 
-    override suspend fun bulk(command: String): ExecResult = ExecResult(0, "", "")
+    override suspend fun bulk(command: String): ExecResult { others += command; return ExecResult(0, "", "") }
 
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-        if (" ask-queue " !in command) return ExecResult(0, "", "")
+        if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
         val now = System.currentTimeMillis() / 1000

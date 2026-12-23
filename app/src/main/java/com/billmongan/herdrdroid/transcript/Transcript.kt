@@ -11,8 +11,7 @@ sealed interface Item {
 data class UserItem(override val key: String, val text: String, val sending: Boolean = false) : Item
 data class TextItem(override val key: String, val text: String) : Item
 data class ThinkItem(override val key: String, val text: String, val ms: Long?) : Item
-/** [queue]: all that an approval queue's own command printed, when you ran it with "!" (2.2.33). Memory only. */
-data class NoteItem(override val key: String, val text: String, val queue: String? = null) : Item
+data class NoteItem(override val key: String, val text: String) : Item
 
 /**
  * An attachment in the conversation: an image or any other file or blob. It lives inside the
@@ -347,7 +346,7 @@ object Transcript {
             "user" -> UserItem(k, j.optString("text"))
             "text" -> TextItem(k, j.optString("text"))
             "think" -> ThinkItem(k, j.optString("text"), if (j.isNull("ms")) null else j.optLong("ms").takeIf { it > 0 })
-            "note" -> NoteItem(k, j.optString("text"), j.str("queue"))
+            "note" -> NoteItem(k, j.optString("text"))
             "image" -> {
                 val src = j.optJSONObject("src")
                 ImageItem(

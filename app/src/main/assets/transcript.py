@@ -431,20 +431,11 @@ BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout an
                         r"|was manually backgrounded by user with ID: )([\w-]+)", re.M)
 
 
-# 2.2.33: what an approval queue's own command prints, which the app shows as a card, and the one-time code in its answer line.
-QUEUE_PRINT = re.compile(r"^(?:\[\d+\]  Q-[0-9a-f]+  |\d+ waiting for you\.$|Nothing is waiting for you\.$|\d+ (?:approved|denied): Q-|NOT answered: |[\w.-]*ask-queue: )", re.M)
+# 2.2.33: the one-time code in an approval queue's answer line.
 QUEUE_CODE = re.compile(r"(ask-queue\s+answer\s+)[0-9]{3}\s?[0-9]{3}\b")
-QUEUE_MAX = 60000
 
 
-def queue_note(item, body):
-    """The note of a "!" command's output, with all of [body] when an approval queue printed it. Only for what the agent ran itself."""
-    if len(body) <= QUEUE_MAX and QUEUE_PRINT.search(body):
-        item["queue"] = body
-    return item
-
-
-def user_items(key, text, out, via=None, local=False):
+def user_items(key, text, out, via=None):
     # A pasted block arrives wrapped in <pasted_content id="..."> tags; show only what was pasted.
     text = PASTED_TAG.sub("", text or "").strip()
     # Grok logs what you typed as "<user_query>\n...\n</user_query>" (sometimes after other context).
@@ -486,8 +477,7 @@ def user_items(key, text, out, via=None, local=False):
             out.append({"k": key, "t": "note", "text": "Moved to the background (ID %s) and still running.%s"
                         % (moved.group(1), " First output: " + shown if shown else "")})
             return
-        note = {"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"}
-        out.append(queue_note(note, body) if local else note)
+        out.append({"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("[Request interrupted"):
         out.append({"k": key, "t": "note", "text": "Interrupted"})
@@ -515,10 +505,10 @@ def background_ends(key, text, waiting, out):
         out.append({"k": "%s.b%d" % (key, n), "t": "note", "text": "Background command (ID %s) %s." % (tid, how)})
 
 
-def claude_user_text(key, text, waiting, out, via=None, local=False):
+def claude_user_text(key, text, waiting, out, via=None):
     """A user text of Claude's log, wherever it stands; it may move a "!" command to the background or end one ([waiting])."""
     text = text if isinstance(text, str) else ""
-    user_items(key, text, out, via=via, local=local)
+    user_items(key, text, out, via=via)
     moved = BASH_MOVED.search(text.replace("<bash-stdout>", "\n")) if text.startswith("<bash-stdout>") else None
     if moved:
         waiting.append(moved.group(1))
@@ -562,8 +552,7 @@ def claude(cwd, cur):
         c = m.get("content")
         if t == "user":
             if isinstance(c, str):
-                # Claude Code marks what it ran itself. A prompt that only looks like it, whoever typed it, has a promptSource.
-                claude_user_text("c%d" % off, c, waiting, items, local=r.get("rowSource") == "local" and "promptSource" not in r)
+                claude_user_text("c%d" % off, c, waiting, items)
             elif isinstance(c, list):
                 for i, b in enumerate(c):
                     if not isinstance(b, dict):
