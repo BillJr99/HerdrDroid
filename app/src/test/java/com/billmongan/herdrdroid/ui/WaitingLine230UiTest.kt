@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
+import java.time.Duration
+import org.robolectric.Shadows.shadowOf
+import android.os.Looper
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,8 +20,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -79,6 +80,14 @@ class WaitingLine230UiTest {
     private fun tap(tag: String) {
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: AssertionError) { }
         rest(); rule.onNodeWithTag(tag).performClick(); rest()
+    }
+    private fun pump(what: String, done: () -> Boolean) {
+        val end = System.nanoTime() + 20_000_000_000L
+        while (!done()) {
+            assertTrue("timed out: $what", System.nanoTime() < end)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            Thread.sleep(5)
+        }
     }
     private fun bounds(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
     private fun gone(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
@@ -158,16 +167,14 @@ class WaitingLine230UiTest {
             rest()
             rule.onNodeWithTag("queue-others").assertTextEquals("2 more wait on you")
             tap("queue-others")
-            // One round of the list here, as the page's tests do: the made-up computers answer at once.
-            rig.read(); rest()
-            val seen = "front=${rig.vm.inFront} sheet=${rig.vm.waitingSheet} screen=${rig.vm.screen} shown=${rig.vm.questionsFeed.visible} entries=" +
-                rig.vm.questionsFeed.entries.map { "${it.source.serverId}/${it.source.pane.id} ${it.state} ${it.prompt != null}" }
-            val tree = rule.onRoot().printToString()
-            assertEquals("$seen\n$tree", 2, rule.onAllNodesWithText("Yes, proceed", substring = true).fetchSemanticsNodes().size)
+            // A card is offered once its screen was read the same twice: the list's own rounds do that on the main looper.
+            pump("both questions") { rig.vm.questionsFeed.entries.count { it.prompt != null } == 2 }
+            rest()
+            rule.onAllNodesWithText("Yes, proceed", substring = true).assertCountEquals(2)
             // The open server's comes first: both have waited the same, and the list's order is fixed.
             rule.onAllNodesWithText("Yes, proceed", substring = true)[0].performScrollTo(); rest()
             rule.onAllNodesWithText("Yes, proceed", substring = true)[0].performClick(); rest()
-            rule.waitUntil(10_000) { rig.a.sent.isNotEmpty() || rig.b.sent.isNotEmpty() }
+            pump("the answer") { rig.a.sent.isNotEmpty() || rig.b.sent.isNotEmpty() }
             assertEquals("one answer, to one server", 1, listOf(rig.a, rig.b).count { it.sent.isNotEmpty() })
         } finally { rule.runOnUiThread { rig.vm.questionsFeed.hide() } }
     }
