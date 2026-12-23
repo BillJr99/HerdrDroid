@@ -476,7 +476,7 @@ class BangSend2215VmTest {
         afterScreen = claudeScreen()
         assertFalse(runTyped("! ls"))
         assertEquals(1, writes().size)
-        assertTrue(rowNote(), rowNote().contains("does not show the command yet"))
+        assertTrue(rowNote(), rowNote().startsWith("Checking whether"))
         assertTrue("never again without a tap", vm.queued.single().mayHaveSent)
     }
 
@@ -532,7 +532,7 @@ class BangSend2215VmTest {
         assertEquals(listOf(card), vm.bangCardsShown())
         assertEquals(listOf(card), vm.bangCardsInPane(pane))
         assertEquals(1, writes().size)
-        assertTrue(vm.bangRun(card).note.orEmpty().contains("may have gone"))
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("Checking whether"))
         assertNull(vm.notice)
         // Neither the queue nor a new read of the same turn runs it again.
         runExit = 0
@@ -673,7 +673,7 @@ class BangSend2215VmTest {
         runExit = -2
         assertFalse(runTyped("! ls"))
         assertEquals(1, writes().size)
-        assertEquals("The command may have gone to Claude. Check the chat before running it again.", rowNote())
+        assertEquals(com.billmongan.herdrdroid.questions.bangChecking("Claude"), rowNote())
         assertTrue(vm.queued.single().mayHaveSent)
     }
 
