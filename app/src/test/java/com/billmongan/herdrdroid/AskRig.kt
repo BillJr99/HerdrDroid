@@ -278,7 +278,7 @@ internal class FakePlugins {
 internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = AskSide("fixture-b")) {
     val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>()).apply { noticeLoopAllowed = false }
 
-    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 

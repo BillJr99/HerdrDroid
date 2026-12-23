@@ -332,7 +332,7 @@ class QueueCards2233UiTest {
 
     /** The chat's log ends with an agent's message, whatever kind of pane it is; you typed nothing. */
     private fun AskRig.says(text: String) {
-        state("transcriptPane", "p1")
+        field("transcriptPane").set(vm, "p1")
         state("transcriptItems", listOf(com.billmongan.herdrdroid.transcript.UserItem("u", "go on"), com.billmongan.herdrdroid.transcript.TextItem("t", text)))
     }
     private fun nothingToTypeOrFillIn() {

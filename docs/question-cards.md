@@ -96,11 +96,13 @@ In Chat and Questions, HerdrDroid automatically expands a verified Grok approval
 
 Since 2.2.33 the Questions view is called **Waiting on you**. Besides the cards above, it shows requests from a server's approval queue. They are not dialogs on an agent's screen: the agent filed the request and went on working.
 
-The tool is `ask-queue`, or a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, about once a minute otherwise, and every five seconds for the server of the open chat. While the app watches in the background it reads every connected server that often. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `ask-queue decide ID approve|deny --digest D --via app`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again only on a new connection.
+The tool is `user-ask-queue`, unless you gave it another name in the settings. [approval-code.md](approval-code.md) says how the app finds it. Below it is `ask-queue` for short. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, about once a minute otherwise, and every five seconds for the server of the open chat. While the app watches in the background it reads every connected server that often. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `ask-queue decide ID approve|deny --digest D --via app`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again only on a new connection.
 
 A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The card shows the text, says so, and has **Deny** and a button for a terminal. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
 
-The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
+The app reads the lists again right before it sends several answers, or answers with a code. If one of the requests changed or is gone, it sends none of them and shows what changed.
+
+The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part. **Run in my shell** refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
 
@@ -126,7 +128,11 @@ The terminal is a program of its own over the app's SSH connection, not the agen
 
 If the tool refuses the app's login (exit 5), the chat shows one card for all of its requests, with a choice for each and a field for the six digits from your authenticator. Your first tap stays chosen, so only the code is missing. **Send** runs `ask-queue answer - yes ID:DIGEST ... no ID:DIGEST ...` over the app's SSH connection and gives the code on standard input, so it is in no command line. Nothing is typed into a pane. An approval of something that can't be undone, or that was not on the screen to its last line, is asked once more first.
 
-The app sends a code once, clears the field, and keeps no copy. If the tool refuses the code (exit 7), the card says why and nothing has changed. If the connection breaks, the app reads the list again and asks for a new code. A request with a hidden part can only be denied. If a row changed before you tapped **Send**, nothing goes out.
+The app sends a code once, clears the field, and keeps no copy. If the tool refuses the code (exit 7), the card says why and nothing has changed. If the connection breaks, the app reads the list again and asks for a new code. A request with a hidden part can only be denied. If a row changed before you tapped **Send**, nothing goes out, and the code is not used.
+
+### After a yes
+
+The server's queue tells the agent about your answer. For a minute the app watches whether the agent goes to work. If it does not, a line in its chat and in the list says so, with a button that sends the agent one message. The message names the request, not the command. The app never runs an approved command itself.
 
 ### Which chats show a request
 
