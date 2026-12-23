@@ -2,8 +2,12 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.SHELL_APPROVAL
 import com.billmongan.herdrdroid.herdr.SHELL_UNREADABLE
+import com.billmongan.herdrdroid.herdr.scriptDiffers
+import com.billmongan.herdrdroid.herdr.shellFile
 import com.billmongan.herdrdroid.herdr.shellRefusal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -30,10 +34,23 @@ class ShellRefusal2233Test {
 
     @Test fun decodedOrEvaluated() = every(SHELL_UNREADABLE,
         "eval \"\$x\"", "echo YXNr | base64 -d | sh", "echo x | bash", "printf '\\x61' | sh", "\$'\\141sk' list",
-        "xargs -a f run", "make approve", "python3 -c 'print(1)'", "find . -exec x {} ;", "git -c alias.x=!y x", "timeout 5 tool")
+        "xargs -a f run", "make approve", "python3 -c 'print(1)'", "find . -exec x {} ;", "git -c alias.x=!y x", "timeout 5 tool",
+        "busybox sh ./x.sh", "strace -f tool", "unshare -r tool", "git -c core.pager=./x log", "git -C demo -c core.pager=./x log", "hash -p ./x ls")
 
     @Test fun anOrdinaryScriptStillRuns() = every(null,
         "#!/usr/bin/env bash\n# Restart the demo.\nset -eu\ncd \"\$HOME/demo\"\nmkdir -p out && cp -p a.conf out/\nsystemctl --user restart demo\necho \"done: \$(date)\"\n",
         "my-tool decide Q-1 approve", "fake-queue decide Q-1 approve", "if [ -f a ]; then echo yes; fi",
-        "for f in a b; do rm -- \"\$f\"; done", "/usr/bin/systemctl --user status demo >/dev/null 2>&1", "git log --oneline -3")
+        "for f in a b; do rm -- \"\$f\"; done", "/usr/bin/systemctl --user status demo >/dev/null 2>&1", "git log --oneline -3", "git switch -c demo", "git -C demo status")
+
+    /** Its text goes to the shell as an argument: what then works another way than in the file is not run. */
+    @Test fun aScriptThatWouldActAnotherWayIsRefused() {
+        fun says(command: String, content: String) = scriptDiffers(checkNotNull(shellFile(command)), content)
+        assertTrue("where its file is" in says("bash a/x.sh", "cd \"\$(dirname \"\${BASH_SOURCE[0]}\")\"\nrm -rf build\n").orEmpty())
+        for (line in listOf("#!/bin/bash -e", "#!/usr/bin/env -S bash -e", "#! /bin/sh -eu")) {
+            assertTrue(line, "first line" in says("./x.sh", "$line\necho a\n").orEmpty())
+            assertNull("bash itself ignores that line", says("bash x.sh", "$line\necho a\n"))
+        }
+        for (line in listOf("#!/bin/bash", "#!/usr/bin/env bash", "#! /bin/sh ", "echo b"))
+            assertNull(line, says("./x.sh", "$line\ncd \"\$(dirname \"\$0\")\"\n"))
+    }
 }

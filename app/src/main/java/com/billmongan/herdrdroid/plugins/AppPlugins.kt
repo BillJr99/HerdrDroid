@@ -491,7 +491,7 @@ internal fun leafAllowed(plugin: AppPlugin, path: String): Boolean {
     val parts = t.split('/')
     if (parts.any { it.isEmpty() || it == "." } || !LEAF_RE.matches(t) || ".." in parts) return false
     return t == plugin.home || t == ".local/state/herdr-${plugin.key}" ||
-        t.startsWith(".local/state/herdr/plugins/${plugin.id}/")
+        t == ".local/state/herdr/plugins/${plugin.id}" || t.startsWith(".local/state/herdr/plugins/${plugin.id}/")
 }
 
 /**

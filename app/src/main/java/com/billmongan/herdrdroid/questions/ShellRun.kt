@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.WritePermit
 import com.billmongan.herdrdroid.herdr.readShellFile
 import com.billmongan.herdrdroid.herdr.runAsMe
 import com.billmongan.herdrdroid.herdr.runAsMeStep
+import com.billmongan.herdrdroid.herdr.scriptDiffers
 import com.billmongan.herdrdroid.herdr.shellFile
 import com.billmongan.herdrdroid.herdr.shellRefusal
 import com.billmongan.herdrdroid.herdr.shellScript
@@ -112,7 +113,11 @@ private fun AppViewModel.sameCard(card: BangCard): BangCard? = bangCards.cards.f
 private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = null): ShellAsk {
     val (client, connection) = shellClient(card)
     val folder = card.pane.cwd.takeIf { it.startsWith("/") } ?: throw Refused("Not run: the pane's folder is not known.")
-    val odd = LinkedHashSet<String>()
+    // The folder is part of what is agreed to: a line break in it would write lines of its own on the form.
+    if (folder.any { it.isISOControl() }) throw Refused("Not run: the pane's folder has characters in its name that can't be shown.")
+    val odd = LinkedHashSet(oddNames(folder))
+    // The card's own server, taken before the first wait: another one can be opened meanwhile.
+    val server = current?.takeIf { it.id == card.serverId } ?: throw Refused("Not run: the app isn't connected to this server.")
     val steps = card.request.steps.ifEmpty { listOf(card.request.command) }.mapIndexedNotNull { i, command ->
         if (bangCards.step(card, i) != null) return@mapIndexedNotNull null
         if (command.toByteArray().size > SHELL_FILE_MAX) throw Refused(SHELL_UNREADABLE)
@@ -128,6 +133,7 @@ private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = nu
         if (bad.isNotEmpty())
             throw Refused("Not run: ${file.path} has characters that can't be seen or that look like other ones: ${bad.take(5).joinToString()}. Check it at the computer.")
         if (!shellScript(file, content)) throw Refused("Not run: ${file.path} is not a shell script.")
+        scriptDiffers(file, content)?.let { throw Refused(it) }
         shellRefusal(content)?.let { throw Refused(it) }
         ShellStep(i, command, file, content)
     }
@@ -137,7 +143,7 @@ private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = nu
         throw Refused(SHELL_APPROVAL)
     val code = waiting.code.check(card.serverId)
     if (code.state != CodeState.SET || !code.tool.startsWith("/")) throw Refused("Not run: this needs the server's code tool. ${code.state.words}.")
-    return ShellAsk(card, current?.label.orEmpty(), current?.user.orEmpty(), code.tool, steps, note, odd.toList())
+    return ShellAsk(card, server.label, server.user, code.tool, steps, note, odd.toList())
 }
 
 /** The tap on "Run as me": it opens the form, and nothing runs yet. Only a card's own button may call this. */

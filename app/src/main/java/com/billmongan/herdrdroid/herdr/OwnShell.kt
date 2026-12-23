@@ -19,13 +19,18 @@ private val APPROVAL_NAMES = Regex("""(?i)ask[-_.]?queue|protected[-_](?:propose
 
 /** Words and marks that hide what runs. */
 private val HIDES = Regex("""\$'|\b(?:eval|source|base64|base32|basenc|xxd|uudecode|openssl)\b|`|alias\b|--(?:to-command|checkpoint-action)|""" +
-    """(?:^|[\s;&|])(?:PATH|BASH_ENV|ENV|LD_[A-Z_]+)\+?=""")
+    """(?:^|[\s;&|])(?:PATH|BASH_ENV|ENV|LD_[A-Z_]+)\+?=|""" +
+    // A setting for one Git command can name a program to run. "git switch -c" is not one.
+    """\bgit(?:\s+-C\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+-c\s""")
 /** Programs that run a file, a text or their own arguments, none of which the app has read. */
 private val RUNNERS = setOf(".", "sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "perl", "ruby", "node", "deno",
     "bun", "php", "lua", "awk", "gawk", "mawk", "nawk", "env", "xargs", "find", "parallel", "make", "just", "npm", "npx", "pnpm",
     "yarn", "cargo", "go", "gradle", "java", "uv", "uvx", "pipx", "pip", "nohup", "setsid", "timeout", "nice", "ionice", "stdbuf",
     "flock", "watch", "sudo", "su", "doas", "command", "exec", "builtin", "coproc", "trap", "ssh", "docker", "podman", "at",
-    "batch", "crontab", "systemd-run", "script", "expect", "screen", "tmux", "herdr")
+    "batch", "crontab", "systemd-run", "script", "expect", "screen", "tmux", "herdr", "busybox", "toybox", "strace", "ltrace", "gdb",
+    "chroot", "unshare", "nsenter", "setpriv", "runuser", "pkexec", "bwrap", "firejail", "proot", "fakeroot", "unbuffer", "rlwrap",
+    "chrt", "taskset", "numactl", "prlimit", "start-stop-daemon", "run-parts", "tclsh", "wish", "guile", "pwsh", "Rscript", "julia",
+    "cmake", "ninja", "meson", "mvn", "ant", "rake", "bundle", "composer", "dotnet", "poetry", "tox", "hash", "enable")
 private val KEYWORDS = setOf("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "select", "!", "time")
 private val ASSIGNMENT = Regex("""[A-Za-z_]\w*(?:\[[^]]*])?\+?=.*""")
 private val VARIABLE = Regex("""\$\{[^}]*}""")
@@ -139,6 +144,18 @@ internal suspend fun Herdr.runAsMe(connection: Any, run: RunAsMe, permit: WriteP
 }
 
 private fun shebang(content: String) = if (Regex("""^#![^\n]*[/ ]sh\b""").containsMatchIn(content)) "sh" else "bash"
+
+/**
+ * Why a script does not do the same from here as from its file, or null: its text goes to the shell as an argument, so
+ * bash can't say which file it came from, and options on its first line are not read.
+ */
+internal fun scriptDiffers(file: ShellFile, content: String): String? = when {
+    "BASH_SOURCE" in content -> "Not run here: ${file.path} asks bash where its file is, and it would get another answer here. Use Run."
+    file.interpreter == null && content.startsWith("#!") && !PLAIN_SHEBANG.containsMatchIn(content) ->
+        "Not run here: the first line of ${file.path} gives its shell options that would not count here. Use Run."
+    else -> null
+}
+private val PLAIN_SHEBANG = Regex("""^#![ \t]*\S*/(?:env[ \t]+)?(?:ba)?sh[ \t]*\r?(?:\n|$)""")
 
 /** A script run by its own path must be a shell script: the app can't run another interpreter's exactly as shown. */
 internal fun shellScript(file: ShellFile, content: String) =

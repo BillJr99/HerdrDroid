@@ -53,7 +53,7 @@ internal fun ShellConfirm(ask: ShellAsk, onRun: (String) -> Unit, onCancel: () -
                 ask.note?.let { Text(it, color = Palette.OrangeInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("shell-note")) }
                 Text("${ask.card.agentName} proposed this, not you. ${ask.card.source}", fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("shell-by"))
                 Text(RUNS_AS_YOU, fontSize = 13.sp)
-                Text("Server ${ask.server} · login ${ask.login} · folder ${ask.card.pane.cwd}", fontSize = 13.sp, modifier = Modifier.testTag("shell-where"))
+                Text("Server ${ask.server} · login ${ask.login} · folder ${marked(ask.card.pane.cwd)}", fontSize = 13.sp, modifier = Modifier.testTag("shell-where"))
                 if (ask.steps.size > 1) Text("${ask.steps.size} commands, one at a time, each in a new shell: a cd does not carry to the next. They stop at the first that fails.", fontSize = 13.sp)
                 for (step in ask.steps) {
                     if (ask.steps.size > 1) Text("Command ${step.index + 1}", color = Palette.Muted, fontSize = 13.sp)

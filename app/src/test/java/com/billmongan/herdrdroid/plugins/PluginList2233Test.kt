@@ -28,6 +28,13 @@ class PluginList2233Test {
         assertEquals(folders.sorted(), AppPlugin.entries.map { it.source }.sorted())
     }
 
+    /** Remove leftovers promises these; one the rule refuses would never go. */
+    @Test fun everyLeftoverOfAShippedPluginMayBeRemoved() {
+        for (p in AppPlugin.entries) for (leaf in PluginSpecs.spec(p.key).leaves) assertTrue("${p.key} $leaf", leafAllowed(p, leaf))
+        for (bad in listOf(".local/state/herdr/plugins", ".local/state/herdr/plugins/other", ".local/state/herdr/plugins/${AppPlugin.BOARD.id}/../x"))
+            assertFalse(bad, leafAllowed(AppPlugin.BOARD, bad))
+    }
+
     @Test fun eachHasTheIdOfItsManifestAndNamesEveryFileThatItRuns() {
         for (p in AppPlugin.entries) {
             val toml = File(repo, "${p.source}/plugin.toml").readText()
