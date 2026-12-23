@@ -92,6 +92,6 @@ internal fun claudeComposerConfirmedEmpty(screen: String, selectedName: String? 
     if (nonBlank.size != 1) return false
     val match = COMPOSER_LEAD.matchEntire(nonBlank.single()) ?: return false
     val text = match.groupValues[1].trim()
-    if (text.isEmpty() || isComposerHint("claude", text)) return true
+    if (text.isEmpty() || plainHint("claude", text, lines.subList(openRule + 1, closeRule).first { it.isNotBlank() }, lines[openRule])) return true
     return selectedName != null && (text == "Message @$selectedName…" || text == "Message @$selectedName...")
 }
