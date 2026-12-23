@@ -47,10 +47,10 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     /**
      * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
      * daily, hourly, per-model, credits), never a session or context figure (the user, 2026-12-15).
-     * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
+     * "Current session" with no reset is this session's spend, not a plan limit (with one it is the 5-hour limit, 2.2.33), and a per-pane context gauge is
      * not the account's quota at all; both would make two panes of one account disagree.
      *
-     * The filter is English-label and known-shape only: a row labelled exactly "Current session" or "This session", a label carrying
+     * The filter is English-label and known-shape only: a row labelled exactly "Current session" (with no reset) or "This session", a label carrying
      * "context", or a token gauge ("9.8k/202k"), is dropped. Any other real window, whatever it is
      * called, is kept and the highest wins; a window worded in another language is therefore read
      * as-is rather than silently dropped.
@@ -58,11 +58,11 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     // Only the exact session-row labels are dropped (the user, 2026-12-15): "Current session" (Claude's screen) and "This session".
     // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
-        get() = pickPlan(items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }, { it.group }, { it.usedPercent })
+        get() = pickPlan(items.filterNot { it.isContextGauge() || it.isSessionSpend() }, { it.group }, { it.usedPercent })
 
     /** Each model group's fullest window, for a provider with more than one group; empty otherwise (2.2.20). */
     val groupPercents: Map<String, Double>
-        get() = groupMaxima(items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }, { it.group }, { it.usedPercent })
+        get() = groupMaxima(items.filterNot { it.isContextGauge() || it.isSessionSpend() }, { it.group }, { it.usedPercent })
 
     /**
      * What this reading still says at [nowMs] (2.2.20): a limit whose reset has passed since is unknown again, and
@@ -122,7 +122,7 @@ internal fun quotaWindowName(label: String): String? {
     val days = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)
     val length = when {
         has("week|\\b7[ -]?day") -> "week"
-        has("\\b5[ -]?h|five[ -]hour") -> "5h"
+        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) -> "5h"
         has("month") -> "month"
         days != null && days != "1" -> "$days days"
         days == "1" || has("\\b(day|daily)\\b") -> "day"
@@ -145,6 +145,14 @@ private val SESSION_LABELS = setOf("current session", "this session")
  * would drop real windows such as "Weekly current session".
  */
 private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
+
+/**
+ * 2.2.33: on a plan with a 5-hour limit, Claude's "Current session" row is that limit, and it says when it resets.
+ * Without a reset it is only what this session spent.
+ */
+private fun isFiveHourLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().equals("current session", true)
+
+private fun QuotaItem.isSessionSpend() = isSessionLabel(label) && !(isFiveHourLabel(label) && resets != null)
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 
@@ -175,7 +183,7 @@ internal fun <T> pickPlan(windows: List<T>, group: (T) -> String?, percent: (T) 
 internal fun QuotaReading.planForModel(model: String?): QuotaItem? {
     if (groupPercents.isEmpty()) return plan
     val group = quotaGroupOfModel(model) ?: return null
-    return items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }
+    return items.filterNot { it.isContextGauge() || it.isSessionSpend() }
         .filter { it.group == group || it.group == null }.maxByOrNull { it.usedPercent }
 }
 
