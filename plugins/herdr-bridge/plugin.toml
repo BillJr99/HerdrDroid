@@ -1,0 +1,33 @@
+id = "herdr-bridge"
+name = "Hermes bridge"
+version = "1.0.0"
+runs = "hermes"
+description = "Lets herdr and this app answer the approvals and questions that Hermes asks in Telegram."
+needs = ["hermes"]
+shows = "buttons on what Hermes asks in Telegram"
+home = ".hermes/plugins/herdr-bridge"
+
+[lifecycle]
+install = "validate-enable"
+update = "revalidate-enable"
+remove = "disable"
+check = "list"
+
+[[files]]
+path = "__init__.py"
+sha256 = "420564d8939208111fb507c78a9be91eeef9519a9c94d1212156121041c8c85f"
+
+[[files]]
+path = "bridge.py"
+sha256 = "c047281fbada09fbec5d9e96fc851e0a71b143bd685ab187e85f6a1d3d2f012c"
+
+[[files]]
+path = "plugin.yaml"
+sha256 = "d46055b3b2f83276d7a15f4cad16f5767c3575df30604e223a920568ea980584"
+
+[[files]]
+path = "README.md"
+sha256 = "1bb1fde626a71115227f348002fbed9057f9e2918c11d7b8506977324f2ea0bb"
+
+[[leaves]]
+path = ".hermes/plugins/herdr-bridge"

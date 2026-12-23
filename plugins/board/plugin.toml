@@ -1,0 +1,33 @@
+id = "herdrdroid.board"
+name = "Board"
+version = "1.2.0"
+runs = "herdr"
+description = "Keeps this server's task board, with its history, and lets the app show and edit it."
+min_herdr_version = "0.9.5"
+needs = ["python3", "git"]
+shows = "the Board page"
+home = ".local/share/herdrdroid/plugins/board"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "board.py"
+sha256 = "6c4f9337c595afdc18bd219a21ca9d996683883233c7b87fcc708f577716d191"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "04e2dc11519290f21215fba5efaecb7540eec15bf66517ba1fa41533a46426fe"
+
+[[files]]
+path = "README.md"
+sha256 = "d8d2c7c12f9bd4580f819a1633d90e315fcdb7d2b573e3b90de39c8c36abcb6d"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/board"
+
+[[leaves]]
+path = ".local/state/herdr/plugins/herdrdroid.board/"
