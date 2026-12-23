@@ -153,7 +153,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 
 ## Mode, thinking, model and session changes (2.2.33)
 
-These no longer refuse because a pane is busy. What the agent takes while it works goes at once (`takesWhileWorking` in `app/src/main/java/com/billmongan/herdrdroid/herdr/ControlsWhileBusy.kt`). Everything else waits in a row with the reason, goes by itself, and has Send now while a turn is in its way. A lost link, the app lock, time away, an open question, a draft in the box, another write to the pane and an unreadable screen are all waited out. These stops stay:
+These no longer refuse because a pane is busy. What the agent takes while it works goes at once (`takesWhileWorking` in `app/src/main/java/com/billmongan/herdrdroid/herdr/ControlsWhileBusy.kt`). Everything else waits in a row with the reason, goes by itself, and has Send now while a turn is in its way. A lost link, the app lock, time away, an open question, a draft in the box, another write to the pane and an unreadable screen are all waited out. So is a mode whose way there can pass one that approves everything (Claude's Bypass after Plan) while a turn runs. These stops stay:
 
 | Stop | Why it stays |
 |---|---|

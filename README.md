@@ -1115,6 +1115,7 @@ To keep a new test class safe:
 - Change the mode, the thinking level or the model while an agent works. Claude, Codex, Grok, Antigravity, Vibe, OpenCode, Muse, Pi and Oh My Pi take most of these at once, and their turn goes on. See [Changing an agent while it works](#changing-an-agent-while-it-works).
 - Where the agent can't take a change while it works, the change waits in a row and goes by itself. **Send now** on that row stops the turn after you confirm, makes the change and offers to tell the agent to go on.
 - Changing Claude's mode no longer fails with "the pane isn't idle at the bottom of its screen". A running turn, a list of helpers under the mode line, a scrolled terminal and a message in the app's queue no longer stop it.
+- While Claude works, the app never presses Shift+Tab past a mode that could be Bypass. Leaving Plan for another mode waits for the turn to end and says why.
 - If a mode isn't in the session's cycle, the app goes back to the mode it started from and names it. Every stop now gives its own reason.
 - Leaving the app's model list without a choice also closes the list in the agent's pane.
 - **Raise effort** and **Lower effort** on Claude's model card no longer end as "Not sent" after they went.

@@ -47,6 +47,14 @@ internal class ControlRig(private val vm: AppViewModel) {
         status(status, background)
     }
 
+    /** Another server with a pane of the same id and session takes the screen; [back] returns to the first. */
+    fun otherServer(): Fake {
+        val other = Fake(agent, fake.status, fake.screen, emptyList())
+        field(vm, "herdr").set(vm, other.client); state("current", server.copy(id = "fixture-d", name = "FixtureD"))
+        return other
+    }
+    fun back() { field(vm, "herdr").set(vm, fake.client); state("current", server) }
+
     private fun pane(status: Status, terminal: String) = Pane("w1:p1", "w1:t1", "w1", agent, status, "", "/fixture", terminalId = terminal)
 
     /** The pane list and herdr now say [status], for the terminal [terminal]. */
@@ -76,14 +84,20 @@ internal class ControlRig(private val vm: AppViewModel) {
         /** What a command and a key do to the pane. */
         @Volatile var onPrompt: (String) -> Unit = {}
         @Volatile var onKey: (String) -> Unit = {}
+        /** A command [first] matches waits for [second], which can also fail it. */
+        @Volatile var hold: Pair<(String) -> Boolean, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
+        /** The keys go in, and then their reply is lost. */
+        @Volatile var keyReplyLost = false
         private var at = 0
         private var redrawIn = 0
         val commands = java.util.Collections.synchronizedList(mutableListOf<String>())
         private val paneJson get() = """{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","agent":"$name","agent_status":"${
             if (status == Status.NEEDS_YOU) "blocked" else status.name.lowercase()}","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":$scroll}}"""
 
-        override suspend fun bulk(command: String): ExecResult = answer(command)
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
+        private suspend fun held(command: String): ExecResult { hold?.let { (at, until) -> if (at(command)) until.await() }; return answer(command) }
+
+        override suspend fun bulk(command: String): ExecResult = held(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = held(command)
 
         private fun lines(command: String) = Regex("""'--lines' '(\d+)'""").find(command)?.groupValues?.get(1)?.toInt() ?: 200
 
@@ -101,6 +115,7 @@ internal class ControlRig(private val vm: AppViewModel) {
                     if (cycle.isNotEmpty()) screen = cycle[at++ % cycle.size]
                     redrawIn = redrawAfterReads
                     onKey(command.substringAfter("'send-keys' 'w1:p1' '").substringBefore("'"))
+                    if (keyReplyLost) throw IllegalStateException("the reply was lost")
                     ok("")
                 }
                 "'send-text'" in command || "'run'" in command -> ok("")

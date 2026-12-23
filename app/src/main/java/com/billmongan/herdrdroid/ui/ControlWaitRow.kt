@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.confirmGoOn
 import com.billmongan.herdrdroid.controlRowNote
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneControl
+import com.billmongan.herdrdroid.herdr.PaneControls
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.takesWhileWorking
 import com.billmongan.herdrdroid.stopAskText
@@ -22,7 +23,10 @@ import com.billmongan.herdrdroid.stopAskText
 internal fun controlBusyNote(pane: Pane, status: Status, control: PaneControl, command: String? = null): String? = when {
     status == Status.IDLE || status == Status.DONE -> null
     status == Status.NEEDS_YOU -> "${pane.agentName} is waiting for an answer. What you pick is applied after that."
-    takesWhileWorking(pane.agent, control, command) -> "${pane.agentName} is working. What you pick is applied now, and its turn goes on."
+    takesWhileWorking(pane.agent, control, command) -> "${pane.agentName} is working. What you pick is applied now, and its turn goes on." +
+        // A mode whose way can pass Claude's Bypass or Vibe's Auto approve waits for the turn instead.
+        if (control == PaneControl.MODE && PaneControls.modes(pane.agent)?.let { s -> s.crossesApproveAll || s.cycle?.contains("bypass") == true } == true)
+            " A mode it can only reach past one that approves everything waits until it is done." else ""
     else -> "${pane.agentName} is working. What you pick waits until it is done, or use Send now on the waiting row."
 }
 
