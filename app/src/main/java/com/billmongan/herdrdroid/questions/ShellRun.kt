@@ -67,7 +67,7 @@ private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = nu
     if (steps.isEmpty()) throw Refused("Every command on this card has been sent.")
     // Your shell may answer the queue, so an agent's text must not get there.
     if (steps.any { namesTool(it.command + "\n" + it.content.orEmpty(), approvalTool(card.serverId), codeTool(card.serverId)) })
-        throw Refused("Not run: it names the tool that keeps your approvals. Answer requests on their cards.")
+        throw Refused(SHELL_APPROVAL)
     return ShellAsk(card, current?.name.orEmpty(), steps, note)
 }
 
