@@ -152,7 +152,8 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.readOnly
-import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
