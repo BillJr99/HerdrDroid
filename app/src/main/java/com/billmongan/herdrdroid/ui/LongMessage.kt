@@ -3,14 +3,20 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.transcript.ChatRow
+import com.billmongan.herdrdroid.transcript.OneRow
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
 
 /*
  * 2.3.0: a long message in the chat shows only its first lines until it is expanded. Only the drawing is cut: Copy,
@@ -65,3 +71,23 @@ internal fun ExpandItem(expanded: Boolean, onDismiss: () -> Unit, onExpand: (Boo
     text = { Text(if (expanded) "Collapse message" else "Expand message") },
     onClick = { onExpand(!expanded); onDismiss() }, modifier = Modifier.testTag("message-expand"),
 )
+
+/** What "Find in chat" searches: the whole text of a message, however much of it is shown. */
+internal fun ChatRow.findable(): String? = when (val it = (this as? OneRow)?.item) {
+    is UserItem -> it.text
+    is TextItem -> it.text
+    else -> null
+}
+
+/** Goes to the message at [index], which Find shows whole, and in a tall one to about where [find] is in its [text]. */
+internal suspend fun LazyListState.showMatch(index: Int, text: String, find: String) {
+    animateScrollToItem(index)
+    withFrameNanos { }
+    val height = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return
+    val view = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+    val at = text.indexOf(find, ignoreCase = true)
+    if (height <= view || at < 0) return
+    val rowsBefore = text.take(at).lines().sumOf { maxOf(1, rows(it)) }
+    val all = text.lines().sumOf { maxOf(1, rows(it)) }
+    scrollToItem(index, (height.toLong() * rowsBefore / all - view / 3).coerceAtLeast(0).toInt())
+}

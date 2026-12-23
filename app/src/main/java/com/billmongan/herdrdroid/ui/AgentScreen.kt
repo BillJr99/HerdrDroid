@@ -1252,17 +1252,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         val rowsNow = remember(chatItems) { rowsOf(chatItems) }
         val matches = remember(rowsNow, findText, finding) {
             if (!finding || findText.trim().length < 2) emptyList() else rowsNow.withIndex().filter { (_, r) ->
-                val it = (r as? com.billmongan.herdrdroid.transcript.OneRow)?.item
-                val t = when (it) {
-                    is com.billmongan.herdrdroid.transcript.UserItem -> it.text
-                    is com.billmongan.herdrdroid.transcript.TextItem -> it.text
-                    else -> null
-                }
-                t?.contains(findText.trim(), ignoreCase = true) == true
+                r.findable()?.contains(findText.trim(), ignoreCase = true) == true
             }.map { it.index to it.value.key }
         }
         LaunchedEffect(matches) { findAt = (matches.size - 1).coerceAtLeast(0) }
-        LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.animateScrollToItem(i + 1) } }
+        LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
         if (finding && structured) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(

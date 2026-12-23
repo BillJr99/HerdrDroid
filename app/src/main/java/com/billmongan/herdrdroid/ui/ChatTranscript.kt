@@ -477,7 +477,7 @@ private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontF
                 val newest = rows.drop(idx + 1).none { it is OneRow && (it.item is UserItem || it.item is TextItem) }
                 var expanded by rememberSaveable(item.key) { mutableStateOf<Boolean?>(null) }
                 val cut = remember(item.text) { longMessage(item.text) }
-                val whole = selecting || cut == null || (expanded ?: (newest || actions.focusKey == item.key))
+                val whole = selecting || cut == null || actions.focusKey == item.key || (expanded ?: newest)
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
                 val commands = remember(item.text, menu) { if (menu) com.billmongan.herdrdroid.herdr.BangCommands.offered(item.text) else emptyList() }
                 Box {
@@ -628,8 +628,8 @@ fun UserBubble(
     // 2.2.7: a long message that went as a file: a small label, and the original text collapsed.
     val file = remember(text) { com.billmongan.herdrdroid.herdr.LongText.parseFileLine(text) }
     val original = remember(text) { file?.let { com.billmongan.herdrdroid.herdr.SentFiles.original(it.second) } }
-    var opened by rememberSaveable(text.hashCode()) { mutableStateOf<Boolean?>(null) }
-    val expanded = opened ?: found
+    var opened by rememberSaveable(text.hashCode()) { mutableStateOf(false) }
+    val expanded = found || opened
     val shown = original ?: text
     val cut = remember(shown) { if (file == null) longMessage(shown) else null }
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {

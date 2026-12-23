@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -107,11 +109,33 @@ class LongMessage230UiTest {
         rule.onAllNodesWithTag("message-more").assertCountEquals(2)
         rule.runOnIdle { on = "b" }
         rule.onNodeWithText("entry 60 of the message", substring = true).assertExists()
+        rule.onAllNodesWithTag("message-more").assertCountEquals(1)
+        // Also your own message, and it is short again when Find has moved on.
+        rule.runOnIdle { on = "a" }
+        rule.onNodeWithText("entry 60 of the message", substring = true).assertExists()
+        rule.runOnIdle { on = null }
+        rule.onAllNodesWithTag("message-more").assertCountEquals(2)
     }
 
     /** Question cards, command cards, export and the phone's copy read the whole message: only the chat's drawing may cut one. */
     @Test fun onlyTheDrawingUsesTheShortText() {
         val users = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" && "longMessage(" in it.readText() }.map { it.name }.toSet()
         assertEquals(setOf("LongMessage.kt", "ChatTranscript.kt"), users)
+    }
+
+    @Test fun findGoesToTheMatchInsideATallMessage() {
+        lateinit var state: androidx.compose.foundation.lazy.LazyListState
+        val tall = (1..200).joinToString("\n") { "- entry $it of the message" }
+        val rows = listOf(OneRow(TextItem("a", tall)), OneRow(TextItem("b", "Done.")))
+        assertTrue(rows[0].findable()!!.contains("entry 150"))
+        rule.setContent {
+            state = rememberLazyListState()
+            TranscriptChat(rows, working = false, workingLabel = "", agentName = "Claude", pending = emptyList(), more = false, size = 15f,
+                family = FontFamily.Default, actions = ChatActions(onQuote = {}, focusKey = "a"), state = state)
+            androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(500); state.showMatch(1, tall, "ENTRY 150 of") }
+        }
+        rule.mainClock.advanceTimeBy(3_000)
+        rule.onNodeWithText("entry 150 of the message").assertIsDisplayed()
+        rule.onNodeWithText("entry 1 of the message").assertIsNotDisplayed()
     }
 }
