@@ -12,9 +12,6 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.herdr.forPhone
-import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -79,14 +76,16 @@ class CardLatency230Test {
         line("CARD-LATENCY 2.3.0  (virtual server round trip; real time is the app's own work)")
         line("agent rtt | screen-to-card reads, real ms, round trips, parses, emissions | tap-to-keys real ms, round trips | switch-to-card reads, real ms, round trips, parses")
         val errors = mutableListOf<String>()
+        val byRtt = linkedMapOf<Long, MutableList<Trial>>()
         for (agent in captures.keys) {
             val frame = res(captures.getValue(agent))
             for (rtt in listOf(40L, 150L, 400L)) {
                 try {
                     val r = LatencyRig(agent, frame, rtt)
                     try {
-                        val row = r.run()
-                        line("CARD-LATENCY $agent $rtt | $row")
+                        val t = r.run()
+                        byRtt.getOrPut(rtt) { mutableListOf() } += t
+                        line("CARD-LATENCY $agent $rtt | $t")
                     } finally {
                         r.close()
                     }
@@ -97,8 +96,29 @@ class CardLatency230Test {
             }
         }
         for (e in errors) line("CARD-LATENCY ERROR $e")
+        line("CARD-LATENCY summary: p50/p95 across agents (real ms; round trips; parses or emissions)")
+        for ((rtt, trials) in byRtt) {
+            line("CARD-LATENCY p50 $rtt | screen ${p50(trials.map { it.screenRealMs })}/${p95(trials.map { it.screenRealMs })} ms, " +
+                "${p50(trials.map { it.screenRoundTrips.toLong() })}/${p95(trials.map { it.screenRoundTrips.toLong() })} rt, " +
+                "${p50(trials.map { it.screenParses.toLong() })}/${p95(trials.map { it.screenParses.toLong() })} parses, " +
+                "${p50(trials.map { it.screenEmissions.toLong() })}/${p95(trials.map { it.screenEmissions.toLong() })} emit | " +
+                "tap ${p50(trials.map { it.tapRealMs })}/${p95(trials.map { it.tapRealMs })} ms, " +
+                "${p50(trials.map { it.tapRoundTrips.toLong() })}/${p95(trials.map { it.tapRoundTrips.toLong() })} rt | " +
+                "switch ${p50(trials.map { it.switchRealMs })}/${p95(trials.map { it.switchRealMs })} ms, " +
+                "${p50(trials.map { it.switchRoundTrips.toLong() })}/${p95(trials.map { it.switchRoundTrips.toLong() })} rt, " +
+                "${p50(trials.map { it.switchParses.toLong() })}/${p95(trials.map { it.switchParses.toLong() })} parses")
+        }
         File("build/card-latency-230.txt").apply { parentFile.mkdirs() }.writeText(out.toString())
         assertTrue("harness failed:\n${errors.joinToString("\n")}", errors.isEmpty())
+    }
+
+    /** One agent's three transitions at one round trip. */
+    internal data class Trial(val agent: String, val rttMs: Long, val screenRealMs: Long, val screenRoundTrips: Int,
+        val screenParses: Int, val screenEmissions: Int, val tapRealMs: Long, val tapRoundTrips: Int,
+        val switchRealMs: Long, val switchRoundTrips: Int, val switchParses: Int) {
+        override fun toString() =
+            "screen ${screenRealMs} ms, ${screenRoundTrips} rt, ${screenParses} parses, ${screenEmissions} emit | " +
+                "tap ${tapRealMs} ms, ${tapRoundTrips} rt | switch ${switchRealMs} ms, ${switchRoundTrips} rt, ${switchParses} parses"
     }
 
     /** One agent's dialog replayed over the made-up server at one virtual round trip. */
@@ -195,13 +215,12 @@ class CardLatency230Test {
             return Row(parses.second, System.nanoTime() - start, commandsSince(mark), virtualSince(vmark), parses.first, emissions("p2"))
         }
 
-        fun run(): String {
+        fun run(): Trial {
             val a = screenToCard()
             val b = tap()
             val c = switch()
-            return "screen ${a.reads} reads, ${a.realNs / 1_000_000} ms, ${a.roundTrips} rt, ${a.parses} parses, ${a.emissions} emit | " +
-                "tap ${b.realNs / 1_000_000} ms, ${b.roundTrips} rt | " +
-                "switch ${c.reads} reads, ${c.realNs / 1_000_000} ms, ${c.roundTrips} rt, ${c.parses} parses"
+            return Trial(agent, rttMs, a.realNs / 1_000_000, a.roundTrips, a.parses, a.emissions,
+                b.realNs / 1_000_000, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses)
         }
 
         fun close() {
