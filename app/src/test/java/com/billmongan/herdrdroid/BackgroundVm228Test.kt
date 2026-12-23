@@ -961,7 +961,12 @@ class BackgroundVm228Test {
 
     @Test fun realTypedTextIsShownWithSendAnywayAndSentAroundIt() {
         val draft = "a note typed at the computer"
-        fixture("claude", typedInBox(queuedWriting, draft)) {
+        // No Android keystore under Robolectric: the draft is saved unsealed, as in the other draft tests.
+        val seal = DraftSeal.seal
+        val unseal = DraftSeal.open
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+        try { fixture("claude", typedInBox(queuedWriting, draft)) {
             vm.backgroundCheckMs = 10
             val p = pending("pick this up")
             vm.sendPendingImmediately(p.text, p.at)
@@ -975,10 +980,10 @@ class BackgroundVm228Test {
             afterType = { frame = typedInBox(queuedTaken, draft) }
             com.billmongan.herdrdroid.herdr.SendAnyway.confirm(ask)
             drain(ms = 50, rounds = 200)
-            assertEquals(inPane(), 1, keys.count { it == "ctrl+enter" })
+            assertEquals("${said(p.text)} | ${inPane()} | $keys", 1, keys.count { it == "ctrl+enter" })
             assertTrue(keys.indexOf("backspace") in 0 until keys.indexOf("ctrl+enter"))
             assertTrue("the draft is typed back", prompts.single().contains(draft))
-        }
+        } } finally { DraftSeal.seal = seal; DraftSeal.open = unseal }
     }
 
     // -- 2.2.13 review round 2 (codex): a row's Background moves only the command that row named --
