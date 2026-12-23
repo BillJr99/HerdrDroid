@@ -7,6 +7,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.sameCardOccupant
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.BangRequest
@@ -73,7 +74,8 @@ internal data class BangCard(
     val preview = BangCommands.shown(displayed)
     val masked get() = preview != displayed
     /** A command with a hidden part never runs from a card: what you see would not be what runs. */
-    val runnable: Boolean get() = valid
+    val blank: String? get() = request.blank
+    val runnable: Boolean get() = valid && blank == null
 
     /** The card's heading. */
     val title: String get() = "$agentName asks you to run a command"
@@ -587,6 +589,18 @@ internal fun AppViewModel.dismissBangCard(card: BangCard) {
     for (row in rows) if (!cancelQueued(row)) late = true
     if (late) flashNote("The command was already on its way, so it may still run.")
     bangCards.settle(card)
+}
+
+/**
+ * 2.2.33: Edit on a command with a gap: the line goes into its pane's message box, where you fill the gap and send it.
+ * Nothing is sent here. A box that holds text of yours is left alone.
+ */
+internal fun AppViewModel.editBangCard(card: BangCard) {
+    val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && card.serverId == current?.id }
+        ?: return flashNote("That pane is gone or holds another session now.")
+    if ((screen as? Screen.Agent)?.paneId != live.id) openPane(live.id, "edit command")
+    if (composerDraft(live.id).isNotBlank()) return flashNote("Your message box has text. Send or clear it, then tap Edit.")
+    setComposerDraft(live.id, card.displayed)
 }
 
 private fun AppViewModel.openCard(pane: Pane, card: BangCard) = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }

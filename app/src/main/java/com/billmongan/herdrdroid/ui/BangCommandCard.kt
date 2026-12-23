@@ -51,6 +51,7 @@ import com.billmongan.herdrdroid.questions.MAY_HAVE_RUN
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.editBangCard
 import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
@@ -69,6 +70,7 @@ internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or p
 /** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
     card.masked -> HIDDEN_PART
+    card.blank != null -> "Fill in ${card.blank} first. Edit puts the line in the message box."
     card.runnable -> null
     else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
 }
@@ -166,6 +168,7 @@ internal fun BangCommandCard(
     shell: ShellRun? = null,
     onShell: () -> Unit = {},
     onCopyText: (String) -> Unit = {},
+    onEdit: () -> Unit = {},
 ) {
     if (run.state == BangState.RAN && shell == null) return
     // 2.2.33: after a command that may have run, another run is asked for twice.
@@ -228,6 +231,7 @@ internal fun BangCommandCard(
                 if (copyOnly == null) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) {
                     Text("Run in my shell")
                 }
+                if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
@@ -269,7 +273,8 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onStop = { vm.stopBangSteps(card) },
         shell = vm.bangCards.shells[card.key],
         onShell = { vm.askShellRun(card) },
-        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") })
+        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
+        onEdit = { vm.editBangCard(card) })
     vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
         ShellConfirm(ask, onRun = { vm.confirmShellRun(ask) }, onCancel = { vm.bangCards.shellAsk = null })
     }
