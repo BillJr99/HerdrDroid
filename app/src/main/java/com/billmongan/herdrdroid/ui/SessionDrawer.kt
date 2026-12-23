@@ -70,6 +70,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
+    var awayOpen by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     // The server captured at tap time, not a Boolean over the live current server: the sheet's target
     // must not silently retarget if the current server changes while it is open.
@@ -101,6 +102,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     // 2.2.18: plain shell tabs too, so a tab made with `herdr tab create` shows on the next poll.
     val all = vm.sessions(includeShells = true)
+    val needsYou = { e: com.billmongan.herdrdroid.away.AwayEvent -> all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } }
     val coordinators = all.groupBy { it.server.id }.mapValues { (id, rows) ->
         vm.coordinatorSync.markedPane(id, rows.map { it.pane })
     }
@@ -145,21 +147,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         )
         if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
-        var quietNote by rememberQuietNote()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
-            vm.away.card?.let { away ->
-                item(key = "away") {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                    AwayCard(away.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }, needs = { e -> all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
-                        onOpen = { e -> if (vm.away.open(e)) vm.drawerOpen = false }, onDismiss = vm.away::dismiss)
-                    }
-                }
-            }
-            if (quietNote) item(key = "quiet-note") {
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    QuietNote(onSettings = { val back = vm.screen; vm.drawerOpen = false; vm.screen = Screen.Settings(back) }, onSeen = { quietNote = false })
-                }
-            }
             val groups = listOf(
                 "Unavailable" to setOf(PaneAttention.BLOCKED),
                 "Draft in pane" to setOf(PaneAttention.DRAFT),
@@ -240,7 +228,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
             item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
-            item(key = "server-settings") { DrawerLink("Servers…") { vm.drawerOpen = false; vm.openServers() } }
+            item(key = "server-settings") { DrawerLink("Servers") { vm.drawerOpen = false; vm.openServers() } }
             // 2.2.15: Coordinator sits with Board and Questions, above Settings.
             item(key = "coordinator") {
                 DrawerLink("Coordinator") {
@@ -257,6 +245,10 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     vm.drawerOpen = false
                     vm.screen = Screen.Questions
                 }
+            }
+            item(key = "away") {
+                val there = vm.away.card.showing(needsYou) != null
+                DrawerLink("While you were away", mark = there && vm.away.unread) { awayOpen = true; vm.away.opened() }
             }
             item(key = "plugins") {
                 DrawerLink("Plugins") {
@@ -301,6 +293,10 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             },
         ) }
     }
+    if (awayOpen) {
+        val now = vm.away.card?.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }.showing(needsYou)
+        AwayWindow(now, onOpen = { e -> if (vm.away.open(e)) { awayOpen = false; vm.drawerOpen = false } }, onClose = { awayOpen = false })
+    }
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
@@ -322,8 +318,12 @@ internal fun QuotaReportNote(report: QuotaReport, nowMs: Long) {
 }
 
 @Composable
-private fun DrawerLink(text: String, onClick: () -> Unit) {
-    Text(text, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp))
+private fun DrawerLink(text: String, mark: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = Palette.Ink, fontSize = 15.sp)
+        if (mark) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Palette.Blue, CircleShape)
+            .semantics { contentDescription = "New" }.testTag("away-new"))
+    }
 }
 
 /** The session's name: the tab's label when it says more than the agent's own name. */

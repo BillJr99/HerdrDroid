@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.CardMatrix2215
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
@@ -21,7 +22,7 @@ import java.time.Duration
 /**
  * 2.2.32 (the user, 2026-12-22: "Not sent the question may be new please fix"): the question that is still open takes a tap
  * however long the person read or typed. Lines that move by themselves, another width and a new connection are no sign
- * of a new question. Another tool call is one, and an old Yes never approves a later permission prompt.
+ * of a new question. Another tool call is one, and a fresh one-time Yes requires identical, complete request details.
  *
  * The dialogs are captures; the rows above the permission prompt are invented.
  */
@@ -109,25 +110,23 @@ class SlowTap2232Test {
     }
 
     /** The first was answered at the computer, and the agent asks to run the same command again. */
-    @Test fun anOldYesNeverApprovesTheSamePromptAskedAgain() = run(asks()) {
+    @Test fun aFreshYesAnswersIdenticalDetailsOnlyOnce() = run(asks()) {
         val card = card()
         slow()
         frame = asks(seconds = 44, above = work + listOf("  ⎿  a.txt", "     b.txt", "● The list looks short, so once more."))
         tap(card, "Yes"); settle()
-        assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals(listOf("enter"), sent)
     }
 
     /** The app itself saw the first one close while the answer waited, so rows that look the same prove nothing. */
-    @Test fun anAnswerThatWaitedEndsWithItsPrompt() = run(asks()) {
+    @Test fun aFreshYesCanFollowAClosedPromptWithIdenticalDetails() = run(asks()) {
         val card = card()
         put("link", Link.RECONNECTING)
         tap(card, "Yes"); settle(600)
         assertEquals(AnswerPhase.HELD, vm.heldAnswer("fixture", "p1")?.phase)
         vm.questionClosed("fixture", checkNotNull(vm.pane("p1")).copy(status = Status.WORKING), "● Done.\n\n❯ ")
         swapConnection(); reconnected(); settle()
-        assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals(listOf("enter"), sent)
     }
 
     /** A menu approves nothing: its own words and choices are enough, whatever stands above it. */
@@ -138,6 +137,116 @@ class SlowTap2232Test {
         afterKeys = { k -> if (k == "enter") menu("b1-3after") else null }
         tap(card, "\$240"); settle()
         assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    @Test fun collapsedToolOutputChangesTheRowsButNotTheRequest() = run(asks()) {
+        val card = card()
+        val collapsed = res("chat-robust-2219/claude-single-flash-fix-bg.ansi").lineSequence()
+            .first { "ctrl+o to expand" in it }
+        slow()
+        frame = asks(above = work.dropLast(3) + collapsed)
+        val before = com.billmongan.herdrdroid.herdr.rowsAboveAsk(asks(), card)
+        val after = com.billmongan.herdrdroid.herdr.rowsAboveAsk(frame, card)
+        assertEquals(false, com.billmongan.herdrdroid.herdr.sameAskInstance(before, after))
+        afterSend = "● Done.\n\n❯ "
+        tap(card, "Yes"); settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun changingOnlyTheCommandSendsNothing() = run(asks()) {
+        val card = card()
+        slow()
+        frame = asks().replace("ls -1", "ls -a")
+        tap(card, "Yes"); settle()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun everyChangeChecksTheWholeRequestAndTheScopeOfTheTap() = run(asks()) {
+        val p = card()
+        val pane = checkNotNull(vm.pane("p1"))
+        val menuCard = checkNotNull(vm.cardParse("p1", menu("b1-0open")))
+        vm.transcriptPane = "p1"
+        put("transcriptItems", asked("second"))
+        for (change in listOf("call", "closed", "rows")) {
+            fun checkTap(expected: Boolean, shown: Prompt = p, live: Prompt = shown,
+                         act: AnswerAct = AnswerAct.Pick(shown.choices.first()),
+                         gone: Boolean = false, old: Boolean = false, other: Boolean = false) {
+                val answer = HeldAnswer("fixture", if (other) pane.copy(agent = "other") else pane, shown, act, "tap")
+                answer.call = if (change == "call") "first" else null
+                answer.closed = change == "closed"
+                answer.above = if (change == "rows") emptyList() else work
+                answer.mayHaveGone = gone
+                val attempt = AnswerAttempt().also { it.of = answer; it.toProve = answer }
+                if (old) ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
+                val accepted = try {
+                    kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, live) { asks() } }
+                    attempt.toProve == null
+                } catch (_: AskIsNew) { false }
+                assertEquals("$change $act gone=$gone old=$old other=$other", expected, accepted)
+            }
+            checkTap(true)
+            checkTap(true, act = AnswerAct.Pick(p.choices.last()))
+            checkTap(true, menuCard)
+            checkTap(false, old = true)
+            val denial = p.choices.last().copy(label = "No, reject (type to add feedback)")
+            checkTap(true, p.copy(choices = listOf(denial)), old = true)
+            checkTap(false, other = true)
+            checkTap(false, gone = true)
+            checkTap(false, p.copy(clipped = true))
+            checkTap(false, live = p.copy(terminalReview = true))
+            checkTap(false, live = p.copy(topOffScreen = true))
+            checkTap(false, p.copy(parts = null))
+            checkTap(false, live = p.copy(parts = null))
+            val parts = checkNotNull(p.parts)
+            checkTap(false, live = p.copy(parts = parts.copy(blocks = parts.blocks.map { it.copy(text = it.text + " ") })))
+            checkTap(false, p.copy(parts = parts.copy(blocks = emptyList())))
+            checkTap(false, act = AnswerAct.Typed(p.choices.last(), "words"))
+            for (label in listOf("Always", "Yes, don't ask again", "Approve everything", "Yes for this session")) {
+                checkTap(false, p.copy(choices = listOf(p.choices.first().copy(label = label))))
+            }
+            put("locked", true)
+            try { checkTap(false) } finally { put("locked", false) }
+        }
+    }
+
+    /** Exercise the last write guard with real parser output from each agent. */
+    @Test fun everyAgentCanUseItsOwnApprovalOrRefusalAfterOutputGrows() = run(asks()) {
+        val examples = mapOf(
+            "screens/agy/captured-2.2.12-ci/cmd-approval-134" to "Yes, run command",
+            "screens/claude/captured-2.1.332-webfetch-approval/screen" to "No, and tell Claude what to do differently (esc)",
+            "screens/codex/captured-2026-11-13/run-command" to "No, and tell Codex what to do differently (esc)",
+            "screens/copilot/captured-2.2.12-ci/hook-permission-134" to "No (Esc to stop)",
+            "screens/freehand/captured-2.2.20/undo-mid" to "No, keep them",
+            "captures/grok-4.7-2213/grok-prompt-permission-rule" to "No, reject (type to add feedback)",
+            "captures/hd2215-cards/hermes/dangerous-cmd-2256-134x47" to "Allow once",
+            "captures/hd2217-junie/fixture-permission" to "Deny",
+            "screens/kiro/captured-2026-11-13/shell-approval" to "No (Tab to edit)",
+            "screens/muse/captured-2026-11-15/command-approval" to "Abort the entire command (esc)",
+            "screens/omp/captured-2.2.12-ci/allow-bash-134" to "Deny",
+            "captures/hd2215/opencode/34-approval-sudo" to "Reject",
+            "screens/pi/live-2026-11-29-gate/options-two-spaces-134" to "No · (stop the run)",
+            "captures/hd2215-submit/vibe/live-dialog-1" to "Deny")
+        val sources = CardMatrix2215.sources().associateBy { it.id }
+        val failures = mutableListOf<String>()
+        for ((id, label) in examples) {
+            val source = sources.getValue(id)
+            liveAgent = source.agent
+            status(Status.NEEDS_YOU)
+            val shown = checkNotNull(kotlinx.coroutines.runBlocking { CardMatrix2215.card(source) }) { id }
+            val live = checkNotNull(CardMatrix2215.fresh(source.raw, source.agent, shown)) { id }
+            val row = shown.choices.single { it.label == label }
+            val a = HeldAnswer("fixture", checkNotNull(vm.pane("p1")), shown, AnswerAct.Pick(row), label)
+            a.above = work
+            slow()
+            val attempt = AnswerAttempt().apply { of = a; toProve = a }
+            var sends = 0
+            try {
+                kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, live) { "More output\n" + source.raw } }
+                repeat(2) { attempt.writing(); sends++ }
+            } catch (_: AskIsNew) { /* A second send must stop. */ }
+            if (sends != 1) failures += "$id $label sent $sends"
+        }
+        assertEquals(emptyList<String>(), failures)
     }
 
     private val words = "it was a separate allotment, because the shop's plan changed for a week"
@@ -174,7 +283,7 @@ class SlowTap2232Test {
             AnswerAct.Typed(card.choices.last(), words), words).also { it.call = "first"; it.above = emptyList(); put("transcriptItems", asked("second")) })
         settle()
         assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals("This is a new request. Your choice is marked: tap to send.", note())
         assertEquals(words, vm.chatAnswerDraft("fixture", "p1")?.text)
     }
 }

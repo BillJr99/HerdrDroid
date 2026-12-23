@@ -87,9 +87,10 @@ class AwayReturn2233Test {
         val card = checkNotNull(vm.away.card)
         assertEquals(listOf(AwayKind.NEEDS_YOU, AwayKind.FINISHED), card.events.map { it.kind })
         assertTrue(card.gaps.isEmpty())
-        vm.away.dismiss()
-        assertNull(vm.away.card)
-        assertEquals("", AppPrefs(app).awayCard)
+        assertTrue("not opened yet", vm.away.unread)
+        vm.away.opened()
+        assertFalse(vm.away.unread)
+        assertNotNull("readable until the next one", vm.away.card)
     }
 
     @Test fun aServerThatStaysSilentIsNamedAndAddedWhenItAnswers() {
@@ -152,7 +153,7 @@ class AwayReturn2233Test {
         assertEquals(AwayKind.FINISHED, checkNotNull(vm.away.card).events.single().kind)
         vm.clearForTest()
         vm = AppViewModel(app)
-        assertNotNull("the card too, until it is dismissed", vm.away.card)
+        assertNotNull("the summary too, until the next one", vm.away.card)
     }
 
     /** Android may end the app between your return and the card. */
@@ -179,22 +180,20 @@ class AwayReturn2233Test {
         assertEquals(AwayLog(), AwayLog.read(AppPrefs(app).awayLog))
     }
 
-    @Test fun aLookThatEndsAfterDismissOrTheNextLeaveBringsNothing() {
-        for (leave in listOf(false, true)) {
-            val gate = CompletableDeferred<Unit>()
-            val end = now + 20 * min
-            list(a, Status.WORKING); list(b, Status.WORKING)
-            awayFor(60)
-            list(b, Status.DONE)
-            list(a, Status.IDLE, Fake(done(end), "Old words.") { gate.await() }.client)
-            settle(2)
-            if (leave) { vm.onBackground(); idle() } else vm.away.dismiss()
-            val saved = AppPrefs(app).awayLog
-            gate.complete(Unit)
-            settle(2)
-            assertNull("leave: $leave", vm.away.card)
-            assertEquals("leave: $leave", saved, AppPrefs(app).awayLog)
-        }
+    @Test fun aLookThatEndsAfterTheNextLeaveBringsNothing() {
+        val gate = CompletableDeferred<Unit>()
+        val end = now + 20 * min
+        list(a, Status.WORKING); list(b, Status.WORKING)
+        awayFor(60)
+        list(b, Status.DONE)
+        list(a, Status.IDLE, Fake(done(end), "Old words.") { gate.await() }.client)
+        settle(2)
+        vm.onBackground(); idle()
+        val saved = AppPrefs(app).awayLog
+        gate.complete(Unit)
+        settle(2)
+        assertNull(vm.away.card)
+        assertEquals(saved, AppPrefs(app).awayLog)
     }
 
     @Test fun whatWasWrittenAfterYourReturnIsNotFromYourAbsence() {

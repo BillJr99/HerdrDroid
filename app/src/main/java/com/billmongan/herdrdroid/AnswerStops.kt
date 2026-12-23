@@ -55,7 +55,7 @@ internal fun stopOf(why: String, t: AnswerAttempt, a: HeldAnswer, live: Boolean)
 /** Notes after which the same answer can go to the same question by one more tap ([AppViewModel.answerAgain]). */
 internal fun reoffers(note: String?): Boolean = note != null && (note in WAITS || note in LOOKS || note in SETTLES ||
     note.endsWith(com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.ROW_UNSEEN) || note == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.STALE ||
-    note == ANSWER_ASK_IS_NEW || note == ANSWER_NEEDS_LINK || note == ANSWER_WAITED_TOO_LONG)
+    note == ANSWER_MARKED || note == ANSWER_NEEDS_LINK || note == ANSWER_WAITED_TOO_LONG)
 
 /** Whether another try finds the text of this one in the field and goes on to its Enter. */
 private fun resumes(a: HeldAnswer): Boolean = (a.act as? AnswerAct.Typed)?.let { act ->
