@@ -12841,7 +12841,9 @@ class AppViewModel internal constructor(
         if (p.agent.equals("claude", true)) {
             if (link != Link.CONNECTED || herdr == null) return "Not connected."
             if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
-            return (claudeSendNowOffer(paneId) as? ClaudeOffer.Refused)?.let { "Not now: ${it.why}." }
+            // 2.2.33: text seen in the box never greys the tap out: the tap reads again, and shows real typed text.
+            return (claudeSendNowOffer(paneId) as? ClaudeOffer.Refused)
+                ?.takeUnless { it.why == com.billmongan.herdrdroid.herdr.CLAUDE_BOX_TEXT }?.let { "Not now: ${it.why}." }
         }
         backgroundSupport(p.agent, p.agentName)?.let { return it }
         if (link != Link.CONNECTED || herdr == null) return "Not connected."
@@ -12891,7 +12893,7 @@ class AppViewModel internal constructor(
     }
 
     private fun claudeRemoveOfferOn(p: Pane, screen: String, text: String) = com.billmongan.herdrdroid.herdr.claudeRemoveOffer(
-        screen, text, holdReason(p.id, screen),
+        screen, text, claudeBoxHold(p.id, screen),
         hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
     )
 
@@ -13220,7 +13222,7 @@ class AppViewModel internal constructor(
     }
 
     private fun claudeOfferOn(p: Pane, screen: String) = com.billmongan.herdrdroid.herdr.claudeKeyOffer(
-        screen, holdReason(p.id, screen),
+        screen, claudeBoxHold(p.id, screen),
         hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen),
     )
 
@@ -13249,12 +13251,73 @@ class AppViewModel internal constructor(
      * the screen does not back (no question, dialog or panel on it) is stale and does not hold Send immediately.
      */
     internal fun claudeSendNowOfferOn(p: Pane, screen: String, fresh: Boolean = false): ClaudeOffer =
-        com.billmongan.herdrdroid.herdr.claudeSendNowOffer(screen, holdReason(p.id, screen), claudeDialogOn(p, screen, fresh))
+        com.billmongan.herdrdroid.herdr.claudeSendNowOffer(screen, claudeBoxHold(p.id, screen), claudeDialogOn(p, screen, fresh))
 
     /** A question, approval or panel on [screen]; when [fresh], a blocked status the screen does not back is ignored. */
     private fun claudeDialogOn(p: Pane, screen: String, fresh: Boolean): Boolean {
         val judged = if (fresh && p.status == Status.NEEDS_YOU) p.copy(status = Status.WORKING) else p
         return (!fresh && hasPendingQuestion(p)) || checkedSendBlocked(judged, screen, null) || usageDialogShown(p.agent, screen)
+    }
+
+    /** What keeps Claude's own keys off its box on [screen]: typed text or a question, never typing seen a moment ago over an empty box. */
+    private fun claudeBoxHold(paneId: String, screen: String) = holdReason(paneId, screen)?.takeUnless { it == TYPING_HOLD }
+
+    /** 2.2.33: text in the box may be a redraw or the app's own send still arriving: read for up to 2 s more. */
+    private suspend fun settledClaudeBox(p: Pane, first: String, read: suspend () -> String?): String {
+        var screen = first
+        repeat(4) {
+            if (claudeBoxHold(p.id, screen) != DRAFT_HOLD) return screen
+            delay(450)
+            screen = read() ?: screen
+        }
+        return screen
+    }
+
+    /**
+     * 2.2.33: Send now found text typed in Claude's box. It is shown, with Send anyway (the text is saved, taken out,
+     * the queued messages sent, the text typed back) and Wait; never a bare refusal. False when that isn't what
+     * holds it, so the caller says why.
+     */
+    private fun offerSendAroundDraft(paneId: String, screen: String, say: (String) -> Unit): Boolean {
+        val p = pane(paneId) ?: return false
+        if (claudeBoxHold(paneId, screen) != DRAFT_HOLD || claudeDialogOn(p, screen, fresh = true)) return false
+        val text = com.billmongan.herdrdroid.herdr.paneDraftOf(screen, p.agent)?.takeIf { !it.menu && it.text.isNotBlank() }?.text ?: return false
+        val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(screen) ?: return false
+        val client = herdr ?: return false
+        val connection = client.connectionIdentity ?: return false
+        val server = current?.id ?: return false
+        com.billmongan.herdrdroid.herdr.SendAnyway.offer(com.billmongan.herdrdroid.herdr.SendAnywayAsk(paneId,
+            "Text is typed in ${p.agentName}'s input box", listOf(text), dismissLabel = "Wait",
+            onConfirm = { sendAroundDraft(p, text, queue, client, connection, server, say) },
+            valid = { !locked && current?.id == server }))
+        return true
+    }
+
+    private fun sendAroundDraft(p: Pane, shown: String, queue: String, client: Herdr, connection: Any, server: String, say: (String) -> Unit) {
+        viewModelScope.launch {
+            fun same() = !locked && herdr === client && client.connectionIdentity === connection && current?.id == server && link == Link.CONNECTED
+            suspend fun read() = quietly { h -> if (h === client && same()) h.readStyledViewport(p.id, connection) else null }
+            val draft = read()?.let { com.billmongan.herdrdroid.herdr.paneDraftOf(it, p.agent) }
+            if (draft?.text != shown) return@launch say("Not sent: the text in Claude's box changed or couldn't be read. Nothing was typed.")
+            val port = com.billmongan.herdrdroid.herdr.HerdrDraftStashPort(client, p.id, "claude", connection, { fresh, viewport ->
+                same() && fresh.sameCardOccupant(p) && !claudeDialogOn(fresh, viewport, fresh = true) &&
+                    !com.billmongan.herdrdroid.herdr.claudeBashModeComposer(viewport)
+            }) { text -> savePaneDraft(server, p.id, text) }
+            val outcome = DraftStash.stashAround("claude", draft, DraftStash.STABLE_MS, port, onRestored = ::removeSavedDraft) {
+                val s = read() ?: return@stashAround say("Not sent: Claude's screen couldn't be read.")
+                val o = claudeSendNowOfferOn(p, s, fresh = true)
+                if (o !is ClaudeOffer.QueuedOnly) return@stashAround say("Not sent: ${(o as? ClaudeOffer.Refused)?.why ?: "Claude no longer holds only queued messages"}.")
+                val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                claudeTaskKey(p.id, o.sendKey, { true }, queuedOnly = true, expect = p,
+                    ask = ClaudeSendNowAsk(p.id, server, connection, p, queue, o.sendKey, o.queued.size),
+                    tell = { say(it); done.complete(Unit) })
+                done.await()
+            }
+            when {
+                outcome !is DraftStash.Outcome.Sent -> say("Not sent: the text in Claude's box couldn't be taken out and put back safely. Nothing was sent.")
+                !outcome.restored -> say("The text from Claude's box couldn't be typed back. A saved copy is kept on the phone.")
+            }
+        }
     }
 
     fun ctrlEnterForeground(paneId: String) = ctrlEnterForeground(paneId) { true }
@@ -13315,18 +13378,19 @@ class AppViewModel internal constructor(
         val visit = paneVisit
         viewModelScope.launch {
             suspend fun readNow() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }
-            val s = quietScreen(paneId, untilRead { readNow()?.ifBlank { null } }) { readNow() }?.takeIf { it.isNotBlank() }
+            var s = quietScreen(paneId, untilRead { readNow()?.ifBlank { null } }) { readNow() }?.takeIf { it.isNotBlank() }
                 ?: return@launch say("Not sent: Claude's screen couldn't be read. The message stays in its queue.")
             if (current?.id != server || herdr !== client || link != Link.CONNECTED)
                 return@launch say("Not connected: not sent. The message stays in Claude's queue.")
             if (locked) return@launch say(LOCKED_KEPT)
-            workScreens = workScreens + (paneId to s)
             val p = pane(paneId) ?: return@launch say(PANE_NOT_LISTED)
+            s = settledClaudeBox(p, s) { readNow() }
+            workScreens = workScreens + (paneId to s)
             // 2.2.19 (2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
-                holdReason(p.id, s) == null && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
+                claudeBoxHold(p.id, s).let { it == null || it == DRAFT_HOLD } && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
             raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true), say)
         }
     }
@@ -13410,7 +13474,10 @@ class AppViewModel internal constructor(
                                    say: (String) -> Unit = { paneFlash(current?.id, paneId, it) }) {
         val p = pane(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
-        if (offer is ClaudeOffer.Refused) return say("Not sent: ${offer.why}.")
+        if (offer is ClaudeOffer.Refused) {
+            if (screen != null && offerSendAroundDraft(paneId, screen, say)) return
+            return say("Not sent: ${offer.why}.")
+        }
         if (p == null || screen == null || queue == null || offer !is ClaudeOffer.QueuedOnly)
             return say("Not sent: Claude no longer shows queued messages behind a running turn.")
         claudeSendNowAsk = ClaudeSendNowAsk(paneId, current?.id, herdr?.connectionIdentity, p, queue, offer.sendKey, offer.queued.size)
@@ -13454,11 +13521,15 @@ class AppViewModel internal constructor(
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val live = bound.pane
                 suspend fun evaluateOffer(): Triple<String, BackgroundStep, String>? {
-                    val s = read() ?: run { say("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
+                    var s = read() ?: run { say("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
+                    if (queuedOnly) s = settledClaudeBox(live, s) { read() }
                     workScreens = workScreens + (paneId to s)
                     // 2.2.18: a confirmed Send now is judged on the queue alone; a running task no longer refuses it.
                     return when (val o = if (queuedOnly) claudeSendNowOfferOn(live, s, fresh = true) else claudeOfferOn(live, s)) {
-                        is ClaudeOffer.Refused -> { say("Not sent: ${o.why}."); return null }
+                        is ClaudeOffer.Refused -> {
+                            if (!queuedOnly || tell != null || !offerSendAroundDraft(paneId, s) { say(it) }) say("Not sent: ${o.why}.")
+                            return null
+                        }
                         is ClaudeOffer.Ready -> {
                             // Review round 2 (foreground shell): a row's Background moves only the task that row named.
                             if (expectTask != null && o.task != expectTask) {

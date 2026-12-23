@@ -53,6 +53,6 @@ internal fun SendAnywayPrompt() {
                 ask.onConfirm?.let { TextButton(onClick = { note(SendAnyway.confirm(ask)) }) { Text(ask.confirmLabel) } }
             }
         },
-        dismissButton = { TextButton(onClick = { SendAnyway.dismiss(ask) }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { SendAnyway.dismiss(ask) }) { Text(ask.dismissLabel) } },
     )
 }

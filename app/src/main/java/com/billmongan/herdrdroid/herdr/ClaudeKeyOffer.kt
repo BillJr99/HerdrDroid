@@ -224,6 +224,9 @@ private fun claudeTurnShown(screen: String): Boolean {
     return claudeFooterHidesHint(raw.getOrElse(end + 1) { "" }) && CLAUDE_SPINNER_ROW.matches(last) && !last.drop(1).trimStart().startsWith("Waiting for ")
 }
 
+/** Why a key stays off while text is in Claude's box. */
+internal const val CLAUDE_BOX_TEXT = "Claude's input box has text in it. Clear it first"
+
 /** The queue part of [backgroundCheckPasses]: messages held, and a turn running. */
 internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).isNotEmpty() && claudeTurnShown(screen)
 
@@ -234,7 +237,7 @@ internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).i
  */
 internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Boolean): ClaudeOffer {
     if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
-    if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
+    if (draftHold != null) return ClaudeOffer.Refused(CLAUDE_BOX_TEXT)
     val tasks = claudeRunningTasks(screen)
     if (tasks.isEmpty()) {
         // 2.2.13 (the user, 2026-12-01): nothing to background, but Claude works with messages queued: offer its own send-now key.
@@ -259,7 +262,7 @@ internal fun claudeKeyOffer(screen: String, draftHold: String?, dialogOpen: Bool
  */
 internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: Boolean): ClaudeOffer {
     if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
-    if (draftHold != null) return ClaudeOffer.Refused("Claude's input box has text in it. Clear it first")
+    if (draftHold != null) return ClaudeOffer.Refused(CLAUDE_BOX_TEXT)
     val queued = claudeQueuedMessages(screen)
     if (queued.isEmpty()) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
     if (!claudeTurnShown(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
@@ -358,7 +361,7 @@ internal sealed interface ClaudeRemoveOffer {
  */
 internal fun claudeRemoveOffer(screen: String, text: String, draftHold: String?, dialogOpen: Boolean): ClaudeRemoveOffer {
     if (dialogOpen) return ClaudeRemoveOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
-    if (draftHold != null) return ClaudeRemoveOffer.Refused("Claude's input box has text in it. Clear it first")
+    if (draftHold != null) return ClaudeRemoveOffer.Refused(CLAUDE_BOX_TEXT)
     if (!claudeTurnRunning(screen)) return ClaudeRemoveOffer.Refused("Claude isn't holding queued messages now")
     if (claudeRunningTasks(screen).isNotEmpty())
         return ClaudeRemoveOffer.Refused("Claude is running a command in the foreground. Use Terminal to edit its queue")
