@@ -203,7 +203,9 @@ internal fun AppViewModel.confirmShellRun(ask: ShellAsk, code: String) {
     val begun = bangCards.begun(card)
     // Marked on the phone before anything is sent, so that a closed app knows it may have run.
     fun mark(i: Int) = if (total > 1) bangCards.stepDone(card, ask.steps[i].index, sure = false) else bangCards.begin(card)
-    fun back(i: Int) = if (total > 1) bangCards.stepBack(card, ask.steps[i].index) else if (!begun) bangCards.end(card, ran = false)
+    fun back(i: Int) {
+        if (total > 1) bangCards.stepBack(card, ask.steps[i].index) else if (!begun) bangCards.end(card, ran = false)
+    }
     say(true, "Checking the code…")
     viewModelScope.launch {
         val client: Herdr
