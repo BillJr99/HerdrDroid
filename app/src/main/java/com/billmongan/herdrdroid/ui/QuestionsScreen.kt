@@ -473,6 +473,10 @@ internal fun QuestionsList(
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // 2.3.0: a question that waits alone opens at its end, as in the chat; of several, the list shows the first.
+    val back = remember { place.key != null }
+    val alone = (rows.singleOrNull() as? Waiting.Question)?.entry?.prompt?.let(::chatFooterKey)
+    LaunchedEffect(alone) { if (alone != null && !back && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
     KeepWaitingPlace(place, listState, slots.map { it.key })
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
     val cards = rememberCardPlace(listState)

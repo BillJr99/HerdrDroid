@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -64,6 +66,29 @@ class ChatCardBelowFold2219UiTest {
         rule.waitForIdle()
         rule.onNodeWithText("Card: Permission required: git clean -f -n").assertIsDisplayed()
     }
+
+    /** 2.3.0: a card taller than the screen opens at its end, where its answers are, in a chat just opened and in one that is open. */
+    private fun aTallCardOpensAtItsEnd(late: Boolean) {
+        val rows = (1..80).map { OneRow(TextItem("t$it", "Reply line $it, long enough to fill a row of the chat.")) }
+        val card = mutableStateOf(if (late) null else "tall")
+        rule.setContent {
+            TranscriptChat(
+                rows = rows, working = false, workingLabel = "", agentName = "Claude",
+                pending = emptyList(), more = false, size = 14f, family = FontFamily.Default,
+                actions = ChatActions(onQuote = {}),
+                footer = { card.value?.let { androidx.compose.foundation.layout.Column { (1..90).forEach { n -> Text("Card row $n") } } } },
+                footerKey = card.value,
+                state = remember { LazyListState() }, follow = remember { ChatFollow() }, modifier = Modifier.fillMaxSize(),
+            )
+        }
+        rule.waitForIdle()
+        if (late) { rule.runOnIdle { card.value = "tall" }; rule.waitForIdle() }
+        rule.onNodeWithText("Card row 90").assertIsDisplayed()
+        rule.onNodeWithText("Card row 1").assertIsNotDisplayed()
+    }
+
+    @Test fun aTallCardInAChatJustOpened() = aTallCardOpensAtItsEnd(late = false)
+    @Test fun aTallCardThatComesIntoAnOpenChat() = aTallCardOpensAtItsEnd(late = true)
 
     @Test fun theSameCardDoesNotPullTheChatDownAgain() {
         val rows = (1..80).map { OneRow(TextItem("t$it", "Reply line $it, long enough to fill a row of the chat.")) }

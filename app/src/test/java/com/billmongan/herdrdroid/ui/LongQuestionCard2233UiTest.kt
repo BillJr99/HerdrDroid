@@ -69,10 +69,15 @@ class LongQuestionCard2233UiTest {
         val shown = rule.onNodeWithTag("card-headline", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
         assertEquals("every character of the question", question(n), shown)
         fun range() = rule.onNodeWithTag("card-body-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals("it opens at its end, next to the answers", range().maxValue(), range().value())
+        if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         val cue = rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isNotEmpty()
         assertEquals("a word that it scrolls exactly when it does", range().maxValue() > 0f, cue)
         if (n >= 3000) assertTrue(cue)
         if (cue) {
+            rule.onNodeWithTag("card-body-more").performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals("a tap goes to its start, and it stays there", 0f, range().value())
             repeat(30) {
                 if (range().value() < range().maxValue()) { rule.onNodeWithTag("card-body-more").performScrollTo().performClick(); rule.waitForIdle() }
             }

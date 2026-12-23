@@ -172,6 +172,12 @@ internal fun chatFooterKey(prompt: com.billmongan.herdrdroid.herdr.Prompt?): Str
     return if (p.openCodePermission && p.approvalIdentity != null) "${p.approvalIdentity}\n${p.question}" else p.question
 }
 
+/**
+ * 2.3.0 (the user: "take me to the bottom of it rather than the top and I will scroll up to read it"): as the offset of a
+ * jump to the last item, the end of that item and not its start; a list stops at its end. The question card is in it.
+ */
+internal const val TO_ITS_END = 1_000_000
+
 @Composable
 fun TranscriptChat(
     rows: List<ChatRow>,
@@ -241,7 +247,7 @@ fun TranscriptChat(
         androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick && !place.stands) }
             .collect { (count, more, s) ->
                 if (s && count > 0 && more && !state.isScrollInProgress) {
-                    state.scrollToItem(count - 1)
+                    state.scrollToItem(count - 1, TO_ITS_END)
                     unseen = 0
                 }
             }
@@ -252,7 +258,7 @@ fun TranscriptChat(
     androidx.compose.runtime.DisposableEffect(lifecycle, state) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick && !place.stands) {
-                scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1) }
+                scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1, TO_ITS_END) }
             }
         }
         lifecycle.addObserver(obs)
@@ -270,10 +276,11 @@ fun TranscriptChat(
         lastPending = pending.size
         if (first) {
             first = false
-            state.scrollToItem(total - 1)
+            state.scrollToItem(total - 1, TO_ITS_END)
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.animateScrollToItem(total - 1)
+            state.scrollToItem(total - 1, TO_ITS_END)
             unseen = 0
         } else if (rows.size > lastCount) {
             unseen += rows.size - lastCount
@@ -438,7 +445,7 @@ fun TranscriptChat(
                 color = Palette.Card,
                 border = BorderStroke(1.dp, Palette.Line),
                 shadowElevation = 4.dp,
-                modifier = Modifier.clickable { stick = true; scope.launch { state.animateScrollToItem(total - 1) } },
+                modifier = Modifier.clickable { stick = true; scope.launch { state.animateScrollToItem(total - 1); state.scrollToItem(total - 1, TO_ITS_END) } },
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Jump to the latest", tint = Palette.Blue, modifier = Modifier.size(18.dp))

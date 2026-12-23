@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,13 +62,25 @@ private val ScrollState.scrolls get() = maxValue in 1 until Int.MAX_VALUE
  * It stays at the end too, so that nothing below it moves.
  */
 @Composable
-private fun ScrollCue(scroll: ScrollState) {
+private fun ScrollCue(scroll: ScrollState, onTap: () -> Unit) {
     if (!scroll.scrolls) return
     val scope = rememberCoroutineScope()
     val more = scroll.canScrollForward
-    TextButton(onClick = { scope.launch { if (more) scroll.animateScrollBy(scroll.viewportSize * 0.85f) else scroll.animateScrollTo(0) } },
+    TextButton(onClick = { onTap(); scope.launch { if (more) scroll.animateScrollBy(scroll.viewportSize * 0.85f) else scroll.animateScrollTo(0) } },
         modifier = Modifier.fillMaxWidth().testTag("card-body-more")) {
         Text(if (more) "More of the question below ↓" else "End of the question. Back to its start ↑", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** What a card's body shows, and whether the user has scrolled it since that question came. */
+private class Opened {
+    var words = ""
+        private set
+    var byHand = false
+    /** Another question starts afresh; more of the same one does not. */
+    fun shows(now: String) {
+        if (now !in words && words !in now) byHand = false
+        words = now
     }
 }
 
@@ -81,7 +95,12 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
     var raw by remember(parts) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // 2.2.8: the whole question, every line of it; a long one scrolls inside the card.
-        val scroll = rememberScrollState()
+        // 2.3.0: it opens at its end, next to the answers, and stays there as more of it is read, until he scrolls.
+        val scroll = rememberScrollState(Int.MAX_VALUE)
+        val opened = remember { Opened() }
+        opened.shows(parts.blocks.joinToString("\n") { it.text })
+        LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) opened.byHand = true } }
+        LaunchedEffect(opened.words, scroll.maxValue) { if (!opened.byHand && scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
         SelectionContainer(Modifier.heightIn(max = cardBodyMax()).scrollMark(scroll).verticalScroll(scroll).testTag("card-body-scroll")) {
             Column(Modifier.fillMaxWidth().padding(end = if (scroll.scrolls) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (raw) parts.blocks.forEach { b ->
@@ -90,7 +109,7 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
                 } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
             }
         }
-        ScrollCue(scroll)
+        ScrollCue(scroll) { opened.byHand = true }
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {
             Text(if (raw) "Show formatted" else "Show raw", fontSize = 12.5.sp)
         }

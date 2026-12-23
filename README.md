@@ -1365,6 +1365,7 @@ To keep a new test class safe:
 
 - **The approval card asks a plain question first.** Which agent, which server, and may it run this once. The recommended answer, who recommends it and why, and the command are under it. Approve, Deny and Not now stay in place, and each says what it does.
 - **One tap for each question.** Answering the last of several questions also sends them all.
+- **Question cards open at their answers.** A card taller than the screen opens at its bottom, in chat and when it is the only question in **Waiting on you**. Scroll up to read the rest; the card then stays where you leave it.
 - **Answer all as recommended.** With two or more recommendations, **Waiting on you** shows each request with the answer it would get. One button under them sends those whose whole text has been on the screen.
 - **The coordinator recommends.** The app can ask your coordinator which answer it recommends for a request in the approval queue. You can turn this off for each server on the Plugins screen.
 - **Run as me.** A command card can run its command with your own login, for a tool that accepts only you. It asks for your 6-digit code. It is off until you turn it on for a server.
