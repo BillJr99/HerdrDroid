@@ -58,6 +58,25 @@ internal class AskSide(id: String) : Herdr.Commands {
             .put("command", command).put("cut", cut).put("summary", summary).put("reason", "The rules ask first.").put("undo", undo).put("digest", digest)
     }
 
+    /** The server's home folder, with real files that the app's own command reads in a real shell. */
+    val home: java.io.File by lazy { java.nio.file.Files.createTempDirectory("ask-home").toFile().apply { deleteOnExit() } }
+    val hints: java.io.File get() = java.io.File(home, ".local/share/user-suggestions").apply { mkdirs() }
+    var hintReads = 0
+    var hintsFail = false
+    /** Runs right before the suggestions are read. */
+    var beforeHints: () -> Unit = {}
+    /** An agent leaves a suggestion for the request [id] as it is now. */
+    fun suggest(id: String, answer: Any = "yes", by: Any = "helper", reason: Any = "It only makes a file.", digest: String = items.getValue(id).getString("digest"), change: JSONObject.() -> Unit = {}) =
+        java.io.File(hints, "$id.json").writeText(JSONObject().put("v", 1).put("id", id).put("digest", digest).put("answer", answer).put("reason", reason).put("by", by).apply(change).toString(2))
+    private fun readHints(command: String): ExecResult {
+        hintReads++
+        beforeHints()
+        if (hintsFail) throw java.io.IOException("broken pipe")
+        val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        return ExecResult(p.waitFor(), out, "")
+    }
+
     /** The request was decided: as the list then has it. */
     fun end(id: String, status: String, by: String) { items[id]?.put("status", status)?.put("decided_by", by) }
 
@@ -125,6 +144,7 @@ internal class AskSide(id: String) : Herdr.Commands {
 
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
         plugins.immediate(command)?.let { return it }
+        if (" suggestions " in command) return readHints(command)
         if (" find-tool " in command) return codeTool.find(command, hasTool)
         if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
         check(expectedConnection === connection) { "a queue command on another connection" }
