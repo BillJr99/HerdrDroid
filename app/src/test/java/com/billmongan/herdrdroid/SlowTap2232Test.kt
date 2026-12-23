@@ -21,7 +21,7 @@ import java.time.Duration
 /**
  * 2.2.32 (the user, 2026-12-22: "Not sent the question may be new please fix"): the question that is still open takes a tap
  * however long the person read or typed. Lines that move by themselves, another width and a new connection are no sign
- * of a new question. Another tool call is one, and an old Yes never approves a later permission prompt.
+ * of a new question. Another tool call is one, and a fresh one-time Yes requires identical, complete request details.
  *
  * The dialogs are captures; the rows above the permission prompt are invented.
  */
@@ -109,25 +109,23 @@ class SlowTap2232Test {
     }
 
     /** The first was answered at the computer, and the agent asks to run the same command again. */
-    @Test fun anOldYesNeverApprovesTheSamePromptAskedAgain() = run(asks()) {
+    @Test fun aFreshYesAnswersIdenticalDetailsOnlyOnce() = run(asks()) {
         val card = card()
         slow()
         frame = asks(seconds = 44, above = work + listOf("  ⎿  a.txt", "     b.txt", "● The list looks short, so once more."))
         tap(card, "Yes"); settle()
-        assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals(listOf("enter"), sent)
     }
 
     /** The app itself saw the first one close while the answer waited, so rows that look the same prove nothing. */
-    @Test fun anAnswerThatWaitedEndsWithItsPrompt() = run(asks()) {
+    @Test fun aFreshYesCanFollowAClosedPromptWithIdenticalDetails() = run(asks()) {
         val card = card()
         put("link", Link.RECONNECTING)
         tap(card, "Yes"); settle(600)
         assertEquals(AnswerPhase.HELD, vm.heldAnswer("fixture", "p1")?.phase)
         vm.questionClosed("fixture", checkNotNull(vm.pane("p1")).copy(status = Status.WORKING), "● Done.\n\n❯ ")
         swapConnection(); reconnected(); settle()
-        assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals(listOf("enter"), sent)
     }
 
     /** A menu approves nothing: its own words and choices are enough, whatever stands above it. */
@@ -138,6 +136,57 @@ class SlowTap2232Test {
         afterKeys = { k -> if (k == "enter") menu("b1-3after") else null }
         tap(card, "\$240"); settle()
         assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    @Test fun changingOnlyTheCommandSendsNothing() = run(asks()) {
+        val card = card()
+        slow()
+        frame = asks().replace("ls -1", "ls -a")
+        tap(card, "Yes"); settle()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun everyChangeChecksTheWholeRequestAndTheScopeOfTheTap() = run(asks()) {
+        val p = card()
+        val pane = checkNotNull(vm.pane("p1"))
+        val menuCard = checkNotNull(vm.cardParse("p1", menu("b1-0open")))
+        vm.transcriptPane = "p1"
+        put("transcriptItems", asked("second"))
+        for (change in listOf("call", "closed", "rows")) {
+            fun checkTap(expected: Boolean, shown: Prompt = p, live: Prompt = shown,
+                         act: AnswerAct = AnswerAct.Pick(shown.choices.first()),
+                         gone: Boolean = false, old: Boolean = false, other: Boolean = false) {
+                val answer = HeldAnswer("fixture", if (other) pane.copy(agent = "other") else pane, shown, act, "tap")
+                answer.call = if (change == "call") "first" else null
+                answer.closed = change == "closed"
+                answer.above = if (change == "rows") emptyList() else work
+                answer.mayHaveGone = gone
+                val attempt = AnswerAttempt().also { it.of = answer; it.toProve = answer }
+                if (old) ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
+                val accepted = try {
+                    kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, live) { asks() } }
+                    attempt.toProve == null
+                } catch (_: AskIsNew) { false }
+                assertEquals("$change $act gone=$gone old=$old other=$other", expected, accepted)
+            }
+            checkTap(true)
+            checkTap(true, act = AnswerAct.Pick(p.choices.last()))
+            checkTap(true, menuCard)
+            checkTap(false, old = true)
+            checkTap(false, other = true)
+            checkTap(false, gone = true)
+            checkTap(false, p.copy(clipped = true))
+            checkTap(false, live = p.copy(terminalReview = true))
+            checkTap(false, live = p.copy(topOffScreen = true))
+            checkTap(false, p.copy(parts = null))
+            checkTap(false, live = p.copy(parts = null))
+            checkTap(false, act = AnswerAct.Typed(p.choices.last(), "words"))
+            for (label in listOf("Always", "Yes, don't ask again", "Approve everything", "Yes for this session")) {
+                checkTap(false, p.copy(choices = listOf(p.choices.first().copy(label = label))))
+            }
+            put("locked", true)
+            try { checkTap(false) } finally { put("locked", false) }
+        }
     }
 
     private val words = "it was a separate allotment, because the shop's plan changed for a week"
@@ -174,7 +223,7 @@ class SlowTap2232Test {
             AnswerAct.Typed(card.choices.last(), words), words).also { it.call = "first"; it.above = emptyList(); put("transcriptItems", asked("second")) })
         settle()
         assertEquals(emptyList<String>(), sent)
-        assertEquals(ANSWER_ASK_IS_NEW, note())
+        assertEquals("This is a new request. Your choice is marked: tap to send.", note())
         assertEquals(words, vm.chatAnswerDraft("fixture", "p1")?.text)
     }
 }

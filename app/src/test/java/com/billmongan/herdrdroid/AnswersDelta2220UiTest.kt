@@ -148,17 +148,11 @@ class AnswersDelta2220UiTest {
     private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
 
     /** Nothing has read the pane for a while, and the question was answered and asked again meanwhile. */
-    @Test fun aStaleCardDoesNotAnswerTheSameWordsAskedAgain() = run(approval) {
+    @Test fun aFreshTapOnAnOldCardApprovesIdenticalDetailsOnce() = run(approval) {
         chat()
         frame = askedAgain
         ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
         option("Yes").performScrollTo().performClick(); settle()
-        assertEquals("the second question was never on the phone", emptyList<String>(), sent)
-        rule.onNodeWithText("Not sent: the question may be new").assertExists()
-        // The next tap is for the one that is there.
-        readSelectedPane(); readSelectedPane(); rule.waitForIdle()
-        afterSend = "● Done.\n\n❯ "
-        option("Yes").performScrollTo().performClick(); drainWithTime { sent.isNotEmpty() }; settle()
         assertEquals(listOf("enter"), sent)
     }
     @Test fun aStaleCardStillAnswersItsOwnQuestion() = run(approval) {
