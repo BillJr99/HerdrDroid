@@ -75,6 +75,8 @@ class BackgroundVm228Test {
         var atClear: (() -> Unit)? = null
         /** 2.2.18: runs after each Backspace write, as the agent redraws its box. */
         var afterClear: (() -> Unit)? = null
+        /** 2.2.33: runs once text was typed into the box, as the agent redraws it. */
+        var afterType: (() -> Unit)? = null
         var terminal = "t1"
         /** The terminal the computer reports (null: [terminal]). */
         var remoteTerminal: String? = null
@@ -238,7 +240,7 @@ class BackgroundVm228Test {
                 // Refused on the second route too (typed with `pane run`), before anything is typed.
                 promptFails && command.contains("'pane' 'run' 'p1' ") ->
                     ExecResult(1, "", """{"error":{"code":"pane_not_found","message":"pane p1 not found"}}""")
-                command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
+                command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; afterType?.invoke(); ok("") }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
                     if ("'backspace'" in command) afterClear?.invoke()
@@ -914,6 +916,68 @@ class BackgroundVm228Test {
             refreshWorkScreen()
             // 2.2.18 (the user: "Yes, send it now"): a running task no longer keeps it off.
             assertNull(vm.sendImmediatelyBlock("p1"))
+        }
+    }
+
+    // -- 2.2.33: "Claude's input box has text in it" when it has none -----------------------------------------------
+
+    /** [screen] with [text] typed in Claude's box (its last prompt row). */
+    private fun typedInBox(screen: String, text: String): String {
+        val rows = screen.split("\n").toMutableList()
+        val at = rows.indexOfLast { com.billmongan.herdrdroid.herdr.stripAnsi(it).trimStart().startsWith("\u276F") }
+        rows[at] = "\u276F\u00A0$text"
+        return rows.joinToString("\n")
+    }
+
+    // Text another tool typed and sent a moment ago: the box is empty again, and Send now must go.
+    @Test fun aBoxThatWasJustTypedInAndIsEmptyAgainDoesNotHoldSendNow() = fixture("claude", queuedWriting) {
+        vm.backgroundCheckMs = 10
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.noteInputLineForPaneRead("p1", queuedWriting)
+        vm.noteInputLineForPaneRead("p1", typedInBox(queuedWriting, "a line another tool typed"))
+        afterCtrlB = queuedTaken
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+    }
+
+    @Test fun textSeenOnAnEarlierReadDoesNotGreyOutSendImmediately() =
+        fixture("claude", typedInBox(queuedWriting, "half a line")) {
+            refreshWorkScreen()
+            assertNull(vm.sendImmediatelyBlock("p1"))
+        }
+
+    // The app's own send still being typed or echoed: gone on the next read.
+    @Test fun textThatLeavesTheBoxWithinTwoSecondsDoesNotHoldSendImmediately() =
+        fixture("claude", typedInBox(queuedWriting, "the message still arriving")) {
+            afterRead = { frame = queuedWriting }
+            val p = pending("pick this up")
+            vm.sendPendingImmediately(p.text, p.at)
+            drain(ms = 30, rounds = 120)
+            assertEquals(inPane() + said(p.text), "p1", vm.claudeSendNowAsk?.paneId)
+        }
+
+    @Test fun realTypedTextIsShownWithSendAnywayAndSentAroundIt() {
+        val draft = "a note typed at the computer"
+        fixture("claude", typedInBox(queuedWriting, draft)) {
+            vm.backgroundCheckMs = 10
+            val p = pending("pick this up")
+            vm.sendPendingImmediately(p.text, p.at)
+            drain(ms = 30, rounds = 120)
+            val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask) { said(p.text) + inPane() }
+            assertEquals(listOf(draft), ask.readings)
+            assertEquals("Send anyway", ask.confirmLabel)
+            assertEquals(emptyList<String>(), keys)
+            afterClear = { frame = queuedWriting }
+            afterCtrlB = queuedTaken
+            afterType = { frame = typedInBox(queuedTaken, draft) }
+            com.billmongan.herdrdroid.herdr.SendAnyway.confirm(ask)
+            drain(ms = 50, rounds = 200)
+            assertEquals(inPane(), 1, keys.count { it == "ctrl+enter" })
+            assertTrue(keys.indexOf("backspace") in 0 until keys.indexOf("ctrl+enter"))
+            assertTrue("the draft is typed back", prompts.single().contains(draft))
         }
     }
 
