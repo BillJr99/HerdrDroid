@@ -222,6 +222,12 @@ class QuestionsAllServers2215Test {
         return Outcome(true, side.sent.toList(), said)
     }
 
+    private val LASTING = setOf(
+        "kiro choice derived-1.4.9/0902-trust-options-page-and-scope-page.txt",
+        "muse choice captured-2.2.12-ci/trust-134.txt",
+        "pi choice derived-1.4.9/0502-project-trust.txt",
+    )
+
     @Test fun everyHarnessAnswersTheSameOnASecondServer() {
         val report = mutableListOf<String>()
         val failures = mutableListOf<String>()
@@ -239,7 +245,9 @@ class QuestionsAllServers2215Test {
                         rig.read()
                         val onB = answerOn(rig, rig.b, kind)
                         // 2.3.0: the taps of each card kind and agent. One; a second only for a permission that lasts.
-                        if (rig.confirms > if (kind == "approval-always") 1 else 0) failures += "$agent $kind $name: ${1 + rig.confirms} taps"
+                        // These screens' first choice trusts a folder or tool from now on.
+                        val lasts = kind == "approval-always" || "$agent $kind $name" in LASTING
+                        if (rig.confirms > if (lasts) 1 else 0) failures += "$agent $kind $name: ${1 + rig.confirms} taps"
                         if (rig.a.sent.isNotEmpty()) failures += "$agent $kind $name: the open server saw keys meant for the other: ${rig.a.sent}"
                         val onA = answerOn(rig, rig.a, kind)
                         if (!onA.readable) { report += "$agent|$kind|$name|read-only or unreadable on both: ${onA.why}"; continue }
