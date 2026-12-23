@@ -172,7 +172,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         }
         CommandOutput(vm)
         OverChat(vm.notice, onDismiss = { vm.notice = null })
-        val asks = vm.waiting.open()
+        val asks = vm.waiting.open().sortedWith(compareBy({ it.since }, { it.key }))
+        DisposableEffect(Unit) { onDispose { vm.waiting.batch.leave("list") } }
         Box(Modifier.weight(1f)) { QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
@@ -254,17 +255,14 @@ fun QuestionsScreen(vm: AppViewModel) {
             } },
             gatewaySince = vm.waiting::gatewaySince,
             asks = asks,
-            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r), vm.waiting.hidden(r), vm.waiting.batch.markOf(r)) },
-            onAskOpen = vm.waiting::openWhole,
-            onAskMark = vm.waiting.batch::mark,
-            onAskTerminal = vm.waiting.chat::openTerminal,
+            askForm = if (asks.isEmpty() && vm.waiting.batch.resultsAt("list").isEmpty() && vm.waiting.chat.allHeld().isEmpty()) null
+                else { -> ApprovalForm(vm, "list", asks, vm.waiting.chat.allHeld()) },
             askOffer = { vm.waiting.chat.stalled().forEach { r -> androidx.compose.runtime.key(r.key) { AskNudge(vm.waiting.chat, r) } }; ApprovalsOffer(vm) },
             messages = vm.waiting.messages(),
             onMessageSend = { m -> m.queued?.let(vm::sendQueuedImmediately) },
             onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
             place = vm.waiting.place,
         ) }
-        ApprovalBarHost(vm, asks)
     }
     AskTerminalHost(vm)
     takeAll?.let { snapshot ->
@@ -401,11 +399,8 @@ internal fun QuestionsList(
     gatewaySince: (com.billmongan.herdrdroid.hermes.GatewayPrompt) -> Long = { 0L },
     /** 2.2.33: requests in the servers' approval queues. */
     asks: List<AskRow> = emptyList(),
-    askView: (AskRow) -> AskView = { AskView(it.item.command) },
-    onAskOpen: (AskRow) -> Unit = {},
-    /** True marks the request for Approve, false for Deny, null for neither. */
-    onAskMark: (AskRow, Boolean?) -> Unit = { _, _ -> },
-    onAskTerminal: (AskRow) -> Unit = {},
+    /** The form for [asks], in the place of the one that waits longest; also there while it says what came of the last ones. */
+    askForm: (@Composable () -> Unit)? = null,
     /** Under the list: the Approvals plugin, for a server that has a queue and no plugin. */
     askOffer: (@Composable () -> Unit)? = null,
     /** 2.2.33: messages that nothing sends without you. */
@@ -414,7 +409,7 @@ internal fun QuestionsList(
     onMessageOpen: (StuckMessage) -> Unit = {},
     place: WaitingPlace = remember { WaitingPlace() },
 ) {
-    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty()
+    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && askForm == null && messages.isEmpty()
     if (nothing && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits()
@@ -426,12 +421,13 @@ internal fun QuestionsList(
         entries.mapTo(this) { Waiting.Question(it) }
         gateway.mapTo(this) { Waiting.Gateway(it, gatewaySince(it)) }
         hermes.mapTo(this) { Waiting.Hermes(it) }
-        asks.mapTo(this) { Waiting.Approval(it) }
+        if (askForm != null) asks.minByOrNull { it.since }?.let { add(Waiting.Approval(it)) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
     })
     val slots = buildList<Slot> {
         if (nothing) add(Slot("nothing") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NothingWaits() } })
+        if (askForm != null && asks.isEmpty()) add(Slot("asks") { askForm() })
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -448,7 +444,7 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
                 })
             }
-            add(Slot(w.key) { when (w) {
+            add(Slot(if (w is Waiting.Approval) "asks" else w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e) {
                     QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e),
@@ -466,8 +462,7 @@ internal fun QuestionsList(
                     HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
-                is Waiting.Approval -> AskCard(w.row, askView(w.row), now, onOpenWhole = { onAskOpen(w.row) },
-                    onMark = { onAskMark(w.row, it) }, onTerminal = { onAskTerminal(w.row) })
+                is Waiting.Approval -> askForm?.invoke()
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)

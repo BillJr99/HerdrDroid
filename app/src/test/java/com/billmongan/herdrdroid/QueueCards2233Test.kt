@@ -12,10 +12,10 @@ import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_CHANGED_AWAY
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.ASK_MASKED
-import com.billmongan.herdrdroid.questions.ASK_CODE
-import com.billmongan.herdrdroid.questions.ASK_NOT_YOU
+import com.billmongan.herdrdroid.questions.ASK_NO_CODE_WAY
 import com.billmongan.herdrdroid.questions.ASK_TROUBLE
 import com.billmongan.herdrdroid.questions.ASK_UNSURE
+import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangCardsShown
@@ -44,7 +44,7 @@ class QueueCards2233Test {
     private fun AskRig.cards(pane: Pane = a.pane()): List<AskRow> = chat.rows(a.server.id, pane)
     private fun AskRig.card() = cards().single()
     private fun AskRig.done(): List<String> = chat.done(a.server.id, a.pane()).map { it.text }
-    private fun AskRig.tap(row: AskRow, approve: Boolean = true) { chat.tap(row, approve); idle() }
+    private fun AskRig.tap(row: AskRow, approve: Boolean = true) { send(row to approve, place = "${a.server.id}|p1") }
     private fun AskSide.sent() = decided.map { it[0] to it[1] }
 
     // ---- which chat ----
@@ -83,16 +83,20 @@ class QueueCards2233Test {
     @Test fun aDoubleTapSendsOne() = rig {
         a.ask("Q-1"); read()
         val r = card()
-        chat.tap(r, true); chat.tap(r, true); chat.tap(r, false); idle()
+        val batch = vm.waiting.batch
+        batch.pick(r, AskPick.YES)
+        repeat(3) { batch.send("here", listOf(r)) }; idle()
         assertEquals(listOf("Q-1" to "approve"), a.sent())
     }
 
-    @Test fun severalGoOutEachWithItsOwnDigestAndOnlyThoseThatWereRead() = rig {
+    @Test fun severalGoOutEachWithItsOwnDigestAndOnlyThoseThatWereChosen() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); a.ask("Q-4"); a.items.getValue("Q-4").put("masked", true)
         read()
         val rows = cards()
-        rows.filter { it.item.id != "Q-3" }.forEach(chat::markSeen)
-        chat.all(rows, true); chat.all(rows, true); idle()
+        val batch = vm.waiting.batch
+        rows.filter { it.item.id != "Q-3" }.forEach { batch.pick(it, AskPick.YES) }
+        assertNull("a yes to a masked one is no choice here", batch.pickOf(rows.last()))
+        batch.send("here", rows); batch.send("here", rows); idle()
         assertEquals(rows.filter { it.item.id in setOf("Q-1", "Q-2") }.map { it.item.digest }, a.decided.map { it[3] })
         assertEquals(listOf("Q-3", "Q-4"), cards().map { it.item.id })
     }
@@ -100,12 +104,12 @@ class QueueCards2233Test {
     @Test fun aRowThatChangedShowsTheNewOneAndSaysSo() = rig {
         a.ask("Q-1", command = "touch one.txt"); read()
         val old = card()
-        chat.markSeen(old)
+        vm.waiting.batch.pick(old, AskPick.YES)
         a.ask("Q-1", command = "touch two.txt"); read()
         val now = card()
         assertEquals("touch two.txt", now.item.command)
         assertEquals(ASK_CHANGED, vm.waiting.noteOf(now))
-        assertFalse("the new text was not read yet", chat.seen(now))
+        assertNull("the new text has no answer yet", vm.waiting.batch.pickOf(now))
         tap(old)
         assertEquals(emptyList<List<String>>(), a.decided)
     }
@@ -131,7 +135,7 @@ class QueueCards2233Test {
 
     @Test fun everyOtherExitSaysWhatToDoAndKeepsTheCard() = rig {
         a.ask("Q-1"); read()
-        for ((exit, text) in listOf(5 to ASK_CODE, 1 to ASK_TROUBLE, 2 to ASK_TROUBLE)) {
+        for ((exit, text) in listOf(1 to ASK_TROUBLE, 2 to ASK_TROUBLE)) {
             a.decideExit = exit
             tap(card())
             assertEquals("exit $exit", text, vm.waiting.noteOf(card()))
@@ -413,14 +417,12 @@ class QueueCards2233Test {
         a.ask("Q-1"); read(); locked()
         val row = card()
         val said = checkNotNull(answer(row to true, code = "000000"))
-        assertEquals(mapOf(row.key to "The code was not accepted: it is wrong, too old or already used. Nothing changed. Enter a new one."), said)
-        assertEquals(said.values.single(), vm.waiting.codeNote(a.server.id))
+        assertEquals(mapOf(row.key to "The code was not accepted: it is wrong, too old or already used. Nothing changed."), said)
         read(); read()
         assertEquals("no answer by itself", 1, a.answers.size)
         assertEquals(1, cards().size)
         assertTrue(vm.waiting.needsCode(a.server.id))
         answer(row to true)
-        assertNull(vm.waiting.codeNote(a.server.id))
         assertEquals(listOf("Approved: Q-1, worker. Made up."), done())
     }
 
@@ -456,15 +458,21 @@ class QueueCards2233Test {
         a.ask("Q-1"); read(); locked()
         a.code = null
         assertNull(answer(card() to true))
-        assertEquals(ASK_NOT_YOU, vm.waiting.codeNote(a.server.id))
+        tap(card()); vm.waiting.batch.code("123456"); idle()
+        assertEquals(ASK_NO_CODE_WAY, vm.waiting.batch.results.single().text)
     }
 
     @Test fun theCodeIsInNoCommandLogOrNotice() = rig {
         val log = com.billmongan.herdrdroid.diag.DiagLog
         log.clear()
         a.ask("Q-1"); read(); locked()
-        answer(card() to true)
-        assertFalse("123456" in a.answers.toString() + a.others + log.text() + vm.notice + vm.queued + vm.waiting.codeNote(a.server.id))
+        val batch = vm.waiting.batch
+        tap(card()); batch.code("000000"); idle()
+        assertTrue(batch.codeNote.orEmpty().startsWith("The code was not accepted"))
+        batch.code("123456"); idle()
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        val kept = a.answers.toString() + a.others + log.text() + vm.notice + vm.queued + batch.codeNote + batch.results
+        assertFalse("123456" in kept || "000000" in kept)
     }
 
     // ---- the notification ----

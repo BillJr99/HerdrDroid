@@ -53,13 +53,10 @@ internal class AskTerminal(val row: AskRow) {
  * Everything here is memory only.
  */
 internal class QueueCards(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
-    /** Rows whose whole command was on the screen. */
-    private val seen = mutableStateMapOf<String, Boolean>()
     private val held = mutableStateMapOf<String, AskHeld>()
     /** When the tap that waits was made: sending it and having to wait again starts no new ten minutes. */
     private val tapped = HashMap<String, Long>()
     private val done = mutableStateMapOf<String, AskDone>()
-    private var several by mutableStateOf(false)
     /** The requests each server's notification stands for. */
     private val alerted = HashMap<String, Set<String>>()
     private val posted = HashMap<String, Set<String>>()
@@ -81,9 +78,11 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     fun done(serverId: String, pane: Pane, shown: Set<String> = emptySet()): List<AskDone> =
         if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && (it.row.item.namesPane(pane) || it.row.noteKey in shown) }.sortedBy { it.row.item.id }
 
+    /** How [row] ended a moment ago. */
+    fun endOf(row: AskRow): String? = done[row.noteKey]?.text
     fun heldFor(row: AskRow): AskHeld? = held[row.noteKey]?.takeIf { it.row.key == row.key }
-    fun seen(row: AskRow): Boolean = row.key in seen
-    fun markSeen(row: AskRow) { seen[row.key] = true }
+    /** Answers that wait for a connection, on every server. */
+    fun allHeld(): List<AskHeld> = if (vm.locked) emptyList() else held.values.sortedBy { it.row.item.id }
 
     /** A chat on this server is on screen, or the app is behind and watches: a new request is news within seconds. */
     fun near(serverId: String): Boolean =
@@ -91,27 +90,12 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     // ---- answering ----
 
-    /** The tap on Approve (after its confirmation) or Deny. Without a connection it waits for one. */
-    fun tap(row: AskRow, approve: Boolean) {
-        if (heldFor(row) != null || waiting.busy(row)) return
+    /** One answer from the form. Without a connection it waits for one, and this returns null, as for one that is on its way already. */
+    suspend fun settle(row: AskRow, approve: Boolean): String? {
+        if (heldFor(row) != null) return null
         tapped.remove(row.noteKey)
-        vm.viewModelScope.launch { waiting.settle(row, approve, hold = 0) }
+        return waiting.settle(row, approve, hold = 0)
     }
-
-    /** Answers [picked], each with its own id and digest, one after the other. The cards say what came of each. */
-    fun all(picked: List<AskRow>, approve: Boolean) {
-        if (several) return
-        several = true
-        vm.viewModelScope.launch {
-            try {
-                // The list as it is now: when a request in it changed, none is answered, and the cards show what changed.
-                val stale = waiting.recheck(picked.map { it to approve }).filterValues { it == ASK_CHANGED || it == ASK_GONE }
-                if (stale.isNotEmpty()) return@launch picked.forEach { r -> waiting.note(waiting.current(r) ?: r, stale[r.key] ?: ASK_HELD_BACK) }
-                picked.filter { seen(it) && heldFor(it) == null && !(approve && waiting.hidden(it)) }.forEach { tapped.remove(it.noteKey); waiting.settle(it, approve, hold = 0) }
-            } finally { several = false }
-        }
-    }
-    fun allBusy(): Boolean = several
 
     fun cancelHold(row: AskRow) { held.remove(row.noteKey) }
 
@@ -178,8 +162,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         .let { s -> s.singleOrNull() ?: s.firstOrNull { it.pane.agent.equals(row.item.agent, ignoreCase = true) } }?.pane
     fun nameOf(row: AskRow): String = paneOf(row)?.agentName ?: inertLine(row.item.agent).replaceFirstChar(Char::uppercase).ifBlank { "The agent" }
 
-    internal fun afterRound(keys: Set<String>) {
-        seen.keys.filter { it !in keys }.forEach(seen::remove)
+    internal fun afterRound() {
         // A server that stays away: the tap is not kept for ever.
         for (h in held.values.filter { clock() - it.at > HOLD_MS && !waiting.fresh(it.row.serverId) }) {
             held.remove(h.row.noteKey)

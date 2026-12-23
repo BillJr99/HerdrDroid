@@ -23,11 +23,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -108,127 +106,153 @@ class QueueCards2233UiTest {
         rest(); again(); rest()
     }
 
-    @Test fun aCardSaysWhoWhatWhyWhereAndShowsTheCommand() = chat {
+    /** Chooses [answer] for the request on screen, which then turns the page. */
+    private fun choose(answer: String) = tap("ask-$answer")
+    private fun send() { tap("ask-send"); rest() }
+    private fun code(digits: String) { rule.onNodeWithTag("code-field").performTextInput(digits); rule.waitForIdle(); rest() }
+    private fun title() = rule.onNodeWithTag("ask-title")
+
+    @Test fun aRequestIsAQuestionWithThreeChoicesAndThenAReview() = chat {
         a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
         show()
-        rule.onNodeWithTag("queue-title").assertTextEquals("Claude asks for your approval")
-        rule.onNodeWithTag("queue-summary").assertTextEquals("Deletes a local tag.")
-        rule.onNodeWithTag("queue-reason").assertTextEquals("Why it asks: The rules ask first.")
-        rule.onNodeWithTag("queue-command").assertTextEquals("git tag -d v0.0.1")
-        rule.onNodeWithTag("queue-undo").assertTextEquals("This can be undone.")
-        rule.onNodeWithTag("queue-where").assertTextEquals("Folder /work/demo · waiting 4m")
+        title().assertTextEquals("Your approval")
+        rule.onNodeWithText("Deletes a local tag.").assertIsDisplayed()
+        rule.onNodeWithText("fixture-a · waiting 4m").assertIsDisplayed()
+        rule.onNodeWithTag("ask-reason").assertTextEquals("Why it asks: The rules ask first.")
+        rule.onNodeWithTag("ask-command").assertTextEquals("git tag -d v0.0.1")
+        rule.onNodeWithTag("ask-undo").assertTextEquals("This can be undone.")
+        rule.onNodeWithTag("ask-where").assertTextEquals("Folder /work/demo · Computer builder")
+        for (words in listOf("Approve", "Deny", "Not now")) rule.onNodeWithText(words).assertExists()
         pictures("one")
-        tap("queue-approve")
+        choose("approve")
+        assertEquals("a choice sends nothing", 0, a.decided.size)
+        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
+        rule.onNodeWithTag("ask-review-command").assertTextEquals("git tag -d v0.0.1")
+        pictures("review-one")
+        send()
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
-        rule.onNodeWithTag("queue-done").assertTextEquals("Approved. Claude runs it now.")
-        gone("queue-card")
+        rule.onNodeWithTag("ask-result").assertTextEquals("Approved. The agent can run it once.")
+        gone("ask-approve")
         pictures("approved")
+        tap("ask-results-close")
+        gone("ask-form")
     }
 
-    @Test fun denyNeedsOneTap() = chat {
+    @Test fun whatCannotBeUndoneIsSaidOnTheReviewBeforeSend() = chat {
         a.ask("Q-1", undo = "no"); show()
-        tap("queue-deny")
+        choose("approve")
+        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone.")
+        assertEquals(0, a.decided.size)
+        // Back changes the answer, and nothing went out in between.
+        tap("ask-back"); choose("deny")
+        gone("ask-why")
+        send()
         assertEquals("deny", a.decided.single()[1])
-        rule.onNodeWithTag("queue-done").assertTextEquals("Denied.")
     }
 
-    @Test fun whatCannotBeUndoneIsAskedOnceMore() = chat {
-        a.ask("Q-1", undo = "no"); show()
-        tap("queue-approve")
-        assertEquals(0, a.decided.size)
-        rule.onNodeWithTag("queue-why").assertTextEquals("It can't be undone. Claude may run it once. Nothing is sent until you confirm.")
-        pictures("second-look", dialog = true) { tap("queue-approve") }
-        tap("queue-dialog-close")
-        assertEquals(0, a.decided.size)
-        tap("queue-approve"); tap("queue-dialog-approve")
-        assertEquals("approve", a.decided.single()[1])
-        gone("queue-dialog")
-    }
-
-    @Test fun aLongCommandSaysThereIsMoreAndOpensInFull() = chat {
+    @Test fun aLongCommandIsReadToItsEndBeforeApproveCounts() = chat {
         a.ask("Q-1", command = "echo line 1", cut = true); a.whole["Q-1"] = long
         show()
-        rule.onNodeWithTag("queue-command").assertTextEquals(long)
-        rule.onNodeWithTag("queue-more").assertIsDisplayed()
-        pictures("long")
-        tap("queue-approve")
-        assertEquals("not read to its end, so it opens first", 0, a.decided.size)
-        rule.onNodeWithTag("queue-dialog-command").assertTextEquals(long)
-        tap("queue-dialog-close")
-        tap("queue-all")
-        rule.onNodeWithTag("queue-dialog-approve").assertTextEquals("Approve")
-        pictures("whole", dialog = true) { tap("queue-all") }
-        // A long command needs its second look here as well.
-        tap("queue-dialog-approve")
-        assertEquals(0, a.decided.size)
-        rule.onNodeWithTag("queue-dialog-approve").assertTextEquals("Yes, approve")
-        tap("queue-dialog-approve")
+        rule.onNodeWithTag("ask-command").assertTextEquals("echo line 1")
+        choose("approve")
+        assertEquals("the first tap opens it", null, vm.waiting.batch.pickOf(row("Q-1")))
+        rule.onNodeWithTag("ask-command").assertTextEquals(long)
+        rule.onNodeWithTag("ask-read-first").assertExists()
+        pictures("long") { rule.onNodeWithTag("ask-show").performScrollTo(); tap("ask-show") }
+        if (rule.onAllNodesWithText("Show less").fetchSemanticsNodes().isEmpty()) tap("ask-show")
+        // Every part of it passes over the screen.
+        repeat(16) { rule.onNodeWithTag("ask-form").performTouchInput { swipeUp(durationMillis = 600) }; rest() }
+        gone("ask-read-first")
+        choose("approve")
+        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
+        rule.onNodeWithTag("ask-why").assertTextEquals("It is a long command. Check that you have read all of it.")
+        send()
         assertEquals("approve", a.decided.single()[1])
     }
 
-    @Test fun allAtOnceIsOfferedOnlyAfterEveryCommandWasOnTheScreen() = chat {
-        a.ask("Q-1", age = 90); a.ask("Q-2", command = long, age = 60); a.ask("Q-3", undo = "no", age = 30)
+    @Test fun severalGoWithNextAndBackAndOneSend() = chat {
+        a.ask("Q-1", age = 90); a.ask("Q-2", undo = "no", age = 60); a.ask("Q-3", age = 30)
         show()
-        rule.onNodeWithTag("queue-all-hint").assertIsDisplayed()
-        gone("queue-approve-all"); gone("queue-deny-all")
+        title().assertTextEquals("Question 1 of 3")
+        tap("ask-next")
+        title().assertTextEquals("Question 2 of 3")
+        rule.onNodeWithText("Makes Q-2.").assertIsDisplayed()
         pictures("several")
-        // The cards, and then the long command, are scrolled through.
-        repeat(16) { rule.onAllNodesWithTag("queue-command-box")[1].performScrollTo().performTouchInput { swipeUp(durationMillis = 600) }; rest() }
-        rule.runOnIdle { assertEquals(listOf(true, true), vm.waiting.chat.rows(a.server.id, a.pane()).take(2).map(vm.waiting.chat::seen)) }
-        rule.onAllNodesWithTag("queue-deny")[2].performScrollTo(); rest()
-        rule.onAllNodesWithTag("queue-command")[2].performScrollTo(); rest()
-        pictures("several-read")
-        tap("queue-approve-all")
-        assertEquals("one of them can't be undone", 0, a.decided.size)
-        pictures("several-confirm", dialog = true) { tap("queue-approve-all") }
-        val digests = vm.waiting.chat.rows(a.server.id, a.pane()).map { listOf(it.item.id, it.item.digest) }
-        tap("queue-all-confirm")
-        assertEquals(digests, a.decided.map { listOf(it[0], it[3]) })
-        rule.onAllNodesWithTag("queue-done").assertCountEquals(3)
+        choose("approve")
+        title().assertTextEquals("Question 3 of 3")
+        choose("later")
+        title().assertTextEquals("Question 1 of 3")
+        choose("deny")
+        title().assertTextEquals("Review your answers")
+        assertEquals(listOf("Deny", "Approve", "Not now"), rule.onAllNodesWithTag("ask-review-answer", useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text })
+        pictures("review")
+        // A tap on an answer goes to it, and the next choice comes back here.
+        rule.onAllNodesWithTag("ask-review-row")[1].performScrollTo(); rest(); rule.onAllNodesWithTag("ask-review-row")[1].performClick(); rest()
+        title().assertTextEquals("Question 2 of 3")
+        choose("approve")
+        assertEquals(0, a.decided.size)
+        rule.onNodeWithText("Send 2 answers").assertExists()
+        val digests = vm.waiting.chat.rows(a.server.id, a.pane()).associate { it.item.id to it.item.digest }
+        send()
+        assertEquals(listOf("Q-1" to "deny", "Q-2" to "approve"), a.decided.map { it[0] to it[1] })
+        assertEquals(listOf("Q-1", "Q-2").map(digests::get), a.decided.map { it[3] })
+        rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
+        rule.onNodeWithTag("ask-put-off").assertTextEquals("Not now: Makes Q-3.")
+        pictures("several-sent")
+        tap("ask-put-off")
+        rule.onNodeWithText("Makes Q-3.").assertExists()
+        rule.onNodeWithTag("ask-approve").assertExists()
     }
 
-    @Test fun denyAllDeniesEach() = chat {
-        a.ask("Q-1"); a.ask("Q-2"); show()
-        rule.onAllNodesWithTag("queue-command")[1].performScrollTo(); rest()
-        tap("queue-deny-all")
-        assertEquals(listOf("deny", "deny"), a.decided.map { it[1] })
+    @Test fun notNowSendsNothingAndAsksForNoCode() = chat {
+        a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; show()
+        choose("later"); choose("later")
+        rule.onNodeWithTag("ask-send").assertTextEquals("Done")
+        send()
+        gone("code-field")
+        assertEquals(0 to 0, a.decided.size to a.answers.size)
+        rule.onAllNodesWithTag("ask-put-off").assertCountEquals(2)
+        assertEquals("they still wait", 2, vm.waiting.count())
     }
 
     @Test fun aChangedRequestShowsTheNewCommandAndSaysSo() = chat {
         a.ask("Q-1", command = "touch one.txt", undo = "no"); show()
-        tap("queue-approve")
-        a.ask("Q-1", command = "touch two.txt", undo = "no"); look()
-        rule.onNodeWithTag("queue-dialog-command").assertTextEquals("touch two.txt")
-        rule.onNodeWithTag("queue-dialog-approve").assertTextEquals("Approve")
-        tap("queue-dialog-close")
-        rule.onNodeWithTag("queue-note").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_CHANGED)
-        rule.onNodeWithTag("queue-command").assertTextEquals("touch two.txt")
+        choose("approve")
+        a.ask("Q-1", command = "touch two.txt", undo = "no"); look(); rest()
+        rule.onNodeWithTag("ask-review-answer").assertTextEquals("No answer yet")
+        rule.onNodeWithTag("ask-send").assertIsNotEnabled()
+        tap("ask-back")
+        rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_CHANGED)
+        rule.onNodeWithTag("ask-command").assertTextEquals("touch two.txt")
         assertEquals(0, a.decided.size)
         pictures("changed")
     }
 
-    @Test fun withoutAConnectionTheTapIsKeptAndCanBeTakenBack() = chat {
+    @Test fun withoutAConnectionTheAnswerIsKeptAndCanBeTakenBack() = chat {
         a.ask("Q-1"); show()
         rule.runOnIdle { state("link", Link.OFFLINE) }; look()
-        rule.onNodeWithTag("queue-offline").assertIsDisplayed()
-        tap("queue-approve")
-        rule.onNodeWithTag("queue-held").assertIsDisplayed()
-        gone("queue-approve"); gone("queue-deny")
+        rule.onNodeWithTag("ask-offline").assertExists()
+        choose("approve"); send()
+        rule.onNodeWithTag("ask-held").assertIsDisplayed()
+        gone("ask-approve"); gone("ask-deny")
         pictures("kept")
-        tap("queue-cancel")
-        tap("queue-deny")
+        tap("ask-cancel")
         rule.runOnIdle { a.connection = Any(); state("link", Link.CONNECTED) }
-        look(); look()
+        look(); look(); rest()
+        assertEquals("taken back, so nothing went out by itself", 0, a.decided.size)
+        tap("ask-back"); choose("deny"); send()
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
     // A text field in a wider dialog never comes to rest under Robolectric (robolectric#8460), as in NewTmpPane2217UiTest.
     @Test @Config(qualifiers = "w320dp-h900dp-xhdpi") fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
         a.ask("Q-1", command = "login --token=[masked]", undo = "no"); a.items.getValue("Q-1").put("masked", true); show()
-        gone("queue-approve")
-        rule.onNodeWithTag("queue-deny").performScrollTo().assertIsDisplayed()
+        gone("ask-approve")
+        rule.onNodeWithTag("ask-masked").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_MASKED)
+        rule.onNodeWithTag("ask-deny").performScrollTo().assertIsDisplayed()
         pictures("masked")
-        tap("queue-terminal")
+        tap("ask-terminal")
         rule.onNodeWithTag("queue-terminal-send").assertIsNotEnabled()
         pictures("terminal", dialog = true)
         rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
@@ -239,17 +263,18 @@ class QueueCards2233UiTest {
 
     @Test fun textThatHidesOrTurnsAroundIsWrittenOut() = chat {
         a.ask("Q-1", command = "rm \u202Etxt.exe\u0007\nnext", summary = "Removes\u202E a file."); show()
-        rule.onNodeWithTag("queue-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
-        rule.onNodeWithTag("queue-summary").assertTextEquals("Removes\u2039U+202E\u203A a file.")
+        rule.onNodeWithTag("ask-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
+        rule.onNodeWithTag("ask-summary").assertTextEquals("Removes\u2039U+202E\u203A a file.")
         pictures("inert")
-        tap("queue-approve")
-        assertEquals("and it needs a second look", 0, a.decided.size)
-        rule.onNodeWithTag("queue-dialog").assertExists()
+        choose("approve")
+        rule.onNodeWithTag("ask-why").assertTextEquals(com.billmongan.herdrdroid.questions.ODD_COMMAND)
+        rule.onNodeWithTag("ask-review-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
+        assertEquals(0, a.decided.size)
     }
 
     @Test fun requestsOfOtherChatsAreOneLineThatOpensTheList() = chat {
         a.ask("Q-1", tab = "elsewhere"); a.ask("Q-2", tab = "elsewhere"); show()
-        gone("queue-card")
+        gone("ask-form")
         rule.onNodeWithText("2 more requests wait in other chats").assertIsDisplayed()
         pictures("others")
         tap("queue-others")
@@ -258,77 +283,22 @@ class QueueCards2233UiTest {
     }
 
     @Test fun aNewRequestDoesNotPushAnOpenQuestionAwayButIsNamed() = chat {
-        a.ask("Q-1"); show()
+        a.ask("Q-1", age = 90); show()
         rule.runOnIdle { question = true }
-        rule.onNodeWithTag("queue-card").assertExists()
+        title().assertTextEquals("Your approval")
         a.ask("Q-2"); look()
-        rule.onAllNodesWithTag("queue-card").assertCountEquals(1)
-        rule.onNodeWithTag("queue-behind").assertIsDisplayed()
+        title().assertTextEquals("Your approval")
+        rule.onNodeWithTag("queue-behind").assertExists()
         rule.runOnIdle { question = false }
-        rule.onAllNodesWithTag("queue-card").assertCountEquals(2)
+        title().assertTextEquals("Question 1 of 2")
     }
 
     @Test fun aServerWithoutTheToolShowsNothing() = chat {
         a.hasTool = false; show()
-        for (tag in listOf("queue-card", "queue-others", "queue-done", "queue-behind")) gone(tag)
+        for (tag in listOf("ask-form", "queue-others", "queue-done", "queue-behind")) gone(tag)
     }
 
     // ---- with a code ----
-
-    private fun AskRig.locked() {
-        a.decideExit = 5
-        rule.runOnUiThread { vm.waiting.chat.tap(row("Q-1"), false); idle() }
-        look(); rest()
-    }
-
-    @Test fun oneCodeAnswersEveryRequest() = chat {
-        a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag."); a.ask("Q-2", summary = "Signs in."); a.items.getValue("Q-2").put("masked", true)
-        a.ask("Q-3", tab = "elsewhere"); show(); locked()
-        gone("queue-card"); gone("queue-approve-all")
-        rule.onNodeWithTag("queue-others").assertIsDisplayed()
-        pictures("code")
-        gone("code-yes-Q-2")
-        rule.onNodeWithTag("code-masked-Q-2").assertExists()
-        assertEquals("the tap that asked for the code", false, vm.waiting.chosen(row("Q-1")))
-        val choose = { tap("code-yes-Q-1"); tap("code-no-Q-2") }
-        choose()
-        rule.onNodeWithTag("code-send").assertIsNotEnabled()
-        rule.onNodeWithTag("code-field").performTextInput("99 99a9")
-        rule.onNodeWithTag("code-send").assertIsNotEnabled()
-        rule.onNodeWithTag("code-field").performTextInput("9")
-        pictures("code-ready") { choose(); rule.onNodeWithTag("code-field").performTextInput("999999") }
-        tap("code-send")
-        if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
-        look(); rest()
-        assertEquals(listOf("999999\n"), a.stdin)
-        rule.onNodeWithTag("code-note").assertIsDisplayed()
-        rule.onNodeWithText("999999", substring = true).assertDoesNotExist()
-        rule.onNodeWithTag("code-send").assertIsNotEnabled()
-        pictures("code-refused", again = choose)
-        rule.onNodeWithTag("code-field").performTextInput("123456")
-        tap("code-send")
-        if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
-        look(); rest()
-        assertEquals(listOf("approved", "denied"), listOf("Q-1", "Q-2").map { a.items.getValue(it).getString("status") })
-        gone("code-card")
-        rule.onAllNodesWithTag("queue-done").assertCountEquals(2)
-        pictures("code-done")
-    }
-
-    @Test fun whatCannotBeUndoneIsAskedOnceMoreBeforeTheCodeGoes() = chat {
-        a.ask("Q-1", undo = "no"); show(); locked()
-        val send = {
-            tap("code-yes-Q-1")
-            rule.onNodeWithTag("code-field").performTextInput("123456")
-            // The keyboard's Done is the same as Send.
-            rule.onNodeWithTag("code-field").performImeAction(); rule.waitForIdle()
-        }
-        send()
-        assertEquals(0, a.stdin.size)
-        pictures("code-confirm", dialog = true, again = send)
-        tap("queue-all-confirm"); look()
-        assertEquals(listOf("123456\n"), a.stdin)
-    }
 
     /** The chat's log ends with an agent's message, whatever kind of pane it is; you typed nothing. */
     private fun AskRig.says(text: String) {
@@ -339,60 +309,68 @@ class QueueCards2233UiTest {
         for (text in listOf("ask-queue", "CODE", "!")) rule.onAllNodesWithText(text, substring = true).assertCountEquals(0)
     }
 
-    /** From an agent's message to "Approved" with taps and six digits only. */
-    @Test fun aNamedRequestIsApprovedWithTapsAndSixDigitsAlone() {
-        for (text in listOf("Please approve Q-1 for me.", "It waits:\n```\n! demo-ask-queue\n```", "Send `! demo-ask-queue answer CODE yes 1`.")) named = named + text
-        chat {
-            a.ask("Q-1", tab = "elsewhere", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", agent = "codex")
-            a.decideExit = 5
-            says(named.first()); show()
-            for (text in named) {
-                rule.runOnUiThread { says(text) }; rest()
-                rule.onNodeWithTag("queue-command").assertTextEquals("git tag -d v0.0.1")
-                rule.onNodeWithTag("queue-deny").assertExists()
-                gone("code-field"); nothingToTypeOrFillIn()
-            }
-            pictures("named")
-            tap("queue-approve"); look(); rest()
-            assertEquals(1, a.decided.size)
-            // The same tap still counts: only the code is missing.
-            rule.onNodeWithTag("code-field").assertIsDisplayed().assertIsFocused()
-            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
-            rule.onNodeWithTag("code-send").assertIsNotEnabled()
+    /** The chat from end to end: two requests that another pane filed and an agent names here, a yes and a no, a wrong code, the right one. */
+    @Test fun twoNamedRequestsAYesANoAWrongCodeAndTheRightOne() = chat {
+        a.ask("Q-1", tab = "elsewhere", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", agent = "codex", age = 90)
+        a.ask("Q-2", tab = "elsewhere", summary = "Signs in.", agent = "codex")
+        a.decideExit = 5
+        says("Please approve Q-1 and Q-2 for me."); show()
+        for (text in listOf("They wait:\n```\n! demo-ask-queue\n```", "Send `! demo-ask-queue answer CODE yes 1 no 2`.")) {
+            rule.runOnUiThread { says(text) }; rest()
+            title().assertTextEquals("Question 1 of 2")
             nothingToTypeOrFillIn()
-            pictures("named-code")
-            // He waited too long.
-            rule.onNodeWithTag("code-field").performTextInput("111111")
-            tap("code-send"); look(); rest()
-            rule.onNodeWithTag("code-note").assertTextEquals("The code was not accepted: it is wrong, too old or already used. Nothing changed. Enter a new one.")
-            rule.onNodeWithText("111111", substring = true).assertDoesNotExist()
-            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
-            rule.onNodeWithTag("code-send").assertIsNotEnabled()
-            // The answer is still chosen, so a new code is all it takes.
-            rule.onNodeWithTag("code-field").performTextInput("123456")
-            tap("code-send"); look(); rest()
-            assertEquals("approved", a.items.getValue("Q-1").getString("status"))
-            rule.onNodeWithTag("queue-done").assertTextEquals("Approved: Q-1, worker. Made up.")
-            gone("code-card"); nothingToTypeOrFillIn()
-            pictures("named-done")
-            assertEquals("nothing was typed into a pane", emptyList<String>(), a.others.filter { "send-text" in it || "send-keys" in it || "'run'" in it })
         }
+        choose("approve"); choose("deny")
+        gone("code-field")
+        send()
+        assertEquals("one try found out that a code is needed", 1, a.decided.size)
+        title().assertTextEquals("Code for fixture-a")
+        rule.onNodeWithTag("code-for").assertTextEquals("Type the 6 digits from your authenticator app. They send your 2 answers to fixture-a.")
+        rule.onNodeWithTag("code-field").assertIsDisplayed().assertIsFocused()
+        nothingToTypeOrFillIn()
+        pictures("code")
+        rule.onNodeWithTag("code-field").performTextInput("99 9a")
+        assertEquals("not before the sixth digit", 0, a.stdin.size)
+        code("999")
+        assertEquals(listOf("999999\n"), a.stdin)
+        rule.onNodeWithTag("code-note").assertTextEquals("The code was not accepted: it is wrong, too old or already used. Nothing changed. Your answers are kept.")
+        rule.onNodeWithText("9", substring = true).assertDoesNotExist()
+        pictures("code-refused")
+        // Pasted, as authenticator apps copy it.
+        code("123 456")
+        assertEquals(listOf("999999\n", "123456\n"), a.stdin)
+        assertEquals(listOf("approved", "denied"), listOf("Q-1", "Q-2").map { a.items.getValue(it).getString("status") })
+        rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
+        rule.onNodeWithText("Approved: Q-1, worker. Made up.").assertExists()
+        rule.onNodeWithText("Denied: Q-2, worker. Made up.").assertExists()
+        gone("code-field"); nothingToTypeOrFillIn()
+        pictures("code-done")
+        assertEquals("nothing was typed into a pane", emptyList<String>(), a.others.filter { "send-text" in it || "send-keys" in it || "'run'" in it })
     }
-    private var named = emptyList<String>()
+
+    @Test fun backFromTheCodeKeepsTheAnswers() = chat {
+        a.ask("Q-1", undo = "no"); a.decideExit = 5; show()
+        choose("approve"); send()
+        rule.onNodeWithTag("code-field").performTextInput("123")
+        tap("code-back")
+        gone("code-field")
+        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
+        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone.")
+        send()
+        rule.onNodeWithText("123", substring = true).assertDoesNotExist()
+        assertEquals("known now: not tried without a code again", 1 to 0, a.decided.size to a.stdin.size)
+        code("123456")
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+    }
 
     @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
-        a.ask("Q-1", tab = "elsewhere"); a.decideExit = 5; says("Please approve Q-1."); show()
-        tap("queue-approve"); look(); rest()
-        rule.onNodeWithTag("code-field").performTextInput("123456")
+        a.ask("Q-1"); a.decideExit = 5; show()
+        choose("approve"); send()
         a.end("Q-1", "denied", "telegram")
-        tap("code-send"); look(); rest()
-        rule.onNodeWithTag("queue-done").assertTextEquals("Already denied from Telegram. Nothing was sent.")
-        gone("code-card")
-        a.ask("Q-2", tab = "elsewhere"); rule.runOnUiThread { says("Now Q-2.") }; look(); rest()
-        rule.onNodeWithTag("code-card").assertExists()
-        a.end("Q-2", "approved", "shell"); look(); rest()
-        gone("code-card")
-        rule.onAllNodesWithTag("queue-done").onFirst().assertExists()
+        code("123456")
+        assertEquals("the code was not used up", emptyList<String>(), a.stdin)
+        rule.onNodeWithTag("ask-result").assertTextEquals("Denied from Telegram.")
+        gone("code-field"); gone("ask-approve")
     }
 
     @Test fun theListWithNothingOpenSaysSo() = chat {
@@ -400,22 +378,25 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("queue-none").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeCardFitsANarrowPhoneWithLargeText() = chat {
-        a.ask("Q-1"); scale = 2f; show(); locked()
+    @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeFitsANarrowPhoneWithLargeText() = chat {
+        a.ask("Q-1"); a.decideExit = 5; scale = 2f; show()
+        choose("approve"); send()
+        rule.onNodeWithTag("code-field").performScrollTo(); rest()
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
-        for (tag in listOf("code-field", "code-send")) {
+        for (tag in listOf("code-field", "code-back")) {
+            rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
             val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 700.dp && b.bottom - b.top >= 40.dp)
+            assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }
     }
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun largeTextOnANarrowPhoneKeepsTheButtonsInReach() = chat {
-        a.ask("Q-1", undo = "unknown"); scale = 2f; show()
-        for (tag in listOf("queue-approve", "queue-deny")) {
+        a.ask("Q-1", undo = "unknown"); a.ask("Q-2"); scale = 2f; show()
+        rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/narrow-large.png", roborazziOptions = record)
+        for (tag in listOf("ask-approve", "ask-deny", "ask-later", "ask-next")) {
             rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
             val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.bottom - b.top >= 40.dp)
+            assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }
-        rule.onAllNodesWithTag("queue-card").onFirst().assertExists()
     }
 }

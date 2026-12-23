@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
@@ -307,11 +308,12 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
     /** What came of the last [decide]. */
     var said: String? = null
     fun decide(row: AskRow, approve: Boolean = true) { vm.viewModelScope.launch { vm.waiting.settle(row, approve)?.let { said = it } }; idle() }
-    /** The list's way: marks [picks] and sends them all together. */
-    fun send(vararg picks: Pair<AskRow, Boolean>, codes: Map<String, String> = emptyMap()): List<String> {
+    /** The form's way: chooses [picks], sends them all together, and types each code of [codes] once, where one is asked for. Returns the results. */
+    fun send(vararg picks: Pair<AskRow, Boolean>, codes: Map<String, String> = emptyMap(), place: String = "list"): List<String> {
         val batch = vm.waiting.batch
-        picks.forEach { (r, yes) -> batch.mark(r, yes) }
-        batch.send(batch.picked(picks.map { it.first }), codes); idle()
+        picks.forEach { (r, yes) -> batch.pick(r, if (yes) AskPick.YES else AskPick.NO) }
+        batch.send(place, picks.map { it.first }); idle()
+        for (i in codes) batch.pending.firstOrNull()?.row?.serverId?.let(codes::get)?.let { batch.code(it); idle() }
         return batch.results.map { it.text }
     }
 
