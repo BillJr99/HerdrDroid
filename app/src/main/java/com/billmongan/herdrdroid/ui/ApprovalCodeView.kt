@@ -1,0 +1,231 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.view.WindowManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.questions.CODE_TOOL
+import com.billmongan.herdrdroid.questions.CodeSetup
+import com.billmongan.herdrdroid.questions.CodeState
+import com.billmongan.herdrdroid.questions.CodeStep
+import com.billmongan.herdrdroid.questions.QUEUE_TOOL
+import com.billmongan.herdrdroid.questions.authenticatorLink
+import com.billmongan.herdrdroid.questions.keyGroups
+import com.billmongan.herdrdroid.questions.toolNameOk
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Asks for a fingerprint, a face or the phone's screen lock. [failed] gets the reason unless the user backed out. */
+internal fun phoneLock(activity: FragmentActivity, title: String, subtitle: String, failed: (String) -> Unit, done: (Boolean) -> Unit) {
+    val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = done(true)
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+            // Backing out of the prompt is not an error worth a banner.
+            val cancelled = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_CANCELED
+            if (!cancelled) failed(errString.toString())
+            done(false)
+        }
+    })
+    // The saved secrets' keys (1.3.1) open only after a strong biometric or the screen lock, so the
+    // prompt asks for one of those (Android 11 and later; before that, any fingerprint or the lock).
+    val kinds = (if (android.os.Build.VERSION.SDK_INT >= 30) BIOMETRIC_STRONG else BIOMETRIC_WEAK) or DEVICE_CREDENTIAL
+    prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle).setAllowedAuthenticators(kinds).build())
+}
+
+/** What opens the phone's lock: the reason when it can't, and whether it was opened. */
+internal typealias PhoneLock = (Context, (String) -> Unit, (Boolean) -> Unit) -> Unit
+private val THIS_PHONE: PhoneLock = { context, failed, done ->
+    (context.host() as? FragmentActivity)?.let { phoneLock(it, "Approval code", "Confirm that it is you", failed, done) } ?: done(false)
+}
+
+private tailrec fun Context.host(): Activity? = when (this) { is Activity -> this; is ContextWrapper -> baseContext.host(); else -> null }
+
+/** Copies the key for a minute. The clipboard can't be read from the background, so then it is cleared unseen. */
+internal fun copyKey(vm: AppViewModel, context: Context, key: String) {
+    val clipboard = context.applicationContext.getSystemService(ClipboardManager::class.java) ?: return
+    val label = "Authenticator key"
+    if (runCatching { clipboard.setPrimaryClip(loginClip(label, key, sensitive = true)) }.isFailure) return
+    vm.viewModelScope.launch {
+        delay(KEY_COPY_MS)
+        runCatching {
+            val now = clipboard.primaryClipDescription?.label
+            if (now != null && now != label) return@runCatching
+            if (android.os.Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+        }
+    }
+}
+internal const val KEY_COPY_MS = 60_000L
+
+/** Settings, Questions and approvals: the state of each server's code, and what its two tools are called. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ApprovalCodeSettings(vm: AppViewModel, lock: PhoneLock = THIS_PHONE) {
+    val code = vm.waiting.code
+    val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
+    LaunchedEffect(live) { vm.servers.forEach { code.refresh(it.id) } }
+    Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+    Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
+    vm.servers.forEach { s -> androidx.compose.runtime.key(s.id) {
+        val now = code.status[s.id]
+        val state = now?.state ?: CodeState.ASKING
+        var names by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
+            Text(s.label, color = Palette.Ink, fontSize = 15.sp)
+            Text(state.words, color = if (state == CodeState.SET) Palette.Ink else Palette.Muted, fontSize = 14.sp, modifier = Modifier.polite())
+            if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
+                if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
+                TextButton(onClick = { names = !names }, modifier = Modifier.testTag("code-names")) { Text(if (names) "Hide tool names" else "Tool names") }
+            }
+            if (names || state == CodeState.NO_QUEUE || state == CodeState.NO_TOOL) {
+                ToolName("Approval tool", QUEUE_TOOL, vm.approvalTool(s.id), now?.queue.orEmpty(), "tool-queue") { vm.changeApprovalTool(s.id, it) }
+                ToolName("Code tool", CODE_TOOL, vm.codeTool(s.id), now?.tool.orEmpty(), "tool-code") { vm.changeCodeTool(s.id, it) }
+            }
+        }
+    } }
+    code.setup?.let { ApprovalCodeDialog(vm, it, lock) }
+}
+
+/** What a tool is called on one server; empty: the app looks for [default]. */
+@Composable
+private fun ToolName(label: String, default: String, set: String, found: String, tag: String, onSave: (String) -> Unit) {
+    var text by remember(set) { mutableStateOf(set) }
+    val typed = text.trim()
+    val fine = typed.isEmpty() || toolNameOk(typed)
+    OutlinedTextField(text, { text = it.take(200) }, label = { Text(label) }, placeholder = { Text(default) }, singleLine = true, isError = !fine,
+        supportingText = { Text(if (!fine) "One program name or its whole path, without spaces." else if (found.isNotEmpty()) "Found: $found" else "Not found on the server") },
+        modifier = Modifier.fillMaxWidth().testTag(tag))
+    if (typed != set) TextButton(enabled = fine, onClick = { onSave(typed) }, modifier = Modifier.testTag("$tag-save")) { Text("Save") }
+}
+
+/**
+ * One setup: what it does, the phone's lock, the key, and the first code. The window and the screen behind it are kept
+ * out of screenshots and the recents view while it is open. The typed code is in this composition only.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLock) {
+    val context = LocalContext.current
+    val code = vm.waiting.code
+    var typed by remember(setup.step) { mutableStateOf("") }
+    var problem by remember(setup) { mutableStateOf(setup.error) }
+    DisposableEffect(Unit) {
+        val window = context.host()?.window
+        val had = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (window != null && !had) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    val ready = typed.length == 6
+    fun start() = lock(context, { problem = it }) { ok -> if (ok) code.create(typed) }
+    fun confirm() { if (ready) { val c = typed; typed = ""; code.confirm(c) } }
+    val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
+        OutlinedTextField(typed, { typed = it.filter { c -> c in '0'..'9' }.take(6) }, label = { Text(label) }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { done() }),
+            modifier = Modifier.fillMaxWidth().testTag("code-setup-field"))
+    }
+    FieldDialog(
+        onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        modifier = Modifier.semantics { contentDescription = "Approval code" },
+        title = { Text(if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else "Create a code") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (setup.step) {
+                    CodeStep.START -> {
+                        Text("${setup.server.label} makes a new key. You add it to your authenticator app, then type one code.")
+                        Text(if (setup.replace) "The old key works until the new code is accepted." else "Nothing is active until that code is accepted.")
+                        if (setup.replace) field("Current 6-digit code") { if (ready) start() }
+                    }
+                    CodeStep.WORKING -> Text("Asking the server…", Modifier.polite())
+                    CodeStep.KEY -> {
+                        val link = remember(setup.key) { authenticatorLink(setup.key, setup.server.label) }
+                        Text("Scan this with your authenticator app, or add the key by hand. It is shown only now.")
+                        QrCode(link, Modifier.size(208.dp).align(Alignment.CenterHorizontally))
+                        Text(keyGroups(setup.key), fontFamily = FontFamily.Monospace, fontSize = 16.sp, modifier = Modifier.testTag("code-key"))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                problem = if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.isSuccess) null
+                                    else "No app on this phone opens the key. Copy it instead."
+                            }, modifier = Modifier.testTag("code-open")) { Text("Open authenticator") }
+                            TextButton(onClick = { copyKey(vm, context, setup.key) }, modifier = Modifier.testTag("code-copy")) { Text("Copy for a minute") }
+                        }
+                        field("6-digit code", ::confirm)
+                    }
+                    CodeStep.DONE -> Text("${setup.server.label} takes codes from your authenticator now. The key can't be shown again.", Modifier.polite())
+                }
+                problem?.let { Text(it, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.polite().testTag("code-problem")) }
+            }
+        },
+        confirmButton = {
+            when (setup.step) {
+                CodeStep.START -> Button(enabled = !setup.replace || ready, onClick = ::start, modifier = Modifier.testTag("code-make")) { Text(if (setup.replace) "Replace" else "Create") }
+                CodeStep.KEY -> Button(enabled = ready, onClick = ::confirm, modifier = Modifier.testTag("code-confirm")) { Text("Turn on") }
+                CodeStep.DONE -> Button(onClick = code::close, modifier = Modifier.testTag("code-done")) { Text("Done") }
+                CodeStep.WORKING -> {}
+            }
+        },
+        dismissButton = { if (setup.step != CodeStep.DONE) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
+    )
+}
+
+/** Black on white in both themes, with the quiet edge that scanners need. */
+@Composable
+private fun QrCode(text: String, modifier: Modifier) {
+    val dots = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0) }
+    Canvas(modifier.background(Color.White).semantics { contentDescription = "QR code with the key for your authenticator app" }.testTag("code-qr")) {
+        val step = size.minDimension / dots.width
+        for (y in 0 until dots.height) for (x in 0 until dots.width) if (dots[x, y])
+            // A hair wider, so that no light line shows between two dots.
+            drawRect(Color.Black, Offset(x * step, y * step), Size(step + 0.5f, step + 0.5f))
+    }
+}

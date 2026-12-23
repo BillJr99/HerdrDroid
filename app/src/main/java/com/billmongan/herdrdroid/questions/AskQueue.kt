@@ -70,36 +70,61 @@ internal fun parseAskWhole(json: String): AskItem? = runCatching {
 /** What the shell answers when the server has no queue tool. */
 internal const val NO_ASK_QUEUE = 127
 
+/** What the two tools are called on a server where the user named none. */
+internal const val QUEUE_TOOL = "user-ask-queue"
+internal const val CODE_TOOL = "user-totp"
+
+/** A name a server's tool can have in the settings: one program, by name or by its whole path, and no argument. */
+internal fun toolNameOk(name: String): Boolean = Regex("""[A-Za-z0-9._][A-Za-z0-9._-]*|(?:/[A-Za-z0-9._-]+)+""").matches(name)
+
 /**
- * The tool as a shell without the user's own PATH finds it: "ask-queue", or the first program in the user's own folders
- * whose name ends in "-ask-queue"; in sh, whatever the login shell is.
+ * The words of a `for` in sh that find a tool, in fixed folders and not through a PATH. [name], when the user set one, is the only
+ * one looked for: a mistyped one must not run something else. Otherwise it is [default], then the same without "user-",
+ * then a program in the user's own folders whose name ends that way.
  */
-internal fun askQueueCommand(vararg args: String): String = askQueueScript("""exec "${'$'}q" "${'$'}@"""", *args)
+internal fun askToolFinder(name: String, default: String): String {
+    // The Approvals plugin looks in the same folders in the same order.
+    fun at(n: String) = TOOL_FOLDERS.joinToString(" ") { "$it/$n" }
+    if (name.isNotBlank()) return if (!toolNameOk(name)) "''" else if (name.startsWith("/")) name else at(name)
+    val short = default.removePrefix("user-")
+    return at(default) + " " + at(short) + """ "${'$'}HOME"/.local/bin/*-$short "${'$'}HOME"/bin/*-$short"""
+}
 
-private fun askQueueScript(run: String, vararg args: String): String = "sh -c " + shq(
-    """for q in "${'$'}(command -v ask-queue)" "${'$'}HOME"/.local/bin/ask-queue "${'$'}HOME"/bin/ask-queue "${'$'}HOME"/.local/bin/*-ask-queue "${'$'}HOME"/bin/*-ask-queue; do """ +
-        """if [ -x "${'$'}q" ]; then $run; fi; done; exit $NO_ASK_QUEUE""",
-) + " ask-queue " + args.joinToString(" ", transform = ::shq)
+private val TOOL_FOLDERS = listOf("\"${'$'}HOME\"/.local/bin", "\"${'$'}HOME\"/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")
 
-private suspend fun Herdr.askQueue(connection: Any, vararg args: String): ExecResult {
-    val command = askQueueCommand(*args)
+/** Runs [run], in which "$q" is the program, in sh, whatever the login shell is; [NO_ASK_QUEUE] when there is none. */
+internal fun toolScript(finder: String, run: String, label: String, vararg args: String): String = "sh -c " + shq(
+    """for q in $finder; do if [ -x "${'$'}q" ]; then $run; fi; done; exit $NO_ASK_QUEUE""",
+) + " $label " + args.joinToString(" ", transform = ::shq)
+
+internal fun askQueueCommand(vararg args: String, tool: String = ""): String = askQueueScript("""exec "${'$'}q" "${'$'}@"""", tool, *args)
+
+private fun askQueueScript(run: String, tool: String, vararg args: String): String = toolScript(askToolFinder(tool, QUEUE_TOOL), run, "ask-queue", *args)
+
+/** Whether [text] names one of the tools, whichever it is called here. */
+internal fun namesTool(text: String, vararg tools: String): Boolean = TOOL_WORD.containsMatchIn(text) ||
+    tools.any { it.isNotBlank() && Regex("""(?<![\w.-])${Regex.escape(it.substringAfterLast('/'))}(?![\w-])""").containsMatchIn(text) }
+private val TOOL_WORD = Regex("""(?<![\w])(?:[\w.]+-)*(?:ask-queue|totp)(?![\w-])""")
+
+private suspend fun Herdr.askQueue(connection: Any, tool: String, vararg args: String): ExecResult {
+    val command = askQueueCommand(*args, tool = tool)
     return commands?.immediate(command, ASK_SECONDS, connection) ?: ssh.execNow(command, ASK_SECONDS, connection)
 }
 
 private const val ASK_SECONDS = 15L
 
-internal suspend fun Herdr.askQueueList(connection: Any): ExecResult = askQueue(connection, "list", "--json")
+internal suspend fun Herdr.askQueueList(connection: Any, tool: String = ""): ExecResult = askQueue(connection, tool, "list", "--json")
 
-internal suspend fun Herdr.askQueueShow(connection: Any, item: AskItem): ExecResult =
-    askQueue(connection, "show", item.id, "--digest", item.digest, "--json")
+internal suspend fun Herdr.askQueueShow(connection: Any, item: AskItem, tool: String = ""): ExecResult =
+    askQueue(connection, tool, "show", item.id, "--digest", item.digest, "--json")
 
-internal suspend fun Herdr.askQueueDecide(connection: Any, item: AskItem, approve: Boolean): ExecResult =
-    askQueue(connection, "decide", item.id, if (approve) "approve" else "deny", "--digest", item.digest, "--via", "app")
+internal suspend fun Herdr.askQueueDecide(connection: Any, item: AskItem, approve: Boolean, tool: String = ""): ExecResult =
+    askQueue(connection, tool, "decide", item.id, if (approve) "approve" else "deny", "--digest", item.digest, "--via", "app")
 
 /** Answers [picks] in one go with a [code] from the user's authenticator, which goes over standard input and into no command line. */
-internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskItem, Boolean>>, code: String): ExecResult {
+internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskItem, Boolean>>, code: String, tool: String = ""): ExecResult {
     fun part(word: String, yes: Boolean) = picks.filter { it.second == yes }.map { "${it.first.id}:${it.first.digest}" }.let { if (it.isEmpty()) it else listOf(word) + it }
-    val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray())
+    val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray(), tool = tool)
     val typed = "$code\n".toByteArray()
     return commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection)
 }
@@ -120,11 +145,14 @@ private val LIST_LINE = Regex("""(?:^|[!$#>\u276f%`])[ \t]*${LIST_COMMAND.patter
 
 /** Whether [command] (without its "!") only prints an approval queue's list. */
 internal fun isQueueList(command: String): Boolean = LIST_COMMAND.matches(command.trim())
+/** [text] with the name that the user gave the tool in the settings written as the one that the patterns here know. */
+private fun usual(text: String, tool: String): String = if (tool.isBlank()) text else
+    text.replace(Regex("""(?<![\w./~-])(?:[\w./~-]*/)?${Regex.escape(tool.substringAfterLast('/'))}(?![\w-])"""), QUEUE_TOOL)
 /** The same for any single command of the queue's tool, such as an answer line with a blank for the code. */
-internal fun isQueueCommand(command: String): Boolean = QUEUE_COMMAND.matches(command.trim())
+internal fun isQueueCommand(command: String, tool: String = ""): Boolean = QUEUE_COMMAND.matches(usual(command, tool).trim())
 private val QUEUE_COMMAND = Regex("""${LIST_COMMAND.pattern}(?:[ \t]+(?:show|answer)[ \t][^\n;|&<>`$]*)?""")
 /** Whether [text], from any pane, names the list. It only chooses what is shown: a card is never built from it. */
-internal fun namesQueueList(text: String): Boolean = LIST_LINE.containsMatchIn(text)
+internal fun namesQueueList(text: String, tool: String = ""): Boolean = LIST_LINE.containsMatchIn(usual(text, tool))
 internal fun AskItem.namedIn(text: String): Boolean = Regex("""(?<![\w-])${Regex.escape(id)}(?![\w-])""").containsMatchIn(text)
 
 /** The tool's own line on [id] in an answer that it took, such as "Approved: Q-1a2b, helper. Deletes a local tag." */
@@ -139,14 +167,14 @@ internal const val ASK_NO_ANSWER = 90
  * For a request the tool takes only in a terminal: it prints the request there and waits for a typed yes or no. The app
  * never types the answer. A request that changed since [item] was drawn is not shown and not decided.
  */
-internal fun askTerminalCommand(item: AskItem): String = askQueueScript(
+internal fun askTerminalCommand(item: AskItem, tool: String = ""): String = askQueueScript(
     """"${'$'}q" show "${'$'}1" --digest "${'$'}2" || exit; printf "\nType yes to approve it, or no to deny it, and send: "; IFS= read -r a || exit $ASK_NO_ANSWER; """ +
         """case "${'$'}a" in [Yy]es) w=approve;; [Nn]o) w=deny;; *) echo "Nothing was decided."; exit $ASK_NO_ANSWER;; esac; exec "${'$'}q" decide "${'$'}1" "${'$'}w" --digest "${'$'}2"""",
-    item.id, item.digest,
+    tool, item.id, item.digest,
 )
 
-internal suspend fun Herdr.askQueueTerminal(connection: Any, item: AskItem, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int {
-    val command = askTerminalCommand(item)
+internal suspend fun Herdr.askQueueTerminal(connection: Any, item: AskItem, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, tool: String = "", onText: (String) -> Unit): Int {
+    val command = askTerminalCommand(item, tool)
     return commands?.terminal(command, connection, typed, onText) ?: ssh.execTerminal(command, connection, typed, onText)
 }
 

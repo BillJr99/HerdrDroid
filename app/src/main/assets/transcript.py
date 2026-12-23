@@ -432,7 +432,7 @@ BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout an
 
 
 # 2.2.33: the one-time code in an approval queue's answer line.
-QUEUE_CODE = re.compile(r"(ask-queue\s+answer\s+)[0-9]{3}\s?[0-9]{3}\b")
+QUEUE_CODE = re.compile(r"(\S+\s+answer\s+)[0-9]{3}\s?[0-9]{3}\b")
 
 
 def user_items(key, text, out, via=None):

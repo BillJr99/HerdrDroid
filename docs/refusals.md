@@ -91,7 +91,6 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: another agent is in this pane now, so open its chat instead.` | A-guard | Guard 2: Send draft on the card saw another agent on two reads. |
 | `Not sent: the box holds more than the screen shows, so send it at the computer.` | A-guard | Guard 1: the app cannot see all the text Enter would send. |
 | `Not sent: the box now holds other text than the card showed, so read it and tap Send again.` | A-guard | Guard 1: the box holds other words than the card showed, seen on two reads; the card shows the new text. |
-| `Not sent yet: it needs a code.` | B-soft | One line per request in a batch of approvals (2.2.33): the computer asks for a code with the answers. Nothing is dropped: the marks stay, the code field opens, and Send goes on with all of them. |
 | `Not sent: {} did not take its own suggestion as text, so press Tab at the computer.` | A-guard | Enter before the suggestion is real text would send nothing or something else. |
 | `Not sent: {} is asking a question, so answer it first.` | A-guard | Guard 3: Enter would answer the question. |
 | `Not sent: {}'s input box is empty now, so there is nothing to send.` | A-guard | The target is gone: the draft was sent or cleared at the computer. |

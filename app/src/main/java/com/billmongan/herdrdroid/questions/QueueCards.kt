@@ -8,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.notify.Notify
+import com.billmongan.herdrdroid.sameCardOccupant
+import com.billmongan.herdrdroid.ui.openFromWaiting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -50,13 +53,10 @@ internal class AskTerminal(val row: AskRow) {
  * Everything here is memory only.
  */
 internal class QueueCards(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
-    /** Rows whose whole command was on the screen. */
-    private val seen = mutableStateMapOf<String, Boolean>()
     private val held = mutableStateMapOf<String, AskHeld>()
     /** When the tap that waits was made: sending it and having to wait again starts no new ten minutes. */
     private val tapped = HashMap<String, Long>()
     private val done = mutableStateMapOf<String, AskDone>()
-    private var several by mutableStateOf(false)
     /** The requests each server's notification stands for. */
     private val alerted = HashMap<String, Set<String>>()
     private val posted = HashMap<String, Set<String>>()
@@ -68,7 +68,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
      * them for the list itself. While the server is away these are the last known ones.
      */
     fun rows(serverId: String, pane: Pane, text: String = ""): List<AskRow> {
-        val all = namesQueueList(text)
+        val all = namesQueueList(text, vm.approvalTool(serverId))
         return waiting.listed().filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
             .sortedWith(compareBy({ it.item.created }, { it.item.id }))
     }
@@ -78,9 +78,11 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     fun done(serverId: String, pane: Pane, shown: Set<String> = emptySet()): List<AskDone> =
         if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && (it.row.item.namesPane(pane) || it.row.noteKey in shown) }.sortedBy { it.row.item.id }
 
+    /** How [row] ended a moment ago. */
+    fun endOf(row: AskRow): String? = done[row.noteKey]?.text
     fun heldFor(row: AskRow): AskHeld? = held[row.noteKey]?.takeIf { it.row.key == row.key }
-    fun seen(row: AskRow): Boolean = row.key in seen
-    fun markSeen(row: AskRow) { seen[row.key] = true }
+    /** Answers that wait for a connection, on every server. */
+    fun allHeld(): List<AskHeld> = if (vm.locked) emptyList() else held.values.sortedBy { it.row.item.id }
 
     /** A chat on this server is on screen, or the app is behind and watches: a new request is news within seconds. */
     fun near(serverId: String): Boolean =
@@ -88,22 +90,12 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     // ---- answering ----
 
-    /** The tap on Approve (after its confirmation) or Deny. Without a connection it waits for one. */
-    fun tap(row: AskRow, approve: Boolean) {
-        if (heldFor(row) != null || waiting.busy(row)) return
+    /** One answer from the form. Without a connection it waits for one, and this returns null, as for one that is on its way already. */
+    suspend fun settle(row: AskRow, approve: Boolean): String? {
+        if (heldFor(row) != null) return null
         tapped.remove(row.noteKey)
-        vm.viewModelScope.launch { waiting.settle(row, approve, hold = 0) }
+        return waiting.settle(row, approve, hold = 0)
     }
-
-    /** Answers [picked], each with its own id and digest, one after the other. The cards say what came of each. */
-    fun all(picked: List<AskRow>, approve: Boolean) {
-        if (several) return
-        several = true
-        vm.viewModelScope.launch {
-            try { picked.filter { seen(it) && heldFor(it) == null && !(approve && waiting.hidden(it)) }.forEach { tapped.remove(it.noteKey); waiting.settle(it, approve, hold = 0) } } finally { several = false }
-        }
-    }
-    fun allBusy(): Boolean = several
 
     fun cancelHold(row: AskRow) { held.remove(row.noteKey) }
 
@@ -140,12 +132,37 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         vm.viewModelScope.launch { delay(DONE_MS); if (done[row.noteKey] === end) done.remove(row.noteKey) }
     }
 
+    // ---- after a yes ----
+
+    /** Approved requests whose agent did nothing since, by request. */
+    private val stalled = mutableStateMapOf<String, AskRow>()
+
+    /** Looks for a minute whether [row]'s agent goes on after your yes. The app never runs the command itself. */
+    internal fun follow(row: AskRow) {
+        val pane = paneOf(row) ?: return
+        fun now() = vm.paneOn(row.serverId, pane.id)?.takeIf { it.sameCardOccupant(pane) }
+        vm.viewModelScope.launch {
+            repeat((GO_ON_MS / LOOK_MS).toInt()) { delay(LOOK_MS); if (now()?.status == Status.WORKING) return@launch }
+            if (now() != null) stalled[row.noteKey] = row
+        }
+    }
+    /** Of [pane], or of every pane on every server. */
+    fun stalled(serverId: String? = null, pane: Pane? = null): List<AskRow> = if (vm.locked) emptyList() else stalled.values.filter { r ->
+        (pane == null || r.serverId == serverId && r.item.namesPane(pane)) && paneOf(r).let { it != null && it.status != Status.WORKING }
+    }.sortedBy { it.item.id }
+    fun leave(row: AskRow) { stalled.remove(row.noteKey) }
+    /** One message to the agent, like one that you send; for a pane on another server its chat opens first. */
+    fun nudge(row: AskRow) {
+        val pane = paneOf(row) ?: return leave(row)
+        if (vm.current?.id != row.serverId) return vm.openFromWaiting(row.serverId, pane.id)
+        if (vm.enqueue(pane.id, "Your request ${row.item.id} is approved. Send exactly the same command once, from the same folder.")) leave(row)
+    }
+
     private fun paneOf(row: AskRow): Pane? = vm.sessions().filter { it.server.id == row.serverId && row.item.namesPane(it.pane) }
         .let { s -> s.singleOrNull() ?: s.firstOrNull { it.pane.agent.equals(row.item.agent, ignoreCase = true) } }?.pane
     fun nameOf(row: AskRow): String = paneOf(row)?.agentName ?: inertLine(row.item.agent).replaceFirstChar(Char::uppercase).ifBlank { "The agent" }
 
-    internal fun afterRound(keys: Set<String>) {
-        seen.keys.filter { it !in keys }.forEach(seen::remove)
+    internal fun afterRound() {
         // A server that stays away: the tap is not kept for ever.
         for (h in held.values.filter { clock() - it.at > HOLD_MS && !waiting.fresh(it.row.serverId) }) {
             held.remove(h.row.noteKey)
@@ -168,7 +185,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         terminal = t
         t.job = vm.viewModelScope.launch {
             val exit = try {
-                client.askQueueTerminal(connection, row.item, t.typed) { more -> vm.viewModelScope.launch { t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX) } }
+                client.askQueueTerminal(connection, row.item, t.typed, vm.approvalTool(row.serverId)) { more -> vm.viewModelScope.launch { t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX) } }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             t.running = false
             when (exit) {
@@ -220,6 +237,8 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     private companion object {
         const val DONE_MS = 6_000L
         const val HOLD_MS = 10 * 60_000L
+        const val GO_ON_MS = 60_000L
+        const val LOOK_MS = 2_000L
         const val TERMINAL_MAX = 200_000
     }
 }

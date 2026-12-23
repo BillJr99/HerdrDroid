@@ -9,9 +9,11 @@ import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ASK_ALREADY
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
+import com.billmongan.herdrdroid.questions.ASK_HELD_BACK
 import com.billmongan.herdrdroid.questions.ASK_CUT
 import com.billmongan.herdrdroid.questions.ASK_GONE
-import com.billmongan.herdrdroid.questions.ASK_LEFT_OUT
+import com.billmongan.herdrdroid.questions.AskPick
+import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.ASK_LOCKED
 import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_CODE_WAY
@@ -240,6 +242,47 @@ class WaitingOnYou2233Test {
         assertEquals(0, read().size)
     }
 
+    // ---- after a yes ----
+
+    private fun AskRig.wait(seconds: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
+
+    @Test fun anAgentThatDoesNotGoOnIsToldWithOneTapAndTheAppRunsNothing() = rig {
+        a.ask("Q-1", command = "touch secret-place.txt"); read()
+        send(row("Q-1") to true)
+        assertEquals(emptyList<AskRow>(), vm.waiting.chat.stalled())
+        wait(62)
+        val still = vm.waiting.chat.stalled().single()
+        assertEquals(listOf(still), vm.waiting.chat.stalled(a.server.id, a.pane()))
+        assertEquals(emptyList<AskRow>(), vm.waiting.chat.stalled(b.server.id, b.pane()))
+        val before = a.others.size
+        vm.waiting.chat.nudge(still)
+        val told = vm.queued.single { "Q-1" in it.text }
+        assertEquals("p1", told.paneId)
+        assertEquals("Your request Q-1 is approved. Send exactly the same command once, from the same folder.", told.text)
+        assertEquals(emptyList<AskRow>(), vm.waiting.chat.stalled())
+        assertFalse(a.others.drop(before).any { "secret-place" in it })
+    }
+
+    @Test fun anAgentThatGoesOnOrWasDeniedNeedsNoWord() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        send(row("Q-1") to true, row("Q-2") to false)
+        state("panes", listOf(a.pane().copy(status = com.billmongan.herdrdroid.herdr.Status.WORKING)))
+        wait(10)
+        state("panes", listOf(a.pane()))
+        wait(62)
+        assertEquals(emptyList<AskRow>(), vm.waiting.chat.stalled())
+    }
+
+    @Test fun oneAnswerInEitherPlaceClearsBoth() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val chat = vm.waiting.chat
+        send(row("Q-1") to true, place = "${a.server.id}|p1")
+        assertEquals(listOf("Q-2"), vm.waiting.open().map { it.item.id })
+        send(row("Q-2") to true)
+        assertEquals(emptyList<AskRow>(), chat.rows(a.server.id, a.pane()))
+        assertEquals(emptyList<AskRow>(), vm.waiting.open())
+    }
+
     // ---- several answers with one tap ----
 
     @Test fun severalAnswersGoToTheirOwnServersAndEachSaysWhatCameOfIt() = rig {
@@ -251,15 +294,17 @@ class WaitingOnYou2233Test {
         assertEquals("what was left is still there", listOf("Q-4"), vm.waiting.open().map { it.item.id })
     }
 
-    @Test fun oneThatChangedIsNamedAndTheOthersStillGo() = rig {
+    @Test fun oneThatChangedIsNamedAndNothingIsSent() = rig {
         a.ask("Q-1", command = "touch one.txt"); a.ask("Q-2")
         read()
         val drawn = row("Q-1"); val other = row("Q-2")
         a.ask("Q-1", command = "touch two.txt")
-        read()
-        assertEquals(listOf(ASK_CHANGED, WaitingOnYou.APPROVED), send(drawn to true, other to true))
-        assertEquals(listOf("Q-2"), a.decided.map { it[0] })
-        assertNull("the mark on the old text is not one on the new", vm.waiting.batch.markOf(row("Q-1")))
+        // The app has not read the new list by itself: it does so before it sends.
+        assertEquals(listOf(ASK_CHANGED, ASK_HELD_BACK), send(drawn to true, other to true))
+        assertEquals(emptyList<List<String>>(), a.decided)
+        assertEquals("touch two.txt", row("Q-1").item.command)
+        assertEquals("the other choice stays", AskPick.YES, vm.waiting.batch.pickOf(row("Q-2")))
+        assertNull("the choice for the old text is not one for the new", vm.waiting.batch.pickOf(row("Q-1")))
     }
 
     @Test fun aServerThatWantsACodeTakesAllOfThemWithOne() = rig {
@@ -267,20 +312,27 @@ class WaitingOnYou2233Test {
         a.decideExit = 5
         read()
         val picks = arrayOf(row("Q-1") to true, row("Q-2") to false)
-        assertEquals(listOf(ASK_LEFT_OUT, ASK_LEFT_OUT), send(*picks))
+        val batch = vm.waiting.batch
+        assertEquals("both wait for a code", emptyList<String>() to 2, send(*picks) to batch.pending.size)
         assertEquals("the second one is not tried", 1, a.decided.size)
         assertTrue(vm.waiting.needsCode(a.server.id))
-        assertEquals("no code, no call", listOf(ASK_LEFT_OUT, ASK_LEFT_OUT), send(*picks))
+        assertEquals("no code, no call", emptyList<String>() to 2, send(*picks) to batch.pending.size)
+        assertEquals(1, a.decided.size)
         assertEquals(emptyList<String>(), a.stdin)
         val refused = send(*picks, codes = mapOf(a.server.id to "000000"))
-        assertEquals(1, refused.toSet().size); assertTrue(refused[0], refused[0].startsWith("The code was not accepted"))
-        assertEquals("still marked", true, vm.waiting.batch.markOf(row("Q-1")))
+        assertEquals(emptyList<String>() to 2, refused to batch.pending.size)
+        assertEquals("The code was not accepted: it is wrong, too old or already used. Nothing changed. Your answers are kept.", batch.codeNote)
+        assertEquals("still chosen", AskPick.YES, batch.pickOf(row("Q-1")))
         repeat(3) { read(); idle() }
         assertEquals("a code is never sent again", listOf("000000\n"), a.stdin)
         // One of them changes between the look and the send.
         a.items.getValue("Q-2").put("digest", AskSide.digestOf("other"))
         val came = send(*picks, codes = mapOf(a.server.id to "123456"))
-        assertEquals(listOf(WaitingOnYou.APPROVED, ASK_CHANGED), came)
+        assertEquals("one changed, so none goes and the code is not used", listOf(ASK_HELD_BACK, ASK_CHANGED), came)
+        assertEquals(listOf("000000\n"), a.stdin)
+        assertEquals("still chosen", AskPick.YES, batch.pickOf(row("Q-1")))
+        assertNull("the new one was not read", batch.pickOf(row("Q-2")))
+        assertEquals("the tool's own words", listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up."), send(row("Q-1") to true, row("Q-2") to false, codes = mapOf(a.server.id to "123456")))
         assertEquals(listOf("000000\n", "123456\n"), a.stdin)
         assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
         assertEquals(1, a.decided.size)

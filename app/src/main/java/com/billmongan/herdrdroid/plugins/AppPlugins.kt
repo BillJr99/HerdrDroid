@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.plugins
 
+import com.billmongan.herdrdroid.questions.QUEUE_TOOL
+import com.billmongan.herdrdroid.questions.askToolFinder
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.HerdrError
@@ -177,11 +179,11 @@ internal sealed interface PluginState {
 
 private const val PROBE_END = "probe-done"
 
-/** What the plugins need that is there, one word a line. It only looks. */
-internal val pluginProbeCommand: String = "sh -c " + shq(
+/** What the plugins need that is there, one word a line. [queue]: the approval tool that the user set, or "". It only looks. */
+private fun pluginProbeCommand(queue: String): String = "sh -c " + shq(
     """for p in python3 git; do command -v "${'$'}p" >/dev/null 2>&1 && echo "${'$'}p"; done; """ +
         """{ command -v hermes >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/hermes" ]; } && echo hermes; """ +
-        """for q in "${'$'}(command -v ask-queue)" "${'$'}HOME"/.local/bin/ask-queue "${'$'}HOME"/bin/ask-queue "${'$'}HOME"/.local/bin/*-ask-queue "${'$'}HOME"/bin/*-ask-queue; do [ -x "${'$'}q" ] && echo queue && break; done; """ +
+        """for q in ${askToolFinder(queue, QUEUE_TOOL)}; do [ -x "${'$'}q" ] && echo queue && break; done; """ +
         """[ -L "${'$'}HOME/${AppPlugin.HERDR_BRIDGE.home}" ] && echo bridge-link; echo $PROBE_END""",
 )
 
@@ -216,11 +218,11 @@ private const val NO_LIST = "The server's plugin list could not be read."
 private const val CORE_ONLY = "This connection uses herdr-core, which runs no herdr plugins."
 
 /** Looks at one server. Each part stands alone, so one that fails leaves the other plugins' states as they are. */
-internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, PluginCopy>): Map<AppPlugin, PluginState> = coroutineScope {
+internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, PluginCopy>, queue: String = ""): Map<AppPlugin, PluginState> = coroutineScope {
     suspend fun <T> part(block: suspend () -> T?): T? = try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     val list = async { part { pluginList(connection) } }
     val hermes = async { part { now("$HERMES plugins list --json --user", connection).takeIf { it.exit == 0 }?.let { JSONArray(it.out.trim()) } } }
-    val probe = async { part { now(pluginProbeCommand, connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
+    val probe = async { part { now(pluginProbeCommand(queue), connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
     val there = probe.await()
     fun absent(p: AppPlugin): PluginState = if (there == null) PluginState.Unknown("What this server has could not be read.")
         else PluginState.Absent(p.needs.firstOrNull { it.key !in there }?.why)

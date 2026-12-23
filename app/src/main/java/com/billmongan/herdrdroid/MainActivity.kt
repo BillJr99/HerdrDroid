@@ -23,9 +23,6 @@ import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
-import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -280,32 +277,10 @@ class MainActivity : FragmentActivity() {
     }
 
     /** Asks for a fingerprint (or the phone's screen lock) when the app opens, if the app lock is on. */
-    private fun unlock(done: (Boolean) -> Unit) {
-        val prompt = BiometricPrompt(
-            this,
-            ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = done(true)
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Backing out of the prompt is not an error worth a banner.
-                    val cancelled = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
-                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_CANCELED
-                    if (!cancelled) lockMessage = errString.toString()
-                    done(false)
-                }
-            },
-        )
-        // The saved secrets' keys (1.3.1) open only after a strong biometric or the screen lock, so the
-        // prompt asks for one of those (Android 11 and later; before that, any fingerprint or the lock).
-        val kinds = if (android.os.Build.VERSION.SDK_INT >= 30) androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or DEVICE_CREDENTIAL
-            else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock HerdrDroid")
-            .setSubtitle("Your servers' saved passwords and keys, and the chats kept on this phone, for the next 4 hours")
-            .setAllowedAuthenticators(kinds)
-            .build()
-        prompt.authenticate(info)
-    }
+    private fun unlock(done: (Boolean) -> Unit) = com.billmongan.herdrdroid.ui.phoneLock(
+        this, "Unlock HerdrDroid", "Your servers' saved passwords and keys, and the chats kept on this phone, for the next 4 hours",
+        failed = { lockMessage = it }, done = done,
+    )
 }
 
 @androidx.compose.runtime.Composable

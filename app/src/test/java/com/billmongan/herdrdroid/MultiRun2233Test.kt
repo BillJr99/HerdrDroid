@@ -195,6 +195,15 @@ class MultiRun2233Test {
 
     private fun Fixture.ask(card: BangCard) = run { vm.askShellRun(card); settle(); vm.bangCards.shellAsk }
 
+    /** Your shell may answer the queue, so what an agent wrote does not get there. */
+    @Test fun aScriptThatNamesTheApprovalToolDoesNotRun() = fixture {
+        files { "#!/usr/bin/env bash\necho one\ndemo-ask-queue decide Q-1 approve\n" }
+        val card = card(fileCard)
+        assertNull(ask(card))
+        assertEquals("Not run: it names the tool that keeps your approvals. Answer requests on their cards.", vm.bangCards.shells.getValue(card.key).line)
+        assertTrue(inputs.isEmpty())
+    }
+
     @Test fun nothingRunsBeforeTheConfirmationOrAfterCancel() = fixture {
         files { script }
         val card = card("Please run this yourself in your own shell, outside the agent: `! bash ~/out/decide.sh`")
