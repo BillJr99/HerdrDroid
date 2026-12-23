@@ -146,6 +146,26 @@ class HeldAnswers2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
+    /** 2.2.33: the option under the tap reads otherwise on the screen by now: no key goes, and the card shows what is there. */
+    @Test fun anOptionThatChangedOnTheScreenIsNotPressed() = run {
+        show()
+        frame = Regex("""1\. Yes""").replace(approval, "1. Remove the folder")
+        assertTrue("the screen changed", frame != approval)
+        option("Yes").performClick()
+        settle(4_000)
+        readSelectedPane(); readSelectedPane()
+        rule.waitForIdle()
+        assertEquals("nothing pressed", emptyList<String>(), sent)
+        assertEquals("Remove the folder", shown().choices.first().label)
+        option("Remove the folder").assertIsDisplayed()
+        // The card answers what it shows now.
+        afterSend = "● Done.\n\n❯ "
+        option("Remove the folder").performClick()
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
     /** 2.2.33: no such button when the screen asks something else, or the answer may have gone. */
     @Test fun sendAgainIsNeverOfferedForAnotherQuestionOrASentAnswer() = run {
         show()
