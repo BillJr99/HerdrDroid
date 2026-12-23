@@ -253,6 +253,18 @@ class AskQueue2233Test {
             com.billmongan.herdrdroid.herdr.redactSecrets(line.replace("123456", "123 456")))) assertFalse(kept, "123" in kept || "456" in kept)
     }
 
+    /** The rule once started at every letter of the word before it: 32,000 letters in a row took 19 seconds. */
+    @Test fun maskingTheCodeStaysFastOnOneLongWord() {
+        val word = "a".repeat(262_144)
+        val rules = listOf<(String) -> String>(com.billmongan.herdrdroid.herdr::redactSecrets, com.billmongan.herdrdroid.diag.Redact::secrets)
+        for (mask in rules) {
+            val t0 = System.nanoTime()
+            mask(word)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue("took $ms ms", ms < 3_000)
+        }
+    }
+
     // ---- never by voice, never from a notification ----
 
     @Test fun nothingInVoiceOrNotificationsCanDecideARequest() {

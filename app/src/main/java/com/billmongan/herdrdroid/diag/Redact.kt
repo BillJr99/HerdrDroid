@@ -21,7 +21,7 @@ object Redact {
         // A block cut off before its END line is still a key: the rest of the text goes with it.
         Regex("""-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\s\S]*)""") to "[private key redacted]",
         // 2.2.33: the one-time code in an approval queue's answer line.
-        Regex("""(\S+\s+answer\s+)[0-9]{3}\s?[0-9]{3}\b""") to "$1[redacted]",
+        Regex("""(\sanswer\s+)[0-9]{3}\s?[0-9]{3}\b""") to "$1[redacted]",
         // Before the keyword rule, so "Authorization: Bearer x" loses x, not just the word Bearer.
         Regex("""(?i)\bbearer\s+[A-Za-z0-9._~+/-]{12,}=*""") to "Bearer [redacted]",
         // A digit or "=" tells the value from prose ("a basic understanding").
