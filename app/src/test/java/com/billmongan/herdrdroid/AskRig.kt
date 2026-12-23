@@ -293,7 +293,7 @@ internal class FakePlugins {
         "# leftover " in command -> {
             ran += command
             if (leftoverBreak) { leftoverBreak = false; throw java.io.IOException("broken pipe") }
-            val full = "$HOME/" + command.substringAfter("# leftover ").trim()
+            val full = "\$HOME/" + command.substringAfter("# leftover ").trim()
             when {
                 full in leftoverLinks -> ExecResult(3, "", "a link, left alone")
                 full in leftoverStuck -> ExecResult(1, "", "still there")

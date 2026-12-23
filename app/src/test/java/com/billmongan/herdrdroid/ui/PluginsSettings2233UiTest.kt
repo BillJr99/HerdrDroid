@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -156,7 +157,7 @@ class PluginsSettings2233UiTest {
             rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
         }
         run(PluginAct.INSTALL); run(PluginAct.REMOVE)
-        a.plugins.leftoverPresent += "$HOME/.local/share/herdrdroid/plugins/approvals"
+        a.plugins.leftoverPresent += "\$HOME/.local/share/herdrdroid/plugins/approvals"
         rule.onNodeWithTag("plugin-leftovers-approvals").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-confirm-text")
             .assertTextContains("~/.local/share/herdrdroid/plugins/approvals", substring = true)

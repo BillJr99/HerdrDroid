@@ -260,7 +260,7 @@ class PluginChecks2233Test {
     @Test fun aPluginOnOneServerButNotAnotherWarns() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
         check(); check(b)
-        assertEquals(PartialWarning(listOf(a.server.label), listOf(b.server.label)), warn(AppPlugin.APPROVALS))
+        assertEquals(PluginChecks.PartialWarning(listOf(a.server.label), listOf(b.server.label)), warn(AppPlugin.APPROVALS))
     }
 
     @Test fun noWarningWhenEveryServerHasItOrNoneDoes() = rig {
@@ -283,7 +283,7 @@ class PluginChecks2233Test {
         assertEquals("on every server: no warning", null, warn(AppPlugin.APPROVALS))
         a.plugins.herdr.remove(AppPlugin.APPROVALS.id)
         check()
-        assertEquals(PartialWarning(listOf(b.server.label), listOf(a.server.label)), warn(AppPlugin.APPROVALS))
+        assertEquals(PluginChecks.PartialWarning(listOf(b.server.label), listOf(a.server.label)), warn(AppPlugin.APPROVALS))
     }
 
     @Test fun serversThatAreNotCheckedAreNeverMissing() = rig {
@@ -304,8 +304,8 @@ class PluginChecks2233Test {
         return checkNotNull(vm.pluginChecks.work(a.server.id, p))
     }
 
-    private fun seedLeftovers(vararg paths: String) {
-        a.plugins.leftoverPresent += paths.map { "$HOME/$it" }.toSet()
+    private fun AskRig.seedLeftovers(vararg paths: String) {
+        a.plugins.leftoverPresent += paths.map { "\$HOME/$it" }.toSet()
     }
 
     @Test fun leftoversRemoveListedPathsAndSaySo() = rig {
@@ -320,17 +320,17 @@ class PluginChecks2233Test {
     @Test fun aLinkIsLeftAloneAndSaid() = rig {
         run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
         seedLeftovers(".local/share/herdrdroid/plugins/approvals")
-        a.plugins.leftoverLinks += "$HOME/.local/share/herdrdroid/plugins/approvals"
+        a.plugins.leftoverLinks += "\$HOME/.local/share/herdrdroid/plugins/approvals"
         val w = leftovers(AppPlugin.APPROVALS)
         assertFalse(w.text, w.failed)
         assertTrue(w.text, "link, left alone" in w.text)
-        assertEquals(setOf("$HOME/.local/share/herdrdroid/plugins/approvals"), a.plugins.leftoverPresent)
+        assertEquals(setOf("\$HOME/.local/share/herdrdroid/plugins/approvals"), a.plugins.leftoverPresent)
     }
 
     @Test fun leftoversTheServerKeepsAreSaid() = rig {
         run(AppPlugin.APPROVALS, PluginAct.INSTALL); run(AppPlugin.APPROVALS, PluginAct.REMOVE)
         seedLeftovers(".local/share/herdrdroid/plugins/approvals")
-        a.plugins.leftoverStuck += "$HOME/.local/share/herdrdroid/plugins/approvals"
+        a.plugins.leftoverStuck += "\$HOME/.local/share/herdrdroid/plugins/approvals"
         val w = leftovers(AppPlugin.APPROVALS)
         assertTrue(w.text, w.failed)
         assertTrue(w.text, "Still there" in w.text)
