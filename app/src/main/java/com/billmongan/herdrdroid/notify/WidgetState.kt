@@ -21,7 +21,8 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
     /** Every waiting agent with its server's name, the longest wait first. */
     fun queue(): List<Pair<WidgetAgent, String>> = servers.values.flatMap { s -> s.waiting.values.map { it to s.label } }.sortedBy { it.first.since }
 
-    fun seen(id: String, label: String, panes: List<Pane>, now: Long, held: (Pane) -> Boolean): WidgetState {
+    /** [panes] as they are [now]; [read] is when the server's whole list was last read. */
+    fun seen(id: String, label: String, panes: List<Pane>, now: Long, read: Long = now, held: (Pane) -> Boolean): WidgetState {
         val agents = panes.filter { it.agent != null && !it.isProbe }
         val before = servers[id]?.waiting.orEmpty()
         val waiting = agents.filter { it.status == Status.NEEDS_YOU }.associate { p ->
@@ -29,12 +30,24 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
             p.id to WidgetAgent(who, p.agentName, before[p.id]?.takeIf { it.who == who }?.since ?: now)
         }
         val rest = agents.filter { it.id !in waiting }
-        return copy(servers = servers + (id to WidgetServer(label, now, waiting,
+        return copy(servers = servers + (id to WidgetServer(label, read, waiting,
             rest.count { it.status == Status.WORKING }, rest.count { it.status != Status.WORKING && held(it) })))
     }
 
-    /** The servers not read for [STALE_MS]: how many, and when the newest of them was. */
-    fun stale(now: Long): Pair<Int, Long>? = servers.values.filter { now - it.at >= STALE_MS }.takeIf { it.isNotEmpty() }?.let { s -> s.size to s.maxOf { it.at } }
+    /** The servers not read for [STALE_MS]: how many, and when the oldest of them was. */
+    fun stale(now: Long): Pair<Int, Long>? = servers.values.filter { now - it.at >= STALE_MS }.takeIf { it.isNotEmpty() }?.let { s -> s.size to s.minOf { it.at } }
+
+    /** The oldest reading among the servers that are not [stale]. */
+    fun fresh(now: Long): Long? = servers.values.map { it.at }.filter { now - it < STALE_MS }.minOrNull()
+
+    /**
+     * How long what is drawn [now] stays right: until the next server turns old, and never longer than the ages take to
+     * move on, which is hours once nothing was read for a day. Null with nothing to age.
+     */
+    fun redrawIn(now: Long): Long? = servers.values.map { it.at }.takeIf { it.isNotEmpty() }?.let { read ->
+        val ages = if (now - read.max() < DAY_MS) TICK_MS else SLOW_TICK_MS
+        minOf(ages, read.map { it + STALE_MS - now }.filter { it > 0 }.minOrNull() ?: ages)
+    }
 
     fun save(): String = JSONObject().put("servers", JSONObject(servers.mapValues { (_, s) ->
         JSONObject().put("label", s.label).put("at", s.at).put("working", s.working).put("held", s.held)
@@ -44,6 +57,9 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
     companion object {
         /** Even with the screen off a watched server is read more often than this. */
         const val STALE_MS = 5 * 60_000L
+        const val TICK_MS = 10 * 60_000L
+        const val SLOW_TICK_MS = 60 * 60_000L
+        private const val DAY_MS = 24 * 60 * 60_000L
 
         fun read(saved: String): WidgetState = runCatching {
             val all = JSONObject(saved).getJSONObject("servers")

@@ -15,13 +15,20 @@ internal fun AppViewModel.widgetSeen(serverId: String, list: List<Pane>, complet
     val before = WidgetState.read(prefs.widgetState)
     val was = before.servers[serverId]
     if (!complete && (was == null || list.isEmpty())) return
-    val next = before.seen(serverId, label, list, if (complete) now else was!!.at) { holdFor(serverId, it)?.active(Instant.now()) == true }
+    val next = before.seen(serverId, label, list, now, read = if (complete) now else was!!.at) { holdFor(serverId, it)?.active(Instant.now()) == true }
         .let { s -> s.copy(servers = s.servers.filterKeys { id -> servers.any { it.id == id } }) }
     val same = next.servers.keys == before.servers.keys && next.servers.getValue(serverId).same(was)
-    // The same again: its new time is written once a minute, before the widget would call it old.
+    // The same again: only the time it shows moves on, at most once a minute.
     if (same && next.servers.getValue(serverId).at - was!!.at < 60_000L) return
     prefs.widgetState = next.save()
-    if (!same || before.stale(now) != null) redrawWidget()
+    redrawWidget()
+}
+
+/** A server was removed: its agents leave the widget at once, also when it was the last one. */
+internal fun AppViewModel.widgetForget(serverId: String) {
+    val prefs = AppPrefs(getApplication())
+    prefs.widgetState = WidgetState.read(prefs.widgetState).let { it.copy(servers = it.servers - serverId) }.save()
+    redrawWidget()
 }
 
 internal fun AppViewModel.redrawWidget() {
