@@ -1,0 +1,286 @@
+package com.billmongan.herdrdroid.questions
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.callPlugin
+import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One marked request: [row] is what was on screen when it was marked. */
+internal data class AskAnswer(val row: AskRow, val approve: Boolean)
+
+/** What became of one answer. */
+internal data class AskResult(val row: AskRow, val approve: Boolean, val text: String)
+
+/** What the user chose for a request. [LATER]: nothing is sent, and it is asked again when the page is opened again. */
+internal enum class AskPick { YES, NO, LATER }
+
+internal const val ASK_KEPT = "Not connected. Your answer is kept and goes out when the app is connected again, if the request is still the same."
+private const val KEPT = " Your answers are kept."
+internal const val ASK_ON_ITS_WAY = "An answer to it is already on its way."
+internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; Settings, Plugins has it."
+
+/**
+ * 2.2.33: the requests of the approval queues as one form, the same in a chat and in the list: a choice for each, a
+ * review, Send, and then, for each server that wants one, a code. The choices belong to the requests and not to a
+ * screen, so they are there wherever the form is opened. Each is for the exact text that was on screen: a request that
+ * changed has none. Right before anything goes out the lists are read again, and when a chosen request changed, nothing
+ * is sent. A code is used for one call and kept nowhere. Nothing here is saved.
+ */
+internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
+    /** By row key, which has the digest in it: another text under the same id has no choice. */
+    private val picks = mutableStateMapOf<String, AskPick>()
+    /** Put off with Not now and sent: one line until the page is opened again. */
+    private val folded = mutableStateMapOf<String, Boolean>()
+    /** The request each place is at (its note key), or [REVIEW]. */
+    private val at = mutableStateMapOf<String, String>()
+    val results = mutableStateListOf<AskResult>()
+    /** Answers that wait for a code, one server after the other. */
+    var pending by mutableStateOf<List<AskAnswer>>(emptyList())
+        private set
+    /** Why the last code was not taken. */
+    var codeNote by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    /** Where Send was tapped: only there the form says what came of it and asks for the code. An answer that waits for the connection has a line of its own. */
+    private var from by mutableStateOf<String?>(null)
+    fun resultsAt(place: String): List<AskResult> = if (vm.locked || from != place) emptyList() else results.filter { it.text != ASK_KEPT }
+    fun pendingAt(place: String): List<AskAnswer> = if (vm.locked || from != place) emptyList() else pending
+    fun closeResults() = results.clear()
+
+    fun pickOf(row: AskRow): AskPick? = picks[row.key]
+    fun pick(row: AskRow, pick: AskPick) {
+        if (busy || pick == AskPick.YES && waiting.hidden(row)) return
+        stopCode()
+        picks[row.key] = pick
+    }
+
+    /** The answers chosen in [rows], which are the ones on screen. */
+    fun picked(rows: List<AskRow>): List<AskAnswer> = rows.mapNotNull { r -> picks[r.key]?.takeIf { it != AskPick.LATER }?.let { AskAnswer(r, it == AskPick.YES) } }
+
+    /** [rows] without those that were put off or whose answer waits for the connection. */
+    fun asked(rows: List<AskRow>): List<AskRow> = rows.filter { it.key !in folded && waiting.chat.heldFor(it) == null }
+    fun putOff(rows: List<AskRow>): List<AskRow> = rows.filter { it.key in folded }
+    /** [pick], and on to the next request without one, or to the review. */
+    fun choose(place: String, rows: List<AskRow>, row: AskRow, pick: AskPick) {
+        pick(row, pick)
+        val open = rows.indices.filter { rows[it].key !in picks }
+        turn(place, rows, open.firstOrNull { it > rows.indexOf(row) } ?: open.firstOrNull() ?: rows.size)
+    }
+    /** [place] was left: the choices stay, but not the wait for a code, and what was put off is asked again. */
+    fun leave(place: String) {
+        unfold(folded.keys.toList())
+        if (from == place && !busy) { stopCode(); results.clear() }
+    }
+    /** The place that was just left, until it is sure that it stays so. */
+    private var leaving: Pair<String, Job>? = null
+    /** [place] is on the screen. */
+    fun enter(place: String) {
+        val (old, job) = leaving ?: return
+        leaving = null
+        job.cancel()
+        if (old != place) leave(old)
+    }
+    /** [place] is off the screen: left, unless it is back at once, as after a turn of the phone or a change of theme. */
+    fun exit(place: String) {
+        enter(place)
+        leaving = place to vm.viewModelScope.launch { delay(BACK_MS); leaving = null; leave(place) }
+    }
+    /** [keys]: the requests there are. */
+    internal fun tidy(keys: Set<String>) {
+        picks.keys.filter { it !in keys }.forEach(picks::remove)
+        folded.keys.filter { it !in keys }.forEach(folded::remove)
+    }
+
+    /** The user wants to answer them after all. */
+    fun askAgain(rows: List<AskRow>) = unfold(rows.map { it.key })
+    private fun unfold(keys: List<String>) = keys.forEach { if (folded.remove(it) != null) picks.remove(it) }
+
+    /** Where [place] is in [rows]: a request, or their number for the review. At first, and when its request is gone, the first one without a choice. */
+    fun page(place: String, rows: List<AskRow>): Int {
+        val here = at[place]
+        if (here == REVIEW) return rows.size
+        return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.key !in picks }.takeIf { it >= 0 } ?: rows.size
+    }
+    fun turn(place: String, rows: List<AskRow>, to: Int) { at[place] = rows.getOrNull(to)?.noteKey ?: REVIEW }
+
+    /** Sends what was chosen in [rows], each once. Where a server wants a code, its answers wait in [pending] for it. */
+    fun send(place: String, rows: List<AskRow>) {
+        if (busy) return
+        stopCode()
+        results.clear()
+        from = place
+        at.remove(place)
+        val answers = picked(rows)
+        val later = rows.filter { picks[it.key] == AskPick.LATER }
+        if (answers.isEmpty()) return later.forEach { folded[it.key] = true }
+        run {
+            if (stopped(answers)) return@run
+            later.forEach { folded[it.key] = true }
+            val came = coroutineScope { answers.groupBy { it.row.serverId }.map { (server, some) -> async { sendTo(server, some) } }.awaitAll() }.flatten().associateBy { it.row.key }
+            // In the order of the list, whichever server was first.
+            keep(answers.mapNotNull { came[it.row.key] })
+            pending = answers.filter { it.row.key !in came }
+        }
+    }
+
+    /** [code] for the first server that waits for one, sent once with all of its answers. */
+    fun code(code: String) {
+        val server = pending.firstOrNull()?.row?.serverId ?: return
+        if (busy || !Regex("[0-9]{6}").matches(code)) return
+        val some = pending.filter { it.row.serverId == server }
+        codeNote = null
+        run {
+            if (stopped(some)) { pending = pending - some.toSet(); return@run }
+            // Null only when the queue's own tool knows no such answer; an empty map when nothing was sent.
+            val came = waiting.answerWithCode(server, some.map { it.row to it.approve }, code) ?: throughPlugin(server, some, code)
+            val refused = came.values.firstOrNull { CODE_REFUSED in it }
+            if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
+            else { pending = pending - some.toSet(); keep(some.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY) }) }
+        }
+    }
+
+    /** Back from the code to the choices, which stay. */
+    fun stopCode() { if (!busy) { pending = emptyList(); codeNote = null } }
+
+    private fun run(send: suspend () -> Unit) {
+        busy = true
+        vm.viewModelScope.launch { try { send() } finally { busy = false } }
+    }
+
+    /** Reads the lists as they are now. When a chosen request changed, no answer goes out, no code is used, and [results] say so. */
+    private suspend fun stopped(answers: List<AskAnswer>): Boolean {
+        val stale = waiting.recheck(answers.map { it.row to it.approve }).filterValues { it == ASK_CHANGED || it == ASK_GONE }
+        if (stale.isEmpty()) return false
+        keep(answers.map { a -> AskResult(a.row, a.approve, stale[a.row.key]?.let { why -> waiting.note(a.row, why); waiting.chat.endOf(a.row)?.let { "$it Nothing was sent." } ?: why } ?: ASK_HELD_BACK) })
+        return true
+    }
+
+    private fun keep(came: List<AskResult>) = came.forEach { r ->
+        results += r
+        // It is gone or changed, or it turned out that a yes to it is taken only in a terminal.
+        if (waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
+    }
+
+    /** What came of [answers]; those that need a code are not in it. */
+    private suspend fun sendTo(server: String, answers: List<AskAnswer>): List<AskResult> {
+        val out = mutableListOf<AskResult>()
+        if (!waiting.needsCode(server)) for (a in answers) {
+            val said = waiting.chat.settle(a.row, a.approve)
+            // The computer takes none of them without a code, so the others are not even tried.
+            if (said == ASK_CODE) return out
+            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY)
+        }
+        return out
+    }
+
+    /**
+     * The same answers and code through the Approvals plugin, where the app can't give the queue a code itself: the
+     * plugin's own settings say what the tool is called there. What came of each, by row key.
+     */
+    private suspend fun throughPlugin(server: String, answers: List<AskAnswer>, code: String): Map<String, String> {
+        val stopped = answers.mapNotNull { a -> (if (waiting.busy(a.row)) ASK_ON_ITS_WAY else waiting.refusal(a.row, a.approve))?.let { a.row.key to it } }.toMap()
+        val go = answers.filter { it.row.key !in stopped }
+        if (go.isEmpty()) return stopped
+        fun all(text: String) = stopped + go.associate { waiting.note(it.row, text); it.row.key to text }
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity ?: return all(ASK_OFFLINE)
+        val root = vm.pluginChecks.approvalsRoot(client, connection) ?: return all(ASK_NO_CODE_WAY)
+        return waiting.deciding(go.map { it.row }) {
+            val reply = try { client.approvalsAnswer(root, connection, go, code, vm.approvalTool(server)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            reply?.optJSONObject("error")?.let { return@deciding all(it.optString("message").ifBlank { ASK_TROUBLE }) }
+            val rows = reply?.optJSONArray("results") ?: JSONArray()
+            val by = (0 until rows.length()).mapNotNull(rows::optJSONObject).associateBy { it.optString("id") }
+            stopped + go.associate { a ->
+                val o = by[a.row.item.id]
+                a.row.key to when (o?.optString("outcome")) {
+                    if (a.approve) "approved" else "denied" -> waiting.outcome(a.row, a.approve, 0, client, connection)
+                    "refused" -> ("It was not answered. The computer says: " + inertLine(o.optString("text"))).also { waiting.note(a.row, it) }
+                    else -> ASK_UNSURE.also { waiting.note(a.row, it) }
+                }
+            }
+        }
+    }
+
+    // ---- the plugin's notice that a queue changed ----
+
+    private val watchers = HashMap<String, Job>()
+    /** Servers without a working plugin, by the connection they were asked on. */
+    private val without = HashMap<String, Any>()
+
+    /** The plugin on [server] was installed or removed: it is asked again. */
+    fun lookAgain(server: String) { without.remove(server); waiting.poke() }
+
+    /**
+     * Waits at each server that has the plugin until its queue changes, and then has the list read at once instead of at
+     * the next turn. One held channel a server, only while the app is in front or watches; without it the turns go on.
+     */
+    fun tend() {
+        for (s in vm.servers) {
+            val client = vm.clientFor(s.id) ?: continue
+            val connection = client.connectionIdentity ?: continue
+            if (watchers[s.id]?.isActive == true || without[s.id] === connection || !waiting.fresh(s.id)) continue
+            watchers[s.id] = vm.viewModelScope.launch {
+                val root = vm.pluginChecks.approvalsRoot(client, connection)
+                var mark: String? = null
+                while (root != null && (vm.inFront || vm.watching) && vm.serverLive(s.id) && vm.clientFor(s.id)?.connectionIdentity === connection) {
+                    val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) }; vm.approvalTool(s.id).ifBlank { null }?.let { put("tool", it) } }
+                    val reply = try { client.callPlugin(root, SCRIPT, "wait", body, connection, "approvals", WAIT_SECONDS + 30, optional = true) }
+                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    val now = reply?.optString("mark")?.ifBlank { null } ?: break
+                    if (now != mark) waiting.poke()
+                    // A plugin that answers at once every time must not be asked in a circle.
+                    if (mark != null) delay(1_000)
+                    mark = now
+                }
+                if (vm.inFront || vm.watching) without[s.id] = connection
+            }
+        }
+    }
+
+    // ---- the offer to install it ----
+
+    /** Connected servers that have a queue and could have the plugin, and don't. */
+    fun offers(): List<Server> = if (vm.locked) emptyList() else vm.servers.filter { s ->
+        waiting.fresh(s.id) && s.id !in declined() && vm.pluginChecks.state(s.id, AppPlugin.APPROVALS) == PluginState.Absent(null)
+    }
+
+    private fun prefs() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
+    private var declinedNow by mutableStateOf<Set<String>?>(null)
+    private fun declined(): Set<String> = declinedNow ?: prefs().getStringSet("approvals_no", null).orEmpty().toSet()
+    /** "Not now": the list doesn't offer it for [server] again. Settings still has it. */
+    fun decline(server: String) { declinedNow = (declined() + server).also { prefs().edit().putStringSet("approvals_no", it).apply() } }
+}
+
+private const val REVIEW = "review"
+private const val WAIT_SECONDS = 50L
+private const val BACK_MS = 2_000L
+private val SCRIPT = checkNotNull(AppPlugin.APPROVALS.answersInfo)
+
+/** The plugin's `answer`: one call for all of [answers], the code on standard input. The plugin gives its tool 45 seconds for each. */
+private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers: List<AskAnswer>, code: String, tool: String): JSONObject {
+    val body = JSONObject().put("code", code).put("answers", JSONArray(answers.map {
+        JSONObject().put("id", it.row.item.id).put("digest", it.row.item.digest).put("approve", it.approve)
+    })).apply { if (tool.isNotBlank()) put("tool", tool) }
+    return callPlugin(root, SCRIPT, "answer", body, connection, "approvals", 60 + 45L * answers.size)
+}

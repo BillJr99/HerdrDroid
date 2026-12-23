@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +58,7 @@ import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaItem
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.shortLabel
@@ -63,9 +67,16 @@ import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
 import com.billmongan.herdrdroid.voice.voiceCommandHelp
+import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, back: Screen) {
+    // The Plugins section and the settings that belong to a plugin lead to each other.
+    val go = androidx.compose.runtime.rememberCoroutineScope()
+    val toPlugins = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val toNotice = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val showPlugins: () -> Unit = { go.launch { toPlugins.bringIntoView() } }
     val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted -> vm.changeWatching(granted) }
@@ -144,6 +155,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 }
                 CrossServerNoticeSettings(vm)
             }
+            Box(Modifier.bringIntoViewRequester(toNotice)) { Section("Questions and approvals") { ApprovalNoticeSettings(vm, showPlugins); ApprovalCodeSettings(vm) } }
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }
@@ -188,10 +200,12 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     "Each server chooses its own coordinator pane and installs or updates the coordinator plugin from the Coordinator screen.",
                     color = Palette.Muted, fontSize = 13.sp,
                 )
+                vm.current?.let { PluginMissing(vm, it, com.billmongan.herdrdroid.plugins.AppPlugin.COGLOAD, showPlugins) }
                 OutlinedButton(onClick = { vm.drawerOpen = false; vm.screen = Screen.Cogload }) {
                     Text("Open Coordinator")
                 }
             }
+            Box(Modifier.bringIntoViewRequester(toPlugins)) { Section("Plugins") { PluginsSettings(vm) { go.launch { toNotice.bringIntoView() } } } }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
             if (!Palette.dark) Section("Light palette") {
@@ -671,17 +685,7 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
         Switch(checked = vm.noticeIncludeLimited, enabled = feature && vm.crossServerNotice,
             onCheckedChange = { vm.noticeIncludeLimited = it }, modifier = Modifier.testTag("notice-include-limited"))
     }
-    vm.noticeSummary.forEach { (id, sum) ->
-        val label = vm.servers.firstOrNull { it.id == id }?.name ?: id
-        val parts = buildList {
-            add("sent ${sum.sent}")
-            if (sum.limited.isNotEmpty()) add("skipped, out of usage: ${sum.limited.joinToString(", ")}")
-            if (sum.waiting.isNotEmpty()) add("skipped, waiting on a question: ${sum.waiting.joinToString(", ")}")
-            if (sum.unread.isNotEmpty()) add("skipped, screen not readable: ${sum.unread.joinToString(", ")}")
-        }
-        Text("$label: ${parts.joinToString("; ")}", color = Palette.Muted, fontSize = 13.sp,
-            modifier = Modifier.testTag("notice-summary-$id"))
-    }
+    NoticeSummaryLines(vm, vm.noticeSummary, "notice-summary")
     val pct = vm.crossServerNoticeQuota
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -702,3 +706,62 @@ internal fun CrossServerNoticeSettings(vm: AppViewModel) {
 /** A pause end time as a phone shows it, for the Settings resume line. */
 private fun pauseClock(ms: Long): String =
     java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+/** What the last pass of a notice did, one line a server. */
+@Composable
+private fun NoticeSummaryLines(vm: AppViewModel, all: Map<String, AppViewModel.NoticeSummary>, tag: String) {
+    all.forEach { (id, sum) ->
+        val label = vm.servers.firstOrNull { it.id == id }?.name ?: id
+        val parts = buildList {
+            add("sent ${sum.sent}")
+            if (sum.limited.isNotEmpty()) add("skipped, out of usage: ${sum.limited.joinToString(", ")}")
+            if (sum.waiting.isNotEmpty()) add("skipped, waiting on a question: ${sum.waiting.joinToString(", ")}")
+            if (sum.unread.isNotEmpty()) add("skipped, screen not readable: ${sum.unread.joinToString(", ")}")
+        }
+        Text("$label: ${parts.joinToString("; ")}", color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.testTag("$tag-$id"))
+    }
+}
+
+/**
+ * 2.2.33: tell each agent on a server with an approval queue, once per session and change of the text, how questions and
+ * approvals are answered here. Installing the Approvals plugin turns it on for that server. The cards work without it.
+ */
+@Composable
+internal fun ApprovalNoticeSettings(vm: AppViewModel, toPlugins: () -> Unit = {}) {
+    var draft by remember { mutableStateOf<String?>(null) }
+    val checks = vm.pluginChecks
+    val approvals = com.billmongan.herdrdroid.plugins.AppPlugin.APPROVALS
+    val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
+    androidx.compose.runtime.LaunchedEffect(live) { live.filter { checks.state(it, approvals) == com.billmongan.herdrdroid.plugins.PluginState.Checking }.forEach { checks.check(it) } }
+    Text("Tell agents how you answer", color = Palette.Ink, fontSize = 16.sp)
+    vm.servers.forEach { s -> androidx.compose.runtime.key(s.id) {
+        val on = s.id in vm.approvalNoticeServers
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("approval-notice-${s.id}").toggleable(value = on, role = Role.Switch, onValueChange = { vm.changeApprovalNotice(s.id, it) }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("On ${s.label}", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = null)
+        }
+        PluginMissing(vm, s, approvals, toPlugins)
+    } }
+    Text(
+        "Each agent on a server with an approval queue gets one short notice when it is idle. The cards work without it, but with it off an agent may put several questions in one message, stop working while an approval waits, or not say which request it means.",
+        color = Palette.Muted, fontSize = 13.sp,
+    )
+    val edited = draft
+    if (edited == null) {
+        Text(vm.approvalNoticeText, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("approval-notice-text"))
+        TextButton(onClick = { draft = vm.approvalNoticeText }, modifier = Modifier.testTag("approval-notice-edit")) { Text("Edit the text") }
+        TextButton(enabled = vm.approvalNoticeServers.isNotEmpty(), onClick = vm::tellApprovalNoticeNow, modifier = Modifier.testTag("approval-notice-now")) { Text("Tell them now") }
+    } else {
+        OutlinedTextField(edited, { draft = it.take(com.billmongan.herdrdroid.herdr.CrossServerNotice.MAX_CHARS) },
+            label = { Text("What agents are told") }, modifier = Modifier.fillMaxWidth().testTag("approval-notice-field"))
+        TextButton(onClick = { vm.changeApprovalNoticeText(edited); draft = null }, modifier = Modifier.testTag("approval-notice-save")) { Text("Save") }
+        TextButton(onClick = { draft = null }) { Text("Cancel") }
+    }
+    if (vm.approvalNoticeText != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT)
+        TextButton(onClick = { vm.changeApprovalNoticeText(""); draft = null }, modifier = Modifier.testTag("approval-notice-reset")) { Text("Reset to default") }
+    NoticeSummaryLines(vm, vm.approvalNoticeSummary, "approval-notice-summary")
+}

@@ -177,6 +177,13 @@ jobs:
         working-directory: herdr-plugin/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
+      - name: Approvals plugin tests
+        working-directory: herdr-plugin/approvals/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      - name: Reference code tool tests
+        run: python3 -I docs/approval-code/test_user_totp.py
+
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
       # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
       # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the

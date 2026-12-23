@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.questions.isQueueList
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
@@ -95,11 +96,12 @@ internal object BangCommands {
             }
             if (item !is TextItem) return@forEachIndexed
             if (TAKEN_BACK.containsMatchIn(item.text)) live.clear()
-            if (note[i]) return@forEachIndexed
             val plan = ownPlan(item.text)
             for (r in find(item.text)) {
-                if (plan && !r.explicitBang) continue
-                val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.let { "turn $it\n${r.command}" })
+                // An approval queue's list is only looked at, and you need it whenever an agent names it.
+                val list = r.explicitBang && isQueueList(r.command)
+                if (note[i] && !list || plan && !r.explicitBang) continue
+                val ids = setOfNotNull("item ${item.key}\n${r.command}", turn?.takeUnless { list }?.let { "turn $it\n${r.command}" })
                 // Every id is asked, so that each mark made before the session had its name is taken over.
                 if (ids.count(settled) > 0) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
@@ -529,7 +531,7 @@ internal object BangCommands {
                     body.firstOrNull { it.isNotBlank() && !it.trimStart().startsWith("#") }?.trimStart()?.let(TIGHT::matches) == true
                 val bang = if (lang in BANG_BLOCKS && !unasked) fromBlock(body) else null
                 val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
-                if (bang != null) { if (!reported(before) && !optional) out += bang }
+                if (bang != null) { if (!reported(before) && !optional || isQueueList(bang.command)) out += bang }
                 else if (j < lines.size && lang in SHELL && !own && !optional && (followsAsk || asksFor(before, after, body))) {
                     val command = typedLines(body).joinToString("\n")
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)

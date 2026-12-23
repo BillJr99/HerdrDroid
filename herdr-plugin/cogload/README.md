@@ -23,12 +23,17 @@ Commands:
 - `queue` asks the send tool for `--queue-status --json`. If that tool still prints its text
   report, the text is read instead. Message bodies are never returned. `cancel` takes `{"id"}`
   and `merge` takes `{"tab"}`.
-- `needs` and `since` ask the board tool for `needs-bill --json` and `since --json`.
+- `needs` and `since` ask the board tool for `needs-user --json` and `since --json`.
   `{"mark": true}` on `since` marks the last look first.
 - `decisions` returns the last records of the decisions log (time, quote, rule, section, card).
   A missing log is an empty list.
 - `quiet` with `{"typing": true|false, "forced": true|false}` writes the typing hold.
   Forced stays on for 15 minutes after it is first turned on. Later writes do not move that start.
   A typing pulse lasts 20 seconds and is not kept alive by the forced switch.
+
+The tools are `user-pane-health`, `user-pane-send.py` and `user-kanban.py`. The plugin looks in
+`~/bin` and then on the PATH. When a tool with that name is not there, it takes one with another
+prefix, such as `my-kanban.py`. To name a tool yourself, set `COGLOAD_HEALTH`, `COGLOAD_SEND` or
+`COGLOAD_KANBAN` to its path in the environment of the herdr server.
 
 Names are a short token. `copilot` is refused. Fields that look like a secret are blanked.

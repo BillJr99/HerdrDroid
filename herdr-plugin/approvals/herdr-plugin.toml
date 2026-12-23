@@ -1,0 +1,12 @@
+id = "herdrdroid.approvals"
+name = "Approvals"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Answer several requests of a server's approval queue at once, with a code from your authenticator"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "info"
+title = "Approvals plugin info"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "approvals.py", "info"]

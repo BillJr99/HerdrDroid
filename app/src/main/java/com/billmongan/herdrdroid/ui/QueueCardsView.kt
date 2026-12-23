@@ -1,0 +1,157 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.questions.AskRow
+import com.billmongan.herdrdroid.questions.AskTerminal
+import com.billmongan.herdrdroid.questions.inert
+import com.billmongan.herdrdroid.questions.inertLine
+import com.billmongan.herdrdroid.questions.namesQueueList
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
+
+/*
+ * 2.2.33: requests from the approval queue as cards in the chat of the pane that filed them ([QueueCards]). Everything
+ * on a card comes from the queue's own list, and is drawn as plain characters ([inert]).
+ */
+
+/** The terminal for a request that the computer lets you approve only there. You type the answer yourself. */
+@Composable
+internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit) {
+    var line by remember(t) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {},
+        modifier = Modifier.testTag("queue-terminal-dialog"),
+        title = { Text("Terminal on $server") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val scroll = rememberScrollState()
+                LaunchedEffect(t.text, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+                Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    Text(inert(t.text).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
+                        modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
+                }
+                if (t.running) OutlinedTextField(line, { line = it }, singleLine = true, label = { Text("Type yes or no") },
+                    modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
+                else Text("The terminal has ended. Close it and look at the card.", color = Palette.Muted, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { if (t.running) TextButton(onClick = { onType(line); line = "" }, enabled = line.isNotBlank(), modifier = Modifier.testTag("queue-terminal-send")) { Text("Send") } },
+        dismissButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("queue-terminal-close")) { Text("Close") } },
+    )
+}
+
+@Composable
+internal fun AskTerminalHost(vm: AppViewModel) {
+    val chat = vm.waiting.chat
+    chat.terminal?.takeIf { !vm.locked }?.let { t -> AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal) }
+}
+
+/** The newest text in [pane]'s chat: the end of its log, or what its terminal shows for one without a log. */
+private fun AppViewModel.newestText(pane: Pane): String =
+    if (transcriptPaneId == pane.id && liveItems.isNotEmpty()) liveItems.mapNotNull { (it as? TextItem)?.text ?: (it as? UserItem)?.text }.takeLast(NEWEST_ITEMS).joinToString("\n")
+    else if (paneTextPane == pane.id) stripAnsi(paneText) else ""
+
+private const val NEWEST_ITEMS = 8
+
+/** "2 more requests wait in other chats". */
+internal fun othersText(n: Int): String = if (n == 1) "1 more request waits in another chat" else "$n more requests wait in other chats"
+
+/**
+ * The open chat's requests, over the message box. While a question is open, one that is new shows as a line, so that the
+ * question keeps its place.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean) {
+    AskTerminalHost(vm)
+    val server = vm.current?.id ?: return
+    if (pane == null) return
+    val waiting = vm.waiting
+    val chat = waiting.chat
+    /** The cards that were on screen, which a question does not send away. */
+    val placed = remember(server, paneId) { HashSet<String>() }
+    val text = vm.newestText(pane)
+    val all = chat.rows(server, pane, text)
+    val done = chat.done(server, pane, placed)
+    val others = chat.others(server, all)
+    val batch = waiting.batch
+    val place = "$server|$paneId"
+    DisposableEffect(place) { batch.enter(place); onDispose { batch.exit(place) } }
+    chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
+    val rows = all.filter { !questionOpen || it.noteKey in placed }
+    rows.forEach { placed += it.noteKey }
+    val sent = batch.resultsAt(place)
+    if (all.isEmpty() && done.isEmpty() && others == 0 && sent.isEmpty()) {
+        // The queue's command has no Run card here, so its place says why there is nothing.
+        if (waiting.fresh(server) && namesQueueList(text, vm.approvalTool(server))) Text("Nothing waits for your approval.", color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
+        return
+    }
+    val openList = { vm.screen = Screen.Questions }
+    ApprovalForm(vm, place, rows, rows.mapNotNull(chat::heldFor), CARDS_HEIGHT)
+    done.filter { d -> sent.none { it.row.noteKey == d.row.noteKey } }.forEach { d -> key(d.row.key) {
+        Text(d.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).polite().testTag("queue-done"))
+    } }
+    val behind = all.size - rows.size
+    if (behind > 0) AskLine(if (behind == 1) "1 request waits for your approval. Answer the question first, or open the list." else "$behind requests wait for your approval. Answer the question first, or open the list.", "queue-behind", openList)
+    if (others > 0) AskLine(othersText(others), "queue-others", openList)
+}
+
+/** A minute after your yes the agent has not gone on: one button tells it, and nothing is run by the app. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AskNudge(chat: com.billmongan.herdrdroid.questions.QueueCards, row: AskRow) {
+    val name = chat.nameOf(row)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-stalled")) {
+        Text("$name has not gone on since you approved ${row.item.id}: ${inertLine(row.item.summary)}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { chat.nudge(row) }, modifier = Modifier.testTag("queue-nudge")) { Text("Tell $name") }
+            TextButton(onClick = { chat.leave(row) }, modifier = Modifier.testTag("queue-nudge-no")) { Text("Dismiss") }
+        }
+    }
+}
+
+@Composable
+private fun AskLine(text: String, tag: String, onClick: () -> Unit) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 14.dp).testTag(tag))
+
+private val CARDS_HEIGHT = 520.dp
+internal fun longCommand(text: String): Boolean = text.length > LONG_COMMAND || text.count { it == '\n' } >= LONG_LINES
+private const val LONG_COMMAND = 400
+private const val LONG_LINES = 8

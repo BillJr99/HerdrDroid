@@ -54,7 +54,7 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.cogload.COGLOAD_INSTALL_DIR
 import com.billmongan.herdrdroid.cogload.CogloadAction
 import com.billmongan.herdrdroid.cogload.CogloadCommand
-import com.billmongan.herdrdroid.cogload.CogloadInstallResult
+import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.cogload.CogloadPluginInfo
 import com.billmongan.herdrdroid.cogload.CogloadPluginStatus
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
@@ -235,7 +235,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                 installing = false
                 installProgress = null
                 when (result) {
-                    is CogloadInstallResult.Success -> {
+                    is PluginInstallResult.Success -> {
                         pluginInfo = result.info
                         pluginNote = null
                         installError = null
@@ -249,7 +249,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                         vm.cogloadSession.syncTypingHold()
                         if (section != "Status" && section != "To coordinator") load(section, keepNotice = msg)
                     }
-                    is CogloadInstallResult.Failure -> {
+                    is PluginInstallResult.Failure -> {
                         installError = "${result.step}: ${result.message}"
                     }
                 }

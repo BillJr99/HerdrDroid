@@ -952,15 +952,18 @@ internal fun AppViewModel.notePaneReadFrames(owner: CardTarget?, recent: String)
         trusted = { f -> !fromLog || (logged && com.billmongan.herdrdroid.herdr.replyHasReadFrame(items, f)) })
 }
 
-private fun AppViewModel.noticeActive() = agentMessagingEnabled && crossServerNotice && agentMessagingForeground && !locked
+/** Whether the cross-server notice may go now, or with [cards] the one about questions and approvals (to [server]). */
+private fun AppViewModel.noticeActive(cards: Boolean, server: String? = null) = agentMessagingForeground && !locked &&
+    if (cards) servers.any { (server == null || it.id == server) && it.id in approvalNoticeServers && waiting.fresh(it.id) } else agentMessagingEnabled && crossServerNotice
+private fun AppViewModel.anyNoticeActive() = noticeActive(false) || noticeActive(true)
 
 /**
- * The notice loop runs only while cross-server messaging and the notice are both on, the app is
+ * The notice loop runs only while one of the two notices is on and has a use, the app is
  * in the foreground and unlocked; any change away from that cancels it. Each pass reads Compose
  * state, so the pass itself runs on the main thread, but nothing runs between passes.
  */
 internal fun AppViewModel.updateNoticeLoop() {
-    if (!noticeActive()) {
+    if (!anyNoticeActive()) {
         noticeLoop?.cancel()
         noticeLoop = null
         synchronized(noticeForced) { noticeForced.clear() }
@@ -970,17 +973,18 @@ internal fun AppViewModel.updateNoticeLoop() {
     // The first pass is posted at once, so turning the feature on tells the agents, but it
     // never runs inside the call (a settings tap or a lifecycle callback) that started it.
     noticeLoop = viewModelScope.launch(Dispatchers.Main) {
-        while (isActive && noticeActive()) {
+        while (isActive && anyNoticeActive()) {
             noticeTick()
             noticeTicker()
         }
     }
 }
 
-internal fun AppViewModel.tellAgentsNowImpl() {
-    if (!noticeActive()) return
-    noticeSummary = emptyMap()
-    synchronized(noticeForced) { noticeForced += noticeRecipients().map { "${it.server.id}|${it.pane.id}" } }
+internal fun AppViewModel.tellAgentsNowImpl(cards: Boolean = false) {
+    if (!noticeActive(cards)) return
+    if (cards) approvalNoticeSummary = emptyMap() else noticeSummary = emptyMap()
+    val kind = if (cards) com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND else ""
+    synchronized(noticeForced) { noticeForced += noticeRecipients().filter { noticeActive(cards, it.server.id) }.map { "$kind${it.server.id}|${it.pane.id}" } }
     viewModelScope.launch { noticeTick() }
 }
 
@@ -1053,26 +1057,38 @@ internal fun AppViewModel.agentFacingNameImpl(s: Session): String =
 
 internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate>> {
     val all = noticeRecipients()
-    return all.mapNotNull { s ->
-        val others = all.filter { it.server.id != s.server.id }
-            .map(::agentFacingName)
-        val text = com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages) ?: return@mapNotNull null
+    fun candidate(s: Session, text: String, kind: String): Pair<Session, com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate> {
         val raw = if (s.current) pane(s.pane.id) ?: s.pane else s.pane
         val hold = !idleForRelay(raw) ||
             !promptTurnClear(s.server.id, s.pane.id) ||
             com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
-        s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold)
+        return s to com.billmongan.herdrdroid.herdr.CrossServerNotifier.Candidate(s.server.id, s.pane, text, hold, kind)
     }
+    val messaging = if (!noticeActive(false)) emptyList() else all.mapNotNull { s ->
+        val others = all.filter { it.server.id != s.server.id }
+            .map(::agentFacingName)
+        com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages)?.let { candidate(s, it, "") }
+    }
+    val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) }
+        .map { candidate(it, approvalNoticeText, com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
+    return messaging + cards
 }
 
 internal suspend fun AppViewModel.noticeTickImpl() {
-    if (!noticeActive() || !noticeLock.tryLock()) return
+    if (!anyNoticeActive() || !noticeLock.tryLock()) return
     // 2.2.15: "Include agents that are out of usage" counts for the one forced pass it was set for, then clears.
     val forcedPass = synchronized(noticeForced) { noticeForced.isNotEmpty() }
     noticeIncludeNow = noticeIncludeLimited && forcedPass
     try {
+        // One notice a pane in each pass: the agent may still be reading the first.
+        val told = HashSet<Pair<String, String>>()
         for ((s, c) in noticeCandidates()) {
-            if (!noticeActive()) return
+            val cards = c.kind.isNotEmpty()
+            if (!noticeActive(cards, s.server.id) || (s.server.id to s.pane.id) in told) continue
+            fun tally(f: (NoticeSummary) -> NoticeSummary) {
+                if (cards) approvalNoticeSummary = approvalNoticeSummary + (s.server.id to f(approvalNoticeSummary[s.server.id] ?: NoticeSummary()))
+                else noticeSummary = noticeSummary + (s.server.id to f(noticeSummary[s.server.id] ?: NoticeSummary()))
+            }
             val forced = synchronized(noticeForced) { c.key in noticeForced }
             val decision = notifier.decide(c, forced)
             if (decision == com.billmongan.herdrdroid.herdr.CrossServerNotifier.Decision.HOLD && s.pane.status == Status.NEEDS_YOU) {
@@ -1080,10 +1096,10 @@ internal suspend fun AppViewModel.noticeTickImpl() {
                 val screen = noticeScreen(s)
                 val who = com.billmongan.herdrdroid.ui.sessionName(s.pane)
                 val limit = screen?.let { com.billmongan.herdrdroid.herdr.usageLimitScreen(it) }
-                noticeSummary = noticeSummary + (s.server.id to (noticeSummary[s.server.id] ?: NoticeSummary()).let {
+                tally {
                     if (limit != null && !noticeIncludeNow) it.copy(limited = (it.limited + who).distinct())
                     else it.copy(waiting = (it.waiting + who).distinct())
-                })
+                }
                 continue
             }
             if (decision != com.billmongan.herdrdroid.herdr.CrossServerNotifier.Decision.SEND) {
@@ -1093,10 +1109,7 @@ internal suspend fun AppViewModel.noticeTickImpl() {
                 continue
             }
             synchronized(noticeForced) { noticeForced -= c.key }
-            val result = sendNotice(s, c.text)
-            fun tally(f: (NoticeSummary) -> NoticeSummary) {
-                noticeSummary = noticeSummary + (s.server.id to f(noticeSummary[s.server.id] ?: NoticeSummary()))
-            }
+            val result = sendNotice(s, c.text, cards)
             val who = com.billmongan.herdrdroid.ui.sessionName(s.pane)
             when (result.outcome) {
                 NoticeOutcome.HELD -> if (result.limited != null) tally { it.copy(limited = (it.limited + who).distinct()) }
@@ -1106,6 +1119,7 @@ internal suspend fun AppViewModel.noticeTickImpl() {
             }
             when (result.outcome) {
                 NoticeOutcome.POSSIBLY_SENT -> {
+                    told += s.server.id to s.pane.id
                     tally { it.copy(sent = it.sent + 1, limited = it.limited - who, waiting = it.waiting - who, unread = it.unread - who) }
                     // Persist before waiting for a receipt. Cancellation must not cause a replay.
                     notifier.sent(c)
@@ -1113,7 +1127,7 @@ internal suspend fun AppViewModel.noticeTickImpl() {
                 }
                 NoticeOutcome.HELD -> Unit
                 NoticeOutcome.REFUSED -> if (notifier.refused(c, forced)) noteSendProblem(s.server.id, s.pane.id,
-                    "Cross-server notice was not sent to ${agentFacingName(s)}: ${result.why}. " +
+                    "${if (cards) "The notice about approvals" else "Cross-server notice"} was not sent to ${agentFacingName(s)}: ${result.why}. " +
                         "Tap Tell agents now in Settings to try again.")
             }
         }
@@ -1159,7 +1173,7 @@ private suspend fun AppViewModel.noticeConfirmation(
 }
 
 /** Keep ambiguous writes deduplicated, and count only proven pre-input refusals against retry. */
-private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDelivery {
+private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boolean): NoticeDelivery {
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
@@ -1174,12 +1188,12 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
                 return NoticeDelivery(NoticeOutcome.HELD, waiting = true)
         }
         val confirm = noticeConfirmation(route.pane, text, {
-            noticeActive() && promptRelay.isCurrent(route) &&
+            noticeActive(cards, s.server.id) && promptRelay.isCurrent(route) &&
                 route.port.pane(route.pane.id, route.connection)?.let { sameOccupant(it, route.pane) } == true
         }) { cursor -> route.port.noticeHistory(route.pane, cursor, route.connection) }
         var refusal: com.billmongan.herdrdroid.herdr.RelayRefusal? = null
         return when (promptRelay.send(route, text, refused = { refusal = it }) {
-            noticeActive() && promptRelay.isCurrent(route)
+            noticeActive(cards, s.server.id) && promptRelay.isCurrent(route)
         }) {
             RelayResult.SENT, RelayResult.UNCERTAIN -> NoticeDelivery(NoticeOutcome.POSSIBLY_SENT, confirm = confirm)
             RelayResult.DRAFT, RelayResult.REFUSED ->
@@ -1191,7 +1205,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
     val connection = h.connectionIdentity ?: return held
     if (hermesUnconfirmed(s.pane.id)) return held
     val server = s.server.id
-    fun allowed() = noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
+    fun allowed() = noticeActive(cards, s.server.id) && current?.id == server && herdr === h && h.connectionIdentity === connection &&
         link == Link.CONNECTED && promptTurnClear(server, s.pane.id)
     var limitedNow: String? = null
     var waitingNow = false
@@ -1219,7 +1233,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String): NoticeDel
         override suspend fun upload(name: String, bytes: ByteArray) = h.uploadVerified(name, bytes)
     }
     val confirm = noticeConfirmation(s.pane, text, {
-        noticeActive() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
+        noticeActive(cards, s.server.id) && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             h.relayPane(s.pane.id, connection)?.let { sameOccupant(it, s.pane) } == true
     }) { cursor -> h.noticeHistory(s.pane, cursor, transcriptScript, connection) }
     val result = localPromptSend.send(server, Occupant.of(s.pane), text, ::allowed, port)

@@ -1,0 +1,97 @@
+# Approvals (herdr plugin)
+
+This plugin connects HerdrDroid to a server's approval queue: a tool on the server where an agent
+files a command that needs your yes or no, and then goes on with other work. The plugin does two
+things for the app:
+
+- It tells the app that the queue changed, so a new request shows at once. Without the plugin the
+  app reads the queue every few seconds while you look at it, and once a minute otherwise.
+- It sends several answers at once with one code from your authenticator, on a server where the app
+  cannot give the queue tool a code itself.
+
+The app does not need the plugin to show requests or to answer them. It reads the queue and sends
+your answers over its own SSH login wherever that works.
+
+## The plugin decides nothing
+
+Any program on the server can start a herdr plugin, an agent included. A call that reaches this
+plugin therefore proves nothing about who made it. For that reason:
+
+- An answer always needs a one-time code. The plugin passes it to the server's approval tool, and
+  only that tool checks it. Without a code the plugin does not start the tool to answer.
+- The code travels on standard input. It is not an argument, because arguments show in the process
+  list and in herdr's command log. The plugin does not store it, print it or try it twice.
+- The plugin has no command that lists requests or shows one. `wait` returns a fingerprint that
+  says only that something changed.
+- Each answer names the request and the digest of its text. The tool refuses a request that
+  changed since you read it, and the others still go through.
+- herdr itself can start only `info`, which reports whether the server has an approval tool.
+
+## What it needs
+
+- herdr 0.9.5 or newer
+- Python 3, standard library only
+- an approval tool, as described below
+
+## Install, update and remove
+
+In the app, open **Settings**, **Plugins**, choose the server and tap **Install** in the
+**Approvals** row. The app shows what it will run and asks once. After an update of the app, the
+button says **Update** when the app has a newer copy. **Remove** unlinks the plugin and leaves its
+files on the server.
+
+By hand, copy this folder to the server and link it:
+
+```sh
+herdr plugin link /path/to/approvals
+herdr plugin list --json      # herdrdroid.approvals must be there and enabled
+```
+
+To update by hand, replace the files in that folder. To remove the plugin, run
+`herdr plugin unlink herdrdroid.approvals`.
+
+## The approval tool
+
+The plugin looks for `user-ask-queue` in the folders named below, then for `ask-queue` in the same
+places, and then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. It starts the tool in two ways:
+
+| Call | Standard input | What the tool must do |
+|---|---|---|
+| `list --json` | nothing | Print `{"items": [{"id", "status", "digest"}, ...]}` |
+| `answer - yes ID:DIGEST ... no ID:DIGEST ...` | the code | Check the code once, answer each request whose digest still matches, print `ID approved: ...` or `ID denied: ...` for each on standard output and `NOT answered: ID ...` on standard error. Exit 7 when it does not accept the code |
+
+If your tool has another name, set it for the server in the app. The plugin then starts that one and
+no other. A tool that takes other arguments needs a small script in front of it.
+
+The caller's environment does not choose the tool, because the tool gets your code. The plugin takes
+your home folder from the account and not from `HOME`. It searches fixed folders and not the `PATH`:
+`~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`. The tool starts
+with that home folder and those folders as its `PATH`, and without variables that load other code.
+
+## Commands
+
+The app runs `approvals.py` over its SSH session. Each command reads one JSON object on standard
+input and writes one on standard output: `{"ok": true, ...}`, or
+`{"ok": false, "error": {"code", "message"}}` with exit code 2.
+
+- `info` returns the interface version (1), the plugin id, and `tool`: whether there is an approval
+  tool.
+- `wait` takes `{"mark", "seconds"}`. It returns `{"mark", "changed"}` when the queue no longer
+  matches the mark, or after that many seconds, at most 50. Without a mark it returns at once.
+- `answer` takes `{"code", "answers": [{"id", "digest", "approve"}]}` with 1 to 50 answers. It
+  returns one result for each: `approved`, `denied`, `refused` with the tool's words, or `unknown`
+  when the tool said nothing about it. Read the list again before you repeat an `unknown` one.
+
+`wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. No
+other tool is tried when it is not there.
+
+The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`,
+`unavailable` and `tool`.
+
+## Tests
+
+```sh
+cd herdr-plugin/approvals/tests && python3 -I -B -m unittest discover -s . -p 'test_*.py'
+```
+
+The tests use an invented approval tool in a temporary folder. They need only the standard library.

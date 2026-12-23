@@ -5,18 +5,22 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginFiles
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,30 +43,97 @@ internal class AskSide(id: String) : Herdr.Commands {
     var garbage = false
     /** The exit code of the next decisions; null: the connection breaks after the command left. */
     var decideExit: Int? = 0
+    /** Whether the lists fail too, from a decision that broke on. */
+    var downAfterBreak = false
     var lists = 0
+    var listFails = false
+    var listExit = 0
     val decided = mutableListOf<List<String>>()
 
     fun ask(id: String, command: String = "touch $id.txt", undo: String = "yes", age: Long = 60, cut: Boolean = false, digest: String = digestOf(id + command),
-            tab: String = "tab", summary: String = "Makes $id.") {
+            tab: String = "tab", summary: String = "Makes $id.", agent: String = "claude") {
         val now = System.currentTimeMillis() / 1000
         items[id] = JSONObject().put("id", id).put("status", "open").put("created", now - age).put("expires", now - age + 86_400)
-            .put("pane", "worker").put("tab", tab).put("agent", "claude").put("host", "builder").put("cwd", "/work/demo").put("card", "")
+            .put("pane", "worker").put("tab", tab).put("agent", agent).put("host", "builder").put("cwd", "/work/demo").put("card", "")
             .put("command", command).put("cut", cut).put("summary", summary).put("reason", "The rules ask first.").put("undo", undo).put("digest", digest)
     }
 
+    /** The request was decided: as the list then has it. */
+    fun end(id: String, status: String, by: String) { items[id]?.put("status", status)?.put("decided_by", by) }
+
+    /** What the tool's terminal answers with after a typed yes or no. */
+    var terminalExit = 0
+    val terminals = mutableListOf<String>()
+    val typedLines = mutableListOf<String>()
+    override suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int {
+        check(expectedConnection === connection) { "a terminal on another connection" }
+        terminals += command
+        onText("Q as the tool prints it\r\nType yes to approve it, or no to deny it, and send: ")
+        val line = typed.receive().also { typedLines += it }
+        val id = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).first().groupValues[1]
+        if (line.lowercase() !in setOf("yes", "no")) return 90
+        if (terminalExit == 0) end(id, if (line.lowercase() == "yes") "approved" else "denied", "shell")
+        return terminalExit
+    }
+
+    /** The code that the tool takes now, once; null: it knows no codes. */
+    var code: String? = "123456"
+    /** What came over standard input, and the arguments of each answer. */
+    val stdin = mutableListOf<String>()
+    val answers = mutableListOf<List<String>>()
+    var answerBreaks = false
+    /** Every other command, such as one that types into a pane. */
+    val others = mutableListOf<String>()
+    override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (" approval-code " in command) return codeTool.answer(command, input.decodeToString())
+        if (" ask-queue " !in command) return plugins.input(command, input) ?: ExecResult(0, "", "").also { others += command }
+        check(expectedConnection === connection) { "an answer on another connection" }
+        val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
+        stdin += input.decodeToString()
+        answers += args
+        if (answerBreaks) throw java.io.IOException("broken pipe")
+        val now = code ?: return ExecResult(2, "", "usage: demo-ask-queue")
+        check(args.take(2) == listOf("answer", "-"))
+        if (input.decodeToString() != "$now\n") return ExecResult(7, "", "demo-ask-queue: the code was not accepted: it is wrong, too old or already used. Nothing changed.\n")
+        code = "used"
+        val out = StringBuilder(); val err = StringBuilder()
+        var yes = false
+        var exit = 0
+        for (w in args.drop(2)) {
+            if (w == "yes" || w == "no") { yes = w == "yes"; continue }
+            val (id, digest) = w.split(':')
+            val item = items[id]
+            fun no(n: Int, why: String) { if (exit == 0) exit = n; err.append("NOT answered: $id $why\n") }
+            when {
+                item == null || item.getString("digest") != digest -> no(3, "has changed or is gone. Look at the list again.")
+                item.getString("status") != "open" -> no(4, "is already decided: ${item.getString("status")}")
+                yes && item.optBoolean("masked") -> no(6, "has a masked part, so it is approved only in a terminal")
+                else -> { end(id, if (yes) "approved" else "denied", "code"); out.append("$id ${if (yes) "approved" else "denied"}: $id, worker. Made up.\n") }
+            }
+        }
+        return ExecResult(exit, out.toString(), err.toString())
+    }
+
+    val codeTool = FakeCodeTool()
+
     fun pane() = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = "worker", scrollOffset = 0, terminalId = "t-${server.id}")
 
-    override suspend fun bulk(command: String): ExecResult = ExecResult(0, "", "")
+    override suspend fun bulk(command: String): ExecResult { others += command; return ExecResult(0, "", "") }
+
+    /** The server's plugin side: what `herdr plugin list` and the look for needs answer. */
+    val plugins = FakePlugins()
 
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-        if (" ask-queue " !in command) return ExecResult(0, "", "")
+        plugins.immediate(command)?.let { return it }
+        if (" find-tool " in command) return codeTool.find(command, hasTool)
+        if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
         val now = System.currentTimeMillis() / 1000
-        if (args.first() == "list") lists++
+        if (args.first() == "list") { lists++; if (listFails) throw java.io.IOException("broken pipe") }
         if (!hasTool) return ExecResult(127, "", "")
         return when (args.first()) {
-            "list" -> ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
+            "list" -> if (listExit != 0) ExecResult(listExit, "", "the queue has a problem") else ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
             "show" -> {
                 val item = items[args[1]]
                 when {
@@ -74,8 +145,9 @@ internal class AskSide(id: String) : Herdr.Commands {
             }
             "decide" -> {
                 decided += args.drop(1)
-                val exit = decideExit ?: throw java.io.IOException("broken pipe")
-                if (exit == 0 || exit == 4) items.remove(args[1])
+                val exit = decideExit ?: run { if (downAfterBreak) listFails = true; throw java.io.IOException("broken pipe") }
+                if (exit == 0) end(args[1], if (args[2] == "approve") "approved" else "denied", args[6])
+                if (exit == 4 && items[args[1]]?.getString("status") == "open") items.remove(args[1])
                 ExecResult(exit, "", "")
             }
             else -> ExecResult(2, "", "")
@@ -87,11 +159,131 @@ internal class AskSide(id: String) : Herdr.Commands {
     }
 }
 
+/** The made-up server's code tool, as docs/approval-code.md has it. Its codes are made up too: a key's code is in [codeOf]. */
+internal class FakeCodeTool {
+    var there = true
+    /** An older tool that knows none of the commands. */
+    var old = false
+    var active: String? = null
+    var pending: String? = null
+    /** The connection breaks at the next command of this name, before or after it was done. */
+    var breaksBefore: String? = null
+    var breaksAfter: String? = null
+    var exit: Int? = null
+    var made = 0
+    val commands = mutableListOf<String>()
+    val finders = mutableListOf<String>()
+    fun keyOf(id: String) = "ABCDEFGH234567" + "ABCDEFGHJKLMNPQR"[id.last().digitToInt()] + "ABCDEFGHJKLMNPQRS"
+    fun codeOf(id: String) = "70000" + id.last()
+
+    fun find(command: String, queue: Boolean): ExecResult {
+        finders += command
+        val name = if ("user-ask-queue" in command || "ask-queue" in command) "user-ask-queue" else "user-totp"
+        return if (if (name == "user-totp") there else queue) ExecResult(0, "/home/dev/bin/$name", "") else ExecResult(127, "", "")
+    }
+    fun answer(command: String, input: String): ExecResult {
+        commands += command
+        val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" approval-code ")).map { it.groupValues[1] }.toList()
+        if (breaksBefore == args[0]) { breaksBefore = null; throw java.io.IOException("broken pipe") }
+        if (old) return ExecResult(2, "", "usage")
+        exit?.let { exit = null; return ExecResult(it, "", "no") }
+        fun json(vararg p: Pair<String, Any>) = ExecResult(0, JSONObject().put("v", 1).apply { p.forEach { put(it.first, it.second) } }.toString(), "")
+        fun key(): ExecResult { val id = "s${++made}"; pending = id; return json("key" to keyOf(id), "id" to id, "expires" to 600) }
+        val r = when (args[0]) {
+            "status" -> active?.let { json("code" to "set", "id" to it) } ?: json("code" to if (pending != null) "pending" else "none")
+            "create" -> if (active != null) ExecResult(4, "", "") else key()
+            "replace" -> if (input != codeOf(active!!) + "\n") ExecResult(7, "", "") else key()
+            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != codeOf(args[1]) + "\n") ExecResult(7, "", "")
+                else { active = pending; pending = null; json("code" to "set", "id" to args[1]) }
+            else -> ExecResult(2, "", "usage")
+        }
+        if (breaksAfter == args[0]) { breaksAfter = null; throw java.io.IOException("broken pipe") }
+        return r
+    }
+}
+
+/** herdr's and Hermes's plugin commands on a made-up server. */
+internal class FakePlugins {
+    /** [files]: what its files are. Null: the app's for the app's version, else an older version of them. */
+    class Entry(var version: String, var enabled: Boolean, var root: String, var files: PluginFiles? = null)
+    /** Whether the hashes of the files can be read. */
+    var hashWorks = true
+    val herdr = LinkedHashMap<String, Entry>()
+    /** Null: `hermes plugins list` fails. */
+    var hermes: String? = "[]"
+    var there = setOf("python3", "git", "hermes", "queue")
+    var listWorks = false
+    var probeWorks = true
+    var linkError: String? = null
+    /** What the next plugin list waits for. */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    val ran = mutableListOf<String>()
+    val uploaded = LinkedHashMap<String, ByteArray>()
+    /** Answers a plugin's own script: its command and the request. */
+    var script: (String, JSONObject) -> JSONObject? = { command, _ -> if (command == "info") JSONObject().put("ok", true) else null }
+
+    private fun asset(name: String) = ApplicationProvider.getApplicationContext<Application>().assets.open(name).use { it.readBytes() }
+    private fun hashes(p: AppPlugin): String {
+        val now = p.program.associateWith { com.billmongan.herdrdroid.plugins.sha256(asset("${p.asset}/$it")) }
+        val shipped = asset("shipped.sha256").toString(Charsets.UTF_8).lines().filter { "${p.key}/" in it }.map { it.substringBefore(' ') to it.substringAfter('/') }
+        val e = herdr[p.id]
+        val same = e == null || e.version == com.billmongan.herdrdroid.plugins.manifestVersion(asset("${p.asset}/${p.manifest}").toString(Charsets.UTF_8))
+        return when (e?.files ?: if (same) PluginFiles.SAME else PluginFiles.OLD) {
+            PluginFiles.SAME -> now
+            PluginFiles.OLD -> now.mapValues { (name, hash) -> shipped.firstOrNull { it.second == name && it.first != hash }?.first ?: hash }
+            PluginFiles.CHANGED -> now.mapValues { "0".repeat(64) }
+        }.map { "${it.value}  ${it.key}" }.joinToString("\n")
+    }
+
+    suspend fun immediate(command: String): ExecResult? = when {
+        "'plugin' 'list'" in command -> {
+            val open = gate; gate = null; open?.await()
+            if (!listWorks) ExecResult(1, "", "no server") else ExecResult(0, JSONObject().put("result", JSONObject().put("plugins", JSONArray(herdr.map { (id, e) ->
+                JSONObject().put("plugin_id", id).put("version", e.version).put("enabled", e.enabled).put("plugin_root", e.root)
+            }))).toString(), "")
+        }
+        "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
+            val key = command.substringAfterLast('/').trim('"', '\'')
+            val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)
+            val source = if (" plugin link \"" in command) "/home/dev/.local/share/herdrdroid/plugins/$key" else command.substringAfter(" plugin link ").trim('\'')
+            herdr[Regex("""^id = "(.+)"""", RegexOption.MULTILINE).find(text)!!.groupValues[1]] = Entry(com.billmongan.herdrdroid.plugins.manifestVersion(text)!!, true, source)
+            ExecResult(0, "{}", "")
+        } }
+        "'plugin' 'unlink'" in command -> { ran += command; herdr.remove(command.substringAfterLast(' ').trim('\'')); ExecResult(0, "{}", "") }
+        "'plugin' 'enable'" in command -> { ran += command; herdr[command.substringAfterLast(' ').trim('\'')]?.enabled = true; ExecResult(0, "{}", "") }
+        "hash-done" in command -> if (!hashWorks) ExecResult(1, "", "") else ExecResult(0, AppPlugin.entries.filter { "echo @${it.key};" in command }.joinToString("\n") { p -> "@${p.key}\n" + hashes(p) }, "")
+        " plugins " in command -> {
+            ran += command
+            if (" enable " in command) hermes = """[{"name":"herdr-bridge","status":"enabled","version":"${com.billmongan.herdrdroid.plugins.manifestVersion(uploaded.getValue("herdr-bridge/plugin.yaml").toString(Charsets.UTF_8))}"}]"""
+            if (" disable " in command) hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
+            ExecResult(0, "", "")
+        }
+        "backup-" in command -> { ran += command; ExecResult(0, "", "") }
+        "mkdir -p" in command -> { ran += command; ExecResult(0, "", "") }
+        else -> null
+    }
+
+    fun input(command: String, input: ByteArray): ExecResult? {
+        // The app's own look for a Board changes nothing.
+        if (" -I -B -c " in command) return null
+        if (" -I -B " !in command && !command.startsWith("cat > ")) return null
+        if (command.startsWith("cat > ")) {
+            uploaded[command.substringBefore(" && ").substringAfter("plugins/").replace("\"", "").replace("/.", "/").removeSuffix(".tmp")] = input
+            return ExecResult(0, "", "")
+        }
+        ran += command
+        val reply = script(command.substringAfterLast(' '), JSONObject(input.toString(Charsets.UTF_8))) ?: throw java.io.IOException("broken pipe")
+        return ExecResult(if (reply.opt("ok") == true) 0 else 2, reply.toString(), "")
+    }
+}
+
 /** The open server [a] and a watched server [b] in one view model. */
 internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = AskSide("fixture-b")) {
-    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>()).apply { noticeLoopAllowed = false }
 
-    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
@@ -117,7 +309,17 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
     fun idle() = shadowOf(Looper.getMainLooper()).idle()
     fun read(): List<AskRow> { runBlocking { vm.waiting.round() }; return vm.waiting.open() }
     fun row(id: String, side: AskSide = a) = vm.waiting.open().single { it.item.id == id && it.serverId == side.server.id }
-    fun decide(row: AskRow, approve: Boolean = true) { vm.waiting.decide(row, approve); idle() }
+    /** What came of the last [decide]. */
+    var said: String? = null
+    fun decide(row: AskRow, approve: Boolean = true) { vm.viewModelScope.launch { vm.waiting.settle(row, approve)?.let { said = it } }; idle() }
+    /** The form's way: chooses [picks], sends them all together, and types each code of [codes] once, where one is asked for. Returns the results. */
+    fun send(vararg picks: Pair<AskRow, Boolean>, codes: Map<String, String> = emptyMap(), place: String = "list"): List<String> {
+        val batch = vm.waiting.batch
+        picks.forEach { (r, yes) -> batch.pick(r, if (yes) AskPick.YES else AskPick.NO) }
+        batch.send(place, picks.map { it.first }); idle()
+        for (i in codes) batch.pending.firstOrNull()?.row?.serverId?.let(codes::get)?.let { batch.code(it); idle() }
+        return batch.results.map { it.text }
+    }
 
     fun close() {
         vm.questionsFeed.hide()

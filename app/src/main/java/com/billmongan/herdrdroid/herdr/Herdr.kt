@@ -117,6 +117,10 @@ class Herdr internal constructor(
         /** The transcript reader's follow mode. Production uses [HerdrSsh.execStream]. */
         suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
             error("Unexpected follow")
+
+        /** A program at a terminal of its own. Production uses [HerdrSsh.execTerminal]. */
+        suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int =
+            error("Unexpected terminal")
     }
     // The path is the user's setting; "~" stays unquoted so the remote shell expands it.
     // Left at the default, herdr is looked up the way hc is: on the PATH, else in ~/.local/bin, where

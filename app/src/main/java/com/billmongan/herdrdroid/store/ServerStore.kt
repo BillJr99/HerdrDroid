@@ -264,6 +264,21 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()
 
+    /** 2.2.33: tell agents on a server with an approval queue how questions and approvals are answered here. On by default. */
+    var approvalNoticeServers: Set<String>
+        get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("approvalNoticeServers", v).apply()
+
+    /** 2.2.33: the names that the user gave the approval and code tools, by kind and server. */
+    var toolNames: Map<String, String>
+        get() = runCatching { org.json.JSONObject(prefs.getString("toolNames", "{}").orEmpty()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
+        set(v) = prefs.edit().putString("toolNames", org.json.JSONObject(v).toString()).apply()
+
+    /** 2.2.33: the user's own words for it; blank: the default. */
+    var approvalNoticeText: String
+        get() = prefs.getString("approvalNoticeText", "").orEmpty()
+        set(v) = prefs.edit().putString("approvalNoticeText", v).apply()
+
     /** 2.1.4: which notice each pane and agent session was sent, as JSON (see NoticeLedger). */
     var crossServerNoticeLedger: String
         get() = prefs.getString("crossServerNoticeLedger", "{}") ?: "{}"

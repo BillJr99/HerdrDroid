@@ -96,13 +96,53 @@ In Chat and Questions, HerdrDroid automatically expands a verified Grok approval
 
 Since 2.2.33 the Questions view is called **Waiting on you**. Besides the cards above, it shows requests from a server's approval queue. They are not dialogs on an agent's screen: the agent filed the request and went on working.
 
-The tool is `ask-queue`, or a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, and about once a minute otherwise. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `ask-queue decide ID approve|deny --digest D`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again after five minutes or on a new connection.
+The tool is `user-ask-queue`, unless you gave it another name in the settings. [approval-code.md](approval-code.md) says how the app finds it. Below it is `ask-queue` for short. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, about once a minute otherwise, and every five seconds for the server of the open chat. While the app watches in the background it reads every connected server that often. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show the whole command**. A decision is `ask-queue decide ID approve|deny --digest D --via app`. The digest is the one of the page you answered, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again only on a new connection.
 
-A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The card shows the text, says so, and has only **Deny**. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
+A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The form shows the text, says so, and has a button for a terminal instead of **Approve**. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
 
-The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
+The app reads the lists again right before it sends your answers, and again before it sends a code. If one of the requests changed or is gone, it sends none of them and shows what changed.
+
+The app sends no decision when it is locked, when the server is not connected, when the request on the page is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part. **Run in my shell** refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
+
+### The form
+
+All open requests are one form with a page for each. The same form is in the list and in the chat of the pane that filed a request, above the message box. It is built only from the queue's own list, never from chat or terminal text, so an agent can't fake or change one. Characters that don't show, or that turn text around, are written out, for example `‹U+202E›`.
+
+A page has the choices **Approve**, **Deny** and **Not now**. A choice sends nothing and turns to the next request without one. The last page is the review. It lists every answer with its command, and why an approval needs a close look: it can't be undone, the server can't tell, it is long, it looks risky, or it has characters that can't be seen. **Send** sends all answers in the order of the list, each for the digest that was on the page. **Not now** is no answer: nothing goes to the server, the request folds to one line, and it is asked again when the page is opened again.
+
+A long command shows its first lines. **Approve** opens all of it, and counts only after its first to its last line was on the screen. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, though digits already typed have to be typed again. A request that changed has no choice any more.
+
+| What happens | What the form says or does |
+|---|---|
+| The request changed (exit 3) | It shows the new one and says that it changed. Nothing was decided. |
+| Already decided (exit 4) | It says how and where it was decided. |
+| Not taken without a code (exit 5) | It asks for a code from your authenticator, for all answers to that server. |
+| Needs a terminal (exit 6) | It offers **Approve in a terminal**. |
+| The queue has a problem (exit 1) | It says so, reads again and keeps your choice. |
+| No connection | In the chat it keeps your answer for up to ten minutes. It sends it when connected again if the digest is still the same. |
+| The connection broke during an answer | It reads the list first. It repeats the answer only while the same request is still open, three times at most. An answer with a code is never repeated. |
+
+The terminal is a program of its own over the app's SSH connection, not the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
+
+### Answers with a code
+
+If the tool refuses the app's login (exit 5), the form asks for the code after **Send**. One code takes all answers to one server. With several servers the form asks for one after the other and names the server each time. Until the connection to that server changes, the next **Send** asks for the code at once.
+
+The code goes out with the sixth digit. The app runs `ask-queue answer - yes ID:DIGEST ... no ID:DIGEST ...` over its SSH connection and gives the code on standard input, so it is in no command line. Nothing is typed into a pane. The app sends a code once, clears the boxes, and keeps no copy. If the tool refuses the code (exit 7), the form shows the tool's own reason, also when codes are off for a while after too many wrong ones. Your answers stay, and it waits for the next code. If the connection breaks, the app reads the list again and says that it can't tell what arrived. If a request changed or ended while you typed, nothing goes out, and the code is not used.
+
+### After a yes
+
+The server's queue tells the agent about your answer. For a minute the app watches whether the agent goes to work. If it does not, a line in its chat and in the list says so, with a button that sends the agent one message. The message names the request, not the command. The app never runs an approved command itself.
+
+### Which chats show a request
+
+The cards come from the queue, not from the pane, so they work for every agent and for a plain shell, busy or not. A request shows in the chat of the pane that filed it. It also shows in a chat whose newest text names it, such as `Q-1a2b`, and the queue's own command on a line of its own or in backticks shows all of that server's requests. The text only chooses which requests to show; what a card says always comes from the queue. The command itself then has no **Run** card. It has one only while the app can't read the queue.
+
+### Alerts for requests
+
+A new request raises the same alert as a question when its chat is not in front of you. The alert says who asks and how many commands wait. It never shows a command and has no answer buttons. On the lock screen it says only that an approval is waiting.
 
 ## Waiting notifications
 

@@ -842,6 +842,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // above the cards below, so that a new one does not move their buttons (2.2.20).
         CommandOutput(vm)
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
+        PaneAskCards(vm, paneId, pane, questionOpen = prompt != null)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && openingPreview == null && !waitingForHermes &&
@@ -1560,7 +1561,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val found = remember(terminalFrame?.text) { screenLinks(terminalFrame?.text.orEmpty()) }
                 // A question, or any other card, waits in Chat, also one that could be read only after the way here.
                 val chatWaits = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
-                    isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && vm.bangCardsInPane(pane).isNotEmpty()
+                    isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
                 if (chatWaits || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
                     val clipboard = LocalClipboardManager.current
                     Row(
@@ -1689,7 +1690,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             serverId = draftServer,
                             serverLabel = vm.current?.label ?: "this computer",
                             paneId = paneId,
-                            ownerLabel = pane.tabLabel.ifBlank { "bill" },
+                            ownerLabel = pane.tabLabel.ifBlank { "user" },
                             text = normalMessage,
                         )
                     })

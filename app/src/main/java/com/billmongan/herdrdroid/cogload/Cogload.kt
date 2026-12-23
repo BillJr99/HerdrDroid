@@ -8,9 +8,14 @@ import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
-import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.Pane
-import com.billmongan.herdrdroid.herdr.shq
+import com.billmongan.herdrdroid.plugins.PluginInfo
+import com.billmongan.herdrdroid.plugins.PluginInstallResult
+import com.billmongan.herdrdroid.plugins.callPlugin
+import com.billmongan.herdrdroid.plugins.manifestVersion
+import com.billmongan.herdrdroid.plugins.olderThan
+import com.billmongan.herdrdroid.plugins.parsePluginInfo
+import com.billmongan.herdrdroid.plugins.pluginInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,13 +58,7 @@ internal val AppViewModel.cogloadSession: CogloadSession
         }
     }
 
-internal data class CogloadPluginInfo(
-    val installed: Boolean,
-    val enabled: Boolean,
-    val root: String?,
-    val version: String?,
-    val hasInitializeAction: Boolean = false,
-)
+internal typealias CogloadPluginInfo = PluginInfo
 
 internal enum class CogloadPluginStatus {
     CHECKING,
@@ -71,10 +70,7 @@ internal enum class CogloadPluginStatus {
     READY,
 }
 
-private val TOML_VERSION = Regex("""^\s*version\s*=\s*"([^"]+)"\s*$""", RegexOption.MULTILINE)
-
-internal fun parseBundledCogloadVersion(toml: String): String? =
-    TOML_VERSION.find(toml)?.groupValues?.getOrNull(1)?.trim()?.ifBlank { null }
+internal fun parseBundledCogloadVersion(toml: String): String? = manifestVersion(toml)
 
 internal fun classifyCogloadPlugin(
     info: CogloadPluginInfo?,
@@ -87,20 +83,12 @@ internal fun classifyCogloadPlugin(
     info == null -> CogloadPluginStatus.CHECKING
     !info.installed -> CogloadPluginStatus.NOT_INSTALLED
     !info.enabled || info.root == null -> CogloadPluginStatus.DISABLED
-    bundledVersion != null && info.version != null && info.version != bundledVersion ->
-        CogloadPluginStatus.UPDATE_AVAILABLE
+    olderThan(info.version, bundledVersion) -> CogloadPluginStatus.UPDATE_AVAILABLE
     else -> CogloadPluginStatus.READY
 }
 
 /** Enabled or installed plugin state from `herdr plugin list --json`, or null when the query failed. */
-internal suspend fun Herdr.cogloadPluginInfo(connection: Any): CogloadPluginInfo? {
-    if (backend == Backend.CORE) return null
-    val command = cmd("plugin", "list", "--json")
-    val result = commands?.immediate(command, 10, connection) ?: transport.execNow(command, 10, connection)
-    if (result.exit != 0) return null
-    val reply = runCatching { JSONObject(result.out) }.getOrNull() ?: return null
-    return parseCogloadPluginInfo(reply)
-}
+internal suspend fun Herdr.cogloadPluginInfo(connection: Any): CogloadPluginInfo? = pluginInfo(COGLOAD_PLUGIN_ID, connection)
 
 /** Enabled plugin root from `herdr plugin list --json`, or null. */
 internal suspend fun Herdr.cogloadRoot(connection: Any): String? =
@@ -108,41 +96,12 @@ internal suspend fun Herdr.cogloadRoot(connection: Any): String? =
 
 /** One coordinator command over the SSH session. Exit 2 with `ok` false is the plugin's own error. */
 internal fun Herdr.cogloadEndpoint(root: String, connection: Any) = CogloadEndpoint { command, body ->
-    val script = shq(root.trimEnd('/') + "/cogload.py")
-    val shell = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${command.wire}"
-    val payload = body.toString().toByteArray(Charsets.UTF_8)
-    val result = commands?.input(shell, payload, connection)
-        ?: transport.execInputNow(shell, payload, 20, connection)
-    val reply = runCatching { JSONObject(result.out) }.getOrNull()
-    if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
-        throw HerdrError("The coordinator plugin did not return a valid reply.", result.exit)
-    reply
+    callPlugin(root, "cogload.py", command.wire, body, connection, "coordinator")
 }
 
 /** Plugin inventory row from `herdr plugin list --json`. */
-internal fun parseCogloadPluginInfo(response: JSONObject): CogloadPluginInfo {
-    val plugins = response.optJSONObject("result")?.optJSONArray("plugins")
-        ?: return CogloadPluginInfo(installed = false, enabled = false, root = null, version = null)
-    val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }
-        .filter { it.opt("plugin_id") == COGLOAD_PLUGIN_ID }
-    val entry = matches.singleOrNull()
-        ?: return CogloadPluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
-    val root = (entry.opt("plugin_root") as? String)?.takeIf { path ->
-        path.startsWith("/") && path.length > 1 && path.length < 4096 && path.none(Char::isISOControl)
-    }
-    val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
-    val actions = entry.optJSONArray("actions")
-    val hasInit = actions != null && (0 until actions.length()).any {
-        actions.optJSONObject(it)?.opt("id") == "initialize"
-    }
-    return CogloadPluginInfo(
-        installed = true,
-        enabled = entry.opt("enabled") == true,
-        root = root,
-        version = version,
-        hasInitializeAction = hasInit,
-    )
-}
+internal fun parseCogloadPluginInfo(response: JSONObject): CogloadPluginInfo =
+    parsePluginInfo(response, COGLOAD_PLUGIN_ID) ?: CogloadPluginInfo(installed = false, enabled = false, root = null, version = null)
 
 /** Enabled plugin root from `herdr plugin list --json`, or null. */
 internal fun parseCogloadRoot(response: JSONObject): String? =
@@ -465,7 +424,7 @@ internal class CogloadSession(
         }
     }
 
-    fun installPlugin(onProgress: (String) -> Unit, done: (CogloadInstallResult) -> Unit) {
+    fun installPlugin(onProgress: (String) -> Unit, done: (PluginInstallResult) -> Unit) {
         val asked = client()
         val askedConn = asked?.connectionIdentity
         scope.launch {
@@ -473,7 +432,7 @@ internal class CogloadSession(
                 asked, askedConn, now, now?.connectionIdentity, asked == null || asked.backend == Backend.CORE,
             )
             if (!still(client())) {
-                done(CogloadInstallResult.Failure("Connection", "Connect to a herdr server first."))
+                done(PluginInstallResult.Failure("Connection", "Connect to a herdr server first."))
                 return@launch
             }
             val files = try {
@@ -481,7 +440,7 @@ internal class CogloadSession(
                     loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
                 }
             } catch (e: Exception) {
-                done(CogloadInstallResult.Failure("Reading bundled plugin", e.message ?: "Missing bundled plugin files."))
+                done(PluginInstallResult.Failure("Reading bundled plugin", e.message ?: "Missing bundled plugin files."))
                 return@launch
             }
             val bundledVersion = files["herdr-plugin.toml"]?.toString(Charsets.UTF_8)?.let(::parseBundledCogloadVersion)
@@ -493,7 +452,7 @@ internal class CogloadSession(
                 stillCurrent = { still(client()) },
                 onProgress = onProgress,
             )
-            if (result is CogloadInstallResult.Success && still(client())) {
+            if (result is PluginInstallResult.Success && still(client())) {
                 infoCache = askedConn to result.info
             } else if (still(client())) {
                 infoCache = null

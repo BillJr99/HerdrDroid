@@ -431,6 +431,10 @@ BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout an
                         r"|was manually backgrounded by user with ID: )([\w-]+)", re.M)
 
 
+# 2.2.33: the one-time code in an approval queue's answer line.
+QUEUE_CODE = re.compile(r"(\sanswer\s+)[0-9]{3}\s?[0-9]{3}\b")
+
+
 def user_items(key, text, out, via=None):
     # A pasted block arrives wrapped in <pasted_content id="..."> tags; show only what was pasted.
     text = PASTED_TAG.sub("", text or "").strip()
@@ -456,12 +460,12 @@ def user_items(key, text, out, via=None):
     # output as a note.
     m = re.match(r"<bash-input>(.*?)</bash-input>", text, re.S)
     if m:
-        out.append({"k": key, "t": "user", "text": "! " + m.group(1).strip()})
+        out.append({"k": key, "t": "user", "text": "! " + QUEUE_CODE.sub(r"\1***", m.group(1).strip())})
         return
     # The same in Codex, which keeps the command and what it printed in one record.
     m = re.match(r"<user_shell_command>\s*<command>\s*(.*?)\s*</command>\s*<result>(.*?)</result>", text, re.S)
     if m:
-        out.append({"k": key, "t": "user", "text": "! " + m.group(1)})
+        out.append({"k": key, "t": "user", "text": "! " + QUEUE_CODE.sub(r"\1***", m.group(1))})
         body = m.group(2).partition("Output:")[2].strip()
         out.append({"k": key + "o", "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return

@@ -991,6 +991,35 @@ object Notify {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
     }
 
+    /**
+     * 2.2.33: [count] requests of [agent] wait in the approval queue. The same sound as a question, but no command, no
+     * summary and no button: they are read and answered in the app. [paneId]: the chat it opens; without one, the list.
+     */
+    internal fun asks(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) {
+        if (!allowed(ctx)) return
+        val hide = locked || com.billmongan.herdrdroid.store.Vaults.locked()
+        val text = if (hide) LOCKED_TEXT else (if (count == 1) "A command waits" else "$count commands wait") + " for your approval. Open the chat to read and answer."
+        val open = if (paneId != null) openIntent(ctx, serverId, paneId) else PendingIntent.getActivity(ctx, 0,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun builder() = NotificationCompat.Builder(ctx, ATTENTION).setSmallIcon(R.drawable.ic_notify).setColor(Palette.Orange.toArgb())
+        runCatching {
+            post(ctx, 0, builder()
+                .setContentTitle(if (hide) "HerdrDroid is locked" else "$agent needs you · $serverLabel")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(builder().setContentTitle("HerdrDroid").setContentText("An approval is waiting").build())
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
+                .build(), "ask-queue:$tag")
+        }
+    }
+
+    internal fun clearAsks(ctx: Context, tag: String) { runCatching { NotificationManagerCompat.from(ctx).cancel("ask-queue:$tag", 0) } }
+
     private val summaryRequest = java.util.concurrent.atomic.AtomicInteger()
 
     internal fun summaryChoice(prompt: com.billmongan.herdrdroid.herdr.Prompt): Choice? {

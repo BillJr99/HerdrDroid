@@ -364,6 +364,39 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
+    var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
+        private set
+    var approvalNoticeText by mutableStateOf(com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(prefs.approvalNoticeText))
+        private set
+
+    fun changeApprovalNotice(server: String, on: Boolean) {
+        approvalNoticeServers = if (on) approvalNoticeServers + server else approvalNoticeServers - server
+        prefs.approvalNoticeServers = approvalNoticeServers
+        updateNoticeLoop()
+    }
+
+    /** 2.2.33: what the user calls a server's approval tool ("queue|id") and code tool ("code|id"), where it isn't the usual name. */
+    private var toolNames by mutableStateOf(prefs.toolNames)
+    /** Blank: the app looks for the usual names. */
+    fun approvalTool(server: String): String = toolNames["queue|$server"].orEmpty()
+    fun codeTool(server: String): String = toolNames["code|$server"].orEmpty()
+    fun changeApprovalTool(server: String, name: String) = nameTool("queue", server, name)
+    fun changeCodeTool(server: String, name: String) = nameTool("code", server, name)
+    private fun nameTool(kind: String, server: String, name: String) {
+        toolNames = if (name.isBlank()) toolNames - "$kind|$server" else toolNames + ("$kind|$server" to name.trim())
+        prefs.toolNames = toolNames
+        if (server in deletedServers) return
+        waiting.forget(server)
+        waiting.code.refresh(server)
+    }
+
+    /** The default's own text is not kept, so that a later app's default counts. */
+    fun changeApprovalNoticeText(text: String) {
+        approvalNoticeText = com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(text)
+        prefs.approvalNoticeText = approvalNoticeText.takeIf { it != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT }.orEmpty()
+    }
+
     /**
      * 2.2.19: "Ask before
      * delivering agent messages". Off by default: a checked agent message is delivered without a
@@ -1062,6 +1095,7 @@ class AppViewModel internal constructor(
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
+        changeApprovalTool(server.id, ""); changeCodeTool(server.id, "")
         widgetForget(server.id)
         prose.forget(server.id)
         reloadServers()
@@ -7500,6 +7534,8 @@ class AppViewModel internal constructor(
 
     /** "Tell agents now": the next tick ignores the hourly limit for every agent, and only that. */
     fun tellAgentsNow() = tellAgentsNowImpl()
+    /** The same for the notice about questions and approvals. */
+    fun tellApprovalNoticeNow() = tellAgentsNowImpl(cards = true)
 
     /**
      * An agent as text other agents receive name it: its session name and the server's
@@ -7531,6 +7567,10 @@ class AppViewModel internal constructor(
 
     /** The last pass's summary per server id, for Settings. */
     var noticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
+        internal set
+
+    /** 2.2.33: the same for the notice about questions and approvals. */
+    var approvalNoticeSummary by mutableStateOf<Map<String, NoticeSummary>>(emptyMap())
         internal set
 
     /** 2.2.15: "include limited panes" for the next pass; off by default, never saved. */

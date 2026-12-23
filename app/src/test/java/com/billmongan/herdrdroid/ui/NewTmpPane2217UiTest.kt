@@ -151,7 +151,7 @@ class NewTmpPane2217UiTest {
         val open = wire.openCommands()[0]
         assertTrue(open, open.contains("--agent 'pi'"))
         assertTrue(open, open.contains("--card 'c1'"))
-        assertTrue(open, open.contains("--owner 'bill'"))
+        assertTrue(open, open.contains("--owner 'user'"))
         // Ready transitions to the verified pane's chat (exact pane ID, not the same-tab decoy) and
         // dismisses the sheet: no duplicate tap is possible.
         rule.onNodeWithText("New temporary pane").assertDoesNotExist()
@@ -223,7 +223,7 @@ class NewTmpPane2217UiTest {
         val wire = TmpWire(probeReply(mixedAgents))
         // Open reply is lost/ambiguous (cleanup-failed note): the coordinator stays Unknown and latched.
         wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
-        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"c1","live":true}]}"""
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"user","card":"c1","live":true}]}"""
         // Status reads in order: baseline (empty), coordinator reconcile (empty: nothing new yet),
         // then the manual Check status read (the late row has landed).
         wire.statusReplies.addAll(listOf(
@@ -254,7 +254,7 @@ class NewTmpPane2217UiTest {
     @Test fun foundWithNoMatchingPaneDisablesCreateAndRetriesNavigationWithoutReopen() {
         val wire = TmpWire(probeReply(mixedAgents))
         wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
-        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"c1","live":true}]}"""
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"user","card":"c1","live":true}]}"""
         wire.statusReplies.addAll(listOf(
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
@@ -375,7 +375,7 @@ class NewTmpPane2217UiTest {
     @Test fun sendModeReconcileWithCachedTargetRequiresExplicitNavigationAndNeverSends() {
         val wire = TmpWire(probeReply(mixedAgents))
         wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
-        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"-","live":true}]}"""
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"user","card":"-","live":true}]}"""
         wire.statusReplies.addAll(listOf(
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
@@ -481,7 +481,7 @@ class NewTmpPane2217UiTest {
     @Test fun sendModeSemanticsClickInUnresolvedFoundOpensNothing() {
         val wire = TmpWire(probeReply(mixedAgents))
         wire.openReply = ExecResult(5, """{"ok":false,"phase":"create","why":"cleanup failed: could not close tab w2:t102 (close boom); no recovery row was written for it"}""", "")
-        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"bill","card":"-","live":true}]}"""
+        val found = """{"ok":true,"tmp":[{"label":"pi-tmp2","tab":"w2:t102","owner":"user","card":"-","live":true}]}"""
         wire.statusReplies.addAll(listOf(
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),
             ExecResult(0, """{"ok":true,"tmp":[]}""", ""),

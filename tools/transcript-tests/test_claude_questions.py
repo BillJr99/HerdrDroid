@@ -41,6 +41,12 @@ class ClaudeQuestions(unittest.TestCase):
             '! make b', 'Moved to the background (ID b9) and still running.', '! make c', 'done'])
         self.assertTrue(items[7]['text'].startswith('it says: '))
 
+    def test_the_code_in_an_approval_queues_answer_is_masked(self):
+        # 2.2.33: a one-time code never reaches the phone's copy of the chat.
+        items = self.read([self.user('<bash-input>demo-ask-queue answer 123456 yes 3</bash-input>'),
+                           self.user('<bash-input>demo-ask-queue answer 123 456 yes 3</bash-input>')])
+        self.assertEqual([i['text'] for i in items], ['! demo-ask-queue answer *** yes 3'] * 2)
+
     MOVED = ('<bash-stdout>Command did not complete within its 120s timeout and was moved to the background (ID: %s). '
              'Output is being written to: /tmp/x</bash-stdout><bash-stderr></bash-stderr>')
 

@@ -102,7 +102,7 @@ plugin.
   `[a-z0-9][a-z0-9.-]{0,79}`. The statuses are `backlog`, `doing`, `review`,
   `waiting`, `waiting-on-user`, `blocked` and `done` (a card an older plugin stored as
   `todo` is read and counted as `backlog`, and is stored as `backlog` on its next
-  edit). `info` also returns `status_labels`, the display text per status (`waiting-on-user` is shown as "Needs User"); the stored and API values are unchanged.
+  edit). A client that still sends `todo` or `waiting-on-bill` gets the current status in the reply. `info` also returns `status_labels`, the display text per status (`waiting-on-user` is shown as "Needs User"); the stored and API values are unchanged.
 - **Timestamps.** `created`, `updated` and each note's `at` are ISO 8601 with a
   UTC offset, with either seconds or microseconds. A note is exactly
   `{"at": ..., "by": ..., "text": ...}`.

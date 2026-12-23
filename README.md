@@ -17,6 +17,8 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
   - [Board](#board)
   - [Coordinator](#coordinator)
   - [Staying connected](#staying-connected)
+- [Plugins](#plugins)
+- [What HerdrDroid saves on your server](#what-herdrdroid-saves-on-your-server)
 - [Cross-server messages between agents](#cross-server-messages-between-agents)
   - [Reading a pane on another server](#reading-a-pane-on-another-server)
 - [Voice Control and Bluetooth](#voice-control-and-bluetooth)
@@ -293,11 +295,18 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - <a id="waiting-on-you-2233"></a>**Waiting on you (2.2.33).** The Questions view is now one list of everything that waits on you, over all your saved servers. Open it with one tap: from the **Waiting on you** bar at the top of the agent list (it shows while something waits), from the drawer item of the same name, or from the waiting notification.
   - **What is in it.** Open questions and approval cards from the agents' screens, Hermes prompts, requests from a server's approval queue, messages that need a tap to go, and commands to run. Whatever stops an agent is on top. In each part the longest wait comes first. Each row names the agent, its server and how long it has waited.
   - **Answering.** You answer a question in the list with the same card and the same checks as in its chat. The row then goes, and the next one takes its place. If you open a chat from the list, Back returns to the list where you left it. **Send now** on a stuck message works for the open server; **Open chat** has Edit and Remove as well.
-  - **The approval queue.** On a server with an approval queue tool (`ask-queue`, or a program in your `~/bin` or `~/.local/bin` whose name ends in `-ask-queue`), an agent whose command needs your approval files a request and goes on with other work. The row says what the command does, whether that can be undone, why it asks, and the folder and computer it runs on. **Show command** shows the exact command. Keys, tokens and passwords are masked on the server. If the server says that a part of the command is hidden, you can only deny the request from the phone, or decide on the computer.
-  - **Approve and Deny.** Each decision goes out once, and only for the exact request you saw. If the request changed in the meantime, the server refuses, nothing is decided, and the row asks you to read it again. If someone already decided it, the app says so. If the connection breaks, the app says that it can't tell what happened and reads the list again; it never repeats a decision by itself.
-  - **When it asks twice.** The app asks you to confirm unless the server says the action can be undone and nothing in it looks risky. A long command that the server shortened can't be approved until you have opened all of it. A server that can't send the whole command leaves you **Deny**.
-  - **Several at once.** When at least two requests can be undone and need no second look, one button offers to approve them together. It lists each one with its command first. There is no button that approves everything.
-  - **What it leaves out.** A request whose card is already on the agent's screen shows once, as that card. A server without the tool adds no rows. An offline server adds one quiet line with **Reconnect**. Nothing is shown or decided while the app is locked, voice can't decide a request, and the notification only counts them.
+  - **The approval queue.** On a server with an approval queue tool (`user-ask-queue`, or the name you set under **Tool names**), an agent whose command needs your approval files a request and goes on with other work. All open requests are one form, like an agent's question with several parts. Each request is a question with three choices: **Approve**, **Deny** and **Not now**. It says who asks and on which server, how long it has waited, what the command does, why it asks, whether that can be undone, and the folder and computer. A short command shows in full, and **Show the whole command** opens a long one. Keys, tokens and passwords are masked on the server.
+  - <a id="queue-cards-2233"></a>**In the chat.** The chat of the agent that filed a request shows the same form above the message box. A new request shows within about five seconds. A choice you made in one place is there in the other, and an answer clears both. Requests from other agents on the same server are one line, such as "2 more requests wait in other chats", that opens the list.
+  - **Choose, review, send.** A choice sends nothing. It turns to the next request, and **Back** and **Next** turn the pages too. The last page is the review: every answer with its command, and a word about each one that can't be undone or looks risky. Tap an answer to change it. **Send** sends all of them together. **Not now** sends nothing: the request folds to one line, and it is asked again when you open the page again or tap the line.
+  - **When the connection is gone.** A tap on a card in the chat is kept for up to ten minutes, as long as the app runs, and goes out when the app is connected again, but only if the request is still the same. The card says so, and **Take it back** drops the tap. If a connection breaks while an answer is on its way, the app reads the list again first and repeats the answer only while the same request is still open, three times at most.
+  - **The terminal.** It prints the request as the server holds it and asks you to type yes or no. The app never types the answer for you. Closing it decides nothing.
+  - **The code comes last.** Some servers take a decision only with a code from your authenticator. The app asks for it after **Send**, once for all answers to that server: six boxes with the number keyboard. You can paste the code, and it goes out by itself with the sixth digit. With several servers it asks for one code after the other and names each server. A server that needs no code asks for none, and neither does a form where every answer is **Not now**. If the code is wrong or too old, the app says so, keeps every answer and waits for the next code. After too many wrong codes it shows what the server says about how long codes are off. The app does not keep the code. If you leave the page, your choices stay for as long as the app runs, but not the code.
+  - **In every kind of pane.** The form needs nothing from the agent, so it works in any chat, also while the agent is busy or has a draft. A chat whose newest messages name a request, or the queue's command, shows those requests too. There is no command to run, copy or fill in.
+  - **Long commands and hidden parts.** On a long command that you have not read to its end, **Approve** opens all of it first and counts only once its last line was on the screen. If a part of the command is hidden, or the server can't send all of it, a yes counts only in a terminal. The page says why and offers **Approve in a terminal**, which opens one in the app, on that server.
+  - **Only what you saw.** Each answer counts for the exact request that was on the page. Right before sending, and again before a code goes out, the app reads the lists again. If one of your answers is for a request that changed or is gone, the app sends nothing more and uses no code. It shows what changed, and your other choices stay. If a request changes in the moment after that, the server refuses that one answer. If the connection breaks, the app says that it can't tell what happened and reads the list again. It never sends a code twice.
+  - **After your yes.** The server tells the agent. If the agent has not gone on after a minute, a line says so, in its chat and in the list. Its button sends the agent one message that the request is approved. The app never runs the approved command itself.
+  - **The Approvals plugin.** It is optional. With it, a new request shows at once instead of at the app's next look. When a server has a queue and no plugin, a line under the list offers to install it. See [Plugins](#plugins).
+  - **What it leaves out.** A request whose card is already on the agent's screen shows once, as that card. A server without the tool adds no rows. An offline server adds one quiet line with **Reconnect**. Nothing is shown or decided while the app is locked, voice can't decide a request, and no notification names a command or has a button for one.
 - <a id="questions-view-228"></a>**The Questions view (2.2.8; named Waiting on you since 2.2.33).** The drawer that lists your agents has a **Waiting on you** item in the scrolling menu, next to **Board** and **Settings**, with a badge counting what is waiting for you (no badge when nothing is). It opens a view of every open question and approval the app can see: every pane waiting for you on the open server and on the other servers the drawer watches, and an Oh My Pi or pi pane whose approval or Ask dialog is on screen while herdr calls it working (such a pane is listed only once its dialog reads the same twice). With nothing open, it says "Nothing is waiting". The question waiting longest comes first, whichever server it is on. Each entry is compact: the agent's tile, its pane name and server, when the app first saw it waiting ("first seen 4m ago"), and the first three lines of the question; **Show all** opens the whole question laid out as on its card (code boxes and all). Under it are the answers exactly as the pane's own card shows them (Approve, Approve for this session, Deny, the options of a menu, Esc, Tab and Ctrl+C, **Type a different answer**, and the typed rows such as "Type something." or Oh My Pi's **Type to deny and steer**, which open a box for your text). Tap the agent's name to open its chat. The view is live while it is on screen: a new question shows as soon as its pane starts waiting, and an entry goes away once its pane stops waiting or its dialog closes, whether it was answered here, on the pane's own card, at the computer, from another device, or the agent moved on. An entry that goes says **Answered** for a moment first. The list holds still under your finger: while you press an entry, type its answer, or its answer is being sent, it is not read again, moved or removed. A question shows only after two reads of the pane's live screen agree on it (the same confirmation the card uses), over the connection the app already has to that server; no new connection is opened. The view reads again every few seconds and whenever the app sees a pane's state change, and stops reading when it is closed or the app goes behind. An answer sent from the view goes through the same checks as one from the pane's card: the same pane, server, connection and agent session as when it was read; a fresh read that must still show the same question; and the check on the computer, against the occupant and screen digests of that read, before any key is typed. If any check fails, nothing is sent and the entry says why (for example that another agent or session is in the pane now); nothing is retried by itself. When the keys failed after the check on the computer had passed, the entry says the answer may have been sent and to check the pane before answering again; it is never sent again by itself. Refresh, and every change the app sees, wake the view's one reading loop: reads run one round at a time, and an older read that finishes late never replaces a newer one. (2.2.15) An entry on any connected server is answered in place, through that server's own connection and with the same checks as the open server's (the occupant, a fresh read that must still show the same question, the check on the computer, and the confirmation for an approve-from-now-on choice); a send meant for one server can never reach another, even when two servers use the same pane id. A server the app can't reach shows a line under the list with the reason and a **Reconnect** button, and its entries say they can't be answered yet instead of doing nothing. A card shown only for reading (the app can read the dialog but can't check its options before pressing them) says why it has no answer buttons, and **Open pane** switches to it. An entry the app can't read says why and offers **Open pane** too: its screen shows no question the app can read, the pane is scrolled back at the computer, the server's herdr can't show the pane's screen, or the pane's agent can't be identified; such a pane is read again only every few seconds. A dialog that keeps changing and never reads the same twice is not taken as answered: what the entry shows stays until a read settles. A typed answer that wasn't sent says why inside its box as well as on the entry. Leaving the view, or the app going behind, forgets the list and every answer target in it; a new visit reads again from the start, so nothing read before can answer. Each pane's read has 15 seconds, and each one shows as soon as it is in, so a slow server never holds the others back.
 - <a id="question-text-222"></a>**Question text.** The app cleans question text by where a mark sits on the terminal's rows, not by looking for one symbol, so a new agent version that draws a different arrow or gutter still reads clean: a focus marker at the start of a choice or row, a box gutter or edge, a trailing key hint and colour-code remnants are left out, and a ">" that is part of the text ("a > b", "->", "=>", a quoted line, a shell redirect) stays. Lines the terminal wrapped join into one paragraph (a word split at a hyphen joins without a space); blank lines, list items and commands keep their own lines, and commands, paths and `inline code` show in monospace. Inside an answer button, inline code sits on a tint of the button's own text colour, so it reads on the blue highlighted button in both themes (2.2.18). A command the agent wrote in its text (a "$ " line, or a line that starts with a program such as git or make and has flags, paths, pipes or redirects), a fenced ``` block, a path on its own and a JSON line each show as a separate code box with their lines, indentation and characters kept (since 2.2.8 no code box folds or wraps; see [Long questions and code](#long-questions-228)); the box drops a terminal frame, a gutter down every row, Grok's "·" wrap marks and a focus marker at a row's start, keeps real pipes and ">" in the code, and long-press copies exactly what it shows. When the app is unsure whether a line is code, it stays prose. Each choice's description shows under its label in smaller, quieter type, the highlighted choice is the card's blue button, and a number the card already shows is not repeated in the label. The alert, the question history in chat and the voice card show the same cleaned text. This is display only: the card's identity, the history's record and the keys each answer sends come from the screen as it was read.
 - <a id="long-questions-228"></a>**Long questions and code (2.2.8).** A question card shows all of the question, however long it is and whichever agent asks it: every paragraph, every code block and every row of a command. The body of the card takes up to 60% of the screen's height and scrolls inside the card when the question is longer, so the answer buttons stay in reach, and nothing is folded away behind a "Show all" button. Code keeps its lines and its indentation and never wraps: each code box, a one-line command or path as well as a script, scrolls sideways, and long-press copies all of it. The app finds the code in a question in three ways: a fenced block the agent wrote (between `` ``` `` rows), rows a terminal drew as Markdown (indented past the text, after a blank row) and a command over several rows. Where it reads each agent's question from: Claude Code's question from its tab row down to the options, however tall (before, a question taller than 30 rows lost its tab and most of its text); Antigravity's, Grok's, GitHub Copilot's, OpenCode's, Mistral Vibe's and Hermes's questions with their blank rows and code blocks (before, the third blank row or the 20th row ended the question, so the start of a long one, often its first code block, was missing); Codex's own question with every paragraph and code block (the card still says to answer it in the terminal); Oh My Pi's and pi's Ask dialog with the code in its lead paragraph as code (before, its rows ran together as one line of words); a Hermes script sent with a heredoc ("python3 - <<'PY'") as one script, row by row, up to its last line; and a Kiro command over several rows with every row (before, only the first). Option labels stay the option's own words, with its description under it. This is display only: the options, the keys each answer sends and the checks before an answer are unchanged.
@@ -606,6 +615,189 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 
 **Link diagnostics.** Settings › **Diagnostics** (and the debug bundle, which now carries the last 40 `[link]` lines) records, for each connection: the time of each stage in milliseconds (TCP connect, version exchange and algorithm lists, the server's key exchange reply, new keys, sign-in), the negotiated key exchange, host key, cipher, MAC and compression names, and the SSH keepalive interval; the socket after connecting (MSS asked for and in effect, send and receive buffer sizes, TCP_NODELAY, SO_KEEPALIVE); and the phone's network type (Wi-Fi, cellular, VPN, Ethernet) with a count of network changes. Each pane list, chat log and probe read logs its bytes, time to first byte, total time, channel open time and exit status, and a read that times out says whether no byte came or how many arrived before it stalled. A lost link logs the error's class chain, the time since the last byte and the keepalive intervals that passed in silence (SSHJ's keepalive is a heartbeat the server does not answer, so missed replies can't be counted directly); each reconnect logs its attempt number, the wait before it, its reason and its result; and disconnecting writes one summary line (reconnect attempts and successes, stalls, bytes in, whether the fallback was used, network changes). Repeated lines are held back (a completed read once per 30 seconds, a failed one once per 10) and the next line says how many were held. These lines carry opaque server tags, fixed words, numbers and class names only: never a host, address, URL, network name, credentials, command text, command output, pane titles or chat contents.
 
+## Plugins
+
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has five:
+
+| Plugin | What it does | What it needs | In the app, and the settings it turns on | [By hand](#install-by-hand) |
+|---|---|---|---|---|
+| **Board** ([README](herdr-plugin/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
+| **Coordinator** ([README](herdr-plugin/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen. No setting | `install_plugin cogload` |
+| **Hermes Telegram** ([README](herdr-plugin/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
+| **Approvals** ([README](herdr-plugin/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself | herdr, Python 3, an approval queue tool | The Questions screen. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) for that server | `install_plugin approvals` |
+| **Hermes bridge** ([README](hermes-plugin/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
+
+The first four run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
+
+### Install from the app
+
+1. Open **Settings** and go to **Plugins**.
+2. Choose a server in the menu at the top. The app looks at that server and shows every plugin in the list with its state.
+3. Tap **Install**. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
+
+| Button | What it means |
+|---|---|
+| **Install** | The plugin is not on this server. When it is grey, the line above says what the server lacks |
+| **Installed**, grey | The plugin is there. The line above names its version |
+| **Update** | The server has an older version, which nobody changed |
+| **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
+| **Turn on** | The plugin is there but turned off |
+| **Turn on its settings** | The plugin was there before, and a setting that belongs to it is off for this server |
+| **Retry** | The app could not check. That does not mean that the plugin is missing |
+
+The app compares the plugin's program files with every version this repository ever had, and not only the version number. A different README alone counts for nothing. When a changed copy in the app's folder is replaced, its files are first kept beside the new ones, in a folder named `backup-` and the time.
+
+An install also turns on the settings in the table above for that server, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** turns the settings off for that server, and says so first.
+
+The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
+
+An update of the Board keeps your cards and their history. A version from before December 2026 had a "todo" column. Its cards are shown in "backlog" now, and an agent that still writes "todo" gets "backlog". The app checks that the new copy opens the same board, and goes back to your own copy if it does not.
+
+The Board is set up in the same way as on the Board page: the app looks for a board that is already on the server, and keeps it. Hermes loads the bridge the next time its gateway restarts, and the app does not restart it.
+
+### Install by hand
+
+These are the steps the app takes. The repository also holds every released APK, so a full clone is large. Get only the plugin folders, on the server:
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/BillJr99/HerdrDroid.git
+cd HerdrDroid
+git sparse-checkout set herdr-plugin hermes-plugin
+```
+
+You can also copy just the two folders `herdr-plugin` and `hermes-plugin` to the server. Then paste this into the shell, in the folder that has them:
+
+```sh
+plugins=~/.local/share/herdrdroid/plugins
+
+linked() {   # the folder that herdr runs a plugin from, or nothing
+  herdr plugin list --json | python3 -c 'import json, sys
+print(*[p["plugin_root"] for p in json.load(sys.stdin)["result"]["plugins"] if p["plugin_id"] == sys.argv[1]])' "herdrdroid.$1"
+}
+
+install_plugin() {
+  from=$(linked "$1") || { echo "The plugin list could not be read."; return 1; }
+  if [ -n "$from" ] && [ "$from" != "$plugins/$1" ]; then echo "$1 is linked from $from and was left alone."; return 1; fi
+  mkdir -p "$plugins/$1" && cp "herdr-plugin/$1"/*.py "herdr-plugin/$1"/*.toml "herdr-plugin/$1/README.md" "$plugins/$1/" &&
+    herdr plugin link "$plugins/$1"
+}
+```
+
+The command for each plugin is in the last column of [the table above](#plugins). You can run it again at any time. A second run puts the current files in place. A plugin that is linked from a folder of your own is left alone.
+
+| Plugin | Check | Remove |
+|---|---|---|
+| **Board** | `linked board` | `herdr plugin unlink herdrdroid.board` |
+| **Coordinator** | `echo '{}' \| python3 "$(linked cogload)/cogload.py" info` | `herdr plugin unlink herdrdroid.cogload` |
+| **Hermes Telegram** | `linked hermes-telegram` | `herdr plugin unlink herdrdroid.hermes-telegram` |
+| **Approvals** | `echo '{}' \| python3 "$(linked approvals)/approvals.py" info` | `herdr plugin unlink herdrdroid.approvals` |
+| **Hermes bridge** | `hermes plugins list --json --user` | `hermes plugins disable herdr-bridge` |
+
+`linked` prints the plugin's folder when herdr has it. `info` prints `"ok": true` when the plugin runs. An install by hand turns on nothing in the app: tap **Turn on its settings** there.
+
+#### The Hermes bridge by hand
+
+```sh
+bridge=~/.hermes/plugins/herdr-bridge
+if [ -L "$bridge" ]; then echo "herdr-bridge is a link to a folder of your own and was left alone."
+else
+  mkdir -p "$bridge" && cp hermes-plugin/herdr-bridge/*.py hermes-plugin/herdr-bridge/plugin.yaml hermes-plugin/herdr-bridge/README.md "$bridge/" &&
+    hermes plugins validate "$bridge" && hermes plugins enable --no-allow-tool-override herdr-bridge
+fi
+```
+
+### Update and remove
+
+- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** in Settings. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
+- **Remove.** Tap **Remove** in Settings. herdr or Hermes stops using the plugin, and its files stay on the server. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram` and `herdrdroid.approvals`. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+
+### Approval code
+
+A server can ask for a 6-digit code before it takes an approval. **Settings > Questions and approvals > Approval code** shows for each server whether a code is set up.
+
+- **Create.** Tap **Create** and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Replace.** This needs a current code first. The old key works until the new one is confirmed. The app can't show a key again.
+- **Lost phone.** Remove the key in a terminal on the server, then create a new one.
+- **Tool names.** The app looks for `user-ask-queue` and `user-totp`, then for the same names without `user-`, then for programs in `~/.local/bin` or `~/bin` that end in `-ask-queue` or `-totp`. It shows what it found. If you type a name or a path, it uses only that one.
+- **What is kept.** The key and the codes are in the phone's memory only while the setup is open. They are never in a log, a chat, a notification or a command line. Screenshots and the recents view are blocked while the setup is open.
+- **What it does not stop.** The server's tool refuses to make a key from inside Herdr, tmux or screen, or without an SSH login. That stops an agent that calls it from its pane. It does not stop a program that runs as the same user and sets out to get around it, because such a program can read that user's files.
+
+The app installs neither tool. [docs/approval-code.md](docs/approval-code.md) has the commands and replies, and a reference program for the code tool. The QR code is drawn with [ZXing](https://github.com/zxing/zxing) (Apache 2.0).
+
+### Telling agents how you answer
+
+Agents do not need to know about the cards, and every card works without this. It helps to tell them, so **Settings > Questions and approvals** has **Tell agents how you answer**, with a switch for each server. It is off until you install the Approvals plugin on that server, whose question names it, or turn it on yourself. Only agents on a server with an approval queue get the notice. When the plugin is missing on a server, a line under the switch says so and leads to **Plugins**. With the switch off, an agent may put several questions in one message, stop working while a request waits, or leave you to find out which request it means. This is the notice:
+
+```text
+HerdrDroid notice, for information only. No reply is needed; if you must answer, reply only "ok".
+The user answers questions and approval requests from cards on a phone. A request shows there as a menu with Approve, Deny and Not now, and the phone asks for a code by itself when the server wants one. Ask one question at a time, at the end of your message, in plain words, with short choices if there are any. When a command is filed for approval, name its id in your message, say in one sentence what the command does, and go on with other work. Never answer an approval yourself, never ask for a code or use one, and never write out a line that answers an approval.
+```
+
+**Edit the text** changes the notice, and **Reset to default** brings the app's own text back. An agent gets the notice once in each session and again when the text changes, at most once an hour, and **Tell them now** skips only that hour. Like the [notice about cross-server messaging](#telling-agents-about-it), it waits while an agent works, has a question open or a draft in its message box, or is over the usage limit set under **Agent messaging**. A pane never gets both notices at once.
+
+### What a plugin can access
+
+A plugin runs as your own user on the server, with that user's rights. This is what each one uses:
+
+- **Board** reads and writes its own Git store in herdr's state folder.
+- **Coordinator** runs the server's own tools for pane health, the message queue, the board and decisions, and writes the short hold while you type. It does not return the text of queued messages.
+- **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
+- **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code and never prints a request.
+- **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
+
+## What HerdrDroid saves on your server
+
+The app needs nothing installed on the server, but it does save some files there, and so do its plugins. All of them belong to your own user, under your home folder, apart from one short-lived copy in the temporary folder. The app deletes none of them for you, except where the table says so.
+
+A plugin's **state folder** is `~/.local/state/herdr/plugins/` and the plugin's id, or the same under `$XDG_STATE_HOME`. herdr gives it to the plugin. Its **settings folder** is the one that `herdr plugin config-dir` prints for the plugin's id.
+
+### Files the app writes over SSH
+
+| What | Path | What is inside | When it is made | Size and clean-up | Private? | If you delete it |
+|---|---|---|---|---|---|---|
+| Coordinator choice | `~/.herdrdroid/coordinator.json`, with the lock `~/.herdrdroid/coordinator.json.lock` | The coordinator's name and pane, the fallback order and the hand-off limit | When the app first connects to the server, and when you change a setting. A server tool may write it too | A few KB. Replaced in place | Names of your agents | Safe. The app makes a new one, and you choose again |
+| Uploads and attachments | `~/.herdrdroid/inbox/` | Files you attach, long messages sent as a file, saved reports and pane captures. `.part` is an upload that was cut off, `.failed` one that arrived wrong | When you send one of these | As large as what you send. Never cleaned up | Yes, whatever you sent | Safe once no agent needs the file. A message that names it then points at nothing |
+| Secrets you send | `~/.herdrdroid/secrets/` | The secret, readable only by your user. `.part` and `.failed` as above | When you use **Send a secret** | At most 5 MB each. Never cleaned up | Yes, very | Safe once the agent has used it |
+| Files you send to a folder, and new folders | The folder you pick | What you sent | When you use **Files**, or start an agent in a folder that does not exist | Never cleaned up | Whatever you sent | It is your own file |
+| Recycle bin | `~/scratch/herdrdroid-recycled-` and the date | Files you moved away in **Files** | When you tap **Move to ~/scratch** | As large as what you moved. Never cleaned up | Whatever was in them | Those files are gone for good |
+| List of temporary agent tabs | `~/agents/tasks/tmp-panes.tsv`, with the lock `~/agents/tasks/tmp-panes.tsv.lock` | One line for each temporary tab: its name, tab, owner and card | When you open a temporary agent. Only a server with a pane setup file offers that | One short line for each tab, removed when the app closes the tab | Names of agents and cards | Safe when no temporary tab is open. Otherwise the app no longer knows those tabs as temporary |
+| Junie project cache | `~/.cache/herdrdroid/junie-projects.json` | Which folder belongs to which Junie project | When you open the chat of a Junie pane | A few KB | Folder names | Safe. It is built again |
+| Copy of an Antigravity chat | `hd-agy-` and random letters, in the temporary folder (`$TMPDIR`, else `/tmp`) | A copy of the chat's database, so that the original is never opened for writing | While the app reads that chat | As large as the chat. Deleted after the read. A copy left by a read that was cut off is deleted at a later read, once it is an hour old | Yes, the chat | Safe |
+
+The scripts that read chats, usage and screens run from memory and are not saved. The app saves no usage reading on the server.
+
+**Agent notices** (about cross-server messages and about [how you answer](#telling-agents-how-you-answer)) are messages, so the app saves no file for them. The agent keeps them in its own chat history, like every other message.
+
+### Files the plugins write
+
+| What | Path | What is inside | When it is made | Size and clean-up | Private? | If you delete it |
+|---|---|---|---|---|---|---|
+| Plugin programs | `~/.local/share/herdrdroid/plugins/board`, `~/.local/share/herdrdroid/plugins/cogload`, `~/.local/share/herdrdroid/plugins/hermes-telegram`, `~/.local/share/herdrdroid/plugins/approvals` and, for the Hermes bridge, `~/.hermes/plugins/herdr-bridge` | The plugin's program, its manifest and its README. A folder named `backup-` and the time holds changed files that you replaced | When you install or update a plugin. The app writes them | Under 1 MB for each plugin. An update replaces the files. A backup stays until you delete it | No | Remove the plugin first. Then it is safe, and you can install it again |
+| <a id="saves-board"></a>Board | `~/.local/state/herdr/plugins/herdrdroid.board/` | **The board itself, which is a Git repository**: every card and note and their whole history in `.git`, a readable copy in `cards`, and in `.receipts` which requests were already carried out. Beside them are `.board-id` (the board's identity), `.board.lock`, `.board-mirror`, `.rev-cache.json` (which commit changed each card) and, while the board is held still, `.board-freeze` | When the Board is set up, and at every change of a card | Grows with every change. Nothing is dropped | Yes, your tasks | **Not safe. All cards and their history are lost.** Only `.rev-cache.json` is safe, because it is built again. Folders named `.board-write-` or `.transaction-` and random letters are left by a write that was cut off |
+| Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
+| <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
+| <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
+| <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
+| <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
+
+herdr also keeps its own list of linked plugins and a log of the plugin commands it ran.
+
+### Remove everything by hand
+
+Take the plugins out first, with the command for each under [Install by hand](#install-by-hand). A plugin that you remove leaves its program folder and its state folder on the server, and the Board leaves all its cards. These commands delete the rest. Look into `inbox` and `secrets` before you run them, and leave out the last two lines if you want to keep your board:
+
+```sh
+rm -r ~/.herdrdroid ~/.cache/herdrdroid ~/.local/share/herdrdroid
+rm -r ~/.hermes/plugins/herdr-bridge
+rm -r ~/.local/state/herdr/plugins/herdrdroid.cogload ~/.local/state/herdr/plugins/herdrdroid.hermes-telegram
+rm -r "$(herdr plugin config-dir herdrdroid.board)"
+rm -r ~/.local/state/herdr/plugins/herdrdroid.board    # the board: every card and its history
+```
+
+The app makes `coordinator.json` again the next time it connects, so remove the server from the app first. `~/agents/tasks` and `~/scratch` may hold things that are not the app's, so they are not in the list.
+
+**Only on the phone:** your list of servers, its keys and passwords (encrypted), the app's settings, drafts and queued messages, saved messages, the kept copies of chats and screens, usage history and reports.
+
 ## Cross-server messages between agents
 
 An agent on one server can pass a message to an agent on another server through the phone. Since 2.2.19 the phone checks each message and delivers it without asking you; turn on **Ask before delivering agent messages** to approve each one with **Yes** again. The feature needs no host installation and no changes to Herdr, SSH or agent configuration.
@@ -815,7 +1007,7 @@ From 2.1.4, HerdrDroid can update itself. In **Settings**, under **Updates**, **
 - **The fingerprint window.** The Keystore keys for saved secrets and kept chats can be used only for 4 hours after you prove who you are (a strong fingerprint or face unlock, or the screen lock). Unlocking the app counts, and so does unlocking the phone. After the window, the app asks you to unlock when it opens, and alerts say "Unlock HerdrDroid to read" instead of the question.
 - **Host key pinning.** A server's host key is pinned the first time you connect, and a changed key stops the connection.
 - **No data is lost to a locked or damaged file.** A kept file that can't be opened now (the phone locked, a read error) is left where it is; one that is damaged for certain is moved to an `unreadable` folder, not deleted. Moving data to new keys or new file names writes the new copy, reads it back, and only then removes the old one.
-- **What the app writes on the computer.** Only what you ask for: a file you send from the phone (an attachment, long text sent as a file, or a pane-read capture) goes to `~/.herdrdroid/inbox` (or a folder you pick), so the agent can read it; a secret you send goes to `~/.herdrdroid/secrets` (see [Send a secret](#send-a-secret)); **Move to ~/scratch** (in Files) moves a file to `~/scratch/herdrdroid-recycled-<date>` instead of deleting it; and starting an agent in a new folder creates that folder. Nothing else is written there, and the app's reader script runs from memory.
+- **What the app writes on the computer.** Mostly what you ask for: a file you send from the phone (an attachment, long text sent as a file, or a pane-read capture) goes to `~/.herdrdroid/inbox` (or a folder you pick), so the agent can read it; a secret you send goes to `~/.herdrdroid/secrets` (see [Send a secret](#send-a-secret)); **Move to ~/scratch** (in Files) moves a file to `~/scratch/herdrdroid-recycled-<date>` instead of deleting it; and starting an agent in a new folder creates that folder. Besides those, the app keeps the coordinator choice and a few small files there, and a plugin you install writes its own. [What HerdrDroid saves on your server](#what-herdrdroid-saves-on-your-server) lists every path. The app's reader script runs from memory.
 - **What a login can do.** A password login is a full shell for that user. The app only runs `herdr` commands and its reader, but anyone who can use your unlocked phone and this app can type into every pane. Keep the phone locked, and prefer servers on your own network or a VPN.
 - **No telemetry.** The app talks only to the servers you add, and to GitHub for the update check (see [Updates](#updates)), which sends nothing about you or your servers.
 
@@ -1136,7 +1328,13 @@ To keep a new test class safe:
 - A second copy of a message that waits for the connection is dropped when the agent's log shows the first one arrived.
 - After you unlock the app, held messages, usage commands and `/btw` questions check the pane again first. They don't go to a session that replaced yours.
 - Background on a running command tries again by itself for two minutes when the screen moves or a question is open.
-- [**Waiting on you**](#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. You can approve or deny requests from a server's approval queue there, each only as you saw it. Back from a chat you opened in the list returns to your place.
+- [**Waiting on you**](#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. Requests from the servers' approval queues are one form: choose **Approve**, **Deny** or **Not now** for each, review your answers and send them all with one tap. A server that wants a code asks for it once, after that. Back from a chat you opened in the list returns to your place.
+- Settings has [**Plugins**](#plugins). Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first. It tells an old copy from one that was changed on the server, and turns on the settings that belong to a plugin when you install it.
+- The Board plugin (1.2.0) lists large boards faster and accepts the old column name "todo" as "backlog".
+- Agents on a server with an approval queue can get one short notice about how you answer questions and approvals. Installing the Approvals plugin turns it on for that server. Settings has a switch for each server and the text. See [Telling agents how you answer](#telling-agents-how-you-answer).
+- This README lists [every file that the app and its plugins save on a server](#what-herdrdroid-saves-on-your-server), and Settings, Plugins links to it.
+- The new [Approvals plugin](herdr-plugin/approvals/README.md) tells the app at once when a request comes to an approval queue.
+- The plugins look for server tools under generic names first: `user-ask-queue` for the approval queue, and `user-pane-health`, `user-pane-send.py` and `user-kanban.py` for the Coordinator. Tools that you installed under another prefix still work.
 - A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
 - **Run in my shell** runs a card's command as you, over the app's SSH login, after a confirmation that shows the command and any script file it names.
 - A waiting command has **Cancel**, and a `console` block runs its `$` lines only.
@@ -1149,7 +1347,11 @@ To keep a new test class safe:
 - A command that an agent only offers, such as how to undo a change, no longer opens a card. A long press on the message still runs it.
 - While Claude Code holds a `!` command until its turn ends, the chat says so. When it moves one to the background, the chat says that too, and says how the command ended.
 - An agent that reports itself blocked for a few seconds and then works on no longer raises an alert that its screen can't be read, and **Waiting on you** no longer calls such a pane unreadable. A question still alerts as soon as the app reads it.
-- A request in an approval queue that has a hidden part can't be approved from the phone. You can still deny it.
+- A request in a server's approval queue shows as [a card in the chat](#queue-cards-2233) of the agent that filed it. Read the command, choose **Approve**, **Deny** or **Not now**, and send your answers after the review. Tapped without a connection, the answer waits and goes out later if the request is still the same. A new request raises the same alert as a question.
+- A request in an approval queue that has a hidden part can be approved only by typing yes in the terminal that the card opens. **Deny** works as usual.
+- Settings can [set up the 6-digit approval code](#approval-code) of a server: a QR code and a key for your authenticator app, behind the phone's lock. You can also set what the approval tool and the code tool are called on each server.
+- Right before it sends your answers, the app reads the approval queues again. If a marked request changed, nothing goes out and the app shows what changed.
+- If an agent has not gone on a minute after you approved its request, one button tells it so.
 - Terminal view shows only the terminal and its keys. Question, approval and command cards are in Chat and the Questions view, and **Back to chat** leads to a card that waits. See [Questions](#questions).
 - A long question says when there is more of it to scroll, inside its card.
 - More Claude Code questions get their card: a list to tick with no row for a typed answer, a typed answer still being edited, a question whose title rows are above the screen, the "Enter plan mode?" dialog, and questions whose tab bar wraps over several rows in a narrow pane.
@@ -1554,7 +1756,8 @@ Each release's APK is in `release/`, and the git history has the details.
 | `app/src/main/java/.../AppViewModel.kt` | App state, connecting and reconnecting, the send queue, usage checks, and answers |
 | `app/src/main/java/.../ui/` | The screens: servers, settings, all agents, one agent, files, the Hermes chat, and Coordinator |
 | `app/src/main/java/.../cogload/Cogload.kt` | Coordinator replies: health, queue, needs-you, decisions, the typing hold, and the board summary |
-| `herdr-plugin/cogload/` | The coordinator plugin the phone runs over SSH |
+| `app/src/main/java/.../plugins/` | The list of plugins the app ships, the check of what a server has, and the installer |
+| `herdr-plugin/`, `hermes-plugin/` | The [plugins](#plugins) for herdr and for Hermes, each with its own README and tests |
 | `app/src/test/` | Unit tests and the screen library |
 | `app/src/main/res/font/`, `app/src/main/assets/licenses/` | The bundled fonts (Inter, Source Serif 4, JetBrains Mono) and their SIL Open Font License texts |
 | `build-in-docker.sh` | The containerised build |

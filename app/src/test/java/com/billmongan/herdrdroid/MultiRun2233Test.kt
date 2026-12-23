@@ -102,11 +102,18 @@ class MultiRun2233Test {
 
     @Test fun aReconnectMidwaySendsTheRestOnce() = fixture {
         val card = card(six)
-        start(card) { typed().size >= 2 }
+        // A draft holds the third back, so that no command is on its way when the connection goes: that one would be unclear.
+        onRun = { then(if (typed().size == 2) screen("half a message") else screen()) }
+        start(card) { false }
+        assertEquals(2 to BangState.QUEUED, vm.bangRun(card).sent to vm.bangRun(card).state)
         link(Link.OFFLINE)
-        val before = typed().size
+        onRun = { then() }
+        then()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
-        assertEquals(before, typed().size)
+        assertEquals(tools.take(2), typed())
+        link(Link.CONNECTED)
+        // The queue sleeps until the connection's state is announced. In the app its screen does that; a test has none.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         connected(20) { vm.queued.isEmpty() }
         assertEquals(tools, typed())
     }
@@ -195,6 +202,15 @@ class MultiRun2233Test {
     private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); Thread.sleep(5) }
 
     private fun Fixture.ask(card: BangCard) = run { vm.askShellRun(card); settle(); vm.bangCards.shellAsk }
+
+    /** Your shell may answer the queue, so what an agent wrote does not get there. */
+    @Test fun aScriptThatNamesTheApprovalToolDoesNotRun() = fixture {
+        files { "#!/usr/bin/env bash\necho one\ndemo-ask-queue decide Q-1 approve\n" }
+        val card = card(fileCard)
+        assertNull(ask(card))
+        assertEquals("Not run: it names the tool that keeps your approvals. Answer requests on their cards.", vm.bangCards.shells.getValue(card.key).line)
+        assertTrue(inputs.isEmpty())
+    }
 
     @Test fun nothingRunsBeforeTheConfirmationOrAfterCancel() = fixture {
         files { script }

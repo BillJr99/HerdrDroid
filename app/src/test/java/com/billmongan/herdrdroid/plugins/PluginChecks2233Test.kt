@@ -1,0 +1,259 @@
+package com.billmongan.herdrdroid.plugins
+
+import com.billmongan.herdrdroid.AskRig
+import com.billmongan.herdrdroid.AskSide
+import com.billmongan.herdrdroid.FakePlugins
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** 2.2.33: what Settings, Plugins says about a server, and what a tap there does. Every server here is made up. */
+@RunWith(RobolectricTestRunner::class)
+class PluginChecks2233Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private val ours = "/home/dev/.local/share/herdrdroid/plugins/"
+
+    private fun rig(test: AskRig.() -> Unit) = AskRig().run { a.plugins.listWorks = true; b.plugins.listWorks = true; try { test() } finally { close() } }
+
+    private fun AskRig.until(what: String, done: () -> Boolean) {
+        repeat(500) { idle(); if (done()) return; Thread.sleep(10) }
+        throw AssertionError("never: $what")
+    }
+    private fun AskRig.state(p: AppPlugin, side: AskSide = a) = vm.pluginChecks.state(side.server.id, p)
+    private fun AskRig.check(side: AskSide = a) { val job = vm.pluginChecks.check(side.server.id); until("checked") { job.isCompleted } }
+    private fun AskRig.run(p: AppPlugin, act: PluginAct): PluginWork {
+        vm.pluginChecks.run(a.server.id, p, act)
+        until("done") { vm.pluginChecks.work(a.server.id, p)?.running == false }
+        return checkNotNull(vm.pluginChecks.work(a.server.id, p))
+    }
+
+    @Test fun eachStateIsSaidForWhatItIs() = rig {
+        a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("9.0.0", true, ours + "board", PluginFiles.CHANGED)
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, ours + "cogload")
+        a.plugins.herdr["herdrdroid.hermes-telegram"] = FakePlugins.Entry("1.0.0", false, "/work/clone/herdr-plugin/hermes-telegram")
+        a.plugins.there = setOf("python3", "git")
+        check()
+        assertEquals("a newer one that this app does not know", PluginState.Installed("9.0.0", true, changed = true), state(AppPlugin.BOARD))
+        assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
+        assertEquals("linked from a folder of one's own is installed too",
+            PluginState.Installed("1.0.0", false, own = "/work/clone/herdr-plugin/hermes-telegram"), state(AppPlugin.HERMES_TELEGRAM))
+        assertEquals(PluginState.Absent(PluginNeed.QUEUE.why), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Absent(PluginNeed.HERMES.why), state(AppPlugin.HERDR_BRIDGE))
+    }
+
+    @Test fun pluginsThatAreNotTheAppsOwnAreNeitherShownNorTouched() = rig {
+        a.plugins.herdr["someone.agent-tracker"] = FakePlugins.Entry("2.0.0", true, "/work/tracker")
+        a.plugins.herdr["herdrdroid.policy"] = FakePlugins.Entry("1.0.0", true, "/work/policy")
+        a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("1.0.0", true, "/home/dev/board")
+        check()
+        assertEquals(AppPlugin.entries.toSet(), AppPlugin.entries.filter { state(it) != PluginState.Checking }.toSet())
+        assertEquals("/home/dev/board", (state(AppPlugin.BOARD) as PluginState.Installed).own)
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        assertEquals(setOf("someone.agent-tracker", "herdrdroid.policy", "herdrdroid.board", "herdrdroid.approvals"), a.plugins.herdr.keys)
+        assertEquals(listOf("/work/tracker", "/work/policy", "/home/dev/board"), a.plugins.herdr.values.take(3).map { it.root })
+    }
+
+    @Test fun aServerWithoutHermesOrAQueueSaysWhatEachPluginLacks() = rig {
+        a.plugins.there = setOf("python3", "git"); a.plugins.hermes = null
+        check()
+        for (p in listOf(AppPlugin.HERMES_TELEGRAM, AppPlugin.HERDR_BRIDGE)) assertTrue((state(p) as PluginState.Absent).missing!!.startsWith("Needs Hermes"))
+        assertTrue((state(AppPlugin.APPROVALS) as PluginState.Absent).missing!!.startsWith("Needs an approval queue"))
+    }
+
+    @Test fun aPartThatCannotBeReadLeavesTheOthersAndIsNeverNotInstalled() = rig {
+        a.plugins.hermes = null
+        check()
+        assertTrue(state(AppPlugin.HERDR_BRIDGE) is PluginState.Unknown)
+        assertEquals(PluginState.Absent(), state(AppPlugin.APPROVALS))
+        a.plugins.hermes = """[{"name":"herdr-bridge","status":"enabled","version":"1.0.0"}]"""; a.plugins.listWorks = false
+        check()
+        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.HERDR_BRIDGE))
+        for (p in AppPlugin.entries - AppPlugin.HERDR_BRIDGE) assertTrue(p.key, state(p) is PluginState.Unknown)
+        a.plugins.listWorks = true; a.plugins.probeWorks = false
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, ours + "cogload")
+        check()
+        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.COGLOAD))
+        assertTrue("whether it could be installed is not known", state(AppPlugin.APPROVALS) is PluginState.Unknown)
+    }
+
+    @Test fun anOfflineServerIsNotCheckedAndSaysSo() = rig {
+        seed(error = "Connection refused")
+        check(b)
+        for (p in AppPlugin.entries) assertEquals(PluginState.Unknown(PluginChecks.OFFLINE), state(p, b))
+        vm.pluginChecks.run(b.server.id, AppPlugin.APPROVALS, PluginAct.INSTALL)
+        assertTrue(checkNotNull(vm.pluginChecks.work(b.server.id, AppPlugin.APPROVALS)).failed)
+        assertEquals(emptyList<String>(), b.plugins.ran)
+    }
+
+    @Test fun herdrCoreRunsNoHerdrPlugins() = runBlocking {
+        val side = AskSide("core")
+        val got = Herdr(side.ssh, "/fixture/herdr", Backend.CORE, null, side).readPlugins(side.connection!!, emptyMap())
+        for (p in AppPlugin.entries.filter { it.host == PluginHost.HERDR }) assertTrue((got[p] as PluginState.Absent).missing!!.contains("herdr-core"))
+        assertEquals(PluginState.Absent(), got[AppPlugin.HERDR_BRIDGE])
+    }
+
+    @Test fun anotherServersAnswerIsNeverShown() = rig {
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, ours + "cogload")
+        val slow = vm.pluginChecks.check(a.server.id); idle()
+        check(b)
+        assertEquals(PluginState.Absent(), state(AppPlugin.COGLOAD, b))
+        assertEquals(PluginState.Checking, state(AppPlugin.COGLOAD))
+        gate.complete(Unit); until("the slow one") { slow.isCompleted }
+        assertEquals(PluginState.Absent(), state(AppPlugin.COGLOAD, b))
+        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.COGLOAD))
+    }
+
+    @Test fun anOlderLookDoesNotReplaceANewerOne() = rig {
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        val slow = vm.pluginChecks.check(a.server.id); until("it waits") { a.plugins.gate == null }
+        a.plugins.listWorks = false
+        check()
+        a.plugins.listWorks = true
+        gate.complete(Unit); until("the slow one") { slow.isCompleted }
+        assertTrue(state(AppPlugin.COGLOAD) is PluginState.Unknown)
+    }
+
+    @Test fun eachPluginIsInstalledFromTheAppAndCheckedAndRemoved() = rig {
+        for (p in listOf(AppPlugin.COGLOAD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVALS, AppPlugin.HERDR_BRIDGE)) {
+            a.plugins.uploaded.clear(); a.plugins.ran.clear()
+            val work = run(p, PluginAct.INSTALL)
+            assertFalse("${p.key}: ${work.text}", work.failed)
+            assertEquals(p.files.map { "${p.key}/$it" }.toSet(), a.plugins.uploaded.keys)
+            assertEquals(PluginState.Installed("1.0.0", true), state(p))
+            assertFalse(a.plugins.ran.any { "sudo" in it || Regex("""\brm\b""").containsMatchIn(it) })
+            assertFalse(run(p, PluginAct.REMOVE).failed)
+            assertEquals(p != AppPlugin.HERDR_BRIDGE, state(p) is PluginState.Absent)
+        }
+    }
+
+    @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
+        check()
+        assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = "1.0.0", changed = true), state(AppPlugin.APPROVALS))
+        assertEquals("an update turns on nothing", "Updated and checked.", run(AppPlugin.APPROVALS, PluginAct.UPDATE).text)
+        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.APPROVALS))
+        assertFalse(a.plugins.ran.any { "/work/mine" in it })
+    }
+
+    /** A Board whose copies open [stores], by the folder they run from. */
+    private fun AskRig.boards(stores: Map<String, String>) {
+        a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("1.0.0", true, "/home/dev/board")
+        a.plugins.script = { command, _ -> org.json.JSONObject().put("ok", true).also {
+            if (command == "info") it.put("store_id", stores.getValue(a.plugins.ran.last().substringAfter("-B '").substringBefore("/board.py")))
+        } }
+    }
+
+    @Test fun anOldUnchangedBoardInAnotherFolderIsUpdatedAndKeepsItsStore() = rig {
+        boards(mapOf("/home/dev/board" to "one", ours + "board" to "one"))
+        check()
+        assertEquals(PluginState.Installed("1.0.0", true, own = "/home/dev/board", newer = vm.pluginChecks.bundled(AppPlugin.BOARD)), state(AppPlugin.BOARD))
+        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
+        assertEquals("Updated and checked.", work.text)
+        assertEquals(PluginState.Installed(vm.pluginChecks.bundled(AppPlugin.BOARD), true), state(AppPlugin.BOARD))
+        assertFalse("nothing is written to that folder", a.plugins.ran.any { "/home/dev/board" in it && "info" !in it })
+    }
+
+    @Test fun anUpdateThatWouldOpenAnotherBoardIsTakenBack() = rig {
+        boards(mapOf("/home/dev/board" to "one", ours + "board" to "two"))
+        check()
+        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
+        assertTrue(work.text, work.failed && "does not open the same board" in work.text && "again" in work.text)
+        assertEquals("/home/dev/board", a.plugins.herdr.getValue("herdrdroid.board").root)
+    }
+
+    @Test fun changedFilesInTheAppsFolderAreKeptBeforeAnUpdateAndUnchangedOnesAreNot() = rig {
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, ours + "cogload", PluginFiles.CHANGED)
+        check()
+        assertEquals("the same version number does not hide it", PluginState.Installed("1.0.0", true, newer = "1.0.0", changed = true), state(AppPlugin.COGLOAD))
+        a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.SAME
+        run(AppPlugin.COGLOAD, PluginAct.UPDATE)
+        val kept = a.plugins.ran.single { "backup-" in it }
+        for (name in AppPlugin.COGLOAD.files) assertTrue(kept, name in kept)
+        a.plugins.ran.clear(); a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.OLD
+        check()
+        assertEquals(PluginState.Installed("1.0.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
+        run(AppPlugin.COGLOAD, PluginAct.UPDATE)
+        assertTrue(a.plugins.ran.none { "backup-" in it })
+    }
+
+    @Test fun withoutTheFilesOnlyTheVersionTells() = rig {
+        a.plugins.hashWorks = false
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, ours + "cogload")
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals", PluginFiles.CHANGED)
+        check()
+        assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
+        assertEquals(PluginState.Installed("1.0.0", true), state(AppPlugin.APPROVALS))
+    }
+
+    // ---- the settings of a plugin ----
+
+    private fun AskRig.told(side: AskSide = a) = vm.pluginChecks.on(side.server.id, PluginSetting.APPROVAL_NOTICE)
+
+    @Test fun anInstallThatTheCheckConfirmedTurnsItsSettingsOnForThatServerOnly() = rig {
+        assertFalse(told())
+        assertEquals("Installed and checked. Turned on: Tell agents how you answer.", run(AppPlugin.APPROVALS, PluginAct.INSTALL).text)
+        assertTrue(told()); assertFalse(told(b))
+        assertEquals("kept", setOf(a.server.id), com.billmongan.herdrdroid.store.AppPrefs(vm.getApplication()).approvalNoticeServers)
+    }
+
+    @Test fun aFailedOrUnconfirmedInstallTurnsOnNothing() = rig {
+        a.plugins.linkError = "plugin server is not running"
+        assertTrue(run(AppPlugin.APPROVALS, PluginAct.INSTALL).failed)
+        assertFalse(told())
+        a.plugins.linkError = null
+        a.plugins.script = { _, _ -> a.plugins.listWorks = false; org.json.JSONObject().put("ok", true) }
+        assertTrue("the check after it could not be read", run(AppPlugin.APPROVALS, PluginAct.INSTALL).failed)
+        assertFalse(told())
+    }
+
+    @Test fun aSettingThatWasTurnedOffStaysOff() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        vm.changeApprovalNotice(a.server.id, false)
+        check(); assertFalse(told())
+        run(AppPlugin.APPROVALS, PluginAct.UPDATE); assertFalse(told())
+        a.plugins.herdr.getValue("herdrdroid.approvals").enabled = false
+        run(AppPlugin.APPROVALS, PluginAct.ENABLE); assertFalse(told())
+    }
+
+    @Test fun aRemoveTurnsItsSettingsOffForThatServerOnly() = rig {
+        run(AppPlugin.APPROVALS, PluginAct.INSTALL); vm.changeApprovalNotice(b.server.id, true)
+        assertEquals("Removed. Turned off: Tell agents how you answer.", run(AppPlugin.APPROVALS, PluginAct.REMOVE).text)
+        assertFalse(told()); assertTrue(told(b))
+    }
+
+    @Test fun aFailedInstallShowsTheServersWordsAndIsNotInstalled() = rig {
+        a.plugins.linkError = "plugin server is not running"
+        val work = run(AppPlugin.APPROVALS, PluginAct.INSTALL)
+        assertTrue(work.text, work.failed && "plugin server is not running" in work.text)
+        assertEquals(PluginState.Absent(), state(AppPlugin.APPROVALS))
+        a.plugins.linkError = null
+        a.plugins.script = { _, _ -> org.json.JSONObject("""{"ok":false,"error":{"code":"config","message":"config.json could not be read"}}""") }
+        assertTrue("it is linked and does not run", "config.json could not be read" in run(AppPlugin.APPROVALS, PluginAct.INSTALL).text)
+    }
+
+    @Test fun twoTapsStartOneInstall() = rig {
+        repeat(2) { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, PluginAct.INSTALL) }
+        until("done") { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false }
+        assertEquals(1, a.plugins.ran.count { " plugin link " in it })
+    }
+
+    @Test fun nothingIsChangedWhileTheAppIsLocked() = rig {
+        state("locked", true)
+        vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, PluginAct.INSTALL); idle()
+        assertEquals(emptyList<String>(), a.plugins.ran)
+    }
+}
