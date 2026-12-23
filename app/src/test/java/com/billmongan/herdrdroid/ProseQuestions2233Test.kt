@@ -275,6 +275,16 @@ class ProseQuestions2233Test {
         assertFalse(vm.prose.stillAsks(w, screen("claude", "The shed is painted. Should I hang the door now?", 80)))
     }
 
+    /** Two questions with the same long end are two questions. */
+    @Test fun anAnswerDoesNotGoToAnotherQuestionWithTheSameEnd() = away(listOf(pane())) { vm, _, _ ->
+        val end = "the backup of the garden plan from last week before I water the beds?"
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", "Should I delete $end", 80)) }
+        val w = vm.prose.open().single()
+        assertTrue(vm.prose.stillAsks(w, screen("claude", "Should I delete $end", 60)))
+        assertFalse(vm.prose.stillAsks(w, screen("claude", "Should I keep $end", 80)))
+        assertFalse("one more question than the card had", vm.prose.stillAsks(w, screen("claude", "Which bed is first?\n\nShould I delete $end", 80)))
+    }
+
     @Test fun anAnswerThatMayHaveArrivedIsNotCalledUnsent() = away(listOf(pane())) { vm, _, _ ->
         runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
         vm.prose.deliver = { _, _, _ -> ProseQuestions.UNSURE }

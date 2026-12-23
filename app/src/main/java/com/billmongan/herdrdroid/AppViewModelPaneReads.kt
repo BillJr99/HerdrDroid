@@ -921,7 +921,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
         it.target.pane.id == paneId && it.text == text && it.target.isCurrent(it.target.client)
     }?.let { return it.prompt.forCard() }
 
-    if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
+    if (requiresLivePiQuestion(pane)) return withPiLogRead(currentPiQuestion(pane), current?.id, paneId)?.forCard()
     val parseText = styledCardText(paneId, text) ?: text
     if (pane.agent in OMP_ASK_AGENTS) { ompAskReads; noteOmpAskLog(current?.id, paneId) }
     // 2.2.19: a dialog on screen is read as one before herdr says the pane waits (background agents keep it "working").
@@ -930,7 +930,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
     // 2.2.15: a tall Claude question the screen shows only part of: the whole of it from Claude's log, to read.
     return if (pane.agent.equals("claude", true))
         com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId))?.forCard()
-    else card
+    else if (pane.agent in OMP_ASK_AGENTS) withPiLogRead(card, current?.id, paneId) else card
 }
 
 internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, agent: String, screenText: String? = null): Prompt? {

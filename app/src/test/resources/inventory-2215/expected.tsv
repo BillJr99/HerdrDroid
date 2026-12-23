@@ -176,7 +176,10 @@ captures/hd2233-tall/omp/down1	REVIEW	Packet screen id
 captures/hd2233-tall/omp/down2	REVIEW	Packet screen id		
 captures/hd2233-tall/omp/down3	REVIEW	Packet screen id		
 captures/hd2233-tall/omp/down4	CARD	Submit all answers?	Submit all answers | Cancel the questions (Esc)	
+captures/hd2233-tall/omp/two-answered	REVIEW	Inventory id for the orders screen		
 captures/hd2233-tall/omp/visible	REVIEW	Packet screen id		
+captures/hd2233-tall/pi/confirm-1	REVIEW	pi asks for an answer; part of its prompt is off screen, so answer it in Terminal		
+captures/hd2233-tall/pi/confirm-2	REVIEW	pi asks for an answer; part of its prompt is off screen, so answer it in Terminal		
 captures/omp-19.3-other/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
 captures/omp-19.3-other/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
 captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	

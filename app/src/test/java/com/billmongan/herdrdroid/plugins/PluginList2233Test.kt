@@ -144,4 +144,50 @@ class PluginList2233Test {
         val got = parseHashes(run.inputStream.bufferedReader().readText())
         assertEquals(mapOf(AppPlugin.BOARD to AppPlugin.BOARD.program.associateWith { sha256(File(repo, "herdr-plugin/board/$it").readBytes()) }), got)
     }
+
+    private fun run(vararg command: String, input: String = ""): Pair<Int, String> {
+        val p = ProcessBuilder(*command).redirectErrorStream(true).start()
+        p.outputStream.use { it.write(input.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().let { p.waitFor() to it }
+    }
+
+    /** Over your own login a queue may take a yes without a code: only a file that this repository had is run there. */
+    @Test fun aPluginFileThatSomebodyChangedIsNotRun() {
+        val dir = java.nio.file.Files.createTempDirectory("plugin").toFile()
+        try {
+            val file = File(dir, "approvals.py").apply { writeText("import json, sys\nprint(json.dumps({'ok': True, 'args': sys.argv, 'file': __file__, 'in': sys.stdin.read()}))\n") }
+            fun go(sums: List<String>) = run("python3", "-I", "-B", "-c", pluginLauncher(sums), file.path, "info", input = "{}")
+            val (ok, said) = go(listOf("0".repeat(64), sha256(file.readBytes())))
+            assertEquals(said, 0, ok)
+            val o = JSONObject(said)
+            assertEquals(listOf(file.path, "info", file.path, "{}"), listOf(o.getJSONArray("args").getString(0), o.getJSONArray("args").getString(1), o.getString("file"), o.getString("in")))
+            val was = sha256(file.readBytes())
+            file.writeText("print('ran')")
+            for (sums in listOf(listOf(was), emptyList())) {
+                val (exit, answer) = go(sums)
+                assertEquals(2, exit)
+                assertEquals(PLUGIN_CHANGED, JSONObject(answer).getJSONObject("error").getString("message"))
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun everyPluginThatTheAppCallsRunsThroughTheCheck() {
+        for (p in AppPlugin.entries) p.answersInfo?.let { script ->
+            val text = File(repo, "${p.source}/$script").readBytes()
+            assertTrue(script, sha256(text) in ShippedPlugins.of(script))
+            val (_, said) = run("python3", "-I", "-B", "-c", pluginLauncher(ShippedPlugins.of(script)), File(repo, "${p.source}/$script").path, "no-such-command", input = "{}")
+            assertFalse("$script: $said", PLUGIN_CHANGED in said || "Traceback" in said)
+        }
+    }
+
+    @Test fun aFileThatArrivesCutIsNotKept() {
+        val dir = java.nio.file.Files.createTempDirectory("upload").toFile()
+        try {
+            val file = File(dir, ".a.tmp")
+            assertEquals(0, run("sh", "-c", uploadCommand(file.path, sha256("whole".toByteArray())), input = "whole").first)
+            assertEquals("whole", file.readText())
+            val (exit, said) = run("sh", "-c", uploadCommand(file.path, sha256("whole".toByteArray())), input = "who")
+            assertTrue(said, exit == 1 && "did not arrive whole" in said && !file.exists())
+        } finally { dir.deleteRecursively() }
+    }
 }

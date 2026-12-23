@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -509,20 +510,20 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (several) {
             Column(Modifier.testTag("text-question-title"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                q.questions.forEachIndexed { i, question ->
+                q.questions.forEachIndexed { i, question -> key(i) {
                     asked(question)
                     TextQuestion.choicesFor(question).takeIf { it.isNotEmpty() }?.let { choices ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            choices.forEach { c ->
+                            choices.forEach { c -> key(c.label) {
                                 val tag = Modifier.testTag("text-question-$i-${c.label.lowercase()}").semantics { selected = answers[i] == c.send }
                                 if (answers[i] == c.send) Button(enabled = !sending, onClick = { answer(i, "") }, modifier = tag) { Text(c.label) }
                                 else OutlinedButton(enabled = !sending, onClick = { answer(i, c.send) }, modifier = tag) { Text(c.label, color = Palette.Ink) }
-                            }
+                            } }
                         }
                     }
                     OutlinedTextField(value = answers[i], onValueChange = { answer(i, it) }, placeholder = { Text("Answer ${i + 1}") },
                         modifier = Modifier.fillMaxWidth().testTag("text-question-answer-$i"))
-                }
+                } }
             }
             Button(enabled = answers.any { it.isNotBlank() } && !sending, onClick = { onSend(TextQuestion.reply(q.questions, answers.toList())) },
                 modifier = Modifier.testTag("text-question-send")) { Text("Send answers") }

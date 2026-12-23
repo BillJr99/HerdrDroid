@@ -1,0 +1,28 @@
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+
+ Run this shell command? (needs a person: rule 2: root on the host (a container bind mount
+ of a refused source, or of one another command in the line could change; docker --rm is not
+ rm))
+ cat > /tmp/ex-fruits.txt <<'EOF'
+ shelf 1; #gree
+   box 2 [plums, 'f
+     row 3: 'pears' =             bas
+           jar 5 = "honey" and crate.
+           bowl.                  tray 8 (red 'apples') and
+ box 10 [plums, 'figs'] and row   bask
+ jar 13 =.
+ crate 14, 'limes' - #9 and bow   tray
+ shelf 17;
+ EOF
+ cat > /tmp/ex-sea.txt <<'EOF'
+ box 18 [plums, 'figs'] and row 19: 'pears' ==   basket 20.
+ jar 21 =.
+ EOF
+ cat > /tmp/ex-birds.txt <<'EOF'
+ crate 22, 'limes'.
+   bowl 23 (nuts (dry)) and tray 24 (red 'apples').
+ box 26 [plums, 'figs'] and ro                   bask
+ jar 29 =.
+ EOF
+~/work/app (feature/meter)

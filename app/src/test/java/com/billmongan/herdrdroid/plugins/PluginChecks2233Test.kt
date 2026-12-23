@@ -171,7 +171,7 @@ class PluginChecks2233Test {
     private fun AskRig.boards(stores: Map<String, String>) {
         a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("1.0.0", true, "/home/dev/board")
         a.plugins.script = { command, _ -> org.json.JSONObject().put("ok", true).also {
-            if (command == "info") it.put("store_id", stores.getValue(a.plugins.ran.last().substringAfter("-B '").substringBefore("/board.py")))
+            if (command == "info") it.put("store_id", stores.getValue(a.plugins.ran.last().substringBefore("/board.py").substringAfterLast("'")))
         } }
     }
 

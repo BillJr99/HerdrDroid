@@ -102,7 +102,7 @@ A reply can carry `masked: true`: a part of the command is hidden even in the wh
 
 The app reads the lists again right before it sends your answers, and again before it sends a code. If one of the requests changed or is gone, it sends none of them and shows what changed.
 
-The app sends no decision when it is locked, when the server is not connected, when the request on the page is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part. **Run in my shell** refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
+The app sends no decision when it is locked, when the server is not connected, when the request on the page is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
 
@@ -125,6 +125,33 @@ A long command shows its first lines. **Approve** opens all of it, and counts on
 | The connection broke during an answer | It reads the list first. It repeats the answer only while the same request is still open, three times at most. An answer with a code is never repeated. |
 
 The terminal is a program of its own over the app's SSH connection, not the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
+
+### Suggested answers
+
+An agent can suggest an answer to a request in a file, `~/.local/share/user-suggestions/` and the request's id with `.json`:
+
+```json
+{
+  "v": 1,
+  "id": "Q-1a2b",
+  "digest": "the request's digest, exactly as the queue gives it",
+  "answer": "yes",
+  "reason": "It only deletes a local tag that the server still has.",
+  "by": "helper"
+}
+```
+
+The app reads these files over its own connection each time it reads the queue, only for the requests that are open, and never writes there. It takes plain files up to 4 KB with all six fields and ignores everything else. The digest has to be that of the request as it is now.
+
+A suggestion only marks a choice. Your own choice always comes first, also when the suggestion arrives later. A suggestion that arrives while you look at a page does not turn the page, and one that arrives on the review blocks **Send** for a moment. When every request has a choice, the form opens on the review. There a marked answer that you have not touched shows its whole command and its folder.
+
+**Approve** is marked only when the whole plain command fits on the review: not for a long or shortened command, one with a hidden part, or one with characters that can't be seen or that look like others. It is also not marked when the command can't be undone, or when it looks risky and the server can't tell. The page then shows the suggestion and you choose yourself.
+
+The name in the file is what the writer says it is. Every agent that runs as your user can write any name, so the form says that the app can't check it. When the name is that of the agent, pane or tab that filed the request, the form says "Suggested by the agent that asks".
+
+### Choices that an agent recommends
+
+A card for a dialog on an agent's screen sends the choice you tap, and its blue button is the row that the agent highlights. A Hermes question with an **Answer** button starts with the one choice marked "(Recommended)". With no such choice, or more than one, nothing is marked. The app never ticks a box in an agent's own dialog by itself, because that would press keys there.
 
 ### Answers with a code
 

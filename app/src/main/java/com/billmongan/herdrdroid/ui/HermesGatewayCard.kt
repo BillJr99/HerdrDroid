@@ -38,6 +38,7 @@ import com.billmongan.herdrdroid.hermes.gatewayClarifyAnswer
 import com.billmongan.herdrdroid.hermes.gatewayTypedAnswer
 import com.billmongan.herdrdroid.hermes.gatewayChoiceLabel
 import com.billmongan.herdrdroid.hermes.gatewayChoiceWarning
+import com.billmongan.herdrdroid.questions.recommendedOf
 
 /** The card's heading for a messaging conversation's prompt (2.2.12). */
 internal fun gatewayPromptHeading(p: GatewayPrompt): String =
@@ -61,7 +62,7 @@ internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
 internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
     var confirming by remember(p.promptId) { mutableStateOf<String?>(null) }
     var typedAnswer by rememberSaveable(p.promptId) { mutableStateOf("") }
-    var kept by rememberSaveable(p.promptId) { mutableStateOf(arrayListOf<String>()) }
+    var kept by rememberSaveable(p.promptId) { mutableStateOf(ArrayList(listOfNotNull(recommendedOf(p.choices.filter(p::clarifyChoiceSendable))))) }
     val picked = kept.toSet()
     val canAnswer = p.generation > 0 && !sending
     Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {

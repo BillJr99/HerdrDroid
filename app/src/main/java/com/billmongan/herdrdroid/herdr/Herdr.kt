@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.plugins.pluginCommand
 import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardInventory
@@ -1880,8 +1881,7 @@ class Herdr internal constructor(
     }
 
     internal fun boardEndpoint(root: String, connection: Any) = BoardEndpoint { operation, body ->
-        val script = shq(root.trimEnd('/') + "/board.py")
-        val command = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${operation.wire}"
+        val command = pluginCommand(root, "board.py", operation.wire)
         val payload = body.toString().toByteArray(Charsets.UTF_8)
         val result = commands?.input(command, payload, connection)
             ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection)
@@ -2353,6 +2353,8 @@ data class Prompt(
      * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
      */
     internal val selectedAssumed: Boolean = false,
+    /** 2.2.33: pi's permission prompt taller than its pane ([withPiLog]): the log's id of the command it asks about, "" when unread. */
+    internal val piCall: String? = null,
 ) {
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
@@ -3931,6 +3933,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly || prompt.compactAsk != null) return null
+    if (prompt.piCall != null) return piKeys(prompt, choice)
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
@@ -6556,6 +6559,16 @@ internal fun claudeQuestionBehindDraft(text: String): Boolean =
         row == CLAUDE_DRAFT_CUE || row == CLAUDE_DRAFT_FOOTER || row.startsWith("$CLAUDE_DRAFT_FOOTER · ")
     }
 
+// The cards of detectPlainPrompt, built out here: a call of Prompt takes a register for each of its fields, and that method
+// has none to spare (tools/dex-register-check.sh).
+private fun menuCard(question: String, choices: List<Choice>, selected: String?, escRejects: Boolean, parts: QuestionParts?, multi: Boolean,
+    shortcuts: Boolean, approvalIdentity: String?, action: Choice?, topOff: Boolean, rebuiltTall: Boolean, region: List<String>?) =
+    Prompt(question, choices, selected, escRejects = escRejects, parts = parts, multi = multi, shortcuts = shortcuts,
+        approvalIdentity = approvalIdentity, claudeCheckboxAction = action, topOffScreen = topOff, rebuiltTallDialog = rebuiltTall, region = region)
+private fun openCard(question: String?, region: List<String>) = Prompt(question ?: "This agent is waiting for you.", emptyList(), region = region)
+private fun terminalCard(question: String, parts: QuestionParts?, region: List<String>) =
+    Prompt(question, emptyList(), terminalReview = true, parts = parts, region = region)
+
 private fun detectPlainPrompt(
     text: String,
     blocked: Boolean,
@@ -6749,7 +6762,7 @@ private fun detectPlainPrompt(
         pastDialog = true
     }
     var lines = raw.filter { it.isNotBlank() }.takeLast(40)
-    if (lines.isEmpty()) return if (blocked) Prompt("This agent is waiting for you.", emptyList(), region = listOf(UNREAD_SCREEN)) else null
+    if (lines.isEmpty()) return if (blocked) openCard(null, listOf(UNREAD_SCREEN)) else null
 
     val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
     if (agent.equals("codex", true) && CODEX_FOOTER.matches(lines.last().trim())) {
@@ -7122,7 +7135,7 @@ private fun detectPlainPrompt(
         }
     } else null
     if (dialogAt >= 0 && run.none { it.first in marked } && actionButton == null) {
-        return Prompt(question ?: "This agent is waiting for you.", emptyList(), region = raw.takeLast(16))
+        return openCard(question, raw.takeLast(16))
     }
     val vibeCard = lines.takeLast(6).any { VIBE_CARD_FOOTER.containsMatchIn(it) }
     val realMenu = run.any { it.first in marked } || actionButton != null || showsQuestionDialog(activeText) || vibeCard
@@ -7198,11 +7211,10 @@ private fun detectPlainPrompt(
             val blocks = listOf(QBlock(QKind.HEADING, heading)) +
                 finalChoices.map { QBlock(QKind.TEXT, "${it.keys}. ${it.label}") } +
                 QBlock(QKind.TEXT, "More models are available in Terminal.")
-            return Prompt(heading, emptyList(), terminalReview = true, parts = QuestionParts(emptyList(), blocks), region = raw)
+            return terminalCard(heading, QuestionParts(emptyList(), blocks), raw)
         }
-        return Prompt(question ?: "Choose an option", finalChoices, selected, escRejects = vibeCard, parts = parts, multi = multi,
-            shortcuts = shortcuts && !codexPicker, approvalIdentity = approvalIdentity, claudeCheckboxAction = checkboxAction, topOffScreen = topOff,
-            rebuiltTallDialog = rebuiltTall, region = if (topOff || rebuiltTall) raw else null)
+        return menuCard(question ?: "Choose an option", finalChoices, selected, vibeCard, parts, multi, shortcuts && !codexPicker,
+            approvalIdentity, checkboxAction, topOff, rebuiltTall, if (topOff || rebuiltTall) raw else null)
             .also { p ->
                 // 2.2.8 (Codex's review 4B): the parser's exact rows, the question block it read down to the
                 // last option's last row, with each option's own row; none when they can't be mapped.
@@ -7274,7 +7286,7 @@ private fun detectPlainPrompt(
     if ((footer && !rejectEcho) || (blocked && asks && !pastDialog && !openCode)) {
         val region = raw.dropLastWhile { it.isBlank() }.takeLast(16).map { clean(it) }.dropWhile { it.isEmpty() }
         val fallbackQuestion = if (rejectEcho) askingLine?.value?.let(clean) else question
-        return Prompt(fallbackQuestion ?: "This agent is waiting for you.", emptyList(), region = region.takeIf { r -> r.any { it.isNotBlank() } } ?: listOf(UNREAD_SCREEN))
+        return openCard(fallbackQuestion, region.takeIf { r -> r.any { it.isNotBlank() } } ?: listOf(UNREAD_SCREEN))
     }
     return null
 }
@@ -8062,6 +8074,7 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
 /** Guard the dialog rows when known, otherwise the whole screen. */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
     val r = when {
+        p?.piCall != null -> null
         p?.codexPickerOpen == true -> CodexQueuedQuestion.pickerRegion(raw)
         p?.codexQueued == true -> CodexQueuedQuestion.queuedRegion(raw)
         else -> p?.let { cardRegion(raw, it) }

@@ -89,12 +89,21 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         vm.refreshWaitingSummaryAndTile()
     }
 
+    /** The same words, or the end of a long question whose start one of the two does not show. */
+    private fun sameQuestion(a: String, b: String): Boolean {
+        val x = TextQuestion.key(a); val y = TextQuestion.key(b)
+        return x == y || minOf(x.length, y.length) >= 40 && (x.endsWith(y) || y.endsWith(x))
+    }
+
     /** Whether [screen] still ends with [w]'s question, with no dialog over it. */
     internal fun stillAsks(w: ProseWait, screen: String): Boolean {
         val text = sanitizeLivePaneText(screen)
         if (detectPrompt(text, blocked = false, agent = w.pane.agent) != null) return false
         val drawn = TextQuestion.onScreen(text, canonicalAgent(w.pane.agent.orEmpty())) ?: return false
-        return TextQuestion.key(drawn.question).takeLast(40) == TextQuestion.key(w.question.question).takeLast(40)
+        return sameQuestion(drawn.question, w.question.question) &&
+            // The start of a long message can be above the screen, so it may show fewer questions, and never more.
+            drawn.questions.size <= w.question.questions.size &&
+            drawn.questions.zip(w.question.questions.takeLast(drawn.questions.size)).all { (a, b) -> sameQuestion(a, b) }
     }
 
     /**

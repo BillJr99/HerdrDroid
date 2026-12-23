@@ -61,6 +61,8 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.AskHeld
+import com.billmongan.herdrdroid.questions.AskHint
+import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.Undo
@@ -108,14 +110,17 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, h
         } else if (asked.isNotEmpty()) {
             val page = batch.page(place, asked)
             val row = asked.getOrNull(page)
-            FormCard(row?.key ?: "review") {
+            val shown = batch.picked(asked)
+            // An answer that comes to the review, or changes on it, is not sent by a tap that was on its way.
+            FormCard(row?.key ?: shown.map { it.row.key to it.approve }) {
+                LaunchedEffect(place, row?.noteKey) { batch.look(place, row) }
                 LaunchedEffect(row?.key) { if (maxHeight != null) scroll.scrollTo(0) }
                 if (row == null) ReviewPage(vm, asked) { batch.turn(place, asked, it) }
                 else key(row.key) { QuestionPage(vm, row, page, asked.size, read) { batch.choose(place, asked, row, it) } }
                 Steps(page, asked.size, batch.busy, { batch.turn(place, asked, it) }) {
-                    val n = batch.picked(asked).size
+                    val n = shown.size
                     val any = asked.any { batch.pickOf(it) != null }
-                    Button(onClick = { batch.send(place, asked) }, enabled = any && !batch.busy, shape = RoundedCornerShape(14.dp),
+                    Button(onClick = { if (batch.picked(asked) == shown) batch.send(place, asked) }, enabled = any && !batch.busy, shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                         modifier = Modifier.heightIn(min = 48.dp).testTag("ask-send")) {
                         Text(if (batch.busy) "Sending…" else if (n == 0 && any) "Done" else if (n == 1) "Send 1 answer" else "Send $n answers", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -154,6 +159,8 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     val private = item.command.isBlank()
     val long = item.cut || longCommand(item.command)
     val hidden = waiting.hidden(row)
+    val hint = waiting.hintOf(row)
+    val suggested = hint?.let { suggestedText(it, item, name) }
     /** The tool takes a yes only in a terminal, or the whole command can be read only there. */
     val terminal = hidden || item.cut && whole == null && note == ASK_NO_WHOLE
     var open by remember { mutableStateOf(false) }
@@ -172,30 +179,49 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
         if (long) TextButton(onClick = { if (open) open = false else show() }, modifier = Modifier.testTag("ask-show")) { Text(if (open) "Show less" else "Show the whole command") }
     }
     Text(undoText(item.undo), color = if (item.undo == Undo.YES) Palette.Green else Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-undo"))
-    Text(listOfNotNull(item.cwd.takeIf { it.isNotBlank() }?.let { "Folder ${inertLine(it)}" }, "Computer ${inertLine(item.host).ifBlank { row.serverLabel }}").joinToString(" · "),
-        color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-where"))
+    WhereText(row, "ask-where")
     if (hidden) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
     if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
-    if (terminal) AskChoice("Approve in a terminal", null, false, !busy, "ask-terminal", "Approve in a terminal for $name on ${row.serverLabel}") { waiting.chat.openTerminal(row) }
-    else AskChoice("Approve", "$name may run it once", pick == AskPick.YES, !busy, "ask-approve", "Approve for $name on ${row.serverLabel}") {
+    if (hint != null) {
+        if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
+        else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
+        Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
+    }
+    val yes = suggested.takeIf { hint?.approve == true }
+    if (terminal) AskChoice("Approve in a terminal", null, false, !busy, "ask-terminal", "Approve in a terminal for $name on ${row.serverLabel}", yes) { waiting.chat.openTerminal(row) }
+    else AskChoice("Approve", "$name may run it once", pick == AskPick.YES, !busy, "ask-approve", "Approve for $name on ${row.serverLabel}", yes) {
         if (!private && long && read[row.key] != true) { again = true; show() } else onPick(AskPick.YES)
     }
-    AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "Deny for $name on ${row.serverLabel}") { onPick(AskPick.NO) }
+    AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "Deny for $name on ${row.serverLabel}", suggested.takeIf { hint?.approve == false }) { onPick(AskPick.NO) }
     AskChoice("Not now", "Nothing is sent, and it asks again later", pick == AskPick.LATER, !busy, "ask-later", "Not now for $name on ${row.serverLabel}") { onPick(AskPick.LATER) }
 }
 
 @Composable
-private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, onClick: () -> Unit) = OutlinedButton(
+private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, onClick: () -> Unit) = OutlinedButton(
     onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
-    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { selected = chosen; contentDescription = spoken }.testTag(tag),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { selected = chosen; contentDescription = listOfNotNull(spoken, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
         Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         under?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
+        hint?.let { Text(it, color = Palette.Blue, fontSize = 12.5.sp, modifier = Modifier.testTag("ask-suggested")) }
     }
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
+
+/** Who suggests an answer, as the file says it, and why. A yes from the one that asks is no second opinion. */
+private fun suggestedText(hint: AskHint, item: AskItem, name: String): String {
+    val own = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
+    return "Suggested by ${if (own) "the agent that asks" else hint.by}: ${hint.reason}"
+}
+private const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
+private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones. Read it closely."
+
+@Composable
+private fun WhereText(row: AskRow, tag: String) = Text(
+    listOfNotNull(row.item.cwd.takeIf { it.isNotBlank() }?.let { "Folder ${inertLine(it)}" }, "Computer ${inertLine(row.item.host).ifBlank { row.serverLabel }}").joinToString(" · "),
+    color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag(tag))
 
 /** Every answer once more, with the command it is for and why it needs a close look. */
 @Composable
@@ -203,16 +229,24 @@ private fun ReviewPage(vm: AppViewModel, rows: List<AskRow>, onTurn: (Int) -> Un
     val batch = vm.waiting.batch
     Title("Review your answers")
     Text("Nothing is sent until you tap Send. Tap an answer to change it.", color = Palette.Muted, fontSize = 13.sp)
+    if (rows.any(batch::onlySuggested)) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
     rows.forEachIndexed { i, r -> key(r.key) {
         val pick = batch.pickOf(r)
+        // The user may not have seen its page, so all of the command and its folder are here.
+        val hint = if (batch.onlySuggested(r)) vm.waiting.hintOf(r) else null
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change it") { onTurn(i) }.heightIn(min = 48.dp).padding(vertical = 4.dp).testTag("ask-review-row"),
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(when (pick) { AskPick.YES -> "Approve"; AskPick.NO -> "Deny"; AskPick.LATER -> "Not now"; null -> "No answer yet" },
                 color = if (pick == null) Palette.OrangeInk else Palette.Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("ask-review-answer"))
             Text("${vm.waiting.chat.nameOf(r)} on ${r.serverLabel}: ${inertLine(r.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
+            hint?.let {
+                Text(suggestedText(it, r.item, vm.waiting.chat.nameOf(r)), color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggested"))
+                if (it.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
+                WhereText(r, "ask-review-where")
+            }
             if (pick == AskPick.YES) {
                 askConfirmWhy(r.item)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-why")) }
-                if (r.item.command.isNotBlank()) CommandText(vm.waiting.wholeOf(r) ?: r.item.command, SHORT_LINES, tag = "ask-review-command")
+                if (r.item.command.isNotBlank()) CommandText(vm.waiting.wholeOf(r) ?: r.item.command, if (hint != null) Int.MAX_VALUE else SHORT_LINES, tag = "ask-review-command")
             }
         }
     } }
@@ -236,6 +270,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boo
     var digits by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(busy) { if (!busy) focus.requestFocus() }
+    KeepOffScreenshots()
     Title("Code for $server")
     Text("Type the 6 digits from your authenticator app. They send your ${if (answers == 1) "answer" else "$answers answers"} to $server." +
         if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))

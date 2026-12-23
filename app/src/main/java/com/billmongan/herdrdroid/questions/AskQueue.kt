@@ -101,11 +101,6 @@ internal fun askQueueCommand(vararg args: String, tool: String = ""): String = a
 
 private fun askQueueScript(run: String, tool: String, vararg args: String): String = toolScript(askToolFinder(tool, QUEUE_TOOL), run, "ask-queue", *args)
 
-/** Whether [text] names one of the tools, whichever it is called here. */
-internal fun namesTool(text: String, vararg tools: String): Boolean = TOOL_WORD.containsMatchIn(text) ||
-    tools.any { it.isNotBlank() && Regex("""(?<![\w.-])${Regex.escape(it.substringAfterLast('/'))}(?![\w-])""").containsMatchIn(text) }
-private val TOOL_WORD = Regex("""(?<![\w])(?:[\w.]+-)*(?:ask-queue|totp)(?![\w-])""")
-
 private suspend fun Herdr.askQueue(connection: Any, tool: String, vararg args: String): ExecResult {
     val command = askQueueCommand(*args, tool = tool)
     return commands?.immediate(command, ASK_SECONDS, connection) ?: ssh.execNow(command, ASK_SECONDS, connection)
@@ -192,7 +187,7 @@ internal fun inert(text: String): String = buildString {
 /** [inert], on one line. */
 internal fun inertLine(text: String): String = inert(text).replace(Regex("""\s+"""), " ").trim()
 
-private const val MASK = "[masked]"
+internal const val MASK = "[masked]"
 /** Without spaces and without the lines of a box drawn around it. */
 private fun String.packed() = filterNot { it.isWhitespace() || it in '\u2500'..'\u257f' }
 

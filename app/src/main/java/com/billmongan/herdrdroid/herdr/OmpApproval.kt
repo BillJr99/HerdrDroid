@@ -106,3 +106,46 @@ internal fun ompToolApproval(plain: String): Prompt? {
  * dialog either (their write-in rows are typed into, never tapped).
  */
 internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval && !p.copilotAsk && !p.grokAsk
+
+internal const val OMP_LOG_NOTE = "Oh My Pi shows only a part of this command. The rest is from its log, and the part on the screen matches it."
+internal const val OMP_CUT_NOTE = "Oh My Pi shows only a part of this, and the app has not found the rest in its log. Ctrl+O in the terminal shows all of it."
+
+/**
+ * 2.2.33: the rows of an approval box that hides a part of what it asks (omp 19.6): text over eight rows scrolls beside a
+ * bar, and a command is drawn as its first line, cut at the box's width, with "…". Null when the box shows all of it.
+ */
+private fun ompCutRows(card: Prompt): Pair<List<String>, Boolean>? {
+    val d = card.dialogRows?.takeIf { card.ompApproval } ?: return null
+    val rows = d.rows.subList(1, d.options.firstOrNull() ?: return null).map { ompBoxText(it) ?: return null }
+    val bars = rows.size >= 8 && rows.any { it.endsWith("█") } && rows.all { it.endsWith("█") || it.endsWith("│") }
+    if (bars) return rows.map { it.dropLast(1).trimEnd() } to true
+    return (rows to false).takeIf { rows.any { it.endsWith("…") || OMP_MORE_SEGMENTS.containsMatchIn(it) } }
+}
+private val OMP_MORE_SEGMENTS = Regex("""… \(\d+ (?:more|allowed) segments?\)""")
+
+internal fun isOmpCut(card: Prompt?): Boolean = card != null && ompCutRows(card) != null
+
+/** [card], when its box hides a part, with the whole command when exactly one of [calls] is the one on the screen. The answers stay. */
+internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
+    if (card == null) return null
+    val (rows, bars) = ompCutRows(card) ?: return card
+    fun bare(s: String) = s.filterNot { it.isWhitespace() }
+    val seen = bare(rows.joinToString(""))
+    val from = seen.indexOf("Command:")
+    val text = if (from >= 0) seen.substring(from) else seen
+    val call = calls.filter { c ->
+        val whole = "Command:" + bare(c.command)
+        // One row is the first line, cut by the box's width too. Its start alone can fit two calls, and then neither is taken.
+        if (!bars) from >= 0 && text.endsWith("…") && ("Command:" + bare(c.command.trim().lineSequence().first())).startsWith(text.removeSuffix("…"))
+        else if (from >= 0) whole.startsWith(text) else text.length >= 40 && text in whole
+    }.takeIf { card.dialogRows!!.rows[0].contains("Allow tool: bash ") }?.singleOrNull()?.takeIf {
+        bars || text.length > "Command:".length + 24 || text.removeSuffix("…") == "Command:" + bare(it.command.trim().lineSequence().first())
+    }
+    val parts = card.shownParts()
+    if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_CUT_NOTE))).withSpanOf(card)
+    val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }
+    return card.copy(question = "Command: ${call.command}", parts = QuestionParts(emptyList(), listOfNotNull(
+        QBlock(QKind.HEADING, "Allow tool: bash"), reason?.let { QBlock(QKind.TEXT, it) },
+        QBlock(QKind.COMMAND, call.command), QBlock(QKind.TEXT, OMP_LOG_NOTE)))).withSpanOf(card)
+}
+internal val Prompt.ompFromLog: Boolean get() = ompApproval && parts?.blocks?.lastOrNull()?.text == OMP_LOG_NOTE
