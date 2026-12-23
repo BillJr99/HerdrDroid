@@ -52,6 +52,7 @@ internal object ScreenVariants {
     }
 
     private fun plain(row: List<Cell>) = String(CharArray(row.size) { row[it].c })
+    private val TWO_COLUMNS = Regex("""^(\s*(?:❯ )?\S+(?: \S+)*)\s{2,}(\S.*)$""")
     private const val RULES = "─━═▔▁╌▀▄"
     private val MARKER = Regex("""^[\s│┃]*(?:[❯›>→▶▸➤●○◉◯•*]\s*)?(?:\(?\d{1,2}[.)]\s+)?(?:\[[ xX✓✔]]\s+|[☐☒✔✓◉○●◯]\s+)?""")
 
@@ -86,7 +87,7 @@ internal object ScreenVariants {
     }
 
     /** [raw] in a terminal [width] columns wide: its rules and boxes redrawn, its long rows wrapped under their text. */
-    fun atWidth(raw: String, width: Int): String {
+    fun atWidth(raw: String, width: Int, twoColumns: Boolean = false): String {
         val rows = cells(raw).map { it.dropLastWhile { c -> c.c == ' ' } }
         val had = rows.maxOf { it.size }
         val out = mutableListOf<List<Cell>>()
@@ -96,7 +97,10 @@ internal object ScreenVariants {
             val lead = t.length - t.trimStart().length
             if (s.isEmpty()) { out += emptyList<Cell>(); continue }
             val ruled = s.count { it in RULES }
-            if (ruled >= 12 && t.length >= had * 6 / 10) {
+            // 2.2.33: a box narrower than its screen, and that still fits, is drawn as it was.
+            val boxRow = s.first() in "╭╰┌└" && ruled >= 12 || s.first() in "│┃║" && s.length > 1 && s.last() == s.first()
+            if (boxRow && t.length <= width && t.length < had) { out += row; continue }
+            if (ruled >= 12 && (t.length >= had * 6 / 10 || t.length > width)) {
                 // A rule, or a box's edge with a title in it: its longest run of rule marks takes up the change.
                 var best = 0 to 0
                 var i = 0
@@ -122,6 +126,15 @@ internal object ScreenVariants {
                 continue
             }
             if (row.size <= width) { out += row; continue }
+            // 2.2.33: a menu with its descriptions in a second column puts them under the option when the pane is narrow
+            // (Freehand, screens/freehand/captured-2.2.20/trust-narrow).
+            val columns = if (twoColumns) TWO_COLUMNS.matchEntire(t) else null
+            if (columns != null) {
+                out += row.take(columns.groups[1]!!.range.last + 1)
+                val from = columns.groups[2]!!.range.first
+                out += wrap(List(4) { Cell(' ', "") } + row.drop(from), width, 4)
+                continue
+            }
             if (lead > had / 3 && s.length < width) { out += row.takeLast(s.length).let { b -> List(width - b.size) { Cell(' ', "") } + b }; continue }
             out += wrap(row, width, MARKER.find(t)!!.value.length.coerceAtMost(width / 2))
         }

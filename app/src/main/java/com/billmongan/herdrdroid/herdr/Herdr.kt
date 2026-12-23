@@ -4487,7 +4487,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // omp draws a radio before each label ("◉ SQLite", "○ Postgres"): the label is the words (1.4.9).
     val labels = rows.map { (_, r) -> r.split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).replace(Regex("""^[◉○●◯]\s+"""), "") }
     // 2.2.15 (Oh My Pi's /model browser): rows split by a column rule are a two-pane browser, not one menu.
-    if (labels.any { Regex("""\S\s*[│┃┆]\s*\S""").containsMatchIn(it) }) return null
+    if (labels.any { Regex("""(?:^|\S\s*)[│┃┆]\s*\S""").containsMatchIn(it) }) return null
     val nearby = (top - 1 downTo maxOf(0, top - 16))
         .map { idx -> idx to raw[idx].trim().trim { c -> c in border || c.isWhitespace() } }
         .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" && !searchRow.matches(row) }
@@ -4512,7 +4512,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         // 2.2.12 (Kiro V3): "<what> requires approval" over "shell → <command>"; the arrow row is the
         // tool's echo, not the question, so the heading above it is.
         val echo = near.firstOrNull()?.takeIf { (_, r) -> Regex("""^\w+ → \S""").containsMatchIn(r) }
-        val head = near.getOrNull(1)?.second?.takeIf { it.endsWith("requires approval") }
+        // 2.2.33: in a narrow pane that heading wraps over several rows, down from the rule.
+        val head = near.drop(1).takeWhile { (idx, _) -> (idx until (near.first().first)).none { raw[it].trim().let { r -> r.length >= 3 && r.all { c -> c in "─━═" } } } }
+            .asReversed().joinToString(" ") { it.second }.takeIf { it.endsWith("requires approval") }
         if (echo != null && head != null) head
         else near.firstOrNull()?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
     }
@@ -5958,7 +5960,10 @@ private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, vers
     // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
     (if (agent.equals("claude", true)) claudeDialogText(text) else text).let { screen ->
-        suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
+        // 2.2.33: whatever parser read it, an option shows whole and a dialog only part drawn is no card ([wholeOptions]).
+        val p = suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version)) ?: return@let null
+        val plain = stripAnsi(screen)
+        if (partDrawn(plain, p, agent)) null else wholeOptions(plain, p)
     }
 
 private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {

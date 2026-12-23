@@ -23,7 +23,10 @@ class RenderAll2232Test {
     private val underClaude = listOf("  ⏵⏵ auto mode on · 3 background tasks · ↓ to manage", "",
         "  ● main", "  ◯ general-purpose  Checking the sample build    2m 4s · ↓ 10.6k tokens")
 
-    private fun ticks(s: String) = s.replace(Regex("""^\[[ xX✓✔]\]\s+"""), "")
+    // 2.2.33: also the option's number, which the card shows on the option's own button when the general reader took it.
+    private fun ticks(s: String) = s.replace(Regex("""^(?:\d{1,2}[.)]\s+)?(?:\[[ xX✓✔]\]\s+)?"""), "")
+    /** A question whose start is above the screen says so, and a narrower pane shows less of it. */
+    private fun asked(s: String) = letters(s.removePrefix("Start of the text is not available.:"))
     /** The options the agent drew: the app's own "Submit all answers" and "Cancel the questions" rows are left out. */
     private fun labels(p: Prompt?) = p?.choices.orEmpty().filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }.map { letters(ticks(it.label)) }
 
@@ -53,7 +56,7 @@ class RenderAll2232Test {
 
     private fun variants(t: Template): List<Variant> {
         val out = mutableListOf(Variant("as captured", t.raw), Variant("light theme", ScreenVariants.light(t.raw)))
-        val sized = if (ScreenVariants.sideBySide(t.raw)) emptyList() else widths.filter { ScreenVariants.canBe(t.raw, it) }.map { it to ScreenVariants.atWidth(t.raw, it) }
+        val sized = if (ScreenVariants.sideBySide(t.raw)) emptyList() else widths.filter { ScreenVariants.canBe(t.raw, it) }.map { it to ScreenVariants.atWidth(t.raw, it, twoColumns = t.agent == "freehand") }
         sized.forEach { (w, s) -> out += Variant("width $w", s) }
         val under = if (t.agent == "claude") mapOf("notice under" to underAny, "agent list under" to underClaude) else mapOf("notice under" to underAny)
         for ((n, rows) in under) {
@@ -92,8 +95,8 @@ class RenderAll2232Test {
                 val got = labels(card)
                 val want = labels(t.base)
                 val part = v.cut && got.isNotEmpty() && (want.containsAll(got) || got.zip(want).all { (a, b) -> a.isNotEmpty() && b.startsWith(a) })
-                val q = letters(card!!.question)
-                val b = letters(t.base.question)
+                val q = asked(card!!.question)
+                val b = asked(t.base.question)
                 // 2.2.33: a label captured already wrapped and wrapped again breaks where no terminal breaks it, and its end is read
                 // as the start of the description: every word and the key are there.
                 val shownChoices = card.choices.filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }

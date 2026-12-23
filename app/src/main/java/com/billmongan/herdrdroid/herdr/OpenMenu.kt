@@ -28,12 +28,18 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     if (agent.equals("omp", true)) rows.takeLast(40).map { it.trim() }.let { all ->
         val ask = all.indexOfLast(OMP_ASKS::matches)
         if (ask >= 0 && all.drop(ask).any(OMP_SUBMIT::matches)) return true
+        // 2.2.33: the box is taller than the screen, so its title is above it.
+        val submit = all.indexOfLast(OMP_SUBMIT::matches)
+        if (submit >= 0 && all.drop(submit + 1).any { it.startsWith("╰─") }) return true
     }
     // The hints wrap in a narrow pane, so each row is read with the next one.
     val foot = rows.indices.reversed().take(8)
-        .firstOrNull { MENU_HINT.findAll(rows.subList(it, minOf(it + 2, rows.size)).joinToString(" ", transform = ::inner)).count() >= 2 } ?: return false
-    // Muse draws its input box under its question.
-    if (!agent.equals("muse", true) && rows.drop(foot + 1).any(MENU_INPUT::matches)) return false
+        .firstOrNull { MENU_HINT.findAll(rows.subList(it, minOf(it + 2, rows.size)).joinToString(" ", transform = ::inner)).count() >= 2 }
+        ?: return !inputBoxShows(screen, rows, agent) && endsOnMenu(rows, agent)
+    // Muse draws its input box under its question, and Copilot the one for a typed answer. Muse's hints alone fill a narrow pane.
+    if (agent.equals("muse", true) && rows.takeLast(12).any { "to switch question" in it || "question · Tab" in it || "Tab for an optional note" in it }) return true
+    val boxed = agent.equals("muse", true) || agent.equals("copilot", true) && "enter accept" in rows[foot]
+    if (!boxed && rows.drop(foot + 1).any(MENU_INPUT::matches)) return false
     val above = rows.subList(maxOf(0, foot - 40), foot)
     val last = above.indexOfLast { MENU_FOCUS.matches(it) || MENU_NUMBER.matches(it) }
     if (last < 0 || above.size - last > 9) return false
@@ -41,3 +47,10 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     val numbers = menu.mapNotNull { MENU_NUMBER.matchEntire(it)?.groupValues?.get(1)?.toInt() }
     return menu.any(MENU_FOCUS::matches) || 1 in numbers && 2 in numbers
 }
+
+/** An input box or prompt row at the bottom: the agent takes a message, so rows above it are its chat. */
+private fun inputBoxShows(screen: String, rows: List<String>, agent: String?): Boolean =
+    composerBoxStart(screen, agent) != null || paneBoxEmpty(screen, agent) ||
+        rows.takeLast(5).withIndex().any { (i, r) -> INPUT_ONLY.matches(r) || i > 0 && BOX_RULE.matches(rows.takeLast(5)[i - 1]) && MENU_INPUT.matches(r) }
+private val INPUT_ONLY = Regex("""^[\s│┃║|]*[❯›>⟩][\s│┃║|]*$""")
+private val BOX_RULE = Regex("""^\s*[╭┌]?[─━═]{10,}.*$""")
