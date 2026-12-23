@@ -16,15 +16,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -84,18 +87,25 @@ class QueueCards2233UiTest {
     }
     /** A card takes a tap only once it stands still. */
     private fun rest() { rule.mainClock.advanceTimeBy(600); rule.waitForIdle() }
-    private fun tap(tag: String) { rest(); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle() }
+    private fun tap(tag: String) {
+        // Below the fold, or a node that has nothing to scroll in.
+        try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: AssertionError) { }
+        rest(); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle()
+    }
     private fun gone(tag: String) = rule.onNodeWithTag(tag).assertDoesNotExist()
     private val record = RoborazziOptions(taskType = RoborazziTaskType.Record)
-    private fun pictures(name: String, dialog: Boolean = false) {
-        for ((d, s) in listOf(false to 1f, true to 1f, false to 2f)) {
+    /** Another theme builds the screen anew, as in the app: [again] brings back what was open or chosen on it. */
+    private fun pictures(name: String, dialog: Boolean = false, again: () -> Unit = {}) {
+        for ((d, s) in listOf(false to 1f, false to 2f, true to 1f)) {
+            val anew = dark != d
             rule.runOnIdle { dark = d; scale = s }
             rest()
+            if (anew) { again(); rest() }
             val path = "build/reports/tests/queue-cards/$name${if (d) "-dark" else ""}${if (s > 1f) "-large" else ""}.png"
             if (dialog) captureScreenRoboImage(path, roborazziOptions = record) else rule.onNodeWithTag("phone").captureRoboImage(path, roborazziOptions = record)
         }
         rule.runOnIdle { dark = false; scale = 1f }
-        rest()
+        rest(); again(); rest()
     }
 
     @Test fun aCardSaysWhoWhatWhyWhereAndShowsTheCommand() = chat {
@@ -127,7 +137,7 @@ class QueueCards2233UiTest {
         tap("queue-approve")
         assertEquals(0, a.decided.size)
         rule.onNodeWithTag("queue-why").assertTextEquals("It can't be undone. Claude may run it once. Nothing is sent until you confirm.")
-        pictures("second-look", dialog = true)
+        pictures("second-look", dialog = true) { tap("queue-approve") }
         tap("queue-dialog-close")
         assertEquals(0, a.decided.size)
         tap("queue-approve"); tap("queue-dialog-approve")
@@ -147,7 +157,7 @@ class QueueCards2233UiTest {
         tap("queue-dialog-close")
         tap("queue-all")
         rule.onNodeWithTag("queue-dialog-approve").assertTextEquals("Approve")
-        pictures("whole", dialog = true)
+        pictures("whole", dialog = true) { tap("queue-all") }
         // A long command needs its second look here as well.
         tap("queue-dialog-approve")
         assertEquals(0, a.decided.size)
@@ -163,14 +173,14 @@ class QueueCards2233UiTest {
         gone("queue-approve-all"); gone("queue-deny-all")
         pictures("several")
         // The cards, and then the long command, are scrolled through.
-        repeat(8) { rule.onAllNodesWithTag("queue-command")[1].performScrollTo().performTouchInput { swipeUp(durationMillis = 600) }; rest() }
+        repeat(16) { rule.onAllNodesWithTag("queue-command-box")[1].performScrollTo().performTouchInput { swipeUp(durationMillis = 600) }; rest() }
         rule.runOnIdle { assertEquals(listOf(true, true), vm.waiting.chat.rows(a.server.id, a.pane()).take(2).map(vm.waiting.chat::seen)) }
         rule.onAllNodesWithTag("queue-deny")[2].performScrollTo(); rest()
         rule.onAllNodesWithTag("queue-command")[2].performScrollTo(); rest()
         pictures("several-read")
         tap("queue-approve-all")
         assertEquals("one of them can't be undone", 0, a.decided.size)
-        pictures("several-confirm", dialog = true)
+        pictures("several-confirm", dialog = true) { tap("queue-approve-all") }
         val digests = vm.waiting.chat.rows(a.server.id, a.pane()).map { listOf(it.item.id, it.item.digest) }
         tap("queue-all-confirm")
         assertEquals(digests, a.decided.map { listOf(it[0], it[3]) })
@@ -212,10 +222,11 @@ class QueueCards2233UiTest {
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
-    @Test fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
+    // A text field in a wider dialog never comes to rest under Robolectric (robolectric#8460), as in NewTmpPane2217UiTest.
+    @Test @Config(qualifiers = "w320dp-h900dp-xhdpi") fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
         a.ask("Q-1", command = "login --token=[masked]", undo = "no"); a.items.getValue("Q-1").put("masked", true); show()
         gone("queue-approve")
-        rule.onNodeWithTag("queue-deny").assertIsDisplayed()
+        rule.onNodeWithTag("queue-deny").performScrollTo().assertIsDisplayed()
         pictures("masked")
         tap("queue-terminal")
         rule.onNodeWithTag("queue-terminal-send").assertIsNotEnabled()
@@ -278,13 +289,14 @@ class QueueCards2233UiTest {
         pictures("code")
         gone("code-yes-Q-2")
         rule.onNodeWithTag("code-masked-Q-2").assertExists()
-        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
-        rule.onNodeWithTag("code-no-Q-2").performScrollTo(); tap("code-no-Q-2")
+        assertEquals("the tap that asked for the code", false, vm.waiting.chosen(row("Q-1")))
+        val choose = { tap("code-yes-Q-1"); tap("code-no-Q-2") }
+        choose()
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
         rule.onNodeWithTag("code-field").performTextInput("99 99a9")
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
         rule.onNodeWithTag("code-field").performTextInput("9")
-        pictures("code-ready")
+        pictures("code-ready") { choose(); rule.onNodeWithTag("code-field").performTextInput("999999") }
         tap("code-send")
         if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
         look(); rest()
@@ -292,7 +304,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("code-note").assertIsDisplayed()
         rule.onNodeWithText("999999", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
-        pictures("code-refused")
+        pictures("code-refused", again = choose)
         rule.onNodeWithTag("code-field").performTextInput("123456")
         tap("code-send")
         if (rule.onAllNodesWithTag("queue-all-confirm").fetchSemanticsNodes().isNotEmpty()) tap("queue-all-confirm")
@@ -305,20 +317,87 @@ class QueueCards2233UiTest {
 
     @Test fun whatCannotBeUndoneIsAskedOnceMoreBeforeTheCodeGoes() = chat {
         a.ask("Q-1", undo = "no"); show(); locked()
-        rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
-        rule.onNodeWithTag("code-field").performTextInput("123456")
-        tap("code-send")
+        val send = {
+            tap("code-yes-Q-1")
+            rule.onNodeWithTag("code-field").performTextInput("123456")
+            // The keyboard's Done is the same as Send.
+            rule.onNodeWithTag("code-field").performImeAction(); rule.waitForIdle()
+        }
+        send()
         assertEquals(0, a.stdin.size)
-        pictures("code-confirm", dialog = true)
+        pictures("code-confirm", dialog = true, again = send)
         tap("queue-all-confirm"); look()
         assertEquals(listOf("123456\n"), a.stdin)
     }
 
-    @Test fun runOnTheListWithNothingOpenSaysSo() = chat {
-        show()
-        rule.runOnUiThread { vm.waiting.chat.openList(a.server.id, a.pane()) }; rest()
+    /** The chat's log ends with an agent's message, whatever kind of pane it is; you typed nothing. */
+    private fun AskRig.says(text: String) {
+        state("transcriptPane", "p1")
+        state("transcriptItems", listOf(com.billmongan.herdrdroid.transcript.UserItem("u", "go on"), com.billmongan.herdrdroid.transcript.TextItem("t", text)))
+    }
+    private fun nothingToTypeOrFillIn() {
+        for (text in listOf("ask-queue", "CODE", "!")) rule.onAllNodesWithText(text, substring = true).assertCountEquals(0)
+    }
+
+    /** From an agent's message to "Approved" with taps and six digits only. */
+    @Test fun aNamedRequestIsApprovedWithTapsAndSixDigitsAlone() {
+        for (text in listOf("Please approve Q-1 for me.", "It waits:\n```\n! demo-ask-queue\n```", "Send `! demo-ask-queue answer CODE yes 1`.")) named = named + text
+        chat {
+            a.ask("Q-1", tab = "elsewhere", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", agent = "codex")
+            a.decideExit = 5
+            says(named.first()); show()
+            for (text in named) {
+                rule.runOnUiThread { says(text) }; rest()
+                rule.onNodeWithTag("queue-command").assertTextEquals("git tag -d v0.0.1")
+                rule.onNodeWithTag("queue-deny").assertExists()
+                gone("code-field"); nothingToTypeOrFillIn()
+            }
+            pictures("named")
+            tap("queue-approve"); look(); rest()
+            assertEquals(1, a.decided.size)
+            // The same tap still counts: only the code is missing.
+            rule.onNodeWithTag("code-field").assertIsDisplayed().assertIsFocused()
+            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
+            rule.onNodeWithTag("code-send").assertIsNotEnabled()
+            nothingToTypeOrFillIn()
+            pictures("named-code")
+            // He waited too long.
+            rule.onNodeWithTag("code-field").performTextInput("111111")
+            tap("code-send"); look(); rest()
+            rule.onNodeWithTag("code-note").assertTextEquals("The code was not accepted: it is wrong, too old or already used. Nothing changed. Enter a new one.")
+            rule.onNodeWithText("111111", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
+            rule.onNodeWithTag("code-send").assertIsNotEnabled()
+            // The answer is still chosen, so a new code is all it takes.
+            rule.onNodeWithTag("code-field").performTextInput("123456")
+            tap("code-send"); look(); rest()
+            assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+            rule.onNodeWithTag("queue-done").assertTextEquals("Approved: Q-1, worker. Made up.")
+            gone("code-card"); nothingToTypeOrFillIn()
+            pictures("named-done")
+            assertEquals("nothing was typed into a pane", emptyList<String>(), a.others.filter { "send-text" in it || "send-keys" in it || "'run'" in it })
+        }
+    }
+    private var named = emptyList<String>()
+
+    @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
+        a.ask("Q-1", tab = "elsewhere"); a.decideExit = 5; says("Please approve Q-1."); show()
+        tap("queue-approve"); look(); rest()
+        rule.onNodeWithTag("code-field").performTextInput("123456")
+        a.end("Q-1", "denied", "telegram")
+        tap("code-send"); look(); rest()
+        rule.onNodeWithTag("queue-done").assertTextEquals("Already denied from Telegram. Nothing was sent.")
+        gone("code-card")
+        a.ask("Q-2", tab = "elsewhere"); rule.runOnUiThread { says("Now Q-2.") }; look(); rest()
+        rule.onNodeWithTag("code-card").assertExists()
+        a.end("Q-2", "approved", "shell"); look(); rest()
+        gone("code-card")
+        rule.onAllNodesWithTag("queue-done").onFirst().assertExists()
+    }
+
+    @Test fun theListWithNothingOpenSaysSo() = chat {
+        says("Look: `! demo-ask-queue`"); show()
         rule.onNodeWithTag("queue-none").assertIsDisplayed()
-        tap("queue-none"); gone("queue-none")
     }
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeCardFitsANarrowPhoneWithLargeText() = chat {
@@ -326,7 +405,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
         for (tag in listOf("code-field", "code-send")) {
             val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 720.dp && b.bottom - b.top >= 40.dp)
+            assertTrue("$tag $b", b.left >= 0.dp && b.bottom <= 700.dp && b.bottom - b.top >= 40.dp)
         }
     }
 

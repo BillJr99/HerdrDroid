@@ -115,14 +115,22 @@ internal fun answeredExit(r: ExecResult, id: String): Int? {
 }
 
 private val LIST_COMMAND = Regex("""(?:[\w./~-]*[-/])?ask-queue(?:[ \t]+list)?""")
-/** A line, or a piece in backticks, that names the list: "! ask-queue", also after a shell's own prompt mark. */
-private val LIST_LINE = Regex("""(?:^|[!$#>\u276f%`])[ \t]*${LIST_COMMAND.pattern}[ \t]*(?:$|`)""", RegexOption.MULTILINE)
+/** A line, or a piece in backticks, that names the list or an answer to it: "! ask-queue", also after a shell's own prompt mark. */
+private val LIST_LINE = Regex("""(?:^|[!$#>\u276f%`])[ \t]*${LIST_COMMAND.pattern}[ \t]*(?:$|`|(?:show|answer)[ \t])""", RegexOption.MULTILINE)
 
 /** Whether [command] (without its "!") only prints an approval queue's list. */
 internal fun isQueueList(command: String): Boolean = LIST_COMMAND.matches(command.trim())
+/** The same for any single command of the queue's tool, such as an answer line with a blank for the code. */
+internal fun isQueueCommand(command: String): Boolean = QUEUE_COMMAND.matches(command.trim())
+private val QUEUE_COMMAND = Regex("""${LIST_COMMAND.pattern}(?:[ \t]+(?:show|answer)[ \t][^\n;|&<>`$]*)?""")
 /** Whether [text], from any pane, names the list. It only chooses what is shown: a card is never built from it. */
 internal fun namesQueueList(text: String): Boolean = LIST_LINE.containsMatchIn(text)
 internal fun AskItem.namedIn(text: String): Boolean = Regex("""(?<![\w-])${Regex.escape(id)}(?![\w-])""").containsMatchIn(text)
+
+/** The tool's own line on [id] in an answer that it took, such as "Approved: Q-1a2b, helper. Deletes a local tag." */
+internal fun answeredText(r: ExecResult, id: String): String? = r.out.lineSequence().firstNotNullOfOrNull { l ->
+    listOf("approved", "denied").firstOrNull { l.startsWith("$id $it: ") }?.let { it.replaceFirstChar(Char::uppercase) + ": " + inertLine(l.removePrefix("$id $it: ")).take(300) }
+}
 
 /** What [askTerminalCommand] ends with when neither yes nor no was typed. */
 internal const val ASK_NO_ANSWER = 90

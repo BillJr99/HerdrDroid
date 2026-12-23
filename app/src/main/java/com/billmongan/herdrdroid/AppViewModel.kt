@@ -83,6 +83,7 @@ import com.billmongan.herdrdroid.herdr.tmpStatusGone
 import com.billmongan.herdrdroid.herdr.withKeyRebind
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
+import com.billmongan.herdrdroid.questions.confirmFromLog
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.SendTrace
 import com.billmongan.herdrdroid.store.Vaults
@@ -12611,7 +12612,10 @@ class AppViewModel internal constructor(
             when {
                 result == LoginResult.SENT -> {
                     DiagLog.log("command", "submitted ${p.id} composer")
-                    if (why == Herdr.BangSend.UNCONFIRMED) back(com.billmongan.herdrdroid.questions.bangUnconfirmed(p.agentName), tap = true, maybe = true)
+                    if (why == Herdr.BangSend.UNCONFIRMED) {
+                        back(com.billmongan.herdrdroid.questions.bangChecking(p.agentName), tap = true, maybe = true)
+                        confirmFromLog(q.id, p)
+                    }
                     else {
                         val card = bangCards.endRow(q.id, ran = true)
                         leaveQueue(q.id)
@@ -12620,8 +12624,10 @@ class AppViewModel internal constructor(
                     }
                 }
                 // A write that broke off says nothing about whether the command went: never run again without a tap.
-                unknown ->
-                    back("The command may have gone to ${p.agentName}. Check the chat before running it again.", tap = true, maybe = true)
+                unknown -> {
+                    back(com.billmongan.herdrdroid.questions.bangChecking(p.agentName), tap = true, maybe = true)
+                    confirmFromLog(q.id, p)
+                }
                 // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
                 why == Herdr.BangSend.BANG_LEFT -> back(null, tap = false)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)

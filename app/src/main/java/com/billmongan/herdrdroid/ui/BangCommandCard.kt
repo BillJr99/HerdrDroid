@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -46,9 +47,11 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.MAY_HAVE_RUN
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
+import com.billmongan.herdrdroid.questions.editBangCard
 import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
@@ -67,6 +70,7 @@ internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or p
 /** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
     card.masked -> HIDDEN_PART
+    card.blank != null -> "Fill in ${card.blank} first. Edit puts the line in the message box."
     card.runnable -> null
     else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
 }
@@ -164,8 +168,19 @@ internal fun BangCommandCard(
     shell: ShellRun? = null,
     onShell: () -> Unit = {},
     onCopyText: (String) -> Unit = {},
+    onEdit: () -> Unit = {},
 ) {
     if (run.state == BangState.RAN && shell == null) return
+    // 2.2.33: after a command that may have run, another run is asked for twice.
+    val mayHaveRun = !card.several && (run.state == BangState.MAYBE || run.state == BangState.READY && run.note == MAY_HAVE_RUN)
+    var again by remember(card.key) { mutableStateOf<(() -> Unit)?>(null) }
+    again?.let { send ->
+        AlertDialog(onDismissRequest = { again = null },
+            title = { Text("This may already have run") },
+            text = { Text("Check the chat first. If it did run, this runs it a second time.") },
+            confirmButton = { TextButton(onClick = { again = null; send() }, modifier = Modifier.testTag("bang-again")) { Text("Run again") } },
+            dismissButton = { TextButton(onClick = { again = null }, modifier = Modifier.testTag("bang-again-no")) { Text("Cancel") } })
+    }
     val copyOnly = bangCopyOnlyWhy(card)
     var opened by remember(card.displayed) { mutableStateOf(false) }
     /** Lines below the edge of the box; null until it is laid out. */
@@ -202,7 +217,7 @@ internal fun BangCommandCard(
             if (copyOnly == null && (run.state == BangState.FAILED || run.state == BangState.MAYBE)) ReportButton(bangStateText(card, run), known = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null) {
-                    Button(onClick = onRun, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
+                    Button(onClick = { if (mayHaveRun) again = onRun else onRun() }, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
                         val rest = card.several && run.sent + run.unsure > 0
                         Text(when (run.state) {
                             BangState.READY, BangState.FAILED -> if (rest) "Run the rest" else "Run"
@@ -216,6 +231,7 @@ internal fun BangCommandCard(
                 if (copyOnly == null) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) {
                     Text("Run in my shell")
                 }
+                if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
@@ -223,7 +239,7 @@ internal fun BangCommandCard(
                 if (run.state == BangState.QUEUED || card.several && run.state == BangState.SENDING) {
                     OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text(if (card.several) "Stop" else "Cancel") }
                 }
-                if (copyOnly == null && card.composer && !card.several) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
+                if (copyOnly == null && card.composer && !card.several) TextButton(onClick = { if (mayHaveRun) again = onNewTab else onNewTab() }, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
         }
@@ -257,7 +273,8 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onStop = { vm.stopBangSteps(card) },
         shell = vm.bangCards.shells[card.key],
         onShell = { vm.askShellRun(card) },
-        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") })
+        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
+        onEdit = { vm.editBangCard(card) })
     vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
         ShellConfirm(ask, onRun = { vm.confirmShellRun(ask) }, onCancel = { vm.bangCards.shellAsk = null })
     }
