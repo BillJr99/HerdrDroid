@@ -484,6 +484,8 @@ class CrossServerNoticeDeliveryTest {
     // ---- 2.2.33: the notice about questions and approvals ----
 
     private fun readQueues() = runBlocking { vm.waiting.round() }
+    /** The questions notice leaves Hermes out, so its tests need another agent in that pane. */
+    private fun noHermes() { server1.rows[0] = server1.rows[0].copy(label = "writer"); watch() }
     private fun toldCards(e: Endpoint) = e.writes.count { "answers approval requests" in it }
 
     /** What the look at the plugins finds on [server1]. */
@@ -494,7 +496,15 @@ class CrossServerNoticeDeliveryTest {
         throw AssertionError("the look did not end")
     }
 
+    @Test fun hermesIsNeverToldAboutQuestions() {
+        server1.queue = true
+        vm.changeApprovalNotice("server1", true)
+        readQueues(); tick(); vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertEquals(listOf("w2:p5"), server1.writes.map { it.substringAfter("'prompt' '").substringBefore("'") })
+    }
+
     @Test fun aServerWithoutAQueueGetsOnlyThePartAboutQuestions() {
+        noHermes()
         look(approvals = true)
         vm.changeApprovalNotice("server1", true)
         tick()
@@ -512,6 +522,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun theReminderDoesNothingWithoutItsPluginAndKeepsItsValue() {
+        noHermes()
         server1.queue = true
         look(approvals = false)
         vm.changeApprovalNotice("server1", true)
@@ -523,6 +534,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun onlyAgentsOnAServerWithAQueueAreToldAboutApprovalsAndOnce() {
+        noHermes()
         vm.changeApprovalNotice("server1", true)
         server1.queue = true
         server1.status["w2:p5"] = "working"; watch()
@@ -548,6 +560,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun aPaneGetsOneOfTheTwoNoticesInAPass() {
+        noHermes()
         server1.queue = true; readQueues()
         tick()
         assertEquals("off until it is turned on for that server", 0, server1.writes.size)
