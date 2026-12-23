@@ -117,6 +117,47 @@ class CardLatency230Test {
         assertTrue("harness failed:\n${errors.joinToString("\n")}", errors.isEmpty())
     }
 
+    @Test fun debugOneClaudeRead() {
+        val r = LatencyRig("claude", res(captures.getValue("claude")), 150)
+        try {
+            r.screenToCard(reads = 2)
+            println("CARD-LATENCY-DEBUG commands:")
+            r.rawCommands.forEach { println("CARD-LATENCY-DEBUG $it") }
+        } finally { r.close() }
+    }
+
+    @Test fun aPaneReusedBetweenScreenAndRecordGivesNoCard() {
+        val r = LatencyRig("claude", res(captures.getValue("claude")), 150)
+        r.reusePaneOnScreenRead = true
+        try {
+            r.screenToCard(reads = 4)
+            assertNotCard(r, "p1")
+        } finally { r.close() }
+    }
+
+    @Test fun aScrolledPaneGivesNoCard() {
+        val r = LatencyRig("claude", res(captures.getValue("claude")), 150)
+        r.scrollPaneOnScreenRead = true
+        try {
+            r.screenToCard(reads = 4)
+            assertNotCard(r, "p1")
+        } finally { r.close() }
+    }
+
+    @Test fun aBrokenScreenReadFallsBackToTheTwoReadsAndStillShowsTheCard() {
+        val r = LatencyRig("claude", res(captures.getValue("claude")), 150)
+        r.breakScreenRead = true
+        try {
+            r.screenToCard(reads = 4)
+            assertTrue("the fallback must still show the card", r.cardReady("p1"))
+        } finally { r.close() }
+    }
+
+    private fun assertNotCard(r: LatencyRig, id: String) {
+        val shows = r.vm.cardDecisions["fixture|$id"]?.verdict?.shows
+        assertTrue("a reused or scrolled pane must not give a card, got $shows", shows != CardShows.CARD)
+    }
+
     /** One agent's three transitions at one round trip. */
     internal data class Trial(val agent: String, val rttMs: Long, val screenRealMs: Long, val screenRoundTrips: Int,
         val screenParses: Int, val screenEmissions: Int, val tapRealMs: Long, val tapRoundTrips: Int,
@@ -155,6 +196,8 @@ class CardLatency230Test {
         /** Every command served, in order, and the count by kind. */
         val commands = mutableListOf<String>()
         val roundTrips = LinkedHashMap<String, Int>()
+        /** The raw commands, for a debug test. */
+        val rawCommands = mutableListOf<String>()
 
         fun count(kind: String) { roundTrips[kind] = (roundTrips[kind] ?: 0) + 1 }
         fun commandsSince(mark: Int) = commands.size - mark
@@ -263,7 +306,7 @@ class CardLatency230Test {
 
         // ---- observation ----------------------------------------------------------------------------
 
-        private fun cardReady(id: String) =
+        internal fun cardReady(id: String) =
             vm.cardDecisions["${server.id}|$id"]?.verdict?.shows == CardShows.CARD
 
         private fun emissions(id: String): Int {
@@ -313,6 +356,13 @@ class CardLatency230Test {
         var lastSendAt = 0L
             private set
 
+        /** 2.3.0 tests: the combined read reports a pane owned by another terminal, as a reused pane would. */
+        var reusePaneOnScreenRead = false
+        /** 2.3.0 tests: the combined read reports a scrolled pane. */
+        var scrollPaneOnScreenRead = false
+        /** 2.3.0 tests: the combined read answers with a broken reply, so the caller falls back. */
+        var breakScreenRead = false
+
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun paneIdOf(command: String) = Regex("""'(p\d+)'""").find(command)?.groupValues?.get(1) ?: "p1"
 
@@ -324,6 +374,7 @@ class CardLatency230Test {
         }
 
         override suspend fun bulk(command: String): ExecResult {
+            rawCommands += command
             charge("list")
             return ok("""{"result":{"panes":[${paneIds.joinToString(",") { paneJson(it) }}]}}\n@@herdrdroid-tabs@@ 0\n{"result":{"tabs":[]}}""")
         }
@@ -345,6 +396,7 @@ class CardLatency230Test {
             .toString()
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            rawCommands += command
             if (" ask-queue " in command) { charge("ask-queue"); return ExecResult(127, "", "") }
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") { charge("plugins"); return ok("""{"result":{"plugins":[]}}""") }
             // A guarded write is one command: the check, the passed mark, then the keys. Serve the keys and
@@ -362,6 +414,19 @@ class CardLatency230Test {
                 val send = command.substringAfter(" && echo $occupantMark && ")
                 val result = serve(send)
                 return result.copy(out = "$occupantMark\n${result.out}")
+            }
+            // 2.3.0: the live screen and its pane record in one command, screen first.
+            if (com.billmongan.herdrdroid.herdr.CARD_READ_MARK in command) {
+                charge("screen+pane")
+                val id = paneIdOf(command)
+                val mark = Regex(""" && echo (\S+) && """).find(command)?.groupValues?.get(1) ?: return ExecResult(1, "", "")
+                if (breakScreenRead) return ExecResult(1, "", "fixture: screen read lost")
+                val record = when {
+                    reusePaneOnScreenRead -> paneJson(id).replace(""""terminal_id":"$terminal""", """"terminal_id":"t2""")
+                    scrollPaneOnScreenRead -> paneJson(id).replace(""""offset_from_bottom":$scrollOffset""", """"offset_from_bottom":1""")
+                    else -> paneJson(id)
+                }
+                return ok(frameOf(id) + "\n" + mark + "\n" + record)
             }
             return serve(command)
         }

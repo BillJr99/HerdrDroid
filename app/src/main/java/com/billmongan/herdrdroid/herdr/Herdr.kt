@@ -498,6 +498,26 @@ class Herdr internal constructor(
     internal fun cardReadCommand(id: String) = cmd("pane", "get", id) + " && echo $CARD_READ_MARK && { " + visibleSnapshot(id, ansi = true) + "; }"
 
     /**
+     * 2.3.0: the live screen and its pane record in one command, screen first, so a pane reused between the two fails
+     * the occupant check. Returns null on a parse problem, a missing part, an empty screen, or a non-zero exit, so
+     * the caller falls back to the two separate reads. A fake [commands] seam runs the same command, so a test sees
+     * the one round trip too. herdr-core has one view and no TUI read, so it falls back.
+     */
+    internal suspend fun readScreenThenPane(id: String, connection: Any, timeoutSeconds: Long = 3): Pair<String, Pane>? {
+        if (core) return null
+        // A fresh mark: a screen that happens to hold the constant mark or a forged record cannot be mistaken for the split.
+        val mark = "$CARD_READ_MARK-${java.util.UUID.randomUUID()}"
+        val out = runCatching {
+            runNow(visibleSnapshot(id, ansi = true) + " && echo $mark && " + cmd("pane", "get", id), timeoutSeconds, connection)
+        }.getOrElse { return null }
+        val at = out.indexOf("$mark\n").takeIf { it >= 0 } ?: return null
+        val pane = runCatching { guardedPane(id, out.substring(at + mark.length + 1)) }.getOrNull()?.first ?: return null
+        val screen = out.substring(0, at)
+        screen.takeIf { it.isNotBlank() }?.let { return it to pane }
+        return null
+    }
+
+    /**
      * 2.2.7 (the user, "check right before send"): a card's answer, sent by one command on the computer
      * that first reads the pane again ([CARD_SEND_CHECK]) and types only when its occupant and
      * screen still match [guard]. [CardChanged] when they don't, [CardCheckFailed] when the check
