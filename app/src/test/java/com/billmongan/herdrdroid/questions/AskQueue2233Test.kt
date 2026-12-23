@@ -256,7 +256,7 @@ class AskQueue2233Test {
     /** The rule once started at every letter of the word before it: 32,000 letters in a row took 19 seconds. */
     @Test fun maskingTheCodeStaysFastOnOneLongWord() {
         val word = "a".repeat(262_144)
-        val rules = listOf<(String) -> String>(com.billmongan.herdrdroid.herdr::redactSecrets, com.billmongan.herdrdroid.diag.Redact::secrets)
+        val rules = listOf<(String) -> String>({ com.billmongan.herdrdroid.herdr.redactSecrets(it) }, { com.billmongan.herdrdroid.diag.Redact.secrets(it) })
         for (mask in rules) {
             val t0 = System.nanoTime()
             mask(word)
