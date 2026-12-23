@@ -206,6 +206,34 @@ class SlowTap2232Test {
         }
     }
 
+    @Test fun everyAgentCanUseItsOwnApprovalOrRefusalAfterOutputGrows() = run(asks()) {
+        val p = card()
+        val pane = checkNotNull(vm.pane("p1"))
+        val examples = mapOf(
+            "agy" to "Yes, run command", "claude" to "No, and tell Claude what to do differently (esc)",
+            "codex" to "No, and tell Codex what to do differently (esc)", "copilot" to "No (Esc to stop)",
+            "freehand" to "No, keep them", "grok" to "No, reject (type to add feedback)",
+            "hermes" to "Allow once", "junie" to "Deny", "kiro" to "Yes, single permission",
+            "muse" to "Allow this stage once (y)", "omp" to "Approve", "opencode" to "Reject",
+            "pi" to "Yes · (this once)", "vibe" to "Allow once")
+        val failures = mutableListOf<String>()
+        for ((agent, label) in examples) {
+            val row = p.choices.first().copy(label = label)
+            val shown = p.copy(choices = listOf(row))
+            val a = HeldAnswer("fixture", pane, shown, AnswerAct.Pick(row), label)
+            a.above = work
+            slow()
+            val attempt = AnswerAttempt().apply { of = a; toProve = a }
+            var sends = 0
+            try {
+                kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, shown) { asks(above = work + "More output") } }
+                repeat(2) { attempt.writing(); sends++ }
+            } catch (_: AskIsNew) { /* A second send must stop. */ }
+            if (sends != 1) failures += "$agent $label sent $sends"
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
     private val words = "it was a separate allotment, because the shop's plan changed for a week"
 
     private fun SuccessiveCardAnswerTest.Fixture.type(card: Prompt) {

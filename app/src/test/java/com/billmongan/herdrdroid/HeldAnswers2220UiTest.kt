@@ -129,7 +129,10 @@ class HeldAnswers2220UiTest {
     }
 
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
-    @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = run {
+    @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = confirmMarked("held-answer-again")
+    @Test fun tappingTheMarkedLineSendsOnceWithoutAnotherPrompt() = confirmMarked("held-answer-note")
+
+    private fun confirmMarked(tag: String) = run {
         show(); offline()
         option("Yes").performClick()
         rule.waitForIdle()
@@ -142,10 +145,11 @@ class HeldAnswers2220UiTest {
         assertEquals(emptyList<String>(), sent)
         readSelectedPane(); readSelectedPane()
         rule.waitForIdle()
-        rule.onNodeWithTag("held-answer-again").performScrollTo().performClick()
+        rule.onNodeWithTag(tag).performScrollTo().performClick()
         drainWithTime { sent.isNotEmpty() }
         settle()
         assertEquals(listOf("enter"), sent)
+        assertTrue("the marked request was consumed", !shown("held-answer-note"))
     }
 
     /** 2.2.33: the option under the tap reads otherwise on the screen by now: no key goes, and the card shows what is there. */
