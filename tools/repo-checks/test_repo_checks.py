@@ -877,6 +877,61 @@ class PluginManifest(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("[plugin-manifest/bad-list]", r.stdout)
 
+    def two_manifests(self, id_a, id_b, title_a="Demo", title_b="Demo"):
+        """Two plugin folders whose manifests carry [id_a]/[id_b] and [title_a]/[title_b]."""
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        first = manifest_toml(sha, id='"%s"' % id_a, name='"%s"' % title_a)
+        second = manifest_toml(sha, id='"%s"' % id_b, name='"%s"' % title_b)
+        second = second.replace(".local/share/herdrdroid/plugins/demo",
+                                ".local/share/herdrdroid/plugins/other", 1)
+        second = second.replace(".local/state/herdr/plugins/herdrdroid.demo",
+                                ".local/state/herdr/plugins/%s" % id_b, 1)
+        return self.repo({"plugins/demo/plugin.toml": first, "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                          "plugins/other/plugin.toml": second, "plugins/other/demo.py": GOOD_MANIFEST_BODY})
+
+    def test_two_distinct_ids_and_titles_pass(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.other", title_b="Other"), "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/duplicate", r.stdout)
+
+    def test_same_id_twice_fails(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.demo", title_b="Other"), "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/duplicate-id]", r.stdout)
+
+    def test_same_title_twice_fails(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.other"), "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/duplicate-title]", r.stdout)
+
+    def test_a_plugins_folder_without_a_manifest_fails(self):
+        d = self.repo({"plugins/broken/demo.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/missing-manifest]", r.stdout)
+
+    def test_a_file_the_manifest_does_not_list_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo({"plugins/demo/plugin.toml": manifest_toml(sha),
+                       "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                       "plugins/demo/sneaky.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/unlisted-file]", r.stdout)
+
+    def test_the_manifest_readme_and_tests_are_excepted(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo({"plugins/demo/plugin.toml": manifest_toml(sha),
+                       "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                       "plugins/demo/README.md": "# demo\n",
+                       "plugins/demo/tests/test_demo.py": "def test_demo():\n    pass\n"})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
