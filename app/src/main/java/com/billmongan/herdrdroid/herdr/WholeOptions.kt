@@ -37,10 +37,10 @@ private const val FILLED_ROWS = 4
 private fun filledToOneWidth(rows: List<String>): Boolean {
     val drawn = rows.dropLastWhile { it.isEmpty() }
     if (drawn.size < FILLED_ROWS) return false
-    val plain = drawn.map { it.replace("\r", "").replace(SGR_END, "") }
-    val length = plain[0].length
-    return length > 0 && plain.any { it.endsWith(" ") } &&
-        (plain.all { it.length == length } || displayColumn(plain[0], length).let { w -> plain.all { displayColumn(it, it.length) == w } })
+    val plain = drawn.map { it.replace(SGR_END, "") }
+    fun even(of: List<String>) = of[0].isNotEmpty() && of.any { it.endsWith(" ") } &&
+        (of.all { it.length == of[0].length } || displayColumn(of[0], of[0].length).let { w -> of.all { displayColumn(it, it.length) == w } })
+    return even(plain) || plain.any { '\r' in it } && even(plain.map { it.replace("\r", "") })
 }
 
 /** [row] without the spaces it ends in; the style codes and the line end among them stay. */
