@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -106,7 +108,8 @@ class SuggestedAnswers2233UiTest {
         val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         part("ask-review-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
         assertEquals("all of it, not its first lines", false, lines.single().hasVisualOverflow)
-        part("ask-review-where").assertTextEquals("Folder /work/demo · Computer builder")
+        val where = rule.onAllNodesWithTag("ask-review-where", useUnmergedTree = true).assertCountEquals(2)
+        where[0].assertTextEquals("Folder /work/demo · Computer builder")
         assertEquals("nothing went out by itself", 0, a.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         pictures("suggested-review")
