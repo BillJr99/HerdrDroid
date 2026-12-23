@@ -49,7 +49,8 @@ class CiHygiene2212Test {
             HygieneRule(
                 id = "personal-prefix",
                 description = "Personal tool or file prefix",
-                pattern = Regex("b" + "ill-[a-z]"),
+                // Also one that is put together from two strings, such as in a script.
+                pattern = "${'b'}ill-".toList().joinToString("""(?:["']\s*\+\s*["'])?""", postfix = "[a-z\"']").toRegex(),
             ),
             HygieneRule(
                 id = "em-dash",
@@ -62,7 +63,7 @@ class CiHygiene2212Test {
         private val ALLOWLISTABLE_RULES: Set<String> = setOf("em-dash")
         private const val ALLOWED_FIXTURE_PREFIX = "app/src/test/"
 
-        private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin")
+        private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin", "hermes-plugin")
 
         private val SKIP_RELATIVE_DIRS = setOf(
             "app/build",
@@ -269,7 +270,7 @@ class CiHygiene2212Test {
                 if (name.endsWith(".md")) f.writeText("readme addr 10." + "0.0.19\n") else f.mkdirs()
             }
             File(tempRoot, "docs/sample.md").writeText("docs user@gm" + "ail.com\n")
-            File(tempRoot, "herdr-plugin/note.txt").writeText("plugin b" + "ill-kanban and punctuation\u2014dash\n")
+            File(tempRoot, "herdr-plugin/note.txt").writeText("plugin ${'b'}ill-kanban and punctuation\u2014dash\n")
             File(tempRoot, "app/src/bad.txt").apply { parentFile.mkdirs() }.writeText(
                 listOf(
                     "edge-" + "A" + "WS-account",
@@ -279,7 +280,7 @@ class CiHygiene2212Test {
                     "addr 10." + "0.0.19",
                     "user@gm" + "ail.com",
                     "faculty@urs" + "inus.edu",
-                    "tool b" + "ill-kanban",
+                    "tool ${'b'}ill-kanban",
                     "punctuation\u2014dash",
                 ).joinToString("\n") + "\n",
             )
