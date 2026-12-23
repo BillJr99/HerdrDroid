@@ -188,8 +188,8 @@ class CardLatency230Test {
 
         /** The tap: the card's first choice, through the guarded answer path. */
         fun tap(id: String = "p1"): Row {
-            val card = checkNotNull(vm.questionCardFor(id, vm.cardParse(id, vm.paneText), agent), "no card for $id")
-            val target = checkNotNull(vm.cardTarget(id), "no card target for $id")
+            val card = checkNotNull(vm.questionCardFor(id, vm.cardParse(id, vm.paneText), agent)) { "no card for $id" }
+            val target = checkNotNull(vm.cardTarget(id)) { "no card target for $id" }
             val mark = commands.size
             val vmark = virtualMs
             val start = System.nanoTime()
