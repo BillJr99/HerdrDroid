@@ -487,17 +487,27 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
             (blocked && preview?.choices.isNullOrEmpty())
         // Claude can draw AskUserQuestion before Herdr reports a wait or includes the dialog in recent output.
         val probeClaudeAsk = !readLive && !locked && agent.equals("claude", true)
+        /** The pane record read with the live screen (2.3.0), so the occupant check needs no second round trip. */
+        var livePane: Pane? = null
         val liveViewport = terminalRead?.raw ?: if (liveUsage == null && (readLive || probeClaudeAsk) && canUpgrade()) {
             val owner = checkNotNull(cardOwner)
             quietly { h ->
                 if (h !== owner.client) return@quietly null
                 if ((verifyVibeRelease || verifyHermesUsage || verifyPi || recentCodexHooks || recentAgyFiles) && (!com.billmongan.herdrdroid.herdr.hasStableOccupant(owner.pane) ||
                         h.cardPane(paneId, owner.connection)?.sameCardOccupant(owner.pane) != true || !canUpgrade())) return@quietly null
-                // 2.2.8: a far server (a cloud host) can take more than a second to answer.
-                val viewport = h.readStyledViewport(paneId, owner.connection, timeoutSeconds = 3)
-                if ((recentCodexHooks || recentAgyFiles) && h.cardPane(paneId, owner.connection)?.sameCardOccupant(owner.pane) != true)
-                    return@quietly null
-                viewport
+                // 2.3.0: the screen and its pane record in one round trip, screen first. A pane reused between the
+                // two fails sameCardOccupant and the caller falls back to the two separate reads of before.
+                val combined = h.readScreenThenPane(paneId, owner.connection, owner.pane)
+                if (combined != null) {
+                    livePane = combined.second
+                    combined.first
+                } else {
+                    // 2.2.8: a far server (a cloud host) can take more than a second to answer.
+                    val viewport = h.readStyledViewport(paneId, owner.connection, timeoutSeconds = 3)
+                    if ((recentCodexHooks || recentAgyFiles) && h.cardPane(paneId, owner.connection)?.sameCardOccupant(owner.pane) != true)
+                        return@quietly null
+                    viewport
+                }
             }
                 ?.takeIf { canUpgrade() && !it.isBlank() }
         } else null
@@ -525,7 +535,8 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
             else recentClaudeAsk && preview?.choices?.isNotEmpty() == true &&
                 parsedLive?.claudeAsk != true && !clippedClaudeAsk
         val checkedClaudeViewport = liveCard != null && proveClaudeViewport && cardOwner != null &&
-            quietly { h -> h.cardPane(paneId, cardOwner.connection)?.sameCardOccupant(cardOwner.pane) } == true &&
+            (livePane?.sameCardOccupant(cardOwner.pane) == true ||
+                quietly { h -> h.cardPane(paneId, cardOwner.connection)?.sameCardOccupant(cardOwner.pane) } == true) &&
             canUpgrade()
         val liveCandidate = parsedLive.takeIf { !probeClaudeAsk || checkedClaudeViewport }
         fun nativeReview(text: String): Boolean = when (agent?.lowercase()) {

@@ -117,6 +117,15 @@ class CardLatency230Test {
         assertTrue("harness failed:\n${errors.joinToString("\n")}", errors.isEmpty())
     }
 
+    @Test fun aBrokenScreenReadFallsBackToTheTwoReadsAndStillShowsTheCard() {
+        val r = LatencyRig("claude", res(captures.getValue("claude")), 150)
+        r.breakScreenRead = true
+        try {
+            r.screenToCard(reads = 4)
+            assertTrue("the fallback must still show the card", r.cardReady("p1"))
+        } finally { r.close() }
+    }
+
     /** One agent's three transitions at one round trip. */
     internal data class Trial(val agent: String, val rttMs: Long, val screenRealMs: Long, val screenRoundTrips: Int,
         val screenParses: Int, val screenEmissions: Int, val tapRealMs: Long, val tapRoundTrips: Int,
@@ -263,7 +272,7 @@ class CardLatency230Test {
 
         // ---- observation ----------------------------------------------------------------------------
 
-        private fun cardReady(id: String) =
+        internal fun cardReady(id: String) =
             vm.cardDecisions["${server.id}|$id"]?.verdict?.shows == CardShows.CARD
 
         private fun emissions(id: String): Int {
@@ -312,6 +321,9 @@ class CardLatency230Test {
         /** When the last key or text was handed to the made-up server, for the tap's real time. */
         var lastSendAt = 0L
             private set
+
+        /** 2.3.0: the combined read answers with a broken reply, so the caller falls back to the two reads. */
+        var breakScreenRead = false
 
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun paneIdOf(command: String) = Regex("""'(p\d+)'""").find(command)?.groupValues?.get(1) ?: "p1"
@@ -362,6 +374,14 @@ class CardLatency230Test {
                 val send = command.substringAfter(" && echo $occupantMark && ")
                 val result = serve(send)
                 return result.copy(out = "$occupantMark\n${result.out}")
+            }
+            // 2.3.0: the live screen and its pane record in one command, screen first.
+            if (com.billmongan.herdrdroid.herdr.CARD_READ_MARK in command) {
+                charge("screen+pane")
+                val id = paneIdOf(command)
+                val mark = Regex(""" && echo (\S+) && """).find(command)?.groupValues?.get(1) ?: return ExecResult(1, "", "")
+                if (breakScreenRead) return ExecResult(1, "", "fixture: screen read lost")
+                return ok(frameOf(id) + mark + "\n" + """{"result":{"pane":${paneJson(id)}}}""")
             }
             return serve(command)
         }
