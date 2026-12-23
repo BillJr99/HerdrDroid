@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -65,7 +66,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
     /** 2.2.33: every question at the end of the message; [question] is the last. */
     val questions: List<String> = listOf(question),
     /** Asked while it worked for another agent, whose message started the turn. */
-    val forAgent: Boolean = false) {
+    val forAgent: Boolean = false,
+    /** 2.2.33: the label of the answer the message says it recommends, or null. It is only marked, never sent by itself. */
+    val recommended: String? = null) {
     data class Choice(val label: String, val send: String)
 
     /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more. */
@@ -154,7 +157,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 listed -> above!!
                 else -> eitherOr(ask)
             }
-            return TextQuestion(message, ask.text, choices, questions)
+            val said = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }?.text.orEmpty() + " " + last.text
+            return TextQuestion(message, ask.text, choices, questions, recommended = if (choices == YES_OR_NO) recommendation(said, ask.said) else null)
         }
 
         /** 2.2.33: questions in their own paragraphs right before the last one, oldest first. */
@@ -172,6 +176,17 @@ internal data class TextQuestion(val message: String, val question: String, val 
             }
             return found
         }
+
+        /** 2.2.33: "Yes" or "No" when a sentence before the question says plainly which one the message recommends. */
+        private fun recommendation(before: String, ask: String): String? = sentencesOf(before).firstNotNullOfOrNull { s ->
+            val word = RECOMMENDS.find(s.said.replace("*", "").replace('’', '\''))?.groupValues?.get(1)?.lowercase() ?: return@firstNotNullOfOrNull null
+            when (word) {
+                "yes", "no" -> word.replaceFirstChar { it.uppercase() }
+                // "I recommend approving it." answers only a question about approving.
+                else -> "Yes".takeIf { Regex("\\b" + word.removeSuffix("ing") + "e?\\b", RegexOption.IGNORE_CASE).containsMatchIn(ask) }
+            }
+        }
+        private val RECOMMENDS = Regex("""^(?:i recommend (?:saying )?|i(?:'d| would) say |my recommendation is |recommended: )(yes|no|approving|allowing|merging|pushing)(?: it| this| that)?[.!]?$""", RegexOption.IGNORE_CASE)
 
         /** 2.2.33: "Reply yes to push it.": no question mark, but it waits for that word. */
         private fun replyWord(message: String, all: List<Sentence>): TextQuestion? {
@@ -309,6 +324,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         }
 
         private val MESSAGE_MARKS = setOf("●", "⏺", "•")
+        private val BACKGROUND_END = Regex("""^\s*[●⏺] Background command ".*" (?:completed|failed|was stopped|was killed)\b""")
         /** Claude's row under a turn that ended ("✻ Baked for 46s · done 3:05 AM · 4 shells still running"); a running turn's has "…". */
         private val TURN_ENDED = Regex("""^\s*[✻✽✶✳✢·*] \p{Lu}\p{L}+ for (?:\d+[dhms]\s?)+(?:· .*)?$""")
         private val SAID_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\S""")
@@ -319,7 +335,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** 2.2.33: [screen] without what Claude draws between a finished message and its box: the turn's end row, a recap, its notices. */
         private fun endedMessage(screen: String, agent: String?): String {
             if (agent != "claude") return withoutInputBox(screen, agent)
-            val text = withoutClaudeStatusNotices(screen)
+            // 2.2.33: the end of a background command is a notice, not the agent's newest words.
+            val text = withoutClaudeStatusNotices(screen).lines().filterNot { BACKGROUND_END.containsMatchIn(stripAnsi(it)) }.joinToString("\n")
             val box = composerBoxStart(text, agent) ?: return text
             val rows = text.lines()
             val plain = rows.map { stripAnsi(it).trimEnd() }
@@ -379,8 +396,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     // The lists take it from here, as the log has the whole message.
     LaunchedEffect(q?.message, item, status) {
         val p = vm.pane(paneId)
-        val over = status?.takeIf { it == Status.DONE || it == Status.IDLE }
-        if (p != null && over != null) vm.prose.note(server, p.copy(status = over), q, item)
+        if (p != null && status != null && p.copy(status = status).atPrompt) vm.prose.note(server, p.copy(status = status), q, item)
     }
     var repliedTo by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     var settled by remember(paneId) { mutableStateOf<String?>(null) }
@@ -514,7 +530,7 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
             Box(Modifier.testTag("text-question-title")) { asked(q.question) }
             q.choices.forEachIndexed { i, c ->
                 OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
-                    Text(c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
+                    Text(if (c.label == q.recommended) "${c.label} (recommended)" else c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
