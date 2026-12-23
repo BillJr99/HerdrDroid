@@ -1,0 +1,22 @@
+[0m[2m  ask.ts[0m                                    
+
+
+[0m[38;5;4m────────────────────────────────────────────[0m
+
+ [0m[1m[38;5;5mRun this shell command? (needs the user:   [0m
+ [0m[1m[38;5;5mheredoc script)[0m[38;5;5m                            [0m
+ [0m[1m[38;5;5mpython3 - <<'PY'[0m[38;5;5m                           [0m
+ [0m[1m[38;5;5mvalue_0 = compute(0)  # step 0 of the      [0m
+ [0m[1m[38;5;5mscript, padded so that it is long enough   [0m
+ [0m[1m[38;5;5mto wrap on a phone[0m[38;5;5m                         [0m
+ [0m[1m[38;5;5mPY[0m                                         
+
+ [0m[38;5;5m→ Yes[0m                                      
+   No                                       
+
+ [0m[2m↑↓ navigate[0m  [0m[2menter select[0m  [0m[2mescape/ctrl+c   [0m
+ [0m[2mcancel[0m                                     
+
+[0m[38;5;4m────────────────────────────────────────────[0m
+[0m[2m~/work/a-long-folder-name/that-is-cut...[0m
+[0m[2m0.0%/1.0M (auto)  llmproxy/flagship__free • [0m

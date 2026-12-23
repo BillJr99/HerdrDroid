@@ -222,7 +222,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         val groups = open.groupBy { paneOf(it)?.id ?: it.agentName }
         for ((group, rows) in groups) {
             val pane = paneOf(rows.first())?.id
-            val onScreen = pane != null && vm.paneOnScreen(serverId, pane) || vm.inFront && !vm.locked && vm.screen == Screen.Questions
+            val onScreen = pane != null && vm.paneOnScreen(serverId, pane) || vm.inFront && !vm.locked && vm.listOnScreen
             val tag = "$serverId|$group"
             if (onScreen) Notify.clearAsks(app, tag)
             else if (vm.watching && rows.any { it.key !in before }) Notify.asks(app, serverId, label, pane, tag, nameOf(rows.first()), rows.size, vm.locked)

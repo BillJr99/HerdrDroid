@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -128,6 +129,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.grokOtherSession
+import com.billmongan.herdrdroid.showGrokQuestion
 import com.billmongan.herdrdroid.cancelPaneDraft
 import com.billmongan.herdrdroid.closeAgentMenu
 import com.billmongan.herdrdroid.controlRows
@@ -805,6 +808,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
+                onShowOther = shownTarget?.takeIf { p.grokElsewhere }?.let { t -> { vm.showGrokQuestion(t) } },
             ) }
     }
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
@@ -838,6 +842,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
             )
         } }
+        GrokBackRow(vm, paneId, shownTarget)
         // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
         // above the cards below, so that a new one does not move their buttons (2.2.20).
         CommandOutput(vm)
@@ -947,7 +952,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.12 crash fix: the screen's body and its dialogs are composed in lambdas of their own
     // (AgentScreenColumn, AgentScreenPart) rather than inline, so no single dex method needs more than
     // 255 registers (tools/dex-register-check.sh; ART rejected the 2.2.12 AgentScreen at 261).
-    AgentScreenColumn(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
+    // 2.3.0: the sheet of what waits elsewhere lies over the chat, which stays as it is underneath.
+    val liveSession = if (live) hermesChat?.externalSession?.id else null
+    AgentScreenColumn(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()
+        .then(if (vm.waitingSheet) Modifier.clearAndSetSemantics {} else Modifier), over = { WaitingSheet(vm, pane, liveSession) }) {
         // ---- Header: the agent, what it's doing, and its model -----------------------------
         // Tap the agent's name to switch to another agent on this server (no swipe: a sideways
         // drag on the header switched agents by accident).
@@ -1128,6 +1136,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        OthersLine(vm, pane, liveSession)
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
         vm.agentExitFor(paneId)?.let { exit ->
@@ -1863,8 +1872,11 @@ private fun TerminalSizeButton(maximized: Boolean, resize: (Boolean) -> Unit) {
 
 /** 2.2.12: [Column] with its content in a lambda of its own, not inlined into the caller's dex method. */
 @Composable
-private fun AgentScreenColumn(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(modifier, content = content)
+private fun AgentScreenColumn(modifier: Modifier, over: @Composable () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Box {
+        Column(modifier, content = content)
+        over()
+    }
 }
 
 /** 2.2.12: composes [content] in a lambda of its own, not inlined into the caller's dex method. */
@@ -2575,6 +2587,8 @@ internal fun PromptCard(
     onTypedChoice: (Choice) -> Unit = { onTypeAnswer() },
     /** Switches to the terminal view (1.4.2): always offered, so the screen itself is never out of reach. */
     onShowTerminal: (() -> Unit)? = null,
+    /** 2.3.0: "Show it", on Grok's card for a question in another of its sessions. */
+    onShowOther: (() -> Unit)? = null,
     sending: Boolean = false,
     readOnlyPreview: Boolean = false,
     autoExpand: Boolean = false,
@@ -2651,18 +2665,20 @@ internal fun PromptCard(
                 Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-update-note"))
             if (carried != null && p.choices.count { it.label == carried } == 1)
-                Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
+                Text(com.billmongan.herdrdroid.ANSWER_MARKED,
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }
             if (p.terminalReview) {
                 Text(when {
+                    p.grokElsewhere -> "Show it opens Grok's dashboard and the first session that waits. Nothing is approved by that."
                     p.unreadQuestion -> "The app couldn't read this question from the screen."
                     p.readingQuestion -> "Its answers show here once the question has finished drawing on the screen."
                     p.topOffScreen -> com.billmongan.herdrdroid.herdr.CLIPPED_TOP_UNAVAILABLE_NOTE
                     else -> "The app couldn't verify all the details needed to answer this question."
                 },
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-review-note"))
+                if (p.grokElsewhere && onShowOther != null) Button(onClick = onShowOther, modifier = Modifier.testTag("grok-show-it")) { Text("Show it") }
                 if (!p.readingQuestion) ReportButton(com.billmongan.herdrdroid.NO_CARD, known = true)
                 val visibleReview = p.region?.filter { it.isNotBlank() }?.takeIf {
                     p.choices.isEmpty() && p.parts?.blocks.isNullOrEmpty() && it.isNotEmpty() &&
@@ -2810,7 +2826,12 @@ internal fun PromptCard(
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
                         held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
-                            if (held.answer.phase != com.billmongan.herdrdroid.AnswerPhase.DROPPED) "your answer" else if (held.answer.mayHaveGone) "may have been sent" else "not sent"
+                            when {
+                                held.answer.mayHaveGone -> "may have been sent"
+                                held.answer.note == com.billmongan.herdrdroid.ANSWER_MARKED -> "your choice"
+                                held.answer.phase == com.billmongan.herdrdroid.AnswerPhase.DROPPED -> "not sent"
+                                else -> "your answer"
+                            }
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"
@@ -3463,5 +3484,16 @@ private fun ChatTypedAnswerBar(
                 }
             }
         }
+    }
+}
+
+/** 2.3.0: one tap back to the Grok session that was on screen before "Show it". */
+@Composable
+internal fun GrokBackRow(vm: AppViewModel, paneId: String, target: AppViewModel.CardTarget?) {
+    val server = vm.current?.id ?: return
+    val two = vm.grokBack[server to paneId] ?: return
+    if (target == null) return
+    TextButton(onClick = { vm.grokOtherSession(target) }, modifier = Modifier.testTag("grok-back")) {
+        Text(if (two) "Back to the other session" else "Go to the next session")
     }
 }

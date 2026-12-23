@@ -69,9 +69,6 @@ class ServersBackTest {
         assertEquals(Screen.Servers, vm.screen)
         // Settings from the list's gear, and back.
         vm.screen = Screen.Settings(Screen.Servers)
-        // 2.2.33: and on to Plugins from there.
-        vm.screen = Screen.Plugins(Screen.Settings(Screen.Servers))
-        vm.screen = Screen.Settings(Screen.Servers)
         vm.screen = Screen.Servers
         assertTrue(vm.leaveServers())
         // 2.2.7: the pane list is not the chat; Back lands on the main screen.

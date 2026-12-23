@@ -29,7 +29,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -80,10 +79,9 @@ class WaitingOnYou2233UiTest {
         EntryState.READY, now - minutes * 60_000, prompt = Prompt("Which one for $id?", listOf(Choice("Red", "1", false), Choice("Blue", "2", false)), selected = "1"), target = Any())
 
     @Composable
-    private fun List_(asks: List<AskRow> = emptyList(), questions: List<QuestionEntry> = emptyList(), messages: List<StuckMessage> = emptyList(),
-                      problems: List<AppViewModel.ServerProblem> = emptyList()) =
+    private fun List_(asks: List<AskRow> = emptyList(), questions: List<QuestionEntry> = emptyList(), messages: List<StuckMessage> = emptyList()) =
         QuestionsList(questions, now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { e, _, c -> events += "${e.source.pane.id}:${c.label}" },
-            onKey = { _, _, _ -> }, onType = { _, _, _ -> }, serverProblems = problems, onReconnect = { events += "reconnect:$it" },
+            onKey = { _, _, _ -> }, onType = { _, _, _ -> }, onReconnect = { events += "reconnect:$it" },
             asks = asks, askForm = if (asks.isEmpty()) null else { -> androidx.compose.material3.Text("the form") },
             messages = messages, onMessageOpen = { events += "chat:${it.paneId}" })
 
@@ -110,16 +108,9 @@ class WaitingOnYou2233UiTest {
         rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
     }
 
-    @Test fun anEmptyListSaysSoAndAnOfflineServerIsOneQuietLineUnderIt() {
-        var problems by mutableStateOf(emptyList<AppViewModel.ServerProblem>())
-        rule.setContent { List_(problems = problems) }
+    @Test fun anEmptyListSaysSo() {
+        rule.setContent { List_() }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
-        problems = listOf(AppViewModel.ServerProblem("desk", "Desk", "Connection refused"))
-        rule.waitForIdle()
-        rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
-        rule.onNodeWithText("Desk isn't connected").assertIsDisplayed()
-        rule.onNodeWithTag("server-reconnect").performClick()
-        rule.runOnIdle { assertEquals(listOf("reconnect:desk"), events) }
     }
 
     @Test fun aStuckMessageOpensItsChat() {
@@ -165,9 +156,9 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("ask-undo").assertTextEquals("This can't be undone.")
         rule.onNodeWithText("Why it asks: The rules ask first.").assertIsDisplayed()
         rule.onNodeWithTag("ask-command").assertTextEquals("touch Q-1.txt")
-        rule.onNodeWithContentDescription("Approve for Claude on fixture-a").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Approve for Claude on fixture-a", substring = true).assertIsDisplayed()
         tap("ask-next")
-        rule.onNodeWithContentDescription("Deny for Claude on fixture-b").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Deny for Claude on fixture-b", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-2.")
     }
 
@@ -201,7 +192,9 @@ class WaitingOnYou2233UiTest {
         results().assertCountEquals(3)
         for (text in listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up.", "Approved: Q-3, worker. Made up.")) rule.onNodeWithText(text).assertExists()
         picture("list-results")
-        tap("ask-results-close")
+        // 2.3.0: all of them went through, so there is nothing to close and it goes by itself.
+        rule.onNodeWithTag("ask-results-close").assertDoesNotExist()
+        rule.runOnUiThread { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6)) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
@@ -235,7 +228,7 @@ class WaitingOnYou2233UiTest {
         tap("ask-approve")
         title("Question 1 of 3")
         rule.onNodeWithTag("ask-command").assertTextEquals(long)
-        assertTrue("Approve is at its end", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-command").getUnclippedBoundsInRoot().bottom)
+        assertTrue("Approve is under it", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-details").getUnclippedBoundsInRoot().bottom)
         tap("ask-approve"); tap("ask-approve"); tap("ask-deny")
         // Between the choices and Send another request takes the second one's place.
         a.ask("Q-2", command = "touch new.txt", age = 500)

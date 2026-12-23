@@ -1,0 +1,105 @@
+package com.billmongan.herdrdroid
+
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.AppViewModel.CardTarget
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.GrokDashboard
+import com.billmongan.herdrdroid.herdr.GrokKey
+import com.billmongan.herdrdroid.herdr.GrokStep
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.WritePermit
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// 2.3.0: "Show it" and "Back to the other session" on Grok's card for a question in another session (herdr/GrokDashboard.kt).
+
+/** The most keys "Show it" presses: Ctrl+\, Tab, the rows down to the first waiting one, Enter. */
+private const val GROK_KEYS = 10
+
+private fun AppViewModel.grokAllowed(t: CardTarget, h: Herdr) =
+    !locked && foreground && h.backend == Backend.TUI && t.pane.agent.equals("grok", true) && t.client === h && cardTarget(t.pane.id)?.let {
+        it.client === h && it.connection === t.connection && it.server == t.server && it.visit == t.visit && it.pane.sameCardOccupant(t.pane)
+    } == true
+
+/** The pane's live screen, plain. */
+private suspend fun grokScreen(t: CardTarget): String = stripAnsi(t.client.readStyledViewport(t.pane.id, t.connection, timeoutSeconds = 3)).replace("\r", "")
+
+/** One checked key, on the pane's send lane. False when nothing was typed. */
+private suspend fun AppViewModel.grokPress(t: CardTarget, press: GrokKey): Boolean {
+    val h = t.client
+    val key = t.server to t.pane.id
+    val release = paneDispatch.acquire(key)
+    try {
+        val (live, occupant) = h.boundOccupant(t.pane.id, t.connection) ?: return false
+        if (!t.pane.sameCardOccupant(live) || !grokAllowed(t, h)) return false
+        val permit = writeGate.open(key, WritePermit { grokAllowed(t, h) }) ?: return false
+        try {
+            return h.sendGrokKey(t.pane.id, press, occupant, t.connection, permit)
+        } finally {
+            writeGate.finish(key, permit)
+        }
+    } finally {
+        release()
+    }
+}
+
+private fun AppViewModel.grokRun(t: CardTarget, run: suspend () -> String?) {
+    val lane = t.server to t.pane.id
+    if (lane in grokWalking) return
+    grokWalking = grokWalking + lane
+    viewModelScope.launch {
+        try {
+            val why = try {
+                run()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "the computer didn't answer"
+            }
+            if (why != null) error = "Stopped: $why. Nothing was approved. Open Terminal to go on."
+            if (grokAllowed(t, t.client)) readPane(t.pane.id, forceLive = true)
+        } finally {
+            grokWalking = grokWalking - lane
+        }
+    }
+}
+
+/** Opens Grok's dashboard and its first waiting session. [settle] is the pause for Grok to redraw. */
+internal fun AppViewModel.showGrokQuestion(t: CardTarget, settle: Long = 400L) = grokRun(t) {
+    var sessions = 0
+    var last: String? = null
+    var repeats = 0
+    var opened = false
+    repeat(GROK_KEYS + 1) {
+        if (!grokAllowed(t, t.client)) return@grokRun "the app left this pane or lost the connection"
+        val screen = grokScreen(t)
+        if (GrokDashboard.isDashboard(screen)) sessions = GrokDashboard.sessions(screen)
+        val step = GrokDashboard.next(screen)
+        if (opened && !GrokDashboard.isDashboard(screen)) {
+            grokBack = grokBack + ((t.server to t.pane.id) to (sessions == 2))
+            return@grokRun null
+        }
+        when (step) {
+            GrokStep.Asking -> return@grokRun null
+            is GrokStep.Stop -> return@grokRun step.why
+            is GrokStep.Press -> {
+                // A key that changed nothing is tried once more, then the walk ends.
+                repeats = if (screen == last) repeats + 1 else 0
+                if (repeats > 1) return@grokRun "Grok didn't react to the key"
+                last = screen
+                if (!grokPress(t, step.press)) return@grokRun "the screen changed before the key"
+                if (step.press.key == "enter") opened = true
+            }
+        }
+        delay(settle)
+    }
+    "the waiting session wasn't reached"
+}
+
+/** Ctrl+], Grok's next session: back to the one that was on screen before "Show it". */
+internal fun AppViewModel.grokOtherSession(t: CardTarget) = grokRun(t) {
+    grokBack = grokBack - (t.server to t.pane.id)
+    if (grokPress(t, GrokDashboard.back)) null else "the screen changed before the key"
+}

@@ -8,6 +8,8 @@ import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.ApprovalScope
+import com.billmongan.herdrdroid.herdr.approvalScope
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.rowsAboveAsk
@@ -24,8 +26,8 @@ import kotlinx.coroutines.launch
  *
  * One that has waited (no link, a lock, the app away, or more than [BRIEF_MS]), or was tapped on a card last read longer
  * ago than that, also needs proof that the question is the
- * one it was given to and not a later one with the same words ([proveAsk]); without it nothing is sent and the
- * card asks for a new tap.
+ * one it was given to or that the tap applies to the complete live request ([proveAsk]). Otherwise the card marks
+ * the choice for review.
  *
  * 2.2.32 ("Really cut down on question render failures, answer failures and refusals"): what stops an answer before
  * anything was entered is judged by [stopOf]. A reason that passes by itself is waited out here, for questions with steps
@@ -48,6 +50,8 @@ internal class HeldAnswer(
     val feedback: (String) -> Unit = {},
     val delivered: () -> Unit = {},
 ) {
+    val tappedAt = android.os.SystemClock.elapsedRealtime()
+    var crossedLock = false
     var phase by mutableStateOf(AnswerPhase.SENDING)
     /** Why it was dropped. */
     var note by mutableStateOf<String?>(null)
@@ -88,10 +92,15 @@ internal class AnswerAttempt {
     var of: HeldAnswer? = null
     /** Set when the answer needs proof of its question; cleared by the read that gives it. */
     var toProve: HeldAnswer? = null
+    var changedRequest = false
 
     /** Right before [input] is typed; null for input of another kind, which counts as an answer. */
     fun writing(input: CardInput? = null) {
         if (toProve != null) throw AskIsNew()
+        if (changedRequest) {
+            val a = of ?: throw AskIsNew()
+            if (a.crossedLock || a.mayHaveGone || committed || !a.withinTapWindow()) throw AskIsNew()
+        }
         val keys = (input as? CardInput.Keys)?.keys
         // A key tapped on the card is the answer itself.
         if (keys != null && of?.act !is AnswerAct.Key) {
@@ -127,17 +136,16 @@ internal const val ANSWER_PANE_UNCHECKED = "The pane could not be checked. Refre
 internal const val ANSWER_UNCONFIRMED = "Could not confirm delivery. Refresh the question before trying again."
 internal const val ANSWER_WAITED_TOO_LONG = "Not sent. This answer waited 10 minutes and could not go. Answer again if the question is still open."
 
-internal const val ANSWER_ASK_IS_NEW = "Not sent. The question may be new since you answered. Tap again to answer this one."
+internal const val ANSWER_MARKED = "This is a new request. Your choice is marked: tap to send."
 internal const val ANSWER_ONE_FIRST = "Your last answer to this question is still on its way. Tap again once it is in."
 internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connection. Answer again once it is back."
 
 /** Reasons that mean the question is over for this answer. */
-private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_ASK_IS_NEW, ANSWER_NEEDS_LINK)
+private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_MARKED, ANSWER_NEEDS_LINK)
 private const val HOLD_MS = 10 * 60_000L
 /** The same question is still up after so short a wait. */
 private const val BRIEF_MS = 10_000L
-/** After "the question may be new", a tap within this time is for the one on the screen. */
-private const val RETAP_MS = 60_000L
+private const val FRESH_YES_MS = 60_000L
 /** How long a pane may be missing from a connected server's list (it is filled again after a reconnect). */
 private const val MISSING_MS = 10_000L
 
@@ -153,7 +161,7 @@ internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {
         a.mayHaveGone -> "May have been sent"
-        a.note == ANSWER_ASK_IS_NEW -> "Not sent: the question may be new"
+        a.note == ANSWER_MARKED -> null
         a.note == ANSWER_NEEDS_LINK -> "Not sent: needs the connection"
         else -> "Not sent"
     }
@@ -198,7 +206,7 @@ internal fun AppViewModel.giveCardAnswer(paneId: String, drawn: Pane?, prompt: P
     giveAnswer(HeldAnswer(server, drawn ?: paneOn(server, paneId) ?: return flash(ANSWER_NO_LINK), prompt, act, label))
 }
 
-/** Whether an answer to [p] given while [server] is away can wait for it: not to a question nothing could prove later. */
+/** Whether the card has enough context to promise an offline answer without relying on a short-lived tap. */
 internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prompt): Boolean =
     isMenu(p) || com.billmongan.herdrdroid.herdr.tellsApart(cardCache.get(server, paneId, null)?.let { rowsAboveAsk(it.screen, p) })
 
@@ -206,33 +214,41 @@ internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prom
 internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk || p.museAsk ||
     p.ompAsk != null || p.ompForm != null || p.hermesClarify || p.openCodeQuestionFrame != null || p.codexQueued
 
-/**
- * 2.2.32 (the user: "Not sent the question may be new please fix"): whether [live], read just now and already checked to
- * have the title, details and choices of the card, is the question [t]'s answer was given to. A slow tap or a new
- * connection is no sign of another question. Another tool call is one, and so is a permission prompt whose first the app
- * saw close. A menu then needs no more; a permission prompt also needs the same work above it ([sameAskInstance]), since
- * an old Yes must never approve a later request. The open tool call alone does not prove a permission prompt: the log can
- * lag behind the screen, and a subagent's prompts are not in it.
- */
+private fun HeldAnswer.withinTapWindow(): Boolean =
+    isMenu(prompt) || choice?.approvalScope() == ApprovalScope.REFUSAL ||
+        android.os.SystemClock.elapsedRealtime() - tappedAt in 0L until FRESH_YES_MS
+
+/** Only named, single-use choices can follow a changed request. A raw key could mean something else. */
+private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
+    val c = (act as? AnswerAct.Pick)?.choice ?: return false
+    val scope = c.approvalScope()
+    if (scope == ApprovalScope.STANDING || c !in prompt.choices || c !in live.choices || !cardAnswerStillFits(prompt, live)) return false
+    if (prompt.clipped || live.clipped || prompt.topOffScreen || live.topOffScreen ||
+        prompt.recoveredClippedApproval || live.recoveredClippedApproval || prompt.unreadQuestion || live.unreadQuestion) return false
+    if (isMenu(prompt)) return true
+    if (prompt.parts != live.parts || prompt.question != live.question) return false
+    if (scope == ApprovalScope.REFUSAL) return true
+    val parts = prompt.parts ?: return false
+    return scope == ApprovalScope.ONCE && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
+}
+
+/** Distinguish a redraw from a later request. A new request never starts a second send. */
 internal suspend fun AppViewModel.proveAsk(t: AnswerAttempt, live: Prompt, history: suspend () -> String) {
     val a = t.of ?: return
     val call = runningCall(a.server, a.pane.id, menu = a.prompt.claudeAsk)
-    if (a.call != null && call != null && a.call != call) throw AskIsNew()
-    if (isMenu(a.prompt)) { t.toProve = null; return }
-    if (a.closed) throw AskIsNew()
-    if (t.toProve != null && !sameAskInstance(a.above, rowsAboveAsk(history(), live))) throw AskIsNew()
+    val changedCall = a.call != null && call != null && a.call != call
+    val changedRows = !isMenu(a.prompt) && t.toProve != null && !changedCall && !a.closed &&
+        !sameAskInstance(a.above, rowsAboveAsk(history(), live))
+    if (locked || a.mayHaveGone || paneOn(a.server, a.pane.id)?.sameCardOccupant(a.pane) != true) throw AskIsNew()
+    if (changedCall || a.closed || changedRows || t.changedRequest) {
+        if (a.crossedLock || t.wrote || t.committed || !a.withinTapWindow() || !a.fitsReplacement(live)) throw AskIsNew()
+        t.changedRequest = true
+    }
     t.toProve = null
 }
 
-/**
- * The card [a] was given on was last read so long ago that another question with its words can have come up since. After
- * a refusal that said so, the next tap is meant for the question that is there.
- */
-private fun AppViewModel.givenOnAnOldRead(a: HeldAnswer, before: HeldAnswer?): Boolean {
-    val now = android.os.SystemClock.elapsedRealtime()
-    if (before?.note == ANSWER_ASK_IS_NEW && now - before.endedAt < RETAP_MS) return false
-    return cardCache.seenAt(a.server, a.pane.id)?.let { now - it > BRIEF_MS } == true
-}
+private fun AppViewModel.givenOnAnOldRead(a: HeldAnswer): Boolean =
+    cardCache.seenAt(a.server, a.pane.id)?.let { android.os.SystemClock.elapsedRealtime() - it > BRIEF_MS } == true
 
 /** What tells [a]'s question from a later one with the same words, as the app saw it at the tap. */
 private fun AppViewModel.noteInstance(a: HeldAnswer) {
@@ -275,6 +291,7 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
     if (old?.phase == AnswerPhase.HELD && old.act != a.act && addsUp(old.prompt)) {
         flash(ANSWER_ONE_FIRST); a.feedback(ANSWER_ONE_FIRST); return
     }
+    if (locked) a.crossedLock = true
     noteInstance(a)
     (a.act as? AnswerAct.Pick)?.choice?.let { c ->
         // A choice the app never sends says why at once, connected or not.
@@ -285,7 +302,7 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
         if (!confirmed && askApproveAll(a, c)) return
     }
     old?.job?.cancel()
-    a.strict = givenOnAnOldRead(a, old)
+    a.strict = givenOnAnOldRead(a)
     heldAnswers[key] = a
     a.job = viewModelScope.launch { carry(a) }
 }
@@ -307,11 +324,11 @@ private fun AppViewModel.forget(a: HeldAnswer) {
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.note = why
-    noteFailure(a.server, a.pane.id, why, known = true)
+    if (why != ANSWER_MARKED) noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
-    (a.act as? AnswerAct.Typed)?.takeIf { (a.fromQuestions && a.waited || why == ANSWER_ASK_IS_NEW) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
+    (a.act as? AnswerAct.Typed)?.takeIf { (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(why)
@@ -363,7 +380,7 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
         a.waited = true
         // Nothing to prove it by later: say so now instead of promising to send it.
-        if (a.strict && !isMenu(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        if (a.strict && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }

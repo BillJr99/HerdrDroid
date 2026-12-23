@@ -148,17 +148,11 @@ class AnswersDelta2220UiTest {
     private fun option(label: String) = rule.onNode(hasText(label, substring = true) and hasClickAction())
 
     /** Nothing has read the pane for a while, and the question was answered and asked again meanwhile. */
-    @Test fun aStaleCardDoesNotAnswerTheSameWordsAskedAgain() = run(approval) {
+    @Test fun aFreshTapOnAnOldCardApprovesIdenticalDetailsOnce() = run(approval) {
         chat()
         frame = askedAgain
         ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
         option("Yes").performScrollTo().performClick(); settle()
-        assertEquals("the second question was never on the phone", emptyList<String>(), sent)
-        rule.onNodeWithText("Not sent: the question may be new").assertExists()
-        // The next tap is for the one that is there.
-        readSelectedPane(); readSelectedPane(); rule.waitForIdle()
-        afterSend = "● Done.\n\n❯ "
-        option("Yes").performScrollTo().performClick(); drainWithTime { sent.isNotEmpty() }; settle()
         assertEquals(listOf("enter"), sent)
     }
     @Test fun aStaleCardStillAnswersItsOwnQuestion() = run(approval) {
@@ -175,7 +169,7 @@ class AnswersDelta2220UiTest {
         option("Yes").assertTextContains("may have been sent", substring = true)
         assertEquals(false, has("not sent"))
     }
-    /** With too little on the screen to prove the question by later, the answer does not wait, so nothing may promise it. */
+    /** Without enough history the tap can expire before the live check, so the card must not promise delivery. */
     @Test fun theQuestionsViewPromisesOnlyWhatItKeeps() = offlineInQuestions(res("reverify-2219/perm-before.visible.ansi"), promised = false)
     @Test fun andSaysWhenAnAnswerWaits() = offlineInQuestions(approval, promised = true)
     private fun offlineInQuestions(frame: String, promised: Boolean) = run(frame) {
@@ -187,6 +181,7 @@ class AnswersDelta2220UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("question-why", useUnmergedTree = true).assertExists()
         assertEquals(promised, has("waits here and goes when it is"))
+        if (!promised) assertEquals(true, has("You may need to tap again"))
     }
     private fun <T> SuccessiveCardAnswerTest.Fixture.put(name: String, value: T) {
         @Suppress("UNCHECKED_CAST")

@@ -310,8 +310,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         return (queued + failed).distinctBy { Triple(it.serverId, it.paneId, it.text) }
     }
 
-    /** What the badge counts besides the questions. */
-    fun count(): Int = open().size + messages().size + vm.prose.open().size
+    /** What the badge counts besides the questions, without what [own]'s chat shows itself. */
+    fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int = open().count { own == null || it.noteKey !in own.asks } +
+        messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
 
     /** When the app first saw a Hermes gateway prompt, which has no time of its own. */
     fun gatewaySince(p: com.billmongan.herdrdroid.hermes.GatewayPrompt): Long =
@@ -324,6 +325,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.key] == true
+    /** The requests that the queue took an answer of ours for, until the form has asked. */
+    private val taken = HashSet<String>()
+    fun took(row: AskRow): Boolean = taken.remove(row.key)
 
     /** Reads all of a shortened command, for exactly the request that is on screen. */
     fun openWhole(row: AskRow) {
@@ -437,6 +441,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val by = if (exit != ALREADY_EXIT) null else
             try { parseAskList(client.askQueueList(connection, vm.approvalTool(row.serverId)).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
+        if (mine) taken += row.key
         val text = when {
             mine -> words ?: if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> ASK_CHANGED
