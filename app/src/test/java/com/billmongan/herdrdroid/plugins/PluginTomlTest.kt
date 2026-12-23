@@ -43,6 +43,18 @@ class PluginTomlTest {
         throw AssertionError()
     }
 
+    @Test fun aSecondIdOrTitleIsRefused() {
+        val sha = "0".repeat(64)
+        val a = parsePluginToml("plugins/a/plugin.toml", goodToml(sha))
+        val b = parsePluginToml("plugins/b/plugin.toml", goodToml(sha))
+        assertEquals(null, duplicatePlugin(a, a))  // the same manifest is itself, not a second one
+        assertEquals(null, duplicatePlugin(a, b.copy(id = "herdrdroid.other", name = "Other")))
+        val clashId = duplicatePlugin(a, b)
+        assertTrue("no clash named: $clashId", clashId!!.contains("herdrdroid.demo"))
+        val clashName = duplicatePlugin(a, b.copy(id = "herdrdroid.other"))
+        assertTrue("no clash named: $clashName", clashName!!.contains("Demo"))
+    }
+
     @Test fun goodManifestParses() {
         val sha = "0".repeat(64)
         val s = parsePluginToml("plugins/demo/plugin.toml", goodToml(sha))

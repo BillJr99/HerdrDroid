@@ -32,6 +32,19 @@ internal data class PluginSpec(
 internal class PluginTomlException(file: String, why: String) : IllegalArgumentException("$file: $why")
 
 private val ID_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*$")
+
+/**
+ * What makes [other] a second copy of [spec]: the same id or the same title. The id wins the
+ * report, since it is the name the server files are stored under. `null` when there is no
+ * clash, which includes [other] being [spec] itself (the loader reads each manifest once).
+ */
+internal fun duplicatePlugin(spec: PluginSpec, other: PluginSpec): String? = when {
+    other === spec -> null
+    other.id == spec.id -> "the id ${spec.id} is already taken"
+    other.name == spec.name -> "the title ${spec.name} is already taken"
+    else -> null
+}
+
 private val KEY_RE = Regex("^[a-z0-9-]+$")
 private val VERSION_RE = Regex("^\\d+\\.\\d+\\.\\d+$")
 private val SHA_RE = Regex("^[0-9a-f]{64}$")
