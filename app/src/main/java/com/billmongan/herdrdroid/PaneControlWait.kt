@@ -305,6 +305,8 @@ internal suspend fun AppViewModel.menuWrite(
             quietly(allowBackground = true) { if (it === t.h) it.panes().singleOrNull { p -> p.id == id } else null }
                 ?.let { if (listIs != null && it.status == Status.NEEDS_YOU) it.copy(status = Status.WORKING) else it }
         override suspend fun viewport(id: String) = quietScreen(id, styled(id)) { styled(id) }
+        override suspend fun settled(fresh: Pane, viewport: String, allowed: () -> Boolean) =
+            if (own != null || listIs != null) viewport else withoutProvenSuggestion(t.h, fresh, viewport, t.connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             // 2.2.2: [check] judges the same fresh read (a toggle's mode must still be the one it was chosen for).
             why = when {

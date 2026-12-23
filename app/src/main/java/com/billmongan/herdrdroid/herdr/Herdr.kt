@@ -430,6 +430,8 @@ class Herdr internal constructor(
         private val occupants = java.util.concurrent.ConcurrentHashMap<String, String>()
         override suspend fun viewport(id: String, connection: Any) =
             runNow(cmd("pane", "read", id, "--source", "visible", "--format", "ansi"), 5, connection)
+        override suspend fun settled(pane: Pane, viewport: String, connection: Any, allowed: () -> Boolean) =
+            withoutProvenSuggestion(pane, viewport, connection, allowed)
         override suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any): TranscriptRead? =
             this@Herdr.noticeHistory(pane, cursor, script, connection)
 
@@ -1156,6 +1158,48 @@ class Herdr internal constructor(
         return "$PY -c ${shq(EXACT_VIEWPORT_CHECK)} $herdr ${shq(paneId)} ${shq(digest)}" +
             (if (requireBottom || requireIdle || screenIdle) " bottom" else "") + (if (requireIdle) " idle" else "") +
             (if (screenIdle) " screenidle" else "")
+    }
+
+    /** Per pane: the text a probe did not prove a suggestion (null: any text), and until when it is not probed again. */
+    private val probedUntil = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Long>>()
+
+    /**
+     * 2.3.0: the screen a send's guards judge. It is [screen] itself, unless Oh My Pi's box holds only suggestion-coloured
+     * text and a probe ([SUGGESTION_PROBE]) just proved that nothing is typed there: then the same screen with that box
+     * empty. The box shows the suggestion again afterwards, and the message replaces it as typing does. Every send path
+     * calls this right after its read, holding the pane's dispatch lane; no question may be open and [allowed] is asked
+     * as the probe starts. A failure of any kind leaves the draft standing, so the message is held.
+     */
+    internal suspend fun withoutProvenSuggestion(pane: Pane, screen: String, connection: Any?, allowed: () -> Boolean): String {
+        val box = AgentComposers.maybeSuggestion(screen, pane.agent) ?: return screen
+        if (core || connection == null || !allowed()) return screen
+        val shown = forPhone(screen)
+        if (detectPrompt(shown, false, pane.agent) != null || detectUnnumberedMenu(shown) != null) return screen
+        probedUntil[pane.id]?.let { (text, until) -> if ((text == null || text == box) && System.currentTimeMillis() < until) return screen }
+        val key = probeChar(box) ?: return screen
+        try {
+            val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return screen
+            if (occupant == null || !sameOccupant(pane, live) || live.status == Status.NEEDS_YOU || live.status == Status.UNKNOWN) return screen
+            val command = occupantCheckCommand(pane.id, occupant) + " && " +
+                "$PY -c ${shq(SUGGESTION_PROBE)} $herdr ${shq(pane.id)} ${shq(key.toString())} ${probeDigest(box)}"
+            val permit = WritePermit(allowed)
+            // Not marked as the action's write: a send that fails after this has not typed its message.
+            val r = commands?.let { permit.admit(); it.immediate(command, PROBE_SECONDS, connection) }
+                ?: ssh.execNow(command, PROBE_SECONDS, connection, permit)
+            if (r.exit > 0 || r.exit == NO_CHANNEL) return screen // a check refused, or it never ran: nothing was typed
+            val read = r.out.lines().lastOrNull { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            fun part(name: String) = read?.opt(name) as? String
+            val verdict = judgeProbe(box, key, part("seen"), part("after"))
+            if (verdict == ProbeVerdict.SUGGESTION) return AgentComposers.withoutSuggestion(screen)
+            // A lost answer (a negative exit) says nothing about the character: the probe went on and deleted it.
+            probedUntil[pane.id] = if (verdict == ProbeVerdict.UNSURE && r.exit == 0) null to System.currentTimeMillis() + PROBE_LEFT_MS
+                else box to System.currentTimeMillis() + PROBE_AGAIN_MS
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Not proven. The probe deletes its own character on the computer, whatever happened to the link.
+        }
+        return screen
     }
 
     /** Draft keys only after the host compares the app's last ANSI viewport byte for byte. */

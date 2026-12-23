@@ -909,6 +909,8 @@ internal suspend fun AppViewModel.deliverPaneRead(
             quietly(allowBackground = true) { if (it === h) it.cardPane(id, source.connection) else null }
         override suspend fun viewport(id: String) =
             quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null }, source.server) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(source.pane.agent)) else null } }
+        override suspend fun settled(fresh: Pane, viewport: String, allowed: () -> Boolean) =
+            withoutProvenSuggestion(h, fresh, viewport, source.connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) || blocksNormalSend(fresh, viewport)) return true
             if (com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(viewport, fresh.agent)) return true
@@ -1241,6 +1243,8 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
             quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
         override suspend fun viewport(id: String) =
             quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(s.pane.agent)) else null } }
+        override suspend fun settled(fresh: Pane, viewport: String, allowed: () -> Boolean) =
+            withoutProvenSuggestion(h, fresh, viewport, connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (advice != null || !noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
             if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(fresh, true)) return true
@@ -1288,6 +1292,8 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
             quietly(allowBackground = true) { if (it === h) it.panes().singleOrNull { p -> p.id == id } else null }
         override suspend fun viewport(id: String) =
             quietScreen(id, quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(target.agent)) else null }) { quietly(allowBackground = true) { if (it === h) it.readStyled(id, sendReadLines(target.agent)) else null } }
+        override suspend fun settled(fresh: Pane, viewport: String, allowed: () -> Boolean) =
+            withoutProvenSuggestion(h, fresh, viewport, target.connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (blocksNormalSend(fresh, viewport)) return true
             // 2.2.7: a blank Oh My Pi or Copilot box is empty for a prompt, which clears it first.

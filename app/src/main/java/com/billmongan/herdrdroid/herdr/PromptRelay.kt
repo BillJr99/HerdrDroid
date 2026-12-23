@@ -9,6 +9,8 @@ internal interface PromptRelayPort {
     suspend fun pane(id: String, connection: Any): Pane?
     suspend fun hasWork(pane: Pane, connection: Any): Boolean
     suspend fun viewport(id: String, connection: Any): String
+    /** 2.3.0: [viewport] as the guards judge it ([Herdr.withoutProvenSuggestion]). */
+    suspend fun settled(pane: Pane, viewport: String, connection: Any, allowed: () -> Boolean): String = viewport
     suspend fun send(pane: Pane, text: String, connection: Any)
     suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any):
         com.billmongan.herdrdroid.transcript.TranscriptRead? = null
@@ -293,7 +295,10 @@ internal class PromptRelay(
             invalid()?.let { return refuse(it) }
             if (waitsForBackground && port.hasWork(fresh, target.connection)) return refuse(RelayRefusal.BACKGROUND)
             invalid()?.let { return refuse(it) }
-            val viewport = port.viewport(fresh.id, target.connection)
+            val viewport = port.viewport(fresh.id, target.connection).let {
+                invalid()?.let { why -> return refuse(why) }
+                port.settled(fresh, it, target.connection) { invalid() == null }
+            }
             invalid()?.let { return refuse(it) }
             screenRefusal(viewport, fresh.agent)?.let { return refuse(it) }
             // This recheck narrows, but does not eliminate, the server-side read/write race.

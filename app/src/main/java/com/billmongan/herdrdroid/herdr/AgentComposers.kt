@@ -161,8 +161,7 @@ internal object AgentComposers {
         val raw = screen.lines().map { it.replace("\r", "") }
         val r = raw.map { stripAnsi(it).trimEnd() }
         val last = r.indexOfLast { it.isNotBlank() }
-        if (last < 0) return null
-        val prompt = (last downTo maxOf(0, last - 30)).firstOrNull { r[it].startsWith("╰─") } ?: return null
+        val prompt = ompPromptRow(r) ?: return null
         // The model glyph before the name is "⬢" at rest and another symbol while a turn or a suggestion shows ("◒").
         if (prompt < 1 || !r[prompt - 1].contains(" > ") || !(r[prompt - 1].contains("⬢") || r[prompt - 1].contains("▶─"))) return null
         val more = r.subList(prompt + 1, last + 1)
@@ -183,6 +182,28 @@ internal object AgentComposers {
         return draftText(raw.subList(prompt, last + 1), listOf(first) + more, display)
     }
 
+    /** The row with Oh My Pi's "╰─" gutter among the last rows of [r], or null. */
+    private fun ompPromptRow(r: List<String>): Int? {
+        val last = r.indexOfLast { it.isNotBlank() }
+        return if (last < 0) null else (last downTo maxOf(0, last - 30)).firstOrNull { r[it].startsWith("╰─") }
+    }
+
+    /**
+     * 2.3.0: the text in Oh My Pi's box when all of it is drawn as its suggestion, else null. Only a reason to probe
+     * the box ([Herdr.withoutProvenSuggestion]), never proof by itself that nothing is typed.
+     */
+    fun maybeSuggestion(screen: String, agent: String?): String? {
+        if (!agent.equals("omp", true) || omp(screen, display = true) != "") return null
+        return omp(screen)?.takeIf { it.isNotBlank() && !OMP_STATUS.matches(it) }
+    }
+
+    /** [screen] with Oh My Pi's box emptied, for the guards of a send whose probe proved the text a suggestion. */
+    fun withoutSuggestion(screen: String): String {
+        val rows = screen.lines()
+        val prompt = ompPromptRow(rows.map { stripAnsi(it.replace("\r", "")).trimEnd() }) ?: return screen
+        return (rows.take(prompt) + "╰─").joinToString("\n")
+    }
+
     /** Oh My Pi's suggestion colour, 38;2;141;148;163 (typed text there is 229,229,231), as seen on its real panes. */
     private const val OMP_SUGGESTION_RGB = (141 shl 16) or (148 shl 8) or 163
 
@@ -201,7 +222,8 @@ internal object AgentComposers {
      *
      * Only with [display] (what the chat shows). Without it, every visible character is the draft: the suggestion
      * colour can't be told from a theme's typed text (Codex's REREVIEW2213OS), the cursor isn't readable, and so a box
-     * showing a suggestion is held (a send never types over it, Clear never targets it) until it is cleared at the computer.
+     * showing a suggestion is held (a send never types over it, Clear never targets it) unless a probe right before the
+     * send proves that nothing is typed ([Herdr.withoutProvenSuggestion], 2.3.0).
      */
     private fun draftText(raw: List<String>, plain: List<String>, display: Boolean): String {
         class Cell(val ch: Char, val muted: Boolean)

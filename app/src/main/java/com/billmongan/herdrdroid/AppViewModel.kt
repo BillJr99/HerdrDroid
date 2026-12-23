@@ -5520,7 +5520,21 @@ class AppViewModel internal constructor(
     /** Notes the input line of a pane's screen as just read: any typing in it is remembered for 4 s. */
     internal fun noteInputLineForPaneRead(paneId: String, screen: String) = noteInputLine(paneId, screen)
 
+    /** Until when the input line of a pane is not noted, because the app's own probe character is or was just in it (2.3.0). */
+    private val probing = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** [Herdr.withoutProvenSuggestion] for a pane of the open server: never while someone typed there in the last 4 seconds. */
+    internal suspend fun withoutProvenSuggestion(h: Herdr, pane: Pane?, screen: String, connection: Any?, allowed: () -> Boolean): String {
+        if (pane == null || com.billmongan.herdrdroid.herdr.AgentComposers.maybeSuggestion(screen, pane.agent) == null) return screen
+        val key = ck(pane.id)
+        if (System.currentTimeMillis() - (typedAt[key] ?: 0L) < 4_000) return screen
+        probing[key] = Long.MAX_VALUE
+        return try { h.withoutProvenSuggestion(pane, screen, connection) { herdr === h && allowed() } }
+            finally { probing[key] = System.currentTimeMillis() + 1_000 }
+    }
+
     private fun noteInputLine(paneId: String, screen: String) {
+        if (System.currentTimeMillis() < (probing[ck(paneId)] ?: 0L)) return
         val now = inputLineOf(screen, pane(paneId)?.agent) ?: return
         // Typing is the line changing (1.4.6): text that stays the same from one read to the next
         // (a placeholder the plain read can't tell from typing, such as one of Codex's rotating
@@ -5836,7 +5850,11 @@ class AppViewModel internal constructor(
                 // Read with its styles (1.4.6), so an agent's dim placeholder isn't taken for typing.
                 suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
                     else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
-                val screenNow = if (earlier) null else if (force && !opensUsage) readNow() else quietScreen(pane.id, readNow()) { readNow() }
+                val screenNow = if (earlier) null else if (force && !opensUsage) readNow() else quietScreen(pane.id, readNow()) { readNow() }?.let {
+                    withoutProvenSuggestion(h, pane(pane.id), it, bound?.connection ?: h.connectionIdentity) {
+                        !locked && !boundMoved(bound, pane.id) && pendingSends.any { p -> p.id == pendingId }
+                    }
+                }
                 // A pane that can't be read first is not typed into blind (1.4.1, from a code review).
                 if (boundMoved(bound, pane.id) || bound != null && openCodeRead?.pane?.let { bound.occupant.sameCardOccupant(it) } == false) {
                     if (retryOf != null) { keepRetry(checkNotNull(bound).refusal("The original recipient changed.")); return@act }
@@ -6239,10 +6257,13 @@ class AppViewModel internal constructor(
                         val verifyHermes = pn.agent == "hermes" && h.backend == Backend.TUI
                         val checked = if (verifyOpenCode || verifyHermes) readOpenCodeForSend(h, pn) else null
                         openCodeRead = checked
-                        val screen = if (verifyOpenCode || verifyHermes) checked?.text ?: return@run "its screen couldn't be read first"
+                        val read = if (verifyOpenCode || verifyHermes) checked?.text ?: return@run "its screen couldn't be read first"
                             else h.readStyled(p.paneId, sendReadLines(pn.agent))
-                        noteInputLine(p.paneId, screen)
-                        observation.observe(paneDraftOf(screen, pn.agent)?.text, h.connectionIdentity)
+                        noteInputLine(p.paneId, read)
+                        observation.observe(paneDraftOf(read, pn.agent)?.text, h.connectionIdentity)
+                        val screen = withoutProvenSuggestion(h, pn, read, p.bound?.connection ?: h.connectionIdentity) {
+                            !closing() && !locked && sendsWait(p) == null && current?.id == server && pendingSends.any { it.id == p.id && it.waiting }
+                        }
                         // Checked again after the read, which can take a while (from Grok's review): a
                         // question or a usage check that began meanwhile is never typed into. Nothing
                         // suspends from here to the send, so neither can begin in between.
