@@ -225,6 +225,7 @@ internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, in
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
         modifier = inUse.watchFinger,
         onTyping = { inUse.typing = it },
+        question = vm.paneText.takeIf { vm.paneTextPane == paneId && it.isNotBlank() },
     )
 }
 
@@ -240,19 +241,16 @@ internal fun RawAnswerPanel(
     onHide: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onTyping: (Boolean) -> Unit = {},
+    /** The pane's latest read, which the cards are made from; [screen] is the last frame painted and may be older. */
+    question: String? = null,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
     // 2.2.33: text kept while Terminal showed belongs to the menu it was typed for; for another question it is dropped.
     var typedFor by rememberSaveable { mutableStateOf("") }
-    val menu = remember(rows) { rows?.let { menuRows(it).joinToString("\n") } }
-    var checked by remember { mutableStateOf(text.isEmpty()) }
-    LaunchedEffect(menu) {
-        if (!checked && menu != null) {
-            if (menu != typedFor) { text = ""; onTyping(false) }
-            checked = true
-        }
-    }
+    val menu = remember(rows, question) { (question?.let { ChatFallback.snapshot(it) } ?: rows)?.let { menuRows(it).joinToString("\n") } }
+    var kept by remember { mutableStateOf(text.isNotEmpty()) }
+    LaunchedEffect(menu) { if (kept && menu != null && menu != typedFor) { kept = false; text = ""; onTyping(false) } }
     val ready = rows != null
     // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
     val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
@@ -291,11 +289,11 @@ internal fun RawAnswerPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it; typedFor = menu.orEmpty(); onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready && checked,
+                    value = text, onValueChange = { text = it; typedFor = menu.orEmpty(); kept = false; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && checked && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
+                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onTyping(false); onText(t) },
                     modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

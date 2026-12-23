@@ -19,7 +19,8 @@ class HalfDrawnAsk2233Test {
 
     /** With its footer off the screen, a typed answer or a preview's border read as the label of an option. */
     @Test fun aTypedAnswerOrAPreviewWithNoFooterIsNoCard() {
-        for (f in listOf("screens/claude/captured-2214-robust/single-typed.ansi", "screens/claude/captured-2214-robust/revisit.ansi",
+        for (f in listOf("claudecorpus/q2-preview/t1-60.visible.ansi", "screens/claude/derived-2.2.11/background-ask-third.txt",
+            "screens/claude/captured-2214-robust/single-typed.ansi", "screens/claude/captured-2214-robust/revisit.ansi",
             "screens/claude/captured-2.1.335-typed-edit/typed.ansi")) {
             assertTrue("$f as captured", read(res(f)).second)
             val rows = res(f).lines()

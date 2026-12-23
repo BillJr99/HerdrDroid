@@ -178,6 +178,18 @@ private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
 
 internal val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
 
+/**
+ * 2.2.33: a Claude question without its whole footer, one of whose options would not be Claude's. A preview's border stands in
+ * a label; or a label is on no row alone, so a description may be part of it; or no row is for a typed answer, as every
+ * question has, so what was typed stands as an option. Then the keys, not a card. The review step has no such row either.
+ */
+private fun halfDrawnAsk(rows: List<String>, first: Int, p: Prompt): Boolean {
+    val labels = p.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
+    if (labels.any { l -> l.any { it in "┌┐└┘│├┤" } }) return true
+    if (rows.take(first).none(::claudeAskTab) || labels.any { it.startsWith("Submit answers") }) return false
+    return labels.none(::isClaudeTypeSomethingLabel) || labels.any { l -> rows.none { letters(l) in letters(it) } }
+}
+
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
 /** How far above its first option a dialog's top edge may be, and how many edges are tried. */
@@ -230,10 +242,7 @@ internal fun dialogRead(
         .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
-    // 2.2.33: Claude's question always has a row for a typed answer. With no footer and no such row, what was typed, or the
-    // border of a preview, stands as an option's label: the keys, not a card with a wrong option. Its review step has neither.
-    if (footer == null && agent.equals("claude", true) && rows.take(first).any(::claudeAskTab) &&
-        p.choices.none { isClaudeTypeSomethingLabel(it.label.replace(CHECKBOX_LABEL, "")) || it.label.startsWith("Submit answers") }) return unproven
+    if (agent.equals("claude", true) && (last + 1..rows.lastIndex).none { claudeAskFooterAt(rows, it) } && halfDrawnAsk(rows, first, p)) return unproven
     val width = widthOf(rows)
     val edges = (first - 1 downTo maxOf(0, first - TOP_WITHIN)).filter { topEdge(rows[it], width) }.take(EDGES_TRIED)
         // The title row over an edge (Kiro's tool), but not over a header row, which may be the chat's own prose.
