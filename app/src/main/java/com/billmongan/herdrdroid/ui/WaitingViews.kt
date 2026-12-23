@@ -13,15 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Undo
 
@@ -101,12 +96,6 @@ internal fun undoText(undo: Undo): String = when (undo) {
     Undo.NO -> "This can't be undone."
     Undo.UNKNOWN -> "It isn't known whether this can be undone."
 }
-
-
-@Composable
-private fun AskMark(label: String, tag: String, row: AskRow, selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
-    FilterChip(selected = selected, onClick = onClick, enabled = enabled, label = { Text(label) },
-        modifier = Modifier.testTag(tag).semantics { contentDescription = "$label for ${row.agentName} on ${row.serverLabel}" })
 
 /** A message that nothing sends without you. Its own chat has the rest: Send, Edit and Remove. */
 @OptIn(ExperimentalLayoutApi::class)

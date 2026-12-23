@@ -327,7 +327,8 @@ fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolea
             initial,
             color = if (blocked || command || status == Status.NEEDS_YOU || status == Status.WORKING || showsChatDraft(status, chatDraft, command)) l.ink else Palette.Muted,
             fontWeight = FontWeight.Bold,
-            fontSize = (size * 0.4).sp,
+            // The tile has a fixed size, so its letter does not grow with the text.
+            fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.4).dp.toSp() },
         )
     }
 }

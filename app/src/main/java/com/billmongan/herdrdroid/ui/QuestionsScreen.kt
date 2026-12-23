@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -130,6 +131,7 @@ internal const val READ_ONLY_WHY = "The app can read this dialog but can't check
 /** Whether the entry's reason is a disconnected server, whose fix is Reconnect. */
 internal fun needsReconnect(e: QuestionEntry): Boolean = e.state == EntryState.READY && e.target == null && e.source.connection == null
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun QuestionsScreen(vm: AppViewModel) {
     val feed = vm.questionsFeed
@@ -160,14 +162,17 @@ fun QuestionsScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
-            Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 10.dp).weight(1f))
-            // The shared picker trusts the highlight; the notification's Recommended button does not (L5).
-            TextButton(
-                onClick = { takeAll = inbox },
-                enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
-                modifier = Modifier.testTag("questions-take-all"),
-            ) { Text("Take all recommended") }
+            // With large text on a narrow phone the button goes under the title.
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 10.dp).align(Alignment.CenterVertically))
+                // The shared picker trusts the highlight; the notification's Recommended button does not (L5).
+                TextButton(
+                    onClick = { takeAll = inbox },
+                    enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
+                    modifier = Modifier.testTag("questions-take-all"),
+                ) { Text("Take all recommended") }
+            }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         CommandOutput(vm)
