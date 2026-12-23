@@ -462,7 +462,7 @@ fun TranscriptChat(
 @Composable
 private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontFamily, actions: ChatActions, itemTimes: Map<String, Long>) {
     when (item) {
-        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote)
+        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key)
         is TextItem -> {
             val idx = rows.indexOfFirst { it.key == item.key }
             // The reply's actions sit under the last piece of the agent's text in a turn.
@@ -473,14 +473,20 @@ private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontF
                 // 2.2.0: long-press for Copy, Copy for each box, and Select text (which selects as before).
                 var selecting by remember(item.key) { mutableStateOf(false) }
                 var menu by remember(item.key) { mutableStateOf(false) }
+                // 2.3.0: a long reply is cut to its first lines, but not the newest one: that is the one being read.
+                val newest = rows.drop(idx + 1).none { it is OneRow && (it.item is UserItem || it.item is TextItem) }
+                var expanded by rememberSaveable(item.key) { mutableStateOf<Boolean?>(null) }
+                val cut = remember(item.text) { longMessage(item.text) }
+                val whole = selecting || cut == null || (expanded ?: (newest || actions.focusKey == item.key))
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
                 val commands = remember(item.text, menu) { if (menu) com.billmongan.herdrdroid.herdr.BangCommands.offered(item.text) else emptyList() }
                 Box {
                     if (selecting) SelectionContainer { MarkdownText(item.text, size * 1.12f, family) }
-                    else MarkdownText(item.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
+                    else MarkdownText(if (whole) item.text else cut!!.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
                     CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true },
-                        commands = commands)
+                        commands = commands, expanded = if (cut == null) null else whole, onExpand = { expanded = it; selecting = false })
                 }
+                if (!whole) MoreLines(cut!!.more) { expanded = true }
                 if (selecting) Pill("Done selecting") { selecting = false }
                 MentionedFiles(files)
                 if (endsTurn) ReplyActions(item.text, actions.onQuote, actions.onOpen)
@@ -614,14 +620,18 @@ fun UserBubble(
     onSendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     /** 2.2.18: a greyed message's Remove (out of the agent's own queue), and why it is off. */
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
+    /** 2.3.0: "Find in chat" is on it, so it is shown whole. */
+    found: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     // 2.2.7: a long message that went as a file: a small label, and the original text collapsed.
     val file = remember(text) { com.billmongan.herdrdroid.herdr.LongText.parseFileLine(text) }
     val original = remember(text) { file?.let { com.billmongan.herdrdroid.herdr.SentFiles.original(it.second) } }
-    var expanded by remember(text) { mutableStateOf(false) }
+    var opened by rememberSaveable(text.hashCode()) { mutableStateOf<Boolean?>(null) }
+    val expanded = opened ?: found
     val shown = original ?: text
+    val cut = remember(shown) { if (file == null) longMessage(shown) else null }
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
         Box {
             if (file != null) androidx.compose.foundation.layout.Column(
@@ -629,7 +639,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
-                    .combinedClickable(onClick = { expanded = !expanded }, onLongClickLabel = "Message options", onLongClick = {
+                    .combinedClickable(onClick = { opened = !expanded }, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -641,13 +651,8 @@ fun UserBubble(
                     maxLines = if (expanded) Int.MAX_VALUE else 4,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-            } else Text(
-                text,
-                color = Palette.Ink,
-                fontFamily = Fonts.Sans,
-                fontSize = (size * 1.12f).sp,
-                lineHeight = (size * 1.12f * 1.45f).sp,
-                modifier = Modifier
+            } else androidx.compose.foundation.layout.Column(
+                Modifier
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
@@ -655,8 +660,17 @@ fun UserBubble(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) { Text(
+                if (expanded || cut == null) text else cut.text,
+                color = Palette.Ink,
+                fontFamily = Fonts.Sans,
+                fontSize = (size * 1.12f).sp,
+                lineHeight = (size * 1.12f * 1.45f).sp,
             )
+                if (!expanded && cut != null) MoreLines(cut.more) { opened = true }
+            }
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
+                expanded = if (cut == null && file == null) null else expanded, onExpand = { opened = it },
                 sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
@@ -668,7 +682,7 @@ fun UserBubble(
 private fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
-    remove: (() -> Unit)? = null, removeOff: String? = null,
+    remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
@@ -684,6 +698,7 @@ private fun MessageMenu(
             // 2.2.19 (the user, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
             onClick = { sendNow(); onDismiss() },
         )
+        if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
         // 2.2.0: each box in the message too, by its first line.
         boxes.forEach { b -> DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() }) }

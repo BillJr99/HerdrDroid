@@ -140,6 +140,8 @@ internal fun CopyMenu(
     open: Boolean, whole: String, boxes: List<String>, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null,
     /** 2.2.20: the message's commands, each with its own "Run command"; not [certain] when they were read off a screen. */
     commands: List<com.billmongan.herdrdroid.herdr.BangRequest> = emptyList(), certain: Boolean = true,
+    /** 2.3.0: whether a long message is shown whole; null when it is not long. */
+    expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
 ) {
     val copy = rememberCopier()
     val offer = LocalRunOffer.current
@@ -147,6 +149,7 @@ internal fun CopyMenu(
     val fixed = remember(open) { commands }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.testTag("copy-menu")) {
         if (offer != null) fixed.forEach { RunCommandItem(it, certain, offer, onDismiss) }
+        if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(whole, "Copied"); onDismiss() })
         boxes.forEach { b ->
             DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() })
