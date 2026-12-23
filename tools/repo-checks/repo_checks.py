@@ -288,6 +288,63 @@ PLUGIN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 PLUGIN_KEY_RE = re.compile(r"^[a-z0-9-]+$")
 PLUGIN_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 PLUGIN_LEAF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+PLUGIN_FOLDER_RE = re.compile(r"^plugins/([^/]+)(?:/(.*))?$")
+PLUGIN_IGNORED_FILES = ("plugin.toml", "README.md")
+PLUGIN_IGNORED_DIRS = ("tests",)
+
+
+def check_plugin_tree(tracked, read_text, out):
+    """Across every plugins/<key>/ folder: one manifest each, no two ids or titles
+    alike, and no file on disk that its manifest does not list (plugin.toml, README.md
+    and a tests/ folder excepted). read_text(relpath) is text or None; a manifest that
+    cannot be read is left to check_plugin_manifest, which reports it."""
+    specs = {}
+    for path in sorted(tracked):
+        m = PLUGIN_FOLDER_RE.match(path)
+        if not m:
+            continue
+        key, rest = m.group(1), m.group(2)
+        if rest is None or rest == "":
+            continue
+        specs.setdefault(key, {"manifest": "plugins/%s/plugin.toml" % key, "files": set()})
+        specs[key]["files"].add(rest)
+
+    seen_id, seen_title = {}, {}
+    for key, info in sorted(specs.items()):
+        manifest = info["manifest"]
+        if manifest not in tracked:
+            out.append(Finding(manifest, 0, "plugin-manifest", "missing-manifest", key,
+                               fingerprint(manifest, "plugin-manifest", "missing-manifest %s" % key)))
+            continue
+        text = read_text(manifest)
+        if text is None:
+            continue
+        tables, errors = parse_plugin_toml(text)
+        if errors:
+            continue  # the manifest is malformed; its own check names the line
+        top = tables[""]
+        ident = top.get("id")
+        if ident and ident in seen_id:
+            out.append(Finding(manifest, 0, "plugin-manifest", "duplicate-id", ident,
+                               fingerprint(manifest, "plugin-manifest", "duplicate-id %s" % ident)))
+        elif ident:
+            seen_id[ident] = key
+        title = top.get("name")
+        if title and title in seen_title:
+            out.append(Finding(manifest, 0, "plugin-manifest", "duplicate-title", title,
+                               fingerprint(manifest, "plugin-manifest", "duplicate-title %s" % title)))
+        elif title:
+            seen_title[title] = key
+        listed = set(entry.get("path", "") for entry in tables["files"])
+        for rest in sorted(info["files"]):
+            if rest in listed or rest in PLUGIN_IGNORED_FILES:
+                continue
+            parts = rest.split("/")
+            if parts[0] in PLUGIN_IGNORED_DIRS:
+                continue
+            out.append(Finding("plugins/%s/%s" % (key, rest), 0, "plugin-manifest", "unlisted-file", rest,
+                               fingerprint("plugins/%s/%s" % (key, rest), "plugin-manifest",
+                                           "unlisted-file %s" % rest)))
 
 
 def parse_plugin_toml(text):
@@ -755,6 +812,22 @@ def run(args):
             check_loop_key(path, text, cfg, findings, loops_used)
         if enabled("plugin-manifest") and PLUGIN_RE.match(path):
             check_plugin_manifest(path, text, sibling_reader(args, repo, path), findings)
+
+    if enabled("plugin-manifest"):
+        def manifest_text(rel):
+            if args.rev or args.range:
+                rev = args.rev or ((re.match(r"^(.*?)(\.\.\.?)(.*)$", args.range)
+                                    or [None, None, "HEAD"])[3])
+                try:
+                    return read_batch(repo, [rev + ":" + rel])[0].decode("utf-8", "replace")
+                except (RuntimeError, IndexError):
+                    return None
+            try:
+                with open(os.path.join(repo, rel), encoding="utf-8") as h:
+                    return h.read()
+            except OSError:
+                return None
+        check_plugin_tree(tracked, manifest_text, findings)
 
     # Only full scans see both complete source trees, including when scanning a revision.
     if args.all and enabled("test-idle-rule"):
