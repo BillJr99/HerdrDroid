@@ -379,6 +379,13 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    var runAsMeServers by mutableStateOf(prefs.runAsMeServers)
+        private set
+    fun changeRunAsMe(server: String, on: Boolean) {
+        runAsMeServers = if (on) runAsMeServers + server else runAsMeServers - server
+        prefs.runAsMeServers = runAsMeServers
+    }
+
     /** 2.2.33: how often each notice may be repeated in one session, in hours; 0: once. */
     var crossServerNoticeHours by mutableStateOf(prefs.crossServerNoticeHours)
         private set
@@ -924,6 +931,9 @@ class AppViewModel internal constructor(
     internal val transcriptScript: ByteArray by lazy {
         getApplication<Application>().assets.open("transcript.py").use { it.readBytes() }
     }
+    internal val runAsMeProgram: ByteArray by lazy {
+        getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
+    }
     internal val paneStreamScript: ByteArray by lazy {
         getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
     }
@@ -1120,7 +1130,7 @@ class AppViewModel internal constructor(
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
-        changeApprovalTool(server.id, ""); changeCodeTool(server.id, "")
+        changeApprovalTool(server.id, ""); changeCodeTool(server.id, ""); changeRunAsMe(server.id, false)
         widgetForget(server.id)
         prose.forget(server.id)
         reloadServers()

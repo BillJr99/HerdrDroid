@@ -861,14 +861,23 @@ class HerdrSsh(
     /**
      * 2.2.33: runs [command] at a terminal of its own, for a program that wants a person there. [onText] gets what it
      * prints as it comes, and each line of [typed] is what the person sent. On [expectedConnection] or not at all;
-     * cancelling closes the terminal.
+     * cancelling closes the terminal. 2.3.0: without [pty] the same two-way talk goes over plain pipes, which repeat nothing
+     * that is typed; [permit] is claimed right before the command starts.
      */
-    internal suspend fun execTerminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int = withContext(Dispatchers.IO) {
+    internal suspend fun execTerminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, pty: Boolean = true,
+                                      permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, onText: (String) -> Unit): Int = withContext(Dispatchers.IO) {
         val c = lock.withLock { requireCurrentConnection(expectedConnection, client?.takeIf { it.isConnected && it.isAuthenticated && bridge?.isOpen != false }) }
+        beginCommand(c)
+        try { talk(c, command, typed, pty, permit, onText) } finally { endCommand(c) }
+    }
+
+    private suspend fun talk(c: SSHClient, command: String, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, pty: Boolean,
+                             permit: com.billmongan.herdrdroid.herdr.WritePermit?, onText: (String) -> Unit): Int {
         val session = c.startSession()
         try {
-            session.allocatePTY("dumb", 72, 40, 0, 0, emptyMap())
+            if (pty) session.allocatePTY("dumb", 72, 40, 0, 0, emptyMap())
             currentCoroutineContext().ensureActive()
+            permit.admit()
             val cmd = session.exec(command)
             coroutineScope {
                 val keys = launch { for (line in typed) { cmd.outputStream.write((line + "\n").toByteArray()); cmd.outputStream.flush() } }
@@ -882,7 +891,7 @@ class HerdrSsh(
                 keys.cancel()
             }
             cmd.join(5, TimeUnit.SECONDS)
-            cmd.exitStatus ?: -1
+            return cmd.exitStatus ?: -1
         } finally {
             runCatching { session.close() }
         }

@@ -101,6 +101,11 @@ internal fun askQueueCommand(vararg args: String, tool: String = ""): String = a
 
 private fun askQueueScript(run: String, tool: String, vararg args: String): String = toolScript(askToolFinder(tool, QUEUE_TOOL), run, "ask-queue", *args)
 
+/** Whether [text] names one of the tools, whichever it is called here. */
+internal fun namesTool(text: String, vararg tools: String): Boolean = TOOL_WORD.containsMatchIn(text) ||
+    tools.any { it.isNotBlank() && Regex("""(?<![\w.-])${Regex.escape(it.substringAfterLast('/'))}(?![\w-])""").containsMatchIn(text) }
+private val TOOL_WORD = Regex("""(?<![\w])(?:[\w.]+-)*(?:ask-queue|totp)(?![\w-])""")
+
 private suspend fun Herdr.askQueue(connection: Any, tool: String, vararg args: String): ExecResult {
     val command = askQueueCommand(*args, tool = tool)
     return commands?.immediate(command, ASK_SECONDS, connection) ?: ssh.execNow(command, ASK_SECONDS, connection)
@@ -170,7 +175,7 @@ internal fun askTerminalCommand(item: AskItem, tool: String = ""): String = askQ
 
 internal suspend fun Herdr.askQueueTerminal(connection: Any, item: AskItem, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, tool: String = "", onText: (String) -> Unit): Int {
     val command = askTerminalCommand(item, tool)
-    return commands?.terminal(command, connection, typed, onText) ?: ssh.execTerminal(command, connection, typed, onText)
+    return commands?.terminal(command, connection, typed, onText) ?: ssh.execTerminal(command, connection, typed, onText = onText)
 }
 
 /** [text] as plain characters: each one that does not show, or that turns the text around, is written out as its number. */

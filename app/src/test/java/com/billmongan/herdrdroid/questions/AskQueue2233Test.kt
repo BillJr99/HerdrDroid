@@ -111,6 +111,13 @@ class AskQueue2233Test {
         for (no in listOf("", "-x", "a b", "a;b", "~/bin/x", "bin/x", "/", "/a/", "\$(x)", "a\nb")) assertFalse(no, toolNameOk(no))
     }
 
+    @Test fun aLineThatNamesOneOfTheToolsIsKnown() {
+        for (yes in listOf("demo-ask-queue answer", "x; ~/bin/user-ask-queue list", "user-totp create", "ask-queue")) assertTrue(yes, namesTool(yes))
+        for (no in listOf("my-task-queue", "ask-queues", "totpology", "make test")) assertFalse(no, namesTool(no))
+        assertTrue(namesTool("cd /x && gatekeeper list", "gatekeeper")); assertTrue(namesTool("/opt/gatekeeper list", "/opt/gatekeeper"))
+        assertFalse(namesTool("gatekeepers", "gatekeeper"))
+    }
+
     /** Run by a real shell, with the answer typed as a person would: the tool prints the request and gets exactly that answer. */
     @Test fun theTerminalShowsTheRequestAndSendsOnlyWhatIsTyped() {
         val home = kotlin.io.path.createTempDirectory("ask-terminal").toFile()

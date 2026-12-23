@@ -9,7 +9,7 @@ A server's approval queue can ask for a 6-digit code before it takes an answer. 
 | Approval tool | `user-ask-queue` | Lists requests and takes answers. See [question-cards.md](question-cards.md). |
 | Code tool | `user-totp` | Makes the key and says whether one is set up. |
 
-The approval tool checks each code against the key of the code tool. In the reference, `user-totp check` does that.
+The approval tool checks each code against the key of the code tool. In the reference, `user-totp check` does that. **Run as me** uses the same command, also on a server without an approval tool. See [run-as-me.md](run-as-me.md).
 
 You can name both programs for each server, by name or by whole path. The app then uses only that name. It looks for a bare name in `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in this order, and not through `PATH`. With no name set, it looks for the usual name, then for the same name without `user-`, then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`. The settings show the program that was found.
 
@@ -31,6 +31,7 @@ You can name both programs for each server, by name or by whole path. The app th
 | `create` | nothing | `{"v":1,"key":"KEY","id":"ID","expires":600}` |
 | `confirm ID` | the first code from the new key | `{"v":1,"code":"set","id":"ID"}` |
 | `replace` | a current code from the old key | the same as `create` |
+| `check` | a current code | `{"v":1,"ok":true}` |
 
 `KEY` is base32 without padding, 16 to 128 characters. Codes are the usual ones: SHA-1, 6 digits, 30 seconds. `ID` names the setup, is not secret, and has 1 to 64 letters, digits, `-` or `_`. `expires` is in seconds. A new `create` or `replace` ends an earlier setup that was not confirmed. The old key works until `confirm` succeeds.
 
@@ -40,7 +41,7 @@ The `id` in `status` is the one of the setup that made the active key. If the co
 |---|---|---|
 | 0 | Done | Goes on |
 | 2 | Unknown command | Says **Update the approval tool on the server** |
-| 3 | The setup is over: too late, or a newer one was started | Starts again |
+| 3 | The setup is over: too late, or a newer one was started. For `check`: no code is set up | Starts again, or says that no code is set up |
 | 4 | `create`, but a code is already set up | Points to **Replace** |
 | 5 | Not from this login | Says so |
 | 7 | Wrong, old or used code | Asks for the next one |
