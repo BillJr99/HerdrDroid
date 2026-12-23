@@ -15,7 +15,7 @@ internal fun AppViewModel.widgetSeen(serverId: String, list: List<Pane>, complet
     val before = WidgetState.read(prefs.widgetState)
     val was = before.servers[serverId]
     if (!complete && (was == null || list.isEmpty())) return
-    val next = before.seen(serverId, label, list, now, read = if (complete) now else was!!.at) { holdFor(serverId, it)?.active(Instant.now()) == true }
+    val next = before.seen(serverId, label, list, now, read = if (complete) now else was!!.at, asks = { prose.of(serverId, it.copy(status = shownStatus(it, serverId))) != null }) { holdFor(serverId, it)?.active(Instant.now()) == true }
         .let { s -> s.copy(servers = s.servers.filterKeys { id -> servers.any { it.id == id } }) }
     val same = next.servers.keys == before.servers.keys && next.servers.getValue(serverId).same(was)
     // The same again: only the time it shows moves on, at most once a minute.

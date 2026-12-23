@@ -94,7 +94,7 @@ internal fun AppViewModel.openFromWaiting(serverId: String, paneId: String) {
 
 /** Who asks, on which server, and for how long, in the same place on every row. */
 @Composable
-private fun WaitingHead(name: String, server: String, since: Long, now: Long, onOpen: (() -> Unit)? = null) {
+internal fun WaitingHead(name: String, server: String, since: Long, now: Long, onOpen: (() -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AgentTile(name.take(1).uppercase(), Status.NEEDS_YOU, size = 30)
         Column(Modifier.weight(1f).then(if (onOpen == null) Modifier.semantics(mergeDescendants = true) { heading() }

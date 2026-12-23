@@ -104,10 +104,13 @@ fun TabsScreen(vm: AppViewModel) {
     val serverId = vm.current?.id
     val pending = serverId?.let { vm.pendingMessagePaneIds(it) }.orEmpty()
     val drafts = serverId?.let { vm.stuckPaneDraftIds(it) }.orEmpty()
-    val commandPending = serverId?.let { sid -> commandPaneIds(vm.panes) { vm.waitingBangCard(sid, it) } }.orEmpty()
+    val commands = serverId?.let { sid -> commandPaneIds(vm.panes) { vm.waitingBangCard(sid, it) } }.orEmpty()
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
-    val panes = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
-        .sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending, it.id in drafts) }, { it.id }))
+    val panes0 = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
+    // 2.2.33: done, but its message asks you something.
+    val asking = panes0.mapNotNull { p -> serverId?.let { vm.prose.of(it, p) }?.let { p.id to it.line() } }.toMap()
+    val commandPending = commands + asking.keys
+    val panes = panes0.sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending, it.id in drafts) }, { it.id }))
     // 2.2.20: the agents "Stop everything…" listed when it was tapped, for this server; null while it is closed.
     var stopAll by remember(serverId) { mutableStateOf<List<Pane>?>(null) }
     var boardSetupConfirmation by remember { mutableStateOf<AppViewModel.BoardSetupTarget?>(null) }
@@ -198,7 +201,7 @@ fun TabsScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Filter.entries.forEach { f ->
-                val n = panes.count { f.matches(it) }
+                val n = panes.count { f.matches(it, it.id in commandPending) }
                 val needs = f == Filter.NEEDS && n > 0
                 FilterChip(
                     selected = filter == f,
@@ -250,7 +253,7 @@ fun TabsScreen(vm: AppViewModel) {
                 }
             }
             // Agents on the other watched servers that are waiting on you.
-            val elsewhere = vm.fleetStates.values.flatMap { st -> st.panes.filter { it.status == Status.NEEDS_YOU }.map { st.server to it } }
+            val elsewhere = vm.fleetStates.values.flatMap { st -> st.panes.filter { it.status == Status.NEEDS_YOU || vm.prose.of(st.server.id, it) != null }.map { st.server to it } }
             if (elsewhere.isNotEmpty() && filter != Filter.IDLE && filter != Filter.WORKING) {
                 item(key = "_elsewhere") {
                     Text("Needs you on other servers", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
@@ -261,9 +264,11 @@ fun TabsScreen(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth().clickable { vm.switchTo(server.id, p.id) },
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AgentTile(p.initial, p.status, size = 36)
+                            val asks = vm.prose.of(server.id, p)?.line()
+                            AgentTile(p.initial, p.status, size = 36, command = asks != null)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text("${p.agentName} · ${p.folder}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                asks?.let { ProseLine(it) }
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val model = vm.modelFor(server.id, p.id)
                                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
@@ -299,7 +304,7 @@ fun TabsScreen(vm: AppViewModel) {
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,
-                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in commandPending,
+                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in commandPending, asks = asking[p.id],
                         answer = vm.heldAnswers[vm.current?.id.orEmpty() to p.id],
                     ) { vm.openPane(p.id) }
                 }
@@ -384,6 +389,7 @@ internal fun PaneCard(
     chatDraft: Boolean = false,
     blocked: Boolean = false,
     commandPending: Boolean = false,
+    asks: String? = null,
     answer: com.billmongan.herdrdroid.HeldAnswer? = null,
     showQuotas: Boolean = true,
     onClick: () -> Unit,
@@ -428,6 +434,7 @@ internal fun PaneCard(
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
                 }
+                asks?.let { ProseLine(it) }
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {

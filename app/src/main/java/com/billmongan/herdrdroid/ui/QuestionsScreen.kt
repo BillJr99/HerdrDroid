@@ -266,6 +266,8 @@ fun QuestionsScreen(vm: AppViewModel) {
             messages = vm.waiting.messages(),
             onMessageSend = { m -> m.queued?.let(vm::sendQueuedImmediately) },
             onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
+            prose = vm.prose.open(),
+            onProseOpen = { w -> vm.openFromWaiting(w.serverId, w.pane.id) }, onProseDismiss = vm.prose::dismiss,
             place = vm.waiting.place,
         )
     }
@@ -417,9 +419,13 @@ internal fun QuestionsList(
     messages: List<StuckMessage> = emptyList(),
     onMessageSend: (StuckMessage) -> Unit = {},
     onMessageOpen: (StuckMessage) -> Unit = {},
+    /** 2.2.33: finished agents whose message ends with a question. */
+    prose: List<com.billmongan.herdrdroid.ProseWait> = emptyList(),
+    onProseOpen: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
+    onProseDismiss: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
     place: WaitingPlace = remember { WaitingPlace() },
 ) {
-    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty()
+    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
     if (nothing && serverProblems.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits()
@@ -431,6 +437,7 @@ internal fun QuestionsList(
         entries.mapTo(this) { Waiting.Question(it) }
         gateway.mapTo(this) { Waiting.Gateway(it, gatewaySince(it)) }
         hermes.mapTo(this) { Waiting.Hermes(it) }
+        prose.mapTo(this) { Waiting.Prose(it) }
         asks.mapTo(this) { Waiting.Approval(it) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
@@ -443,6 +450,7 @@ internal fun QuestionsList(
             val header = when (w) {
                 is Waiting.Question -> w.entry.source.serverLabel.uppercase()
                 is Waiting.Gateway, is Waiting.Hermes -> "HERMES CONVERSATIONS"
+                is Waiting.Prose -> w.wait.serverLabel.uppercase()
                 is Waiting.Approval -> "APPROVAL QUEUE"
                 is Waiting.Message -> "MESSAGES THAT NEED A TAP"
                 is Waiting.Command -> "COMMANDS TO RUN"
@@ -478,6 +486,7 @@ internal fun QuestionsList(
                     HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
+                is Waiting.Prose -> ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) })
                 is Waiting.Approval -> AskCard(w.row, askView(w.row), now, onOpenWhole = { onAskOpen(w.row) },
                     onApprove = { onAskApprove(w.row) }, onDeny = { onAskDeny(w.row) })
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,

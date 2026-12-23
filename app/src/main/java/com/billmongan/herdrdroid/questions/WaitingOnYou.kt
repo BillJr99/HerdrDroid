@@ -59,6 +59,12 @@ internal sealed interface Waiting {
         override val since get() = card.since
         override val blocks get() = true
     }
+    /** A finished agent's message ends with a question: it has nothing to do until you answer. */
+    data class Prose(val wait: com.billmongan.herdrdroid.ProseWait) : Waiting {
+        override val key get() = "prose:" + wait.key + ":" + wait.mark
+        override val since get() = wait.since
+        override val blocks get() = true
+    }
     data class Approval(val row: AskRow) : Waiting {
         override val key get() = "ask:" + row.key
         override val since get() = row.since
@@ -249,7 +255,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** What the badge counts besides the questions. */
-    fun count(): Int = open().size + messages().size
+    fun count(): Int = open().size + messages().size + vm.prose.open().size
 
     /** When the app first saw a Hermes gateway prompt, which has no time of its own. */
     fun gatewaySince(p: com.billmongan.herdrdroid.hermes.GatewayPrompt): Long =

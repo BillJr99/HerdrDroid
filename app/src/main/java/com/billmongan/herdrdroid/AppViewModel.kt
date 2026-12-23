@@ -594,7 +594,12 @@ class AppViewModel internal constructor(
      * is shown from that session (its agents), whatever the last separate check found, so a
      * session that works is never listed as "Can't reach it".
      */
-    fun healthFor(serverId: String): ServerHealth? {
+    fun healthFor(serverId: String): ServerHealth? = reachFor(serverId)?.let { h ->
+        val asks = if (h.health == Health.UP) prose.waitingOn(serverId) else 0
+        if (asks > 0) h.copy(health = Health.NEEDS_YOU, line = "$asks waiting on you") else h
+    }
+
+    private fun reachFor(serverId: String): ServerHealth? {
         if (serverId == current?.id && herdr != null) {
             val at = serverHealth[serverId]?.at ?: 0L
             if (link != Link.CONNECTED) return ServerHealth(
@@ -694,6 +699,7 @@ class AppViewModel internal constructor(
 
     private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>, complete: Boolean = true) {
         if (lastActivity.observeAll(serverId, list, hashes, complete)) lastActivityVersion++
+        prose.listed(serverId, list, complete)
         widgetSeen(serverId, list, complete)
     }
 
@@ -917,6 +923,8 @@ class AppViewModel internal constructor(
     private var drawerShown by mutableStateOf(false)
     /** 2.2.33: approval queues and unsent messages. Before `init`, which starts its reads. */
     internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
+    /** 2.2.33: finished agents whose message ends with a question ([ProseQuestions]). */
+    internal val prose by lazy { ProseQuestions(this) }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
     val inFront: Boolean get() = foreground
 
@@ -1054,6 +1062,7 @@ class AppViewModel internal constructor(
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
         widgetForget(server.id)
+        prose.forget(server.id)
         reloadServers()
         screen = Screen.Servers
     }
@@ -2576,7 +2585,8 @@ class AppViewModel internal constructor(
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
-        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued)
+        val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
+        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
         val hideWhileAway = !foreground && (appLock || Vaults.deviceSecure(app))
@@ -2584,7 +2594,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin, queued = queued,
+            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked,
         )
     }
 
@@ -7933,7 +7943,7 @@ class AppViewModel internal constructor(
     }
 
     /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
-    private fun cardItems(serverId: String?, paneId: String): List<Item>? =
+    internal fun cardItems(serverId: String?, paneId: String): List<Item>? =
         if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
 
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
@@ -11666,7 +11676,9 @@ class AppViewModel internal constructor(
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
     data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
-                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false, val paneDraft: Boolean = false)
+                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false, val paneDraft: Boolean = false,
+                       /** 2.2.33: what the finished agent's message asks ([ProseQuestions]), in one line. */
+                       val asks: String? = null)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -11745,8 +11757,9 @@ class AppViewModel internal constructor(
         return out.map { session ->
             val serverId = session.server.id
             session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId),
-                commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId))
-        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) }, { !it.pinned },
+                commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId),
+                asks = prose.of(serverId, session.pane.copy(status = session.status))?.line())
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 

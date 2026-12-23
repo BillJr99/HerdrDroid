@@ -39,7 +39,7 @@ class TextQuestion2219Test {
         "Two ways to do it:\n\nA) Keep the branch\nB) Start again\n\nWhich do you prefer?" to listOf("A. Keep the branch", "B. Start again"),
         "Pick one of these options:\n- Merge now\n- Wait for review" to listOf("Merge now", "Wait for review"),
         "It printed hi with no errors. What would you like to work on next?" to emptyList(),
-        "Should I push now or wait for the review?" to emptyList(),
+        "Should I push now or wait for the review?" to listOf("Push now", "Wait for the review"),
     )
     /** 2.2.33: other ways to end by asking. */
     private val endsAsking = mapOf(

@@ -1,0 +1,307 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.QuestionCaptures
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.notify.Notify
+import com.billmongan.herdrdroid.notify.WidgetState
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
+import com.billmongan.herdrdroid.ui.PaneAttention
+import com.billmongan.herdrdroid.ui.Palette
+import com.billmongan.herdrdroid.ui.TextQuestion
+import com.billmongan.herdrdroid.ui.look
+import com.billmongan.herdrdroid.ui.paneAttention
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+/** 2.2.33 (the user: "When an agent asks a question in prose in chat have it show as waiting on me"). Every message here is invented. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class ProseQuestions2233Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+    private val agents = listOf("claude", "codex", "pi", "omp", "opencode", "agy", "grok")
+
+    /** A finished message that waits for you, and what its buttons send. */
+    private val asks = mapOf(
+        "The beds are dug. Want me to plant the beans now?" to listOf("Yes", "No"),
+        "The beds are dug.\n\nShould I plant the beans now? I'll wait for your word." to listOf("Yes", "No"),
+        "The beds are dug.\n\nShould I plant the beans now?\n\nNothing is planted until then." to listOf("Yes", "No"),
+        "Both seed lists are ready. Should I order the beans or the peas?" to listOf("Order the beans", "The peas"),
+        "The gate is primed. Do you want it red, green, or blue? Either is fine." to emptyList(),
+        "The gate is primed. Would you prefer red, green, or blue?" to listOf("Red", "Green", "Blue"),
+        "Should I water today or wait for the rain?" to listOf("Water today", "Wait for the rain"),
+        "Two ways to do it.\n\n1. Dig by hand\n2. Rent a tiller\n\nWhich do you want?" to listOf("1. Dig by hand", "2. Rent a tiller"),
+        "Which bed first?\n\n1. The north bed\n2. The south bed\n3. Neither" to listOf("1. The north bed", "2. The south bed", "3. Neither"),
+        "Which bed first?\n\n1. The north bed\n2. The south bed\n\nLet me know." to listOf("1. The north bed", "2. The south bed"),
+        "I need two answers from you:\n\n1. How deep should the trench be?\n2. Is gravel fine for the path?" to emptyList(),
+        "The pump is in. How long should it run each day?" to emptyList(),
+        "The pump is in. How long should it run each day? Should it stop at night?" to emptyList(),
+        "The shed is painted. Is it fine to hang the door before it is fully dry?" to listOf("Yes", "No"),
+        "Once the paint is dry, should the second load come on Friday?" to listOf("Yes", "No"),
+        "Can you send me the name of the rose by the gate?" to emptyList(),
+        "What should I call the new bed? My suggestion is \"North\"." to emptyList(),
+        "The timer is set to six. OK to switch the pump on?" to listOf("Yes", "No"),
+    )
+
+    /** Ends without a question that waits for you. */
+    private val quiet = listOf(
+        "The beds are dug and the beans are in.",
+        "Why did the pump stop? The filter was full, so I cleaned it.",
+        "Why did the pump stop?",
+        "You asked \"Should I plant the beans now?\" and I did.",
+        "Want me to plant the beans? I went ahead, since you said so earlier.",
+        "All the beds are watered. Anything else?",
+        "All the beds are watered. Is there anything else you would like me to do?",
+        "The plan is written. Does that help?",
+        "The plan is written. Any questions?",
+        "The roof is done. What would you like to work on next?",
+        "Can this pump lift water that high? Yes, it can, with the longer hose.",
+        "[FROM:north] The beds are dug. Should I plant the beans now?",
+        "[TO:south] Which bed do you want first?",
+        "A pump that runs without water, who knows? It went well today.",
+        "Things I looked at:\n\n- Does the pump start?\n- Does the hose leak?\n\nBoth are fine.",
+        "Should I plant now? The rain came first, so the beans went in on Monday.",
+        "The question was whether to dig or to till. I dug.",
+    )
+    /** Marks that only a log has. */
+    private val quietInLog = listOf(
+        "The sign says:\n\n```\nShould I water the beds?\n```",
+        "The note on the door said:\n\n> Should I water the beds?",
+        "I ran this:\n\n```\necho \"continue?\"\n```\n\nIt printed one line.",
+    )
+
+    private fun drawn(text: String, width: Int): List<String> = text.split("\n").flatMap { line ->
+        val indent = if (line.matches(Regex("""\d\. .*"""))) "   " else if (line.startsWith("- ")) "  " else ""
+        val out = mutableListOf<String>()
+        var row = ""
+        for (word in line.split(" ")) {
+            if (row.isNotEmpty() && row.length + word.length + 1 > width - 4) { out += row; row = indent + word } else row = if (row.isEmpty()) word else "$row $word"
+        }
+        out + row
+    }
+
+    /** [message] as [agent] leaves it on its screen. Codex's and OpenCode's boxes are recorded ones, the rest is simulated. */
+    private fun screen(agent: String, message: String, width: Int, before: String = ""): String {
+        val mark = when (agent) { "claude" -> "● "; "codex" -> "• "; else -> "  " }
+        val rows = (if (before.isEmpty()) emptyList() else listOf("❯ $before", "")) + drawn(message, width).mapIndexed { i, r -> if (r.isEmpty()) "" else (if (i == 0) mark else "  ") + r }
+        val rule = "─".repeat(width)
+        val box = when (agent) {
+            "claude" -> listOf("", "✻ Baked for 41s", "", rule, "❯ ", rule, "  ⏵⏵ auto mode on")
+            "codex", "opencode" -> {
+                val live = checkNotNull(javaClass.getResource("/screens/$agent/live-2026-11-20-composer/empty.ansi")).readText().replace("\r", "").lines()
+                val bar = if (agent == "codex") "›" else "┃"
+                val last = live.indexOfLast { bar in stripAnsi(it) }
+                listOf("") + live.drop((last downTo 0).takeWhile { bar in stripAnsi(live[it]) }.last())
+            }
+            else -> emptyList()
+        }
+        return (rows + box).joinToString("\n")
+    }
+
+    private fun pane(agent: String = "claude", status: Status = Status.DONE, id: String = "w1:p2", terminal: String = "t2") =
+        Pane(id, "w1:t2", "w1", agent, status, "", "/garden", tabLabel = "beds", terminalId = terminal)
+
+    @Test fun everyAgentsQuestionIsFoundInItsLogAndOnItsScreen() {
+        val failures = mutableListOf<String>()
+        for (agent in agents) for ((message, sends) in asks) {
+            val items = listOf(UserItem("u", "go on"), TextItem("t", message))
+            val seen = mapOf("log" to TextQuestion.inLog(items)) + listOf(60, 120).associate { w -> "screen $w" to ProseQuestions.questionOf(null, screen(agent, message, w), pane(agent)).first }
+            for ((where, q) in seen) if (q?.waits != true || q.choices.map { it.send } != sends) failures += "$agent $where \"${message.take(60)}\": ${q?.waits} ${q?.questions} ${q?.choices?.map { it.send }}"
+        }
+        assertTrue("${failures.size} missed\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun noAgentIsSaidToWaitForAnythingElse() {
+        val failures = mutableListOf<String>()
+        for (agent in agents) {
+            for (message in quiet + quietInLog) TextQuestion.inLog(listOf(UserItem("u", "go on"), TextItem("t", message)))?.takeIf { it.waits }?.let { failures += "$agent log \"${message.take(60)}\": ${it.questions}" }
+            for (message in quiet) for (w in listOf(60, 120))
+                ProseQuestions.questionOf(null, screen(agent, message, w), pane(agent)).first?.takeIf { it.waits }?.let { failures += "$agent screen $w \"${message.take(60)}\": ${it.questions}" }
+        }
+        assertTrue("${failures.size} false\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** Another agent started the turn: it gets the answer, not you. The card may show, nobody is said to wait. */
+    @Test fun aQuestionBackToAnotherAgentIsNotYours() {
+        val message = asks.keys.first()
+        val q = TextQuestion.inLog(listOf(UserItem("u", "[FROM:north] dig the beds"), TextItem("t", message)))
+        assertFalse(checkNotNull(q).waits)
+        assertFalse(checkNotNull(TextQuestion.onScreen(screen("claude", message, 80, before = "[FROM:north] dig the beds"), "claude")).waits)
+        assertTrue(checkNotNull(TextQuestion.onScreen(screen("claude", message, 80, before = "dig the beds"), "claude")).waits)
+    }
+
+    @Test fun severalQuestionsAreOneCardWithoutOneTapAnswers() {
+        val q = checkNotNull(TextQuestion.of("The pump is in. How long should it run each day? Should it stop at night?"))
+        assertEquals(listOf("How long should it run each day?", "Should it stop at night?"), q.questions)
+        assertEquals("How long should it run each day?", q.words)
+        assertTrue(q.choices.isEmpty())
+    }
+
+    /** The log of a pane that was not open can be old: what its screen shows counts. */
+    @Test fun anOldLogDoesNotDecide() {
+        val old = listOf(UserItem("u", "dig"), TextItem("t1", "The beds are dug. Want me to plant the beans now?"))
+        val now = screen("claude", "The beans are in.", 80)
+        assertNull(ProseQuestions.questionOf(old, now, pane()).first)
+        val (q, item) = ProseQuestions.questionOf(old, screen("claude", "The beds are dug. Want me to plant the beans now?", 80), pane())
+        assertEquals("t1", item)
+        assertNotNull(q)
+        assertNull("answered in the log", ProseQuestions.questionOf(old + UserItem("u2", "yes"), screen("claude", "The beds are dug. Want me to plant the beans now?", 80), pane()).first)
+    }
+
+    // ---- where it shows, and when it goes ----
+
+    private val server = Server(id = "far", name = "Far", host = "127.0.0.1", port = 3, user = "demo", herdrPath = "herdr")
+
+    private class Far(server: Server) : Herdr.Commands {
+        override val connection: Any = Any()
+        var screen = ""
+        val run = mutableListOf<String>()
+        val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
+        override suspend fun bulk(command: String) = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        private fun answer(command: String): ExecResult { run += command; return ExecResult(0, screen, "") }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun away(panes: List<Pane>, test: (AppViewModel, Far, (List<Pane>) -> Unit) -> Unit) {
+        val vm = AppViewModel(app)
+        try {
+            val far = Far(server)
+            val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+            (Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet) as MutableMap<String, Pair<HerdrSsh, Herdr>>)[server.id] = far.ssh to far.client
+            val states = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }.get(fleet) as MutableState<Map<String, FleetState>>
+            AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+            (AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as MutableState<List<Server>>).value = listOf(server)
+            val list = { now: List<Pane> -> states.value = mapOf(server.id to FleetState(server, now, null, 0L, complete = true)); vm.prose.listed(server.id, now, complete = true) }
+            list(panes)
+            test(vm, far, list)
+        } finally {
+            vm.clearForTest()
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+    }
+
+    private val question = "The beds are dug. Want me to plant the beans now?"
+
+    @Test fun aPaneOnAnotherServerThatWasNeverOpenedShowsInEveryList() = away(listOf(pane())) { vm, _, list ->
+        assertEquals(0, vm.openQuestionCount())
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        val s = vm.sessions().single()
+        assertEquals("Waiting on you: Want me to plant the beans now?", s.asks)
+        assertEquals("herdr's own status stays: it decides how messages go out", Status.DONE, s.status)
+        assertEquals(1, vm.openQuestionCount())
+        assertEquals(1, vm.prose.open().size)
+        assertEquals(AppViewModel.Health.NEEDS_YOU, vm.healthFor(server.id)?.health ?: AppViewModel.Health.NEEDS_YOU)
+        val widget = WidgetState().seen("far", "Far", listOf(pane()), 5, asks = { vm.prose.of(server.id, it) != null }) { false }
+        assertEquals(1, widget.waiting)
+        // It works again: gone at once, and not back on its next finish by itself.
+        list(listOf(pane(status = Status.WORKING)))
+        assertNull(vm.sessions().single().asks)
+        list(listOf(pane()))
+        assertNull(vm.sessions().single().asks)
+        assertEquals(0, vm.openQuestionCount())
+    }
+
+    @Test fun itIsReadOnceForAFinishedTurnAndNotAgain() = away(emptyList()) { vm, far, list ->
+        far.screen = screen("claude", question, 80)
+        val idle = { ms: Long -> repeat(4) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); Thread.sleep(50) } }
+        far.run.clear()
+        repeat(3) { list(listOf(pane())); idle(10_000) }
+        assertEquals(far.run.toString(), 1, far.run.size)
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        // One that still asks is looked at again, seldom.
+        idle(ProseQuestions.AGAIN_MS)
+        far.screen = screen("claude", "The beans are in.", 80)
+        list(listOf(pane())); idle(10_000)
+        assertEquals(2, far.run.size)
+        assertNull(vm.sessions().single().asks)
+    }
+
+    @Test fun dismissingClearsThatMessageOnlyAndAlsoAfterARestart() {
+        fun ask(vm: AppViewModel, text: String) = runBlocking { vm.prose.read(server.id, pane(), screen("claude", text, 80)) }
+        away(listOf(pane())) { vm, _, _ ->
+            ask(vm, question)
+            vm.prose.dismiss(vm.prose.open().single())
+            assertTrue(vm.prose.open().isEmpty())
+            assertNull(vm.sessions().single().asks)
+        }
+        assertFalse("no words are kept", AppPrefs(app).dismissedQuestions.any { "beans" in it })
+        away(listOf(pane())) { vm, _, _ ->
+            ask(vm, question)
+            assertTrue("after a restart", vm.prose.open().isEmpty())
+            assertTrue(vm.prose.dismissed(server.id, pane().id, checkNotNull(TextQuestion.of(question)), "t9"))
+            ask(vm, "The peas are in. Should I water them now?")
+            assertEquals(1, vm.prose.open().size)
+        }
+    }
+
+    @Test fun anotherAgentInThePaneTakesNothingOver() = away(listOf(pane())) { vm, _, list ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        list(listOf(pane(terminal = "t9")))
+        assertNull(vm.sessions().single().asks)
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        list(emptyList())
+        assertTrue(vm.prose.open().isEmpty())
+    }
+
+    /** Only text ever goes to such a pane: nothing that guards or sends keys takes it for a menu. */
+    @Test fun itIsNoMenuAndNeverRed() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        assertTrue(vm.visibleQuestions().isEmpty())
+        val s = vm.sessions().single()
+        assertEquals(PaneAttention.QUESTION, paneAttention(s.status, command = s.asks != null))
+        assertEquals(Palette.OrangeInk, look(s.status, command = s.asks != null).ink)
+    }
+
+    @Test fun theWaitingNoticeCountsAndNamesIt() {
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val agg = com.billmongan.herdrdroid.questions.QuestionsAggregator { 0L }
+        fun body(locked: Boolean) = checkNotNull(Notify.waitingSummary(app, agg, locked = locked, asked = listOf("Claude · Far: Want me to plant the beans now?")))
+        assertEquals("1 waiting", body(false).extras.getCharSequence("android.title").toString())
+        assertTrue("plant the beans" in body(false).extras.getCharSequence("android.bigText").toString())
+        assertFalse("plant the beans" in body(true).extras.toString())
+    }
+
+    /** A dialog the app shows a card for is never also a question in prose, on any recorded screen. */
+    @Test fun noRecordedDialogIsTakenForProse() = runBlocking {
+        val both = mutableListOf<String>()
+        val waits = mutableListOf<String>()
+        var screens = 0
+        for (c in QuestionCaptures.all()) {
+            screens++
+            val text = c.screen.readText()
+            val q = ProseQuestions.questionOf(null, text, pane(c.agent)).first ?: continue
+            waits += "${c.id}: ${q.waits} ${q.words}"
+            if (QuestionCaptures.card(c) != null) both += waits.last()
+        }
+        println("2.2.33 prose on recorded screens: $screens screens, ${waits.size} questions\n" + waits.joinToString("\n") { "PROSE $it" })
+        assertTrue("${both.size} of $screens\n" + both.joinToString("\n"), both.isEmpty())
+    }
+}

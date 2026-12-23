@@ -255,7 +255,11 @@ private fun AppViewModel.onStreamedScreen(server: String, p: Pane, who: Occupant
         }
         // A screen from before this stream can show a card to look at, but never that a question is over.
         if (card == null && at < paneReader.startedAt) return@launch
-        if (!locked && paneReader.screens.get(server, p)?.at == at) onPaneText(server, p, who, rows, at)
+        if (!locked && paneReader.screens.get(server, p)?.at == at) {
+            onPaneText(server, p, who, rows, at)
+            // The open chat says it itself, from its log ([com.billmongan.herdrdroid.ui.PaneTextQuestion]).
+            if (!paneOnScreen(server, p.id)) prose.read(server, p.copy(status = shownStatus(p, server)), rows)
+        }
     }
 }
 
