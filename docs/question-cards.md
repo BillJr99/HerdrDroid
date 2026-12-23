@@ -112,7 +112,7 @@ All open requests are one form with a page for each. The same form is in the lis
 
 A page has the choices **Approve**, **Deny** and **Not now**. A choice sends nothing and turns to the next request without one. The last page is the review. It lists every answer with its command, and why an approval needs a close look: it can't be undone, the server can't tell, it is long, it looks risky, or it has characters that can't be seen. **Send** sends all answers in the order of the list, each for the digest that was on the page. **Not now** is no answer: nothing goes to the server, the request folds to one line, and it is asked again when the page is opened again.
 
-A long command shows its first lines. **Approve** opens all of it, and counts only after its first to its last line was on the screen. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. A request that changed has no choice any more.
+A long command shows its first lines. **Approve** opens all of it, and counts only after its first to its last line was on the screen. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, though digits already typed have to be typed again. A request that changed has no choice any more.
 
 | What happens | What the form says or does |
 |---|---|
