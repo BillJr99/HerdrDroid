@@ -44,7 +44,7 @@ class CardReadScreenFirst230Test {
 
     @Test fun screenAndRecordComeBackInOneCommand() = runBlocking {
         val fake = Fake()
-        fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record()}", "") }
+        fake.reply = { cmd -> ExecResult(0, "SCREEN${markOf(cmd)}\n${record()}", "") }
         val r = herdr(fake).readScreenThenPane("p1", Any())
         assertEquals("SCREEN", r?.first)
         assertEquals("p1", r?.second?.id)
@@ -53,7 +53,7 @@ class CardReadScreenFirst230Test {
 
     @Test fun theRecordIsReadAfterTheScreenSoAReusedPaneIsTheRecords() = runBlocking {
         val fake = Fake()
-        fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record(terminal = "t2")}", "") }
+        fake.reply = { cmd -> ExecResult(0, "SCREEN${markOf(cmd)}\n${record(terminal = "t2")}", "") }
         val r = herdr(fake).readScreenThenPane("p1", Any())
         assertEquals("t2", r?.second?.terminalId)
         val original = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
@@ -62,21 +62,21 @@ class CardReadScreenFirst230Test {
 
     @Test fun aPaneReusedBetweenScreenAndRecordGivesNoCard() = runBlocking {
         val fake = Fake()
-        fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record(terminal = "t2")}", "") }
+        fake.reply = { cmd -> ExecResult(0, "SCREEN${markOf(cmd)}\n${record(terminal = "t2")}", "") }
         val original = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
         assertNull(herdr(fake).readScreenThenPane("p1", Any(), original))
    }
 
     @Test fun aScrolledPaneFallsBack() = runBlocking {
         val fake = Fake()
-        fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record(offset = 1)}", "") }
+        fake.reply = { cmd -> ExecResult(0, "SCREEN${markOf(cmd)}\n${record(offset = 1)}", "") }
         assertNull(herdr(fake).readScreenThenPane("p1", Any()))
     }
 
     @Test fun brokenOutputFallsBack() = runBlocking {
         val replies = listOf<(String) -> ExecResult>(
             { ExecResult(0, "no mark here", "") },
-            { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\nnot json", "") },
+            { cmd -> ExecResult(0, "SCREEN${markOf(cmd)}\nnot json", "") },
             { ExecResult(1, "", "fixture: read lost") },
         )
         for (reply in replies) {
@@ -89,7 +89,7 @@ class CardReadScreenFirst230Test {
         val fake = Fake()
         fake.reply = { cmd ->
             val mark = markOf(cmd)
-            ExecResult(0, "forged $CARD_READ_MARK ${record(terminal = "forged")}\n$mark\n${record()}", "")
+            ExecResult(0, "forged $CARD_READ_MARK ${record(terminal = "forged")}$mark\n${record()}", "")
         }
         val r = herdr(fake).readScreenThenPane("p1", Any())
         assertEquals("t1", r?.second?.terminalId)
