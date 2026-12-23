@@ -285,6 +285,9 @@ PLUGIN_LIFECYCLE = {
 PLUGIN_ID_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
 PLUGIN_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 PLUGIN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+PLUGIN_KEY_RE = re.compile(r"^[a-z0-9-]+$")
+PLUGIN_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+PLUGIN_LEAF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 
 
 def parse_plugin_toml(text):
@@ -325,8 +328,9 @@ def parse_plugin_toml(text):
             continue
         m = re.match(r"^([A-Za-z_]+)\s*=\s*\[(.*)\]$", line)
         if m and cur == "" and m.group(1) in ("needs",):
-            items = re.findall(r'"([^"]*)"', m.group(2))
-            if m.group(2).strip() and not items and m.group(2).strip() != "":
+            inner = m.group(2).strip()
+            items = re.findall(r'"([^"]*)"', inner)
+            if inner and not re.match(r'^"[^"]*"(\s*,\s*"[^"]*")*$', inner):
                 errors.append((ln, "bad-list", m.group(1)))
             tables[""][m.group(1)] = items
             continue
@@ -345,19 +349,26 @@ def check_plugin_manifest(path, text, sibling_bytes, out):
 
     if not PLUGIN_RE.match(path):
         return
+    key = path.split("/")[1]
+    if not PLUGIN_KEY_RE.match(key):
+        add(0, "bad-key", key)
     tables, errors = parse_plugin_toml(text)
     for ln, name, note in errors:
         add(ln, name, note)
     top = tables[""]
-    for key in PLUGIN_TOP_REQUIRED:
-        if key not in top:
-            add(0, "missing-key", key)
-    for key in top:
-        if key not in PLUGIN_TOP_KEYS:
-            add(0, "unknown-key", key)
+    for k in PLUGIN_TOP_REQUIRED:
+        if k not in top:
+            add(0, "missing-key", k)
+    for k in top:
+        if k not in PLUGIN_TOP_KEYS:
+            add(0, "unknown-key", k)
     runs = top.get("runs", "")
     if "runs" in top and runs not in PLUGIN_RUNS:
         add(0, "bad-runs", runs)
+    want_home = (".hermes/plugins/" if runs == "hermes"
+                   else ".local/share/herdrdroid/plugins/") + key
+    if "home" in top and top["home"] != want_home:
+        add(0, "bad-home", top["home"] or "(empty)")
     if "version" in top and not PLUGIN_VERSION_RE.match(top["version"]):
         add(0, "bad-version", top["version"])
     if "id" in top and not PLUGIN_ID_RE.match(top["id"]):
@@ -373,18 +384,18 @@ def check_plugin_manifest(path, text, sibling_bytes, out):
     if not life:
         add(0, "missing-key", "lifecycle")
     want = PLUGIN_LIFECYCLE.get(runs, {})
-    for key in life:
-        if key not in ("install", "update", "remove", "check"):
-            add(0, "unknown-key", "lifecycle." + key)
-        elif want and life[key] != want.get(key):
-            add(0, "bad-lifecycle", "%s must be %s" % (key, want.get(key)))
+    for k in life:
+        if k not in ("install", "update", "remove", "check"):
+            add(0, "unknown-key", "lifecycle." + k)
+        elif want and life[k] != want.get(k):
+            add(0, "bad-lifecycle", "%s must be %s" % (k, want.get(k)))
     seen_paths = set()
     for entry in tables["files"]:
-        for key in entry:
-            if key not in ("path", "sha256"):
-                add(0, "unknown-key", "files." + key)
+        for ek in entry:
+            if ek not in ("path", "sha256"):
+                add(0, "unknown-key", "files." + ek)
         p = entry.get("path", "")
-        if not p or p.startswith("/") or ".." in p.split("/") or "/" in p or "\\" in p:
+        if not p or p == "." or not PLUGIN_FILE_RE.match(p) or ".." in p.split("/"):
             add(0, "bad-path", p or "(empty)")
             continue
         if p in seen_paths:
@@ -402,20 +413,25 @@ def check_plugin_manifest(path, text, sibling_bytes, out):
     if "answers" in top and top["answers"] not in seen_paths:
         add(0, "bad-answers", top["answers"])
     for entry in tables["settings"]:
-        for key in entry:
-            if key not in ("key", "label", "text", "scope"):
-                add(0, "unknown-key", "settings." + key)
+        for ek in entry:
+            if ek not in ("key", "label", "text", "scope"):
+                add(0, "unknown-key", "settings." + ek)
         if "key" not in entry or "label" not in entry:
             add(0, "missing-key", "settings.key/label")
         if entry.get("scope", "per-server") not in PLUGIN_SCOPES:
             add(0, "bad-scope", entry.get("scope", ""))
     for entry in tables["leaves"]:
-        for key in entry:
-            if key not in ("path",):
-                add(0, "unknown-key", "leaves." + key)
+        for ek in entry:
+            if ek not in ("path",):
+                add(0, "unknown-key", "leaves." + ek)
         p = entry.get("path", "")
-        if not p or p.startswith("/") or ".." in p.split("/"):
-            add(0, "bad-path", "leaves: " + (p or "(empty)"))
+        state_below = ".local/state/herdr/plugins/%s/" % top.get("id", "")
+        state_single = ".local/state/herdr-%s" % key
+        if (not p or p == "." or not PLUGIN_LEAF_RE.match(p) or ".." in p.split("/")
+                or not (p == top.get("home", "") or p == state_single
+                        or (state_below != ".local/state/herdr/plugins//"
+                            and p.startswith(state_below)))):
+            add(0, "bad-leaves", p or "(empty)")
 
 
 def scan_text(path, text, cfg, private, enabled, out):

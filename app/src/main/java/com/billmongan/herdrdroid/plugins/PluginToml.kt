@@ -32,8 +32,12 @@ internal data class PluginSpec(
 internal class PluginTomlException(file: String, why: String) : IllegalArgumentException("$file: $why")
 
 private val ID_RE = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*$")
+private val KEY_RE = Regex("^[a-z0-9-]+$")
 private val VERSION_RE = Regex("^\\d+\\.\\d+\\.\\d+$")
 private val SHA_RE = Regex("^[0-9a-f]{64}$")
+private val FILE_RE = Regex("^[A-Za-z0-9._-]+$")
+private val LEAF_RE = Regex("^[A-Za-z0-9._/-]+$")
+private val NEEDS_RE = Regex("^\"[^\"]*\"(\\s*,\\s*\"[^\"]*\")*\\s*$")
 private val SECTION_RE = Regex("^\\[([A-Za-z]+)\\]$")
 private val ROW_RE = Regex("^\\[\\[([A-Za-z]+)\\]\\]$")
 private val SCALAR_RE = Regex("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\"(.*)\"$")
@@ -110,7 +114,9 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
             }
             list != null -> {
                 if (section != "" || list.groupValues[1] != "needs") fail("bad list ${list.groupValues[1]}")
-                needs += Regex("\"([^\"]*)\"").findAll(list.groupValues[2]).map { it.groupValues[1] }
+                val inner = list.groupValues[2].trim()
+                if (inner.isNotEmpty() && !NEEDS_RE.matches(inner)) fail("bad needs list")
+                needs += Regex("\"([^\"]*)\"").findAll(inner).map { it.groupValues[1] }
             }
             else -> fail("bad line ${raw.trim().take(60)}")
         }
@@ -127,6 +133,12 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
     }
     if (!VERSION_RE.matches(top.getValue("version"))) fail("bad version ${top["version"]}")
     if (!ID_RE.matches(top.getValue("id"))) fail("bad id ${top["id"]}")
+    // The folder name is the key: home and leaves are pinned to it, so a manifest can
+    // never point the app's shell lines or its deletes at another folder.
+    val key = file.split('/').dropLast(1).lastOrNull() ?: ""
+    if (!KEY_RE.matches(key)) fail("bad key $key")
+    val wantHome = (if (runs == PluginHost.HERMES) ".hermes/plugins/" else ".local/share/herdrdroid/plugins/") + key
+    if (top["home"] != wantHome) fail("bad home ${top["home"]}")
     top["min_herdr_version"]?.let { if (!VERSION_RE.matches(it)) fail("bad min_herdr_version $it") }
     val needEnums = needs.map { n ->
         PluginNeed.entries.firstOrNull { it.key == n } ?: fail("unknown need $n")
@@ -139,7 +151,7 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
         for (k in e.keys) if (k != "path" && k != "sha256") fail("unknown key files.$k")
         val p = e["path"] ?: fail("files entry without a path")
         val s = e["sha256"] ?: fail("files entry without a checksum")
-        if (p.isEmpty() || p.startsWith("/") || "/" in p || "\\" in p || ".." in p.split("/")) fail("bad path $p")
+        if (p.isEmpty() || p == "." || !FILE_RE.matches(p) || ".." in p.split("/")) fail("bad path $p")
         if (!SHA_RE.matches(s)) fail("bad checksum for $p")
         PluginFile(p, s)
     }
@@ -156,7 +168,11 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
     val leaves = leaveRows.map { e ->
         for (k in e.keys) if (k != "path") fail("unknown key leaves.$k")
         val p = e["path"] ?: fail("leaves entry without a path")
-        if (p.isEmpty() || p.startsWith("/") || ".." in p.split("/")) fail("bad path leaves: $p")
+        val stateBelow = ".local/state/herdr/plugins/${top.getValue("id")}/"
+        val stateSingle = ".local/state/herdr-$key"
+        if (p.isEmpty() || p == "." || !LEAF_RE.matches(p) || ".." in p.split("/") ||
+            !(p == wantHome || p == stateSingle || p.startsWith(stateBelow))
+        ) fail("bad leaves $p")
         p
     }
     val fixed = FIXED_LIFECYCLE.getValue(runs)
