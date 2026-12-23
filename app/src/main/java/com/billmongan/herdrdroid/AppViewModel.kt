@@ -5612,7 +5612,7 @@ class AppViewModel internal constructor(
     private val DRAFT_HOLD = "a draft is typed in its input box at the computer (the chat's Draft in the pane card can send or clear it)"
 
     /** [DRAFT_HOLD], and that the app's own test letter may be in the box with it (2.3.0). */
-    private fun draftHold(paneId: String, box: String?) = DRAFT_HOLD + (herdr?.probeLetterNote(paneId, box)?.let { ". $it" } ?: "")
+    private fun draftHold(paneId: String, box: String?) = DRAFT_HOLD + (herdr?.probeLetters?.note(paneId, box)?.let { ". $it" } ?: "")
 
     /** 2.3.0: why a send waits for an automatic message the app typed, which is on its way in the box. */
     private val AUTOMATIC_HOLD = "an automatic message is on its way in this pane"

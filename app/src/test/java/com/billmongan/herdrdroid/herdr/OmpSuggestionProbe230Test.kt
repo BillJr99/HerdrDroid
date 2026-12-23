@@ -90,7 +90,7 @@ class OmpSuggestionProbe230Test {
             rig.client.withoutProvenSuggestion(rig.pane(), before, rig.connection) { true }.let { assertEquals(before, it) }
             assertEquals(listOf("z", "backspace"), rig.writes)
             assertEquals("", rig.typed)
-            assertNotNull("no read proved the box clean", rig.client.probeLetterNote("w1:p1", OmpBoxRig.SUGGESTION))
+            assertNotNull("no read proved the box clean", rig.client.probeLetters.note("w1:p1", OmpBoxRig.SUGGESTION))
             rig.set("blank", "0")
             assertEquals("held, not probed", before, rig.settle())
             assertEquals(1, rig.probes)
@@ -104,7 +104,7 @@ class OmpSuggestionProbe230Test {
             assertEquals("the character was never read, so nothing is proven", before, rig.settle())
             assertEquals(listOf("z", "backspace"), rig.writes)
             assertEquals("", rig.typed)
-            assertNull("the box was read clean", rig.client.probeLetterNote("w1:p1", OmpBoxRig.SUGGESTION))
+            assertNull("the box was read clean", rig.client.probeLetters.note("w1:p1", OmpBoxRig.SUGGESTION))
         }
     }
 
@@ -123,7 +123,7 @@ class OmpSuggestionProbe230Test {
             assertEquals(rig.screen(), rig.settle())
             assertEquals(listOf("z"), rig.writes)
             assertEquals("a draft", rig.typed)
-            assertNull(rig.client.probeLetterNote("w1:p1", "a draft"))
+            assertNull(rig.client.probeLetters.note("w1:p1", "a draft"))
         }
     }
 
@@ -132,7 +132,7 @@ class OmpSuggestionProbe230Test {
             rig.set("stuck", "1")
             rig.settle()
             assertEquals("z", rig.typed)
-            assertTrue(checkNotNull(rig.client.probeLetterNote("w1:p1", "z")).contains("\"z\""))
+            assertTrue(checkNotNull(rig.client.probeLetters.note("w1:p1", "z")).contains("\"z\""))
         }
     }
 

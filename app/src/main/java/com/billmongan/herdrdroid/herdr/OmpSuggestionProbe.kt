@@ -26,8 +26,25 @@ internal const val PROBE_AGAIN_MS = 60_000L
 /** How long a pane is not probed at all after its probe character could not be seen deleted. */
 internal const val PROBE_LEFT_MS = 10 * 60_000L
 
-/** How long after a probe a read may still be from before it ([Herdr.probeLetterNote]). */
+/** How long after a probe a read may still be from before it ([ProbeLetters.note]). */
 internal const val PROBE_NOTE_MS = 5_000L
+
+/** Per pane: the character of a probe that could not prove it deleted, and when that was. */
+internal class ProbeLetters {
+    private val left = java.util.concurrent.ConcurrentHashMap<String, Pair<Char, Long>>()
+
+    fun left(paneId: String, letter: Char) { left[paneId] = letter to System.currentTimeMillis() }
+
+    /**
+     * What to add to the reason a message waits when that character may still be in the box, which holds [box] now
+     * (null: not read). A read from before the probe does not show it, so for a few seconds the text is not asked.
+     */
+    fun note(paneId: String, box: String?): String? {
+        val (letter, at) = left[paneId] ?: return null
+        if (box != null && letter !in box && System.currentTimeMillis() - at > PROBE_NOTE_MS) return null
+        return "The app typed the letter \"$letter\" there to test the box, and it may still be in the box"
+    }
+}
 
 /** What one probe of a box holding [box] showed. */
 internal enum class ProbeVerdict {
