@@ -19,6 +19,8 @@ You can name both programs for each server, by name or by whole path. The app th
 - A reply is one JSON object on standard output, with `"v": 1`. A problem is an exit code, with a sentence for people on standard error that holds no key and no code.
 - A new key is not active until `confirm` got a right code for it.
 - An active key is never shown again, and never replaced without a current code.
+- Neither program trusts its caller's environment. It takes its home folder from the password database, not from `HOME` or `XDG_*`, and starts other programs by whole path, not through `PATH`. This also holds for the approval tool when it calls the code tool. Otherwise an agent could point them at a key of its own.
+- A code is six ASCII digits. Anything else counts as a wrong code.
 - `create`, `replace` and `confirm` refuse to run inside Herdr, tmux or screen, and outside an SSH login.
 
 ## Commands
