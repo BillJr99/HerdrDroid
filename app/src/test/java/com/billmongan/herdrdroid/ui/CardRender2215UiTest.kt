@@ -185,3 +185,12 @@ class CardRender2215At360UiTest : CardRender2215Base("360dp")
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w411dp-h891dp")
 class CardRender2215At411UiTest : CardRender2215Base("411dp")
+
+/** 2.3.0 (card hd230-card-rendering): every captured card also draws whole on the narrowest phone and on a tablet. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w320dp-h640dp")
+class CardRender2215At320UiTest : CardRender2215Base("320dp")
+
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w800dp-h1280dp")
+class CardRender2215At800UiTest : CardRender2215Base("800dp")
