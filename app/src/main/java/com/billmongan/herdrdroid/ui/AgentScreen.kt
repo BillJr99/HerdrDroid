@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -739,6 +740,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
     val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
+    val bodyRead = rememberBodyRead(paneId, prompt)
     // The question and its answers.
     val questionCardBody: @Composable (Prompt) -> Unit = { p ->
 
@@ -753,7 +755,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
                 } else null
             // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
+            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler, read = bodyRead)
             Spacer(Modifier.height(10.dp))
             val canRescan = pane != null && openingPreview == null
             // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -788,7 +790,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
                 autoExpand = shownTarget != null && openingPreview == null &&
                     pane?.agent.equals("grok", true) && p.clipped,
-                onChoice = { c -> vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
+                onChoice = { c ->
+                    if (bodyRead.allows(c)) vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
+                    else { chatFollow.stick.value = false; termFollow = false } // Nothing brings the chat back down meanwhile.
+                },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
                     // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
@@ -2323,13 +2328,20 @@ private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, mo
  * diff, a plan, its last words) and the question itself, selectable and scrolling with the chat or
  * terminal. The orange [PromptCard] below it holds only the answers.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
     /** 2.2.0: a tap on a question pill, when the agent's dialog can move there ([QuestionPills]); null shows them for display only. */
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    /** 2.3.0: what of its text has been on the screen, for the gate on its answers. */
+    read: BodyRead? = null,
 ) {
-    Column(Modifier.fillMaxWidth().pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$agent asks", color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    val top = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val head = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(top).pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Above the text, where the first tap leads, and in a row that is there anyway.
+        Text("$agent asks" + if (read?.asked == true) ". $READ_FIRST" else "", modifier = Modifier.polite(),
+            color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
         val parts = p.shownParts()
         if (parts.tabs.isNotEmpty()) QuestionSteps(parts, onStep)
@@ -2338,7 +2350,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review })
+        CardBody(parts, screen.takeUnless { review }, read) { top.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, head)) }
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

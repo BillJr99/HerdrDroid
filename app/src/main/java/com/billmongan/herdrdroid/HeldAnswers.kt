@@ -219,6 +219,10 @@ internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prom
 internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk || p.museAsk ||
     p.ompAsk != null || p.ompForm != null || p.hermesClarify || p.openCodeQuestionFrame != null || p.codexQueued
 
+/** A card that lets the agent do something: run a command, change a file, use a permission. Not a question of its own ([isMenu]). */
+internal fun asksPermission(p: Prompt): Boolean = !isMenu(p) && (p.approvalIdentity != null || p.openCodePermission ||
+    p.parts?.command != null || p.choices.any { it.approvalScope() != ApprovalScope.UNKNOWN })
+
 private fun HeldAnswer.withinTapWindow(): Boolean =
     isMenu(prompt) || choice?.approvalScope() == ApprovalScope.REFUSAL ||
         android.os.SystemClock.elapsedRealtime() - tappedAt in 0L until FRESH_YES_MS
