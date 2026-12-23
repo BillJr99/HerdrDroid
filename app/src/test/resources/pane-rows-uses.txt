@@ -18,7 +18,7 @@ AppViewModel.kt: private fun streamedPreview(paneId: String, now: Long): PanePre
 AppViewModel.kt: return PanePreview(sid, h, connection, p, paneReader.readAt(s, now), text).takeIf { it.matches(now) }
 AppViewModel.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
 AppViewModel.kt: val connection = paneReader.connection?.takeIf { paneReader.live(now) } ?: return null
-AppViewModel.kt: val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun, client), complete)
+AppViewModel.kt: val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
 AppViewModel.kt: val preview = read ?: streamedPreview(paneId, now)
 AppViewModel.kt: val previous = openCardText(paneId)?.let { cardParse(paneId, it) }
 AppViewModel.kt: val provingRows = if (screen == null) heldScreen(paneId) ?: return null

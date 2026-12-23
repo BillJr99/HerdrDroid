@@ -51,19 +51,24 @@ class ChannelRefused2220Test {
         val refused = AtomicInteger()
         /** Every command that started, in order. */
         val started = CopyOnWriteArrayList<String>()
-        private val running = CopyOnWriteArrayList<Pair<String, ExitCallback>>()
+        private class Running(val name: String, val exit: ExitCallback, val input: InputStream)
+        private val running = CopyOnWriteArrayList<Running>()
 
         /** Commands with [name] that are still running, for an occupancy check. */
-        fun runningCount(name: String): Int = running.count { it.first == name }
+        fun runningCount(name: String): Int = running.count { it.name == name }
 
         /** Places the fixture counts as taken, summed over the server's sessions. */
         fun occupied(): Int = taken.values.sumOf { it.get() }
 
-        /** Ends one running command called [name]. */
+        /**
+         * Ends one running command called [name]. A read ends once its empty input has arrived: ended before, the phone finds
+         * the channel closed while it still sends that, and takes the link for lost.
+         */
         fun end(name: String) {
-            val one = running.first { it.first == name }
+            val one = running.first { it.name == name }
             running.remove(one)
-            one.second.onExit(0)
+            if (name == "read") one.input.readBytes()
+            one.exit.onExit(0)
         }
 
         suspend fun waitFor(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(10) }
@@ -98,14 +103,15 @@ class ChannelRefused2220Test {
             commandFactory = CommandFactory { _, name ->
                 object : Command {
                     private lateinit var exit: ExitCallback
-                    override fun setInputStream(input: InputStream) = Unit
+                    private lateinit var input: InputStream
+                    override fun setInputStream(input: InputStream) { this.input = input }
                     override fun setErrorStream(error: OutputStream) = Unit
                     override fun setOutputStream(out: OutputStream) = Unit
                     override fun setExitCallback(callback: ExitCallback) { exit = callback }
                     override fun start(channel: ChannelSession, env: Environment) {
                         started += name
                         if (keepsPlaces && name != "quick" && name != "answer") takenOn(channel.session).incrementAndGet()
-                        if (name == "quick" || name == "answer") exit.onExit(0) else running += name to exit
+                        if (name == "quick" || name == "answer") exit.onExit(0) else running += Running(name, exit, input)
                     }
                     override fun destroy(channel: ChannelSession) = Unit
                 }

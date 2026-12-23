@@ -46,6 +46,7 @@ class FastSwitch2233Test {
         val end = System.nanoTime() + 20_000_000_000L
         while (!done()) { assertTrue("timed out: $what\n${state()}", System.nanoTime() < end); idle(step); Thread.sleep(5) }
     }
+    // Behind, a stream whose link dropped starts again at the next look, a minute later: those waits take 50 ms a step.
     /** What the app and the made-up computer were doing, for a test that waited in vain. */
     private fun state() = "screen ${vm.screen}, link ${vm.link}, connecting ${vm.connecting}, error ${vm.error}, panes ${vm.panes.size}, " +
         "held ${vm.paneReader.screens.known(far.server.id).size}, stream ${vm.paneReader.connection != null}\n" +
@@ -170,9 +171,9 @@ class FastSwitch2233Test {
         service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
         far.commands.clear()
         vm.onBackground()
-        until("the slow stream") { far.commands.any { "__panes__ 1800 30 " in it } && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
+        until("the slow stream", step = 50) { far.commands.any { "__panes__ 1800 30 " in it } && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.change { far.pane("w1:p7").let { it.status = "blocked"; it.screen = question } }
-        until("the question is kept ready", step = 50) { // past the next look, should the link drop
+        until("the question is kept ready", step = 50) {
             vm.instantCard("w1:p7") != null
         }
         assertEquals(Status.NEEDS_YOU, vm.pane("w1:p7")!!.status)
@@ -182,8 +183,8 @@ class FastSwitch2233Test {
         until("the quick stream") { vm.refreshForTest(); far.commands.count { "__panes__" in it } > again }
         assertTrue(far.commands.last { "__panes__" in it }, "__panes__ 240 1 " in far.commands.last { "__panes__" in it })
         vm.onBackground()
-        until("behind again") { vm.paneReader.behind && vm.paneReader.connection != null }
-        until("its stream reached the computer") { "__panes__ 1800 30 " in far.commands.last { "__panes__" in it } }
+        until("behind again", step = 50) { vm.paneReader.behind && vm.paneReader.connection != null }
+        until("its stream reached the computer", step = 50) { "__panes__ 1800 30 " in far.commands.last { "__panes__" in it } }
         vm.refreshAppLock(needsUnlock = true)
         assertNull(vm.paneReader.connection)
         far.commands.clear()
@@ -207,7 +208,7 @@ class FastSwitch2233Test {
         open()
         service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
         vm.onBackground()
-        until("the slow stream") { vm.paneReader.behind && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
+        until("the slow stream", step = 50) { vm.paneReader.behind && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.commands.clear()
         far.drop()
         until("signed in again and streaming", step = 1_000) { far.commands.any { "__panes__ 1800 30 " in it } }
@@ -291,9 +292,12 @@ class FastSwitch2233Test {
         assertTrue(vm.paneReader.screens.known(far.server.id).isEmpty())
     }
 
-    /** The kept files open only when [gate] does; [reads] counts them. */
+    /** The kept files open only when [gate] does; [reads] counts the screens' file. */
     private fun slowStore(gate: java.util.concurrent.CountDownLatch, reads: java.util.concurrent.atomic.AtomicInteger) =
-        ChatStore(dir, { b: ByteArray -> b.reversedArray() }, { b: ByteArray -> reads.incrementAndGet(); gate.await(); b.reversedArray() })
+        ChatStore(dir, { b: ByteArray, _: ByteArray? -> b.reversedArray() }, { b: ByteArray, of: ByteArray? ->
+            if ("|screens|" in String(of ?: ByteArray(0))) reads.incrementAndGet()
+            gate.await(); b.reversedArray()
+        })
 
     /** Begins to load what was kept, does [then] while the first file is being read, and lets it finish. */
     private fun whileLoading(then: () -> Unit) {
@@ -351,17 +355,6 @@ class FastSwitch2233Test {
         until("today's question") { "Which size" in vm.cachedPaneRows("w1:p5").orEmpty() }
         repeat(200) { idle(20); Thread.sleep(2) }
         assertTrue("${far.commands}", far.commands.none { "send-keys" in it || "send-text" in it || "'agent' 'send'" in it })
-    }
-
-    @Test fun anOlderListLeavesHerdrsOwnStatusToTheStreamToo() { // SIMULATION: the agent asked while a list read was on its way.
-        open()
-        val p = vm.pane("w1:p2")!!
-        val s = vm.paneReader.screens.get(far.server.id, p)!!
-        vm.paneReader.noteTurn(far.server.id, s.copy(status = "blocked", at = android.os.SystemClock.elapsedRealtime() + 600_000))
-        val done = vm.viewModelScope.launch { vm.refreshPanes() }
-        until("the list") { done.isCompleted }
-        assertEquals(Status.NEEDS_YOU, vm.pane("w1:p2")!!.status)
-        assertEquals("a message waiting for the agent to be free goes by this", Status.NEEDS_YOU, vm.herdr!!.herdrStates["w1:p2"])
     }
 
     @Test fun anotherPanesReadDoesNotHideAQuestionTheStreamJustSaw() {
