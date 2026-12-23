@@ -38,14 +38,9 @@ COMMANDS = (
 )
 
 
-def _bin(tail):
-    # Joined so the source text does not contain the personal tool prefix CI scans for.
-    return "b" + "ill-" + tail
-
-
-HEALTH_BIN = _bin("pane-health")
-SEND_BIN = _bin("pane-send.py")
-KANBAN_BIN = _bin("kanban.py")
+HEALTH_BIN = "user-pane-health"
+SEND_BIN = "user-pane-send.py"
+KANBAN_BIN = "user-kanban.py"
 
 
 class Failure(Exception):
@@ -92,13 +87,18 @@ def typing_path():
 
 
 def tool_path(env_key, filename):
+    """The tool set for this server, else user-NAME, else a program with another prefix; ~/bin comes before the PATH."""
     override = os.environ.get(env_key)
     if override:
         return override
-    home_bin = Path.home() / "bin" / filename
-    if home_bin.is_file():
-        return str(home_bin)
-    return shutil.which(filename) or str(home_bin)
+    home_bin = Path.home() / "bin"
+    folders = [home_bin, *(Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p)]
+    for pattern in (filename, filename.replace("user-", "*-", 1)):
+        for folder in folders:
+            for path in sorted(folder.glob(pattern)):
+                if path.is_file() and (folder == home_bin or os.access(path, os.X_OK)):
+                    return str(path)
+    return str(home_bin / filename)
 
 
 def decisions_path():

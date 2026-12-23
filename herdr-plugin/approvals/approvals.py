@@ -31,6 +31,7 @@ TICK_S = 3
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 DIGEST = re.compile(r"[0-9a-fA-F]{16,128}")
 CODE = re.compile(r"[0-9]{6,8}")
+TOOL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*|/[A-Za-z0-9._/-]+")
 CODE_REFUSED = 7
 DEFAULTS = {"list": ["list", "--json"], "answer": ["answer", "-"]}
 
@@ -70,12 +71,13 @@ def settings():
 
 
 def find_tool(config):
-    """The configured tool, or the one the app finds too: ask-queue, or a program whose name ends in -ask-queue."""
-    if config.get("tool"):
-        return shutil.which(os.path.expanduser(config["tool"]))
+    """The configured tool, or the one the app finds too: user-ask-queue, ask-queue, or a program whose name ends in -ask-queue."""
     home = os.path.expanduser("~")
     folders = [home + "/.local/bin", home + "/bin"]
-    names = [shutil.which("ask-queue")] + [f + "/ask-queue" for f in folders]
+    if config.get("tool"):
+        name = os.path.expanduser(config["tool"])
+        return next(filter(None, (shutil.which(name, path=p) for p in (None, *folders))), None)
+    names = [p for n in ("user-ask-queue", "ask-queue") for p in [shutil.which(n)] + [f"{d}/{n}" for d in folders]]
     names += [p for f in folders for p in sorted(glob.glob(glob.escape(f) + "/*-ask-queue"))]
     return next((p for p in names if p and os.path.isfile(p) and os.access(p, os.X_OK)), None)
 
@@ -163,11 +165,15 @@ def answer(data, config, tool):
 
 def execute(command, data):
     config = settings()
+    if named := data.get("tool"):
+        if not isinstance(named, str) or not TOOL.fullmatch(named):
+            raise Failure("bad_request", "Nothing was decided. The name of the approval tool is not valid.")
+        config["tool"] = named
     tool = find_tool(config)
     if command == "info":
         return {"interface_version": INTERFACE, "plugin_id": PLUGIN_ID, "tool": tool is not None}
     if tool is None:
-        raise Failure("no_tool", "There is no approval tool on this server, or config.json names one that is not there.")
+        raise Failure("no_tool", "There is no approval tool on this server, or the one that is set for it is not there.")
     return wait(data, config, tool) if command == "wait" else answer(data, config, tool)
 
 

@@ -99,6 +99,30 @@ class ApprovalsTest(unittest.TestCase):
     def statuses(self):
         return {k: v["status"] for k, v in self.store()["rows"].items()}
 
+    def test_the_generic_name_comes_first_and_any_other_name_still_works(self):
+        for name in ("ask-queue", "user-ask-queue"):
+            self.assertNotEqual(name, self.found())
+            self.install(self.bin / name)
+            self.assertEqual(name, self.found())
+        (self.config / "config.json").write_text(json.dumps({"tool": str(self.tool)}))
+        self.assertEqual("fixture-ask-queue", self.found(), "the name set for this server wins")
+        (self.config / "config.json").write_text(json.dumps({"tool": "user-ask-queue"}))
+        self.assertEqual("user-ask-queue", self.found(), "a bare name is found in the user's own folders")
+
+    def test_the_app_can_name_the_tool_and_a_wrong_name_runs_no_other(self):
+        self.assertTrue(self.call("wait", {"tool": "fixture-ask-queue"})["ok"])
+        self.assertEqual("no_tool", self.call("wait", {"tool": "user-ask-queue"})["error"]["code"])
+        before = self.store()["calls"]
+        for bad in ("-x", "a b", "a;b", "~/x", 7):
+            self.assertEqual("bad_request", self.call("wait", {"tool": bad})["error"]["code"], bad)
+        self.assertEqual(before, self.store()["calls"])
+
+    def found(self):
+        code = ("import importlib.util as u, os, sys; s = u.spec_from_file_location('a', sys.argv[1]); m = u.module_from_spec(s); "
+                "s.loader.exec_module(m); print(os.path.basename(m.find_tool(m.settings())))")
+        return subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SCRIPT)], capture_output=True, text=True, check=True,
+                              env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "HERDR_PLUGIN_CONFIG_DIR": str(self.config)}).stdout.strip()
+
     def test_an_agent_without_a_code_cannot_approve(self):
         rows = [self.row("Q-1", A)]
         for extra in ({}, {"code": None}, {"code": ""}, {"code": "-"}, {"code": 123456}, {"code": "yes"}, {"via": "app"}, {"force": True}):

@@ -2,12 +2,14 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1] / "cogload.py"
 SPEC = importlib.util.spec_from_file_location("cogload", ROOT)
@@ -24,6 +26,16 @@ class CogloadTest(unittest.TestCase):
             self.calls.append(list(argv))
             return replies.get(tuple(argv[1:]), (127, "", ""))
         return run
+
+    def test_the_generic_tool_name_comes_first_and_another_prefix_still_works(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / "bin"
+            folder.mkdir()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": "/nonexistent"}):
+                self.assertEqual(str(folder / "user-kanban.py"), MODULE.tool_path("COGLOAD_KANBAN", MODULE.KANBAN_BIN))
+                for name in ("my-kanban.py", "user-kanban.py"):
+                    (folder / name).write_text("")
+                    self.assertEqual(str(folder / name), MODULE.tool_path("COGLOAD_KANBAN", MODULE.KANBAN_BIN))
 
     def test_health_keeps_known_fields_only(self):
         raw = json.dumps({"panes": [{

@@ -52,8 +52,9 @@ To update by hand, replace the files in that folder. To remove the plugin, run
 
 ## The approval tool
 
-The plugin looks for `ask-queue` on the PATH, in `~/.local/bin` and in `~/bin`, and then for a
-program there whose name ends in `-ask-queue`. It starts the tool in two ways:
+The plugin looks for `user-ask-queue` on the PATH, in `~/.local/bin` and in `~/bin`, then for
+`ask-queue` in the same places, and then for a program in those two folders whose name ends in
+`-ask-queue`. It starts the tool in two ways:
 
 | Call | Standard input | What the tool must do |
 |---|---|---|
@@ -64,7 +65,7 @@ If your tool has another name or takes other arguments, write a `config.json` in
 `herdr plugin config-dir herdrdroid.approvals` prints. Every key is optional:
 
 ```json
-{"tool": "/path/to/tool", "list": ["list", "--json"], "answer": ["answer", "-"]}
+{"tool": "user-ask-queue", "list": ["list", "--json"], "answer": ["answer", "-"]}
 ```
 
 The plugin adds `yes ID:DIGEST ... no ID:DIGEST ...` after the `answer` arguments.
@@ -82,6 +83,9 @@ input and writes one on standard output: `{"ok": true, ...}`, or
 - `answer` takes `{"code", "answers": [{"id", "digest", "approve"}]}` with 1 to 50 answers. It
   returns one result for each: `approved`, `denied`, `refused` with the tool's words, or `unknown`
   when the tool said nothing about it. Read the list again before you repeat an `unknown` one.
+
+`wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. It
+wins over `config.json`, and nothing else is tried when it is not there.
 
 The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`, `config`,
 `unavailable` and `tool`.

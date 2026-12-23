@@ -31,4 +31,9 @@ Commands:
   Forced stays on for 15 minutes after it is first turned on. Later writes do not move that start.
   A typing pulse lasts 20 seconds and is not kept alive by the forced switch.
 
+The tools are `user-pane-health`, `user-pane-send.py` and `user-kanban.py`. The plugin looks in
+`~/bin` and then on the PATH. When a tool with that name is not there, it takes one with another
+prefix, such as `my-kanban.py`. To name a tool yourself, set `COGLOAD_HEALTH`, `COGLOAD_SEND` or
+`COGLOAD_KANBAN` to its path in the environment of the herdr server.
+
 Names are a short token. `copilot` is refused. Fields that look like a secret are blanked.
