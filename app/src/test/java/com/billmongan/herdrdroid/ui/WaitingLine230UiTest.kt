@@ -127,7 +127,10 @@ class WaitingLine230UiTest {
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
-        tap("ask-results-close")
+        rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
+        gone("ask-results-close")
+        rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6)) }
+        gone("ask-result")
         rule.onNodeWithText("Nothing else waits for you").assertIsDisplayed()
         tap("waiting-sheet-close")
         gone("waiting-sheet")
