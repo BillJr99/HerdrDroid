@@ -445,7 +445,9 @@ private suspend fun AppViewModel.submitAfter(a: HeldAnswer) {
         heldAnswerPause(HELD_LOOK_MS)
         // Another tap since: the user is at it.
         if (locked || heldAnswer(a.server, a.pane.id) != null) return
-        readAfter(a.server, a.pane.id)
+        // The list reads on its own turns; this one is read now.
+        if (a.fromQuestions) { questionsFeed.reread("${a.server}|${a.pane.id}"); questionsFeed.refreshNow() }
+        else readAfter(a.server, a.pane.id)
         val card = (if (a.fromQuestions) questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")?.prompt
             else cardCache.get(a.server, a.pane.id, null)?.prompt) ?: return@repeat
         val tabs = card.shownParts().tabs
@@ -475,7 +477,9 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (heldAnswer(a.server, a.pane.id) !== a) return
     if (still == false) {
         if (!t.delivered && a.act is AnswerAct.Typed) a.delivered()
-        return forget(a, went = true)
+        forget(a, went = true)
+        if (answersTheLast(a)) viewModelScope.launch { submitAfter(a) }
+        return
     }
     drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })
         else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)

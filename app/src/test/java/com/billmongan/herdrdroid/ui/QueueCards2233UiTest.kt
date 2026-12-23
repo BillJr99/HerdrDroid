@@ -381,7 +381,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); a.decideExit = 5; scale = 2f; show()
         // With large text the command is under the fold, and Approve counts only once it was on the screen.
         rule.onNodeWithTag("ask-command").performScrollTo(); rest()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("code-field").performScrollTo(); rest()
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
         for (tag in listOf("code-field", "code-back")) {
@@ -495,8 +495,8 @@ class QueueCards2233UiTest {
         assertEquals(null, vm.waiting.batch.pickOf(row("Q-1")))
         rule.onNodeWithTag("ask-read-first").assertIsDisplayed()
         rule.onNodeWithTag("ask-command").performScrollTo(); rest()
-        choose("approve")
-        assertEquals(AskPick.YES, vm.waiting.batch.pickOf(row("Q-1")))
+        choose("approve"); rest()
+        assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
     }
 
     @Test @Config(qualifiers = SHORT) fun atLargeTextTheAnswersMayScrollButTheCardSaysSo() = chat {
@@ -509,7 +509,7 @@ class QueueCards2233UiTest {
 
     @Test fun whatWentThroughClearsItselfAfterSixSeconds() = chat {
         a.ask("Q-1"); show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         rule.onNodeWithTag("ask-result").assertExists()
         gone("ask-results-close")
         later(4_000)
@@ -521,7 +521,7 @@ class QueueCards2233UiTest {
     @Test fun withAScreenReaderItStaysFifteenSeconds() = chat {
         shadowOf(ApplicationProvider.getApplicationContext<Application>().getSystemService(AccessibilityManager::class.java)).setTouchExplorationEnabled(true)
         a.ask("Q-1"); show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         later(13_000)
         rule.onNodeWithTag("ask-result").assertExists()
         later(2_000)
@@ -530,7 +530,7 @@ class QueueCards2233UiTest {
 
     @Test fun aFailureStaysUntilItIsClosed() = chat {
         a.ask("Q-1"); a.decideExit = 1; show()
-        choose("approve"); sendAll()
+        choose("approve"); rest()
         later(30_000)
         rule.onNodeWithTag("ask-result").assertExists()
         tap("ask-results-close")
@@ -539,7 +539,7 @@ class QueueCards2233UiTest {
 
     @Test fun ofMixedResultsOnlyTheFailedOneStays() = chat {
         a.ask("Q-1", age = 90); a.ask("Q-2"); a.exits["Q-2"] = 1; show()
-        choose("approve"); choose("approve"); sendAll()
+        choose("approve"); choose("approve"); rest()
         rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
         later(6_000)
         rule.onAllNodesWithTag("ask-result").assertCountEquals(1)
@@ -548,7 +548,7 @@ class QueueCards2233UiTest {
 
     @Test fun afterLeavingAndComingBackOnlyTheFailedOneIsThere() = chat {
         a.ask("Q-1", age = 90); a.ask("Q-2"); a.exits["Q-2"] = 1; show()
-        choose("approve"); choose("approve"); sendAll()
+        choose("approve"); choose("approve"); rest()
         rule.runOnIdle { vm.waiting.batch.leave("fixture-a|p1") }
         rest()
         rule.onAllNodesWithTag("ask-result").assertCountEquals(1)

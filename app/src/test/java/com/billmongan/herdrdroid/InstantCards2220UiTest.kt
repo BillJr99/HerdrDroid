@@ -269,7 +269,8 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { status(Status.NEEDS_YOU); reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("Another agent or session is in this pane now", substring = true)).assertIsDisplayed()
+        drainWithTime { rule.waitForIdle(); vm.toast != null }
+        assertTrue("${vm.toast}", "Another agent or session is in this pane now" in vm.toast.orEmpty())
     }
 
     @Test fun anApprovalThatCannotBeReadInFullIsNotSent() = run {
