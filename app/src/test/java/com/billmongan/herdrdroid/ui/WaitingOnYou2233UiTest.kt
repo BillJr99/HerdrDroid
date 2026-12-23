@@ -95,18 +95,6 @@ class WaitingOnYou2233UiTest {
         assertEquals(tops.sorted(), tops)
     }
 
-    /** 2.3.0: that something went through is no button to tap; what did not is dismissed as before. */
-    @Test fun aNoticeThatItWentHasNothingToTap() {
-        var notice by mutableStateOf("Sent 1 to Claude: Yes")
-        rule.setContent { OverChat(notice, onDismiss = { events += "gone" }) }
-        rule.onNodeWithText(notice).assertIsDisplayed()
-        rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).assertCountEquals(0)
-        for (bad in listOf("Sent /model, but the screen didn't confirm it.", "Nothing was sent.")) {
-            rule.runOnIdle { notice = bad }; rule.waitForIdle()
-            rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).assertCountEquals(1)
-        }
-    }
-
     /** An agent that is done and whose message asks: its question, the way to its chat, and Dismiss. Never an approval. */
     @Test fun aQuestionInAMessageIsARowOfItsOwn() {
         val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))
@@ -157,6 +145,24 @@ class WaitingOnYou2233UiTest {
     private fun title(text: String) = rule.onNodeWithTag("ask-title").assertTextEquals(text)
     private fun results() = rule.onAllNodesWithTag("ask-result", useUnmergedTree = true)
     private fun picture(name: String) = rule.onRoot().captureRoboImage("build/reports/tests/queue-cards/$name.png", roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+
+    /** 2.3.0: that something went through is no button to tap; what did not is dismissed as before. On the page itself, for the notice takes no height of its own. */
+    @Test fun aNoticeThatItWentIsInViewAndHasNothingToTap() = screen {
+        a.ask("Q-1")
+        rule.runOnUiThread { read(); vm.notice = "Sent 1 to Claude: Yes" }
+        rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
+        fun buttons(n: Int) = rule.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("over-chat"))).assertCountEquals(n)
+        rule.onNodeWithText("Sent 1 to Claude: Yes").assertIsDisplayed()
+        val b = rule.onNodeWithText("Sent 1 to Claude: Yes").getUnclippedBoundsInRoot()
+        val page = rule.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("$b in $page", b.bottom - b.top >= 12.dp && b.top >= page.top && b.bottom <= page.bottom && b.left >= page.left && b.right <= page.right)
+        buttons(0)
+        picture("list-notice")
+        for (bad in listOf("Sent /model, but the screen didn't confirm it.", "Nothing was sent.")) {
+            rule.runOnIdle { vm.notice = bad }; rule.waitForIdle()
+            buttons(1)
+        }
+    }
 
     @Test fun eachRequestSaysWhoWhereHowLongWhatAndWhy() = screen {
         a.ask("Q-1", undo = "no", age = 240); b.ask("Q-2", age = 30)

@@ -351,12 +351,13 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
     /** What came of the last [decide]. */
     var said: String? = null
     fun decide(row: AskRow, approve: Boolean = true) { vm.viewModelScope.launch { vm.waiting.settle(row, approve)?.let { said = it } }; idle() }
-    /** Sends [picks] together, as those that were tapped while another was on its way, and types each code of [codes] once, where one is asked for. Returns the results. */
+    /** Sends [picks] together, as those that were tapped while another was on its way, and types each code of [codes] once, where one is asked for. Returns what came of these, not of earlier ones that still show. */
     fun send(vararg picks: Pair<AskRow, Boolean>, codes: Map<String, String> = emptyMap(), place: String = "list"): List<String> {
         val batch = vm.waiting.batch
         batch.send(place, picks.map { (r, yes) -> com.billmongan.herdrdroid.questions.AskAnswer(r, yes) }); idle()
         for (i in codes) batch.pending.firstOrNull()?.row?.serverId?.let(codes::get)?.let { batch.code(it); idle() }
-        return batch.results.map { it.text }
+        val these = picks.map { it.first.noteKey }
+        return batch.results.filter { it.row.noteKey in these }.map { it.text }
     }
 
     fun close() {
