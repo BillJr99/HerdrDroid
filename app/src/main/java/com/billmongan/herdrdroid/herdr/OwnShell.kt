@@ -3,11 +3,71 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.ssh.ExecResult
 
 /*
- * 2.2.33: "Run in my shell". A command that only the user's own login may run (an approval tool, say) is run over the
+ * 2.2.33: "Run in my shell". A command that only the user's own login may run is run over the
  * app's own SSH login, the same one the Waiting on you list decides with: no agent, no pane, no typing. Nothing here
  * changes the environment or pretends to be a terminal; a tool that still refuses says so itself. Only the user's tap on
- * a card, and then on its confirmation, reaches this.
+ * a card, and then on its confirmation, reaches this. It never decides an approval: see [shellRefusal].
  */
+
+internal const val SHELL_APPROVAL = "Not run here: it names a tool that decides approvals. Answer on the request's queue card instead, or use Run."
+internal const val SHELL_UNREADABLE = "Not run here: the app can't read everything this would run, so it can't tell that it approves nothing. Use Run, or answer on the queue card."
+
+/** What decides or grants approvals: the queue's tool, its settings, the approve step of a policy proposal. One place. */
+private val APPROVAL_NAMES = Regex("""(?i)ask[-_.]?queue|protected[-_](?:propose|proposals?|approve|apply|install)|pre[-_]?approv|""" +
+    """(?:approval|grant)s?[-_](?:queue|store|tap|settings|config)|approvals\.py|\bplugin\b[^\n]*\bapprovals\b|/approvals(?:/|\b)|\btotp\b""")
+
+/** Words and marks that hide what runs. */
+private val HIDES = Regex("""\$'|\b(?:eval|source|base64|base32|basenc|xxd|uudecode|openssl)\b|`|alias\b|--(?:to-command|checkpoint-action)|""" +
+    """(?:^|[\s;&|])(?:PATH|BASH_ENV|ENV|LD_[A-Z_]+)\+?=""")
+/** Programs that run a file, a text or their own arguments, none of which the app has read. */
+private val RUNNERS = setOf(".", "sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "perl", "ruby", "node", "deno",
+    "bun", "php", "lua", "awk", "gawk", "mawk", "nawk", "env", "xargs", "find", "parallel", "make", "just", "npm", "npx", "pnpm",
+    "yarn", "cargo", "go", "gradle", "java", "uv", "uvx", "pipx", "pip", "nohup", "setsid", "timeout", "nice", "ionice", "stdbuf",
+    "flock", "watch", "sudo", "su", "doas", "command", "exec", "builtin", "coproc", "trap", "ssh", "docker", "podman", "at",
+    "batch", "crontab", "systemd-run", "script", "expect", "screen", "tmux", "herdr")
+private val KEYWORDS = setOf("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "select", "!", "time")
+private val ASSIGNMENT = Regex("""[A-Za-z_]\w*(?:\[[^]]*])?\+?=.*""")
+private val VARIABLE = Regex("""\$\{[^}]*}""")
+
+/** [text] as the shell joins it: comment lines gone, a line that ends in a backslash one with the next. */
+private fun logicalLines(text: String): List<String> {
+    val out = mutableListOf<String>()
+    var open = ""
+    for (line in text.lines()) {
+        // A comment line never goes on to the next one. One that could hold a substitution inside a quoted text is read.
+        if (open.isEmpty() && line.trimStart().startsWith("#") && "$(" !in line && '`' !in line) continue
+        if (line.takeLastWhile { it == '\\' }.length % 2 == 1) open += line.dropLast(1)
+        else { out += open + line; open = "" }
+    }
+    if (open.isNotEmpty()) out += open
+    return out
+}
+
+/** Whether the program that [command] (one simple command, quotes gone) starts is one whose work is not all in sight. */
+private fun unread(command: String): Boolean {
+    val word = command.trim().split(Regex("\\s+")).firstOrNull { it.isNotEmpty() && it !in KEYWORDS && !ASSIGNMENT.matches(it) } ?: return false
+    if (word == "[" || word == "[[") return false
+    if (word.any { it in "$*?[<>" }) return true
+    if ('/' in word && !(word.startsWith("/usr/") || word.startsWith("/bin/") || word.startsWith("/sbin/"))) return true
+    val name = word.substringAfterLast('/')
+    return name in RUNNERS || name.startsWith("python")
+}
+
+/**
+ * 2.2.33: why [text], a command or what a script holds, can't run over your own login, or null. An agent writes it, and
+ * the queue's tool trusts that login, so this errs towards no: the normal Run is still there, where the tool asks for its code.
+ */
+internal fun shellRefusal(text: String): String? {
+    val lines = logicalLines(text.replace("\r\n", "\n"))
+    fun bare(s: String) = s.replace("\\\n", "").filterNot { it == '\'' || it == '"' || it == '\\' }
+    if (APPROVAL_NAMES.containsMatchIn(bare(text)) || lines.any { APPROVAL_NAMES.containsMatchIn(bare(it)) }) return SHELL_APPROVAL
+    val hidden = lines.any { line ->
+        HIDES.containsMatchIn(line) || bare(VARIABLE.replace(line) { "\$V" }).let { plain ->
+            HIDES.containsMatchIn(plain) || plain.split(';', '&', '|', '(', ')', '{', '}', '`').any(::unread)
+        }
+    }
+    return if (hidden) SHELL_UNREADABLE else null
+}
 
 /** A script file a command runs, as far as the app can tell: its interpreter, its path and its plain arguments. */
 internal data class ShellFile(val interpreter: String?, val path: String, val args: String)

@@ -8,11 +8,14 @@ import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.herdr.SHELL_APPROVAL
 import com.billmongan.herdrdroid.herdr.SHELL_FILE_MAX
+import com.billmongan.herdrdroid.herdr.SHELL_UNREADABLE
 import com.billmongan.herdrdroid.herdr.ShellFile
 import com.billmongan.herdrdroid.herdr.readShellFile
 import com.billmongan.herdrdroid.herdr.runInOwnShell
 import com.billmongan.herdrdroid.herdr.shellFile
+import com.billmongan.herdrdroid.herdr.shellRefusal
 import com.billmongan.herdrdroid.herdr.shellScript
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.ssh.CommandTimeout
@@ -20,12 +23,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** One command of a confirmation: [index] among the card's commands, and the script file it runs, with what it holds. */
-internal data class ShellStep(val index: Int, val command: String, val file: ShellFile? = null, val content: String? = null, val cut: Boolean = false)
+internal data class ShellStep(val index: Int, val command: String, val file: ShellFile? = null, val content: String? = null)
 
 /** What the confirmation shows. Only this runs, and only when you tap Run on it. */
-internal data class ShellAsk(val card: BangCard, val server: String, val steps: List<ShellStep>, val note: String? = null) {
-    val cut: Boolean get() = steps.any { it.cut }
-}
+internal data class ShellAsk(val card: BangCard, val server: String, val steps: List<ShellStep>, val note: String? = null)
 
 /** How a run in your own shell stands. [output] is redacted and bounded, and stays on the phone. */
 internal data class ShellRun(val running: Boolean, val line: String, val output: String = "")
@@ -50,14 +51,18 @@ private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = nu
     val folder = card.pane.cwd.takeIf { it.startsWith("/") } ?: throw Refused("Not run: the pane's folder is not known.")
     val steps = card.request.steps.ifEmpty { listOf(card.request.command) }.mapIndexedNotNull { i, command ->
         if (bangCards.step(card, i) != null) return@mapIndexedNotNull null
-        val file = shellFile(command) ?: return@mapIndexedNotNull ShellStep(i, command)
+        val file = shellFile(command)
+        // The command itself: a script's name and arguments for its names, any other command in full.
+        shellRefusal(command)?.takeIf { file == null || it == SHELL_APPROVAL }?.let { throw Refused(it) }
+        if (file == null) return@mapIndexedNotNull ShellStep(i, command)
         val bytes = client.readShellFile(connection, folder, file) ?: throw Refused("Not run: ${file.path} could not be read.")
-        val cut = bytes.size > SHELL_FILE_MAX
-        val content = bytes.copyOf(minOf(bytes.size, SHELL_FILE_MAX)).decodeToString()
+        if (bytes.size > SHELL_FILE_MAX) throw Refused(SHELL_UNREADABLE)
+        val content = bytes.decodeToString()
         if (BangCommands.hidden(content.replace("\r\n", "\n")) || '\r' in content || BangCommands.lookAlike(content))
             throw Refused("Not run: ${file.path} has characters that can't be seen or that look like other ones. Check it at the computer.")
         if (!shellScript(file, content)) throw Refused("Not run: ${file.path} is not a shell script.")
-        ShellStep(i, command, file, content, cut)
+        shellRefusal(content)?.let { throw Refused(it) }
+        ShellStep(i, command, file, content)
     }
     if (steps.isEmpty()) throw Refused("Every command on this card has been sent.")
     return ShellAsk(card, current?.name.orEmpty(), steps, note)
@@ -90,7 +95,7 @@ internal fun AppViewModel.askShellRun(card: BangCard) {
 
 /** Run on the confirmation: one command after the other, stopping at the first that does not end with 0. */
 internal fun AppViewModel.confirmShellRun(ask: ShellAsk) {
-    if (bangCards.shellAsk !== ask || ask.cut) return
+    if (bangCards.shellAsk !== ask) return
     bangCards.shellAsk = null
     val card = bangCards.cards.firstOrNull { it.key == ask.card.key && it.sameOccupant(ask.card.pane) } ?: return flashNote("Not run: this request was answered or has changed.")
     if (bangCards.shells[card.key]?.running == true) return

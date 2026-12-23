@@ -51,12 +51,11 @@ internal fun ShellConfirm(ask: ShellAsk, onRun: () -> Unit, onCancel: () -> Unit
                         Text("What ${step.file?.path} holds. Exactly this runs:", color = Palette.Muted, fontSize = 13.sp)
                         Text(it, color = Palette.Ink, fontSize = 12.sp, fontFamily = Fonts.Mono, modifier = Modifier.testTag("shell-file"))
                     }
-                    if (step.cut) Text("The file is longer than this, so it can't be run from here.", color = Palette.OrangeInk, fontSize = 13.sp)
                 }
                 Text("Other files and programs that these call are not shown.", color = Palette.Muted, fontSize = 13.sp)
             }
         },
-        confirmButton = { Button(onClick = onRun, enabled = seen && !ask.cut, modifier = Modifier.testTag("shell-run")) { Text("Run") } },
+        confirmButton = { Button(onClick = onRun, enabled = seen, modifier = Modifier.testTag("shell-run")) { Text("Run") } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("shell-cancel")) { Text("Cancel") } })
 }
 
