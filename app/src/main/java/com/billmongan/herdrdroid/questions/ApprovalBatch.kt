@@ -158,7 +158,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private suspend fun stopped(answers: List<AskAnswer>): Boolean {
         val stale = waiting.recheck(answers.map { it.row to it.approve }).filterValues { it == ASK_CHANGED || it == ASK_GONE }
         if (stale.isEmpty()) return false
-        keep(answers.map { a -> AskResult(a.row, a.approve, stale[a.row.key]?.let { why -> waiting.note(a.row, why); waiting.chat.endOf(a.row) ?: why } ?: ASK_HELD_BACK) })
+        keep(answers.map { a -> AskResult(a.row, a.approve, stale[a.row.key]?.let { why -> waiting.note(a.row, why); waiting.chat.endOf(a.row)?.let { "$it Nothing was sent." } ?: why } ?: ASK_HELD_BACK) })
         return true
     }
 

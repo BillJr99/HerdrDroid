@@ -369,7 +369,7 @@ class QueueCards2233UiTest {
         a.end("Q-1", "denied", "telegram")
         code("123456")
         assertEquals("the code was not used up", emptyList<String>(), a.stdin)
-        rule.onNodeWithTag("ask-result").assertTextEquals("Denied from Telegram.")
+        rule.onNodeWithTag("ask-result").assertTextEquals("Denied from Telegram. Nothing was sent.")
         gone("code-field"); gone("ask-approve")
     }
 

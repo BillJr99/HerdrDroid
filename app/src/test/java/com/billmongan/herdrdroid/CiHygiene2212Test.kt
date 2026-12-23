@@ -7,7 +7,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, and `herdr-plugin/`:
+ * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, `herdr-plugin/`, and `hermes-plugin/`:
  * fails on workstation/host names, local 10-subnet addresses, personal email addresses,
  * personal script prefixes, and em dashes outside the explicit reason-documented allow-list.
  */
@@ -271,6 +271,7 @@ class CiHygiene2212Test {
             }
             File(tempRoot, "docs/sample.md").writeText("docs user@gm" + "ail.com\n")
             File(tempRoot, "herdr-plugin/note.txt").writeText("plugin ${'b'}ill-kanban and punctuation\u2014dash\n")
+            File(tempRoot, "hermes-plugin/note.txt").writeText("return \"b\" + \"ill-\" + tail\n")
             File(tempRoot, "app/src/bad.txt").apply { parentFile.mkdirs() }.writeText(
                 listOf(
                     "edge-" + "A" + "WS-account",
@@ -289,14 +290,15 @@ class CiHygiene2212Test {
                 writeText("# empty allowlist\n")
             }
             val problems = scanDirectory(tempRoot, allow)
-            assertEquals(problems.joinToString("\n"), 14, problems.size)
+            assertEquals(problems.joinToString("\n"), 15, problems.size)
             assertTrue(problems.count { it.startsWith("[host-names]") } == 7)
             assertTrue(problems.count { it.startsWith("[personal-email]") } == 3)
-            assertTrue(problems.count { it.startsWith("[personal-prefix]") } == 2)
+            assertTrue(problems.count { it.startsWith("[personal-prefix]") } == 3)
             assertTrue(problems.count { it.startsWith("[em-dash]") } == 2)
             assertTrue(problems.any { "] README.md:" in it })
             assertTrue(problems.any { "] docs/sample.md:" in it })
             assertTrue(problems.any { "] herdr-plugin/note.txt:" in it })
+            assertTrue(problems.any { "] hermes-plugin/note.txt:" in it })
             assertTrue(problems.any { "] app/src/bad.txt:" in it })
         } finally {
             tempRoot.deleteRecursively()
@@ -329,6 +331,7 @@ class CiHygiene2212Test {
             File(tempRoot, "README.md").writeText("clean readme\n")
             File(tempRoot, "docs/sample.md").apply { parentFile.mkdirs() }.writeText("clean docs\n")
             File(tempRoot, "herdr-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
+            File(tempRoot, "hermes-plugin/note.txt").apply { parentFile.mkdirs() }.writeText("clean plugin\n")
             val fixture = File(tempRoot, "app/src/test/fixture.txt").apply {
                 parentFile.mkdirs()
                 writeText("upstream text\u2014dash and mini" + "pc\n")

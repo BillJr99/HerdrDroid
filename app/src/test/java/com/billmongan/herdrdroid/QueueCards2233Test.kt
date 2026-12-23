@@ -123,13 +123,18 @@ class QueueCards2233Test {
     }
 
     @Test fun oneThatWasDecidedElsewhereSaysByWhom() = rig {
-        a.ask("Q-1"); a.ask("Q-2"); read()
-        val (one, _) = cards()
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
+        val (one, _, three) = cards()
         a.end("Q-1", "denied", "telegram"); a.decideExit = 4
-        tap(one)
-        assertEquals(listOf("Already denied from Telegram. Nothing was sent."), done())
+        decide(one)
+        assertEquals("between the last look and the answer", listOf("Already denied from Telegram. Nothing was sent."), done())
+        a.end("Q-3", "denied", "telegram"); val sent = a.decided.size
+        tap(three)
+        assertEquals("seen by the look right before sending", "Denied from Telegram.", done().last())
+        assertEquals(listOf("Denied from Telegram. Nothing was sent."), vm.waiting.batch.results.map { it.text })
+        assertEquals(sent, a.decided.size)
         a.end("Q-2", "approved", "shell"); read()
-        assertEquals("without a tap as well", "Approved in a terminal.", done().last())
+        assertEquals("without a tap as well", "Approved in a terminal.", done()[1])
         assertEquals(0, cards().size)
     }
 
@@ -208,7 +213,7 @@ class QueueCards2233Test {
     /** The connection broke after the command left. The next list says whether it arrived. */
     @Test fun aBrokenSendIsRepeatedOnlyWhileTheRequestIsStillOpen() = rig {
         a.ask("Q-1"); read()
-        a.listFails = true; a.decideExit = null
+        a.downAfterBreak = true; a.decideExit = null
         tap(card())
         assertEquals(1, a.decided.size)
         assertEquals("the card waits", 1, chat.heldFor(card())?.tries)

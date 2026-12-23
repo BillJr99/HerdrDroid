@@ -29,7 +29,7 @@ class ApprovalForm2233Test {
     private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
     private fun AskRig.page() = form.page(place, rows())
     private fun AskRig.choose(vararg picks: AskPick) = picks.forEach { p -> rows().let { r -> form.choose(place, r, r[page()], p) } }
-    private fun AskRig.send() { form.send(place, rows()); idle() }
+    private fun AskRig.sendAll() { form.send(place, rows()); idle() }
     private fun AskRig.code(digits: String) { form.code(digits); idle() }
     private fun AskRig.texts() = form.resultsAt(place).map { it.text }
 
@@ -49,7 +49,7 @@ class ApprovalForm2233Test {
 
     @Test fun notNowSendsNothingNeedsNoCodeAndIsAskedAgainOnTheNextOpen() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(LATER, LATER); send()
+        choose(LATER, LATER); sendAll()
         assertEquals(Triple(0, 0, 0), Triple(a.decided.size, a.answers.size, form.pending.size))
         assertEquals(0 to 2, rows().size to form.putOff(vm.waiting.open()).size)
         assertEquals("it still waits", 2, vm.waiting.open().size)
@@ -63,7 +63,7 @@ class ApprovalForm2233Test {
 
     @Test fun aServerThatNeedsNoCodeIsNotAskedForOne() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
-        choose(YES, NO); send()
+        choose(YES, NO); sendAll()
         assertEquals(0 to 2, form.pending.size to a.decided.size)
         assertEquals(2, texts().size)
         assertEquals("another place does not show it", 0, form.resultsAt("another").size)
@@ -71,7 +71,7 @@ class ApprovalForm2233Test {
 
     @Test fun eachServerGetsItsOwnCodeAndAWrongOneKeepsEveryChoice() = rig {
         a.ask("Q-1"); a.ask("Q-2"); b.ask("Q-3"); a.decideExit = 5; b.decideExit = 5; b.code = "654321"; read()
-        choose(YES, NO, YES); send()
+        choose(YES, NO, YES); sendAll()
         assertEquals(listOf(a, a, b).map { it.server.id }, form.pendingAt(place).map { it.row.serverId })
         code("12345"); assertEquals("five digits are no code", 0, a.stdin.size)
         code("999999")
@@ -88,13 +88,13 @@ class ApprovalForm2233Test {
         // Known for this connection: the next Send asks for the code at once.
         a.ask("Q-4"); read(); choose(YES)
         val tried = a.decided.size
-        send()
+        sendAll()
         assertEquals(tried to 1, a.decided.size to form.pending.size)
     }
 
     @Test fun leavingKeepsTheChoicesAndNotTheWaitForACode() = rig {
         a.ask("Q-1"); a.decideExit = 5; read()
-        choose(NO); send(); code("999999")
+        choose(NO); sendAll(); code("999999")
         form.leave("another"); assertEquals(1, form.pending.size)
         form.leave(place)
         assertEquals(0, form.pending.size); assertNull(form.codeNote)
@@ -104,7 +104,7 @@ class ApprovalForm2233Test {
 
     @Test fun aRequestThatChangesWhileTheCodeIsTypedStopsAllOfThem() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(YES, YES); send()
+        choose(YES, YES); sendAll()
         a.ask("Q-2", command = "touch other.txt")
         code("123456")
         assertEquals("the code was not used", 0, a.stdin.size)
@@ -115,7 +115,7 @@ class ApprovalForm2233Test {
 
     @Test fun whileLockedTheFormHasNoResultsAndNoCodePage() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
-        choose(YES, NO); send()
+        choose(YES, NO); sendAll()
         state("locked", true)
         assertEquals(0 to 0, form.pendingAt(place).size to form.resultsAt(place).size)
         assertEquals(emptyList<AskRow>(), vm.waiting.open())
