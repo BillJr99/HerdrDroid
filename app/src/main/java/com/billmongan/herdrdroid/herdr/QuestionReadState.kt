@@ -74,7 +74,7 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
             !logged && paneBoxEmpty(screen, agent) -> STALE_READS
             else -> STATUS_READS
         }
-        if (s.same >= need || silentFor >= UNREAD_AFTER_MS) s.failed = true
+        if (s.same >= need || !sign && silentFor >= UNREAD_AFTER_MS) s.failed = true
         return if (s.failed) QuestionState.FAILED else QuestionState.READING
     }
 
@@ -130,6 +130,8 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
             // Muse's hints wrap in a narrow pane and end with the way out.
             val tail = rows.takeLast(FOOTER_ROWS + 4)
             if (agent.equals("muse", true) && tail.any { "↑/↓ to move" in it } && tail.none { "interrupt" in it }) return false
+            // 2.3.0: so do pi's, and a half-drawn one is not the whole dialog.
+            if (agent.equals("pi", true) && tail.any { it.trimStart().startsWith("↑↓") } && tail.none { "cancel" in it }) return false
             return rows.takeLast(FOOTER_ROWS).any { it.trim().first() !in BOX_END && isDialogFooterRow(it, agent) }
         }
 

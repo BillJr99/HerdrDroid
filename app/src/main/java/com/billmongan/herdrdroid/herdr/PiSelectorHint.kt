@@ -68,7 +68,7 @@ internal fun restorePiHint(screen: String): String {
  */
 internal fun piCutPrompt(plain: String, blocked: Boolean = false): Prompt? {
     val rows = joinPiHint(plain).lines()
-    piClippedBelow(rows)?.let { return piReview(rows, rows.lastIndex, it) }
+    piClippedBelow(rows)?.let { return piReview(rows, rows.lastIndex, piWithoutOptions(it)) }
     val hint = piLiveSelectHint(plain)
     var last = if (hint >= 0) hint - 1 else piBareOptions(rows) ?: return if (blocked) piClippedUnfooted(rows) else null
     while (last >= 0 && (rows[last].isBlank() || PI_SCROLL_ROW.matches(rows[last]))) last--
@@ -101,10 +101,19 @@ private fun piClippedUnfooted(rows: List<String>): Prompt? {
     val dialog = rows.subList(top + 1, bottom + 1)
     if (dialog.any { it.isNotBlank() && !it.startsWith(" ") }) return null
     if (dialog.filter { it.isNotBlank() }.take(4).none { '?' in it }) return null
+    return piReview(rows, bottom, piWithoutOptions(dialog))
+}
+
+/**
+ * [dialog] without pi's Yes and No and what is under them: they are not part of the command, and pi's log is matched
+ * against the command's rows. A hint row ends the dialog only where Yes and No stand right over it.
+ */
+private fun piWithoutOptions(dialog: List<String>): List<String> {
+    fun option(row: String) = row.trim().removePrefix("→ ")
     val hint = dialog.indexOfLast { it.trimStart().startsWith("↑↓") }
-    val shown = (if (hint > 0 && dialog[hint - 1].isBlank()) dialog.take(hint) else dialog)
-        .dropLastWhile { it.isBlank() || it.trim().removePrefix("→ ") in setOf("Yes", "No") }
-    return piReview(rows, bottom, shown)
+    val over = if (hint > 0) dialog.take(hint).dropLastWhile(String::isBlank) else emptyList()
+    return if (over.takeLast(2).map(::option) == listOf("Yes", "No")) over.dropLast(2).dropLastWhile(String::isBlank)
+    else dialog.dropLastWhile { it.isBlank() || option(it) in setOf("Yes", "No") }
 }
 
 /**
