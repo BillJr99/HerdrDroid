@@ -120,7 +120,7 @@ class SuggestedAnswers2233UiTest {
     @Test fun theSuggestedChoiceIsMarkedAndCanBeChanged() = chat {
         a.ask("Q-1"); a.suggest("Q-1")
         show()
-        tap("ask-back")
+        // One request shows its question, with the suggested choice marked.
         rule.onNodeWithTag("ask-approve").assertIsSelected()
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
         pictures("suggested-page")

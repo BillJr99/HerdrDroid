@@ -393,6 +393,8 @@ class QueueCards2233UiTest {
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeFitsANarrowPhoneWithLargeText() = chat {
         a.ask("Q-1"); a.decideExit = 5; scale = 2f; show()
+        // With large text the command is under the fold, and Approve counts only once it was on the screen.
+        rule.onNodeWithTag("ask-command").performScrollTo(); rest()
         choose("approve"); sendAll()
         rule.onNodeWithTag("code-field").performScrollTo(); rest()
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)

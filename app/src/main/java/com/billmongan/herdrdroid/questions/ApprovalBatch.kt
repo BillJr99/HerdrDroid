@@ -133,12 +133,15 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** [place] shows [row] now: a suggestion that comes later does not turn the page. */
     fun look(place: String, row: AskRow?) { if (row == null) seen.remove(place) else seen[place] = row.noteKey }
 
-    /** Where [place] is in [rows]: a request, or their number for the review. At first, and when its request is gone, the first one without a choice. */
+    /**
+     * Where [place] is in [rows]: a request, or their number for the review. At first, and when its request is gone, the
+     * first one without a choice. One request alone shows its question until the user chooses, also with a suggestion.
+     */
     fun page(place: String, rows: List<AskRow>): Int {
         val here = at[place]
         if (here == REVIEW) return rows.size
         return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.noteKey == seen[place] && it.key !in picks }.takeIf { it >= 0 }
-            ?: rows.indexOfFirst { pickOf(it) == null }.takeIf { it >= 0 } ?: rows.size
+            ?: rows.indexOfFirst { pickOf(it) == null || rows.size == 1 && it.key !in picks }.takeIf { it >= 0 } ?: rows.size
     }
     fun turn(place: String, rows: List<AskRow>, to: Int) { at[place] = rows.getOrNull(to)?.noteKey ?: REVIEW }
 
@@ -151,6 +154,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         at.remove(place)
         seen.remove(place)
         val answers = picked(rows)
+        // Answering a request again takes the place of what was said of it before.
+        results.removeAll { old -> answers.any { it.row.noteKey == old.row.noteKey } }
         val later = rows.filter { picks[it.key] == AskPick.LATER }
         if (answers.isEmpty()) return later.forEach { folded[it.key] = true }
         run {
@@ -209,7 +214,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     private fun keep(came: List<AskResult>) = came.forEach { r ->
-        results.removeAll { it.row.key == r.row.key }
+        results.removeAll { it.row.noteKey == r.row.noteKey }
         results += r
         // It is gone or changed, or it turned out that a yes to it is taken only in a terminal.
         if (waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
