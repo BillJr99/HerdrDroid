@@ -23,7 +23,7 @@ Commands:
 - `queue` asks the send tool for `--queue-status --json`. If that tool still prints its text
   report, the text is read instead. Message bodies are never returned. `cancel` takes `{"id"}`
   and `merge` takes `{"tab"}`.
-- `needs` and `since` ask the board tool for `needs-bill --json` and `since --json`.
+- `needs` and `since` ask the board tool for `needs-user --json` and `since --json`.
   `{"mark": true}` on `since` marks the last look first.
 - `decisions` returns the last records of the decisions log (time, quote, rule, section, card).
   A missing log is an empty list.

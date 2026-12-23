@@ -87,13 +87,19 @@ class CogloadTest(unittest.TestCase):
         with self.assertRaises(MODULE.Failure):
             MODULE.execute("merge", {"tab": "copilot"}, 1000, self.runner({}), Path("m"), Path("h"))
 
+    def test_an_older_board_tool_is_asked_by_its_own_command_name(self):
+        card = json.dumps({"id": "c1", "title": "Ask", "status": "review"})
+        got = MODULE.execute("needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, card, "")}), Path("m"), Path("h"))
+        self.assertEqual("c1", got["cards"][0]["id"])
+        self.assertEqual(["needs-user", "needs-bill"], [call[1] for call in self.calls])
+
     def test_needs_and_since_mark(self):
         needs = json.dumps({"cards": [{"id": "c1", "title": "Ask", "status": "waiting-on-user",
                                         "owner": "claude", "next": "Bill", "why": "menu", "note": "secret"}]})
         since = json.dumps({"marker": "2026-12-05T00:00:00Z", "cards": [
             {"id": "c2", "title": "Done", "status": "done", "owner": "pi"}]})
         replies = {
-            ("needs-bill", "--json"): (0, needs, ""),
+            ("needs-user", "--json"): (0, needs, ""),
             ("since", "--mark"): (0, "", ""),
             ("since", "--json"): (0, since, ""),
         }
@@ -105,7 +111,7 @@ class CogloadTest(unittest.TestCase):
         self.assertEqual(marked["cards"][0]["id"], "c2")
         self.assertEqual(
             [call[1:] for call in self.calls],
-            [["needs-bill", "--json"], ["since", "--json"], ["since", "--mark"]],
+            [["needs-user", "--json"], ["since", "--json"], ["since", "--mark"]],
         )
 
     def test_decisions_skip_secrets_and_a_missing_file(self):
@@ -176,7 +182,7 @@ class CogloadTest(unittest.TestCase):
         self.assertIsNone(out["panes"][1]["context_pct"])
 
     def test_live_needs_and_since_json_lines(self):
-        # needs-bill --json and since --json print one card object per line. A single object,
+        # needs-user --json and since --json print one card object per line. A single object,
         # a bare array, and empty success are the other shapes the same commands can emit.
         needs = "\n".join([
             json.dumps({
@@ -186,24 +192,24 @@ class CogloadTest(unittest.TestCase):
             }),
             json.dumps({
                 "id": "disk-and-push-crons", "title": "Replace push-CI cron", "status": "review",
-                "owner": "hermes", "reasons": ["menu-pending", "next-names-bill"],
+                "owner": "hermes", "reasons": ["menu-pending", "next-names-user"],
             }),
         ])
         got = MODULE.execute(
-            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, needs, "")}), Path("m"), Path("h"))
+            "needs", {}, 1000, self.runner({("needs-user", "--json"): (0, needs, "")}), Path("m"), Path("h"))
         self.assertEqual(got["cards"][0]["reasons"], ["menu-pending"])
         self.assertNotIn("asana", got["cards"][0])
         self.assertEqual(got["cards"][1]["id"], "disk-and-push-crons")
         one = json.dumps({"id": "hd2215-menu-tidy", "title": "tidy", "status": "waiting", "reasons": ["menu-pending"]})
         single = MODULE.execute(
-            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, one, "")}), Path("m"), Path("h"))
+            "needs", {}, 1000, self.runner({("needs-user", "--json"): (0, one, "")}), Path("m"), Path("h"))
         self.assertEqual(single["cards"][0]["id"], "hd2215-menu-tidy")
         bare = json.dumps([{"id": "c9", "title": "Nine", "status": "review"}])
         array = MODULE.execute(
-            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, bare, "")}), Path("m"), Path("h"))
+            "needs", {}, 1000, self.runner({("needs-user", "--json"): (0, bare, "")}), Path("m"), Path("h"))
         self.assertEqual(array["cards"][0]["id"], "c9")
         empty = MODULE.execute(
-            "needs", {}, 1000, self.runner({("needs-bill", "--json"): (0, "", "")}), Path("m"), Path("h"))
+            "needs", {}, 1000, self.runner({("needs-user", "--json"): (0, "", "")}), Path("m"), Path("h"))
         self.assertEqual(empty["cards"], [])
         since = json.dumps({
             "id": "hermes-ki28-restore", "title": "restore", "status": "done", "owner": "hermes",

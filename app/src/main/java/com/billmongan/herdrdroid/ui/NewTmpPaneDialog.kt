@@ -217,7 +217,7 @@ internal fun NewTmpPaneDialog(
             } else {
                 Button(
                     enabled = canCreate,
-                    onClick = { if (canCreate) vm.openTmpPane(serverId, agent!!, model.trim().ifBlank { null }, "bill", card.trim().ifBlank { "-" }) },
+                    onClick = { if (canCreate) vm.openTmpPane(serverId, agent!!, model.trim().ifBlank { null }, "user", card.trim().ifBlank { "-" }) },
                     modifier = Modifier.testTag("tmp-create"),
                 ) { Text(if (busy) "Opening…" else "Create") }
             }

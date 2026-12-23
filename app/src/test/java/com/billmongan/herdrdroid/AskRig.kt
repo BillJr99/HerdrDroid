@@ -216,6 +216,8 @@ internal class FakePlugins {
     }
 
     fun input(command: String, input: ByteArray): ExecResult? {
+        // The app's own look for a Board changes nothing.
+        if (" -I -B -c " in command) return null
         if (" -I -B " !in command && !command.startsWith("cat > ")) return null
         if (command.startsWith("cat > ")) {
             uploaded[command.substringBefore(" && ").substringAfter("plugins/").replace("\"", "").replace("/.", "/").removeSuffix(".tmp")] = input

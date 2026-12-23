@@ -1688,7 +1688,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             serverId = draftServer,
                             serverLabel = vm.current?.label ?: "this computer",
                             paneId = paneId,
-                            ownerLabel = pane.tabLabel.ifBlank { "bill" },
+                            ownerLabel = pane.tabLabel.ifBlank { "user" },
                             text = normalMessage,
                         )
                     })

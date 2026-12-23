@@ -253,7 +253,7 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("plugin-confirm").performClick()
         // Reading the bundled files happens off the main thread.
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
-        assertEquals("Installed and checked.", vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.text)
+        assertEquals("Installed and checked. Turned on: Tell agents how you answer.", vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.text)
         rule.onNodeWithTag("ask-offer-install").assertDoesNotExist()
     }
 

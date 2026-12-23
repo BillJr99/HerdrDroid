@@ -389,7 +389,10 @@ def do_merge(data, runner):
 
 
 def do_needs(runner):
-    code, out, _err = runner([tool_path("COGLOAD_KANBAN", KANBAN_BIN), "needs-bill", "--json"])
+    kanban = tool_path("COGLOAD_KANBAN", KANBAN_BIN)
+    code, out, _err = runner([kanban, "needs-user", "--json"])
+    if code != 0:  # a board tool from before the command had this name
+        code, out, _err = runner([kanban, "needs-bill", "--json"])
     cards, _meta = cards_from(code, out, "Needs you")
     return {"cards": cards}
 
