@@ -364,7 +364,10 @@ internal suspend fun AppViewModel.guardScreenReadImpl(paneId: String, read: susp
     }
 }
 
-internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolean = false) {
+internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolean = false) =
+    kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.OpenPane) { readOpenPane(paneId, forceLive) }
+
+private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean) {
     // 2.2.8: only the pane open now is read (its result would be dropped anyway); from the Questions
     // view, an answer's follow-up read is the view's own next round instead.
     if ((screen as? Screen.Agent)?.paneId != paneId) {
@@ -389,6 +392,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
     fun problem(why: String) {
         if (!isOpen()) return
         lastAppliedPaneRead = attempt
+        paneReader.openRead["$serverId|$paneId"] = started
         paneReadsApplied++
         if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read", serverId)
         paneReadProblem = why
@@ -651,6 +655,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         }
         noteSettledScreen(serverId, paneId, text)
         lastAppliedPaneRead = attempt
+        paneReader.openRead["$serverId|$paneId"] = started
         paneReadsApplied++
         openingPanePreview = null
         paneReadProblem = null

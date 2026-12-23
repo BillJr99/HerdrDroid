@@ -501,7 +501,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                 unread -> modeUnknownAlarm(paneId, p, end.why)
                 else -> error = "$title not changed to $label: ${end.why}." + (last?.let { " It is in ${labelOf(it)} now." } ?: "")
             }
-            DiagLog.log("mode", "$paneId: to $target: ${if (end?.why == null) "done" else "not confirmed"}, now $last")
+            DiagLog.log("mode", "$paneId: to $target: ${if (end?.why == null) "done" else "not confirmed"}")
         }
         readPane(paneId)
     }

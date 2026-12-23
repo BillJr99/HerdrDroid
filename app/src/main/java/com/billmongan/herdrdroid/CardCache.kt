@@ -61,7 +61,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     }
 
     companion object {
-        const val MAX = 32
+        const val MAX = 64
         const val UNCONFIRMED_MS = 15_000L
     }
 }
@@ -126,9 +126,12 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
  */
 internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     val server = current?.id ?: return null
-    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null &&
-        cardDecisions["$server|$paneId"]?.verdict?.shows != CardShows.READING) return null
+    val shows = cardDecisions["$server|$paneId"]?.verdict?.shows
     val now = paneOn(server, paneId)
+    // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
+    fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
+        (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
+    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) return null
     return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)?.takeUnless { cached ->
         val last = questionsFor(paneId).lastOrNull()
         last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
