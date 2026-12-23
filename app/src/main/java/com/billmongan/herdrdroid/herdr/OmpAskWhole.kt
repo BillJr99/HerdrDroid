@@ -32,7 +32,7 @@ internal object OmpAskWhole {
 
     fun clear() = synchronized(known) { known.clear() }
 
-    private fun texts(d: OmpAsk.Dialog) = d.questions.map { q -> q.text to q.options.filterNot(::isTypedAnswerChoice) }
+    private fun texts(d: OmpAsk.Dialog) = d.questions.map { q -> flat(q.text) to q.options.filterNot(::isTypedAnswerChoice).map(::flat) }
 
     private fun flat(s: String) = buildString { s.forEach { if (it.isLetterOrDigit()) append(it.lowercaseChar()) } }
 
@@ -53,7 +53,7 @@ internal object OmpAskWhole {
 
     /** The whole dialog that [box] shows a part of, with the live highlight and ticks; null when none is proven, or two are. */
     fun of(box: Box): OmpAsk.Dialog? {
-        val all = synchronized(known) { known.toList() }
+        val all = synchronized(known) { known.toList() }.sortedByDescending { it.fromLog }
         // The log's words are the agent's own; a view read off the screen says the same with the row ends cut.
         val fits = all.mapNotNull { k -> onto(k, box)?.let { k to it } }.distinctBy { texts(it.second) }
         val (from, live) = fits.singleOrNull() ?: return null
@@ -224,6 +224,8 @@ internal object OmpAskScan {
         val back = start ?: (head()!!..last()!!).firstOrNull { views.rows[it]!!.startsWith("  ◉") } ?: head()!!
         while (focus() != back) if (!step(if (focus()!! > back) "up" else "down")) return null
         val all = (views.rows.firstKey()..views.rows.lastKey()).map { views.rows[it] ?: return null }
+            // Above the first view it can start in the middle of a list row.
+            .let { r -> if (views.top) r else r.dropWhile { it.isBlank() || it.startsWith(" ") && !option(it) } }
         val closed = if (all.any { it.trim() == "Submit" }) all else all + listOf("", "  Submit")
         val d = OmpAsk.parseForm(closed, box.answered ?: -1, box.total) ?: return null
         return if (views.top) d else d.copy(lead = listOf(MORE_ABOVE) + d.lead)
