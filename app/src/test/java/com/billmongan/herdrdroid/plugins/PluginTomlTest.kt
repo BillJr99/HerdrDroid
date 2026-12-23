@@ -97,6 +97,57 @@ class PluginTomlTest {
         expectRefused(bad, "unknown setting")
     }
 
+    private fun badHome(home: String) {
+        expectRefused(goodToml("0".repeat(64), mapOf("home" to "\"$home\"")), "home $home")
+    }
+
+    @Test fun commandInHomeRefused() = badHome(".local/share/herdrdroid/plugins/demo$(id)")
+
+    @Test fun backtickInHomeRefused() = badHome(".local/share/herdrdroid/plugins/`id`")
+
+    @Test fun quoteInHomeRefused() = badHome(".local/share/herdrdroid/plugins/de\"mo")
+
+    @Test fun dotdotInHomeRefused() = badHome(".local/share/herdrdroid/plugins/../other")
+
+    @Test fun absoluteHomeRefused() = badHome("/tmp/demo")
+
+    @Test fun otherPluginsHomeRefused() = badHome(".local/share/herdrdroid/plugins/board")
+
+    @Test fun emptyHomeRefused() = badHome("")
+
+    @Test fun leavesAllowHomeAndState() {
+        val ok = goodToml("0".repeat(64)) +
+            "[[leaves]]\npath = \".local/share/herdrdroid/plugins/demo\"\n" +
+            "[[leaves]]\npath = \".local/state/herdr/plugins/herdrdroid.demo/typing.json\"\n" +
+            "[[leaves]]\npath = \".local/state/herdr-demo\"\n"
+        val s = parsePluginToml("plugins/demo/plugin.toml", ok)
+        assertEquals(3, s.leaves.size)
+    }
+
+    private fun badLeaves(leaf: String) {
+        expectRefused(goodToml("0".repeat(64)) + "[[leaves]]\npath = \"$leaf\"\n", "leaves $leaf")
+    }
+
+    @Test fun absoluteLeavesRefused() = badLeaves("/tmp/demo")
+
+    @Test fun dotdotLeavesRefused() = badLeaves(".local/state/herdr/plugins/../other")
+
+    @Test fun emptyLeavesRefused() = badLeaves("")
+
+    @Test fun dotLeavesRefused() = badLeaves(".")
+
+    @Test fun parentOfStateLeavesRefused() = badLeaves(".local/state/herdr/plugins")
+
+    @Test fun foreignLeavesRefused() = badLeaves(".local/state/other")
+
+    @Test fun spaceInFileNameRefused() {
+        expectRefused(goodToml("0".repeat(64)).replace("path = \"demo.py\"", "path = \"my file.py\""), "file name with a space")
+    }
+
+    @Test fun junkInNeedsRefused() {
+        expectRefused(goodToml("0".repeat(64), mapOf("needs" to "[\"python3\" junk]")), "junk in needs")
+    }
+
     /** The five repo manifests read the same as the 2.2.33 AppPlugin list, field by field. */
     @Test fun repoManifestsMatchTheKnownPlugins() {
         val expected = mapOf(

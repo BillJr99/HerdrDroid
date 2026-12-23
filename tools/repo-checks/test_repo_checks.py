@@ -788,6 +788,95 @@ class PluginManifest(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("[plugin-manifest/missing-file]", r.stdout)
 
+    def bad_home(self, home):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, home='"%s"' % home)
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, "%s: %s" % (home, r.stdout))
+        self.assertIn("[plugin-manifest/bad-home]", r.stdout)
+
+    def test_command_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/demo$(id)")
+
+    def test_backtick_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/`id`")
+
+    def test_quote_in_home_fails(self):
+        self.bad_home('.local/share/herdrdroid/plugins/de"mo')
+
+    def test_dotdot_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/../other")
+
+    def test_absolute_home_fails(self):
+        self.bad_home("/tmp/demo")
+
+    def test_other_plugins_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/board")
+
+    def test_empty_home_fails(self):
+        self.bad_home("")
+
+    def bad_leaves(self, leaf):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = (manifest_toml(sha) + '[[leaves]]\npath = "%s"\n' % leaf)
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, "%s: %s" % (leaf, r.stdout))
+        self.assertIn("[plugin-manifest/bad-leaves]", r.stdout)
+
+    def test_leaves_allow_home_and_state(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        ok = (manifest_toml(sha)
+              + '[[leaves]]\npath = ".local/share/herdrdroid/plugins/demo"\n'
+              + '[[leaves]]\npath = ".local/state/herdr/plugins/herdrdroid.demo/typing.json"\n'
+              + '[[leaves]]\npath = ".local/state/herdr-demo"\n')
+        d = self.repo_with(ok)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/", r.stdout)
+
+    def test_absolute_leaves_fails(self):
+        self.bad_leaves("/tmp/demo")
+
+    def test_dotdot_leaves_fails(self):
+        self.bad_leaves(".local/state/herdr/plugins/../other")
+
+    def test_empty_leaves_fails(self):
+        self.bad_leaves("")
+
+    def test_dot_leaves_fails(self):
+        self.bad_leaves(".")
+
+    def test_parent_of_state_leaves_fails(self):
+        self.bad_leaves(".local/state/herdr/plugins")
+
+    def test_foreign_leaves_fails(self):
+        self.bad_leaves(".local/state/other")
+
+    def test_space_in_files_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha).replace('path = "demo.py"', 'path = "my file.py"',
+                                         1)
+        d = self.repo_with(bad, body=GOOD_MANIFEST_BODY,
+                           extra={"plugins/demo/my file.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-path]", r.stdout)
+
+    def test_junk_in_needs_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, needs='["python3" junk]')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-list]", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
