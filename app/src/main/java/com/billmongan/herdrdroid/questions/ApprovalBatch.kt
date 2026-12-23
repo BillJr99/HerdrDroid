@@ -75,8 +75,14 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun pendingAt(place: String): List<AskAnswer> = if (vm.locked || from != place) emptyList() else pending
     fun closeResults() { clearJob?.cancel(); results.clear() }
 
-    /** Recommendations are for display only. Only an explicit choice can reach Send. */
-    fun pickOf(row: AskRow): AskPick? = picks[row.key]
+    /** The user's own choice, or else what an agent suggests, where that may be marked. */
+    fun pickOf(row: AskRow): AskPick? = picks[row.key] ?: suggested(row)
+    /** The mark is only a suggestion: the user has not touched this request. */
+    fun onlySuggested(row: AskRow): Boolean = row.key !in picks && suggested(row) != null
+    private fun suggested(row: AskRow): AskPick? {
+        val hint = waiting.hintOf(row) ?: return null
+        return if (!hint.approve) AskPick.NO else if (!hint.odd && row.item.approveCanBeMarked() && !waiting.hidden(row)) AskPick.YES else null
+    }
     fun pick(row: AskRow, pick: AskPick) {
         if (busy || pick == AskPick.YES && waiting.hidden(row)) return
         stopCode()
@@ -142,7 +148,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val here = at[place]
         if (here == REVIEW) return rows.size
         return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.noteKey == seen[place] && it.key !in picks }.takeIf { it >= 0 }
-            ?: rows.indexOfFirst { pickOf(it) == null }.takeIf { it >= 0 } ?: rows.size
+            ?: rows.indexOfFirst { pickOf(it) == null || rows.size == 1 && it.key !in picks }.takeIf { it >= 0 } ?: rows.size
     }
     fun turn(place: String, rows: List<AskRow>, to: Int) { at[place] = rows.getOrNull(to)?.noteKey ?: REVIEW }
 

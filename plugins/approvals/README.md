@@ -24,7 +24,9 @@ recommend no if anything is hidden or unclear, and never to run the command or a
 The coordinator can write `~/.local/share/user-suggestions/coordinator/ID.json` with
 `{"v":1,"id":"ID","digest":"DIGEST","answer":"no","reason":"One sentence.","by":"name"}`.
 The app prefers a matching recommendation there to one in `~/.local/share/user-suggestions/ID.json`.
-It cannot verify the writer. Neither file selects an answer. Only you choose and send it.
+It cannot verify the writer. Both suggestions follow the same rules. The card marks a suggested
+choice when allowed. It leaves Approve unmarked for a hidden, shortened or irreversible command.
+You can change the choice. The app never sends an answer without your tap.
 
 The plugin also turns on a notice in the app, **Tell agents how you answer**. The app then tells each agent on
 that server to use its question tool when it asks you something. This part works on a server without

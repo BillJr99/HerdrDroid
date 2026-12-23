@@ -39,6 +39,7 @@ internal class Recommended(
     val entry: QuestionEntry? = null, val choice: Choice? = null, val row: AskRow? = null,
     /** A queue yes: it goes only once its whole command was on the screen. */
     val mustRead: String? = null,
+    val hint: AskHint? = null,
 )
 
 /** [others]: how many waiting ones need their own answer. */
@@ -85,7 +86,7 @@ private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
     return Recommended("ask:" + row.key, row.serverId, row.serverLabel, waiting.chat.nameOf(row),
         listOf(inertLine(item.summary), inert(item.command)).filter { it.isNotBlank() }.joinToString("\n"),
         if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row,
-        mustRead = row.key.takeIf { hint.approve })
+        mustRead = row.key.takeIf { hint.approve }, hint = hint)
 }
 
 /** The one line that says what came of the tap; it goes by itself. */

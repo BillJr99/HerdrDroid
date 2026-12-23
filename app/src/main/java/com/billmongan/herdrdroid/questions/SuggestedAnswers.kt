@@ -3,11 +3,12 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
+import com.billmongan.herdrdroid.ui.longCommand
 import org.json.JSONObject
 
 /*
  * 2.2.33: what an agent would answer to a request in the approval queue. Any agent leaves it as a small file on the
- * server, and the app only reads it. It never marks a choice: every answer still needs the
+ * server, and the app only reads it. It marks a choice on the form and decides nothing: every answer still needs the
  * user's Send, and a code where the server wants one. Whoever can write the file can write any name into it, so the
  * name is only what the file says.
  */
@@ -46,6 +47,13 @@ internal suspend fun Herdr.askHints(connection: Any, items: List<AskItem>): Map<
     val r = commands?.immediate(command, HINT_SECONDS, connection) ?: ssh.execNow(command, HINT_SECONDS, connection)
     return if (r.exit == 0) parseHints(r.out, items.associate { it.id to it.digest }) else null
 }
+
+/**
+ * Whether Approve may be marked for this request before the user chose it: only where the review shows all of a plain
+ * command, and never for one that can't be undone, or that looks risky when the server can't tell.
+ */
+internal fun AskItem.approveCanBeMarked(): Boolean = !cut && !masked && MASK !in command && BangCommands.valid(command) && !longCommand(command) &&
+    (undo == Undo.YES || undo == Undo.UNKNOWN && !highRisk("$command $summary"))
 
 private const val HINT_BYTES = 4_096
 private const val HINTS_MOST = 50

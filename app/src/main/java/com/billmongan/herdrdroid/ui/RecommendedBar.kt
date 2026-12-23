@@ -48,7 +48,9 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
                         CommandText(p.row.item.command, Int.MAX_VALUE, Modifier.onceSeen(p.mustRead) { vm.waiting.batch.read[p.mustRead] = true }, tag = "recommended-command")
                         if (!vm.readyToSend(p)) Text("Scroll to the end of this command to include it.", color = Palette.OrangeInk, fontSize = 13.sp)
                     }
-                    Text("${p.answer} · recommended by ${p.by}", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    val source = if (p.hint != null && p.row != null) suggestedText(p.hint, p.row.item, p.agent)
+                        else "recommended by ${p.by}"
+                    Text("${p.answer} · $source", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (r.others > 0) Text(if (r.others == 1) "1 needs your own answer" else "${r.others} need your own answer",
