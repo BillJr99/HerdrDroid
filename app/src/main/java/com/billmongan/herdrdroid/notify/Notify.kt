@@ -828,11 +828,9 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n, SEND_FAILED_TAG) }
     }
 
-    fun clearSendFailed(ctx: Context) {
-        runCatching {
-            ctx.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == SEND_FAILED_TAG }
-                .forEach { NotificationManagerCompat.from(ctx).cancel(it.tag, it.id) }
-        }
+    /** That pane is on screen, with the same note in it. */
+    fun clearSendFailed(ctx: Context, serverId: String, paneId: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(SEND_FAILED_TAG, id(serverId, paneId)) }
     }
 
     /** An agent you follow finished its work (2.2.33: any other one is a line in [QuietSummary]). */

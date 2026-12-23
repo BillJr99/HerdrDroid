@@ -121,7 +121,9 @@ class AlertRules2233Test {
         alertOf(AlertKind.NEEDS_YOU)
         alertOf(AlertKind.FAILED_SEND)
         assertEquals(2, shown().size)
-        Notify.clearSendFailed(app)
+        Notify.clearSendFailed(app, "s", "another")
+        assertEquals("another pane's", 2, shown().size)
+        Notify.clearSendFailed(app, "s", "p1")
         assertTrue(only().extras.getCharSequence("android.title").toString().contains("needs you"))
     }
 

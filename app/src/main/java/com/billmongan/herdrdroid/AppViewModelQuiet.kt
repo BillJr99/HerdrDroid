@@ -12,7 +12,9 @@ import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.QuietSummary
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.ui.cardLine
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 2.2.33: which finished turns, errors and failed sends sound, and which only join the quiet summary. */
@@ -30,17 +32,37 @@ internal object Follows {
     }
 }
 
-/** A watched agent stopped working: an error or a followed agent alerts, anything else is a quiet line. */
+private val Status.over get() = this == Status.DONE || this == Status.IDLE
+
+/** The finishes that wait to settle, one for each pane, and the agent each pane was last seen with. */
+internal class Finishes {
+    val jobs = HashMap<Pair<String, String>, Job>()
+    val who = HashMap<Pair<String, String>, String>()
+}
+
+/**
+ * A watched agent stopped working: an error or a followed agent alerts, anything else is a quiet line. It counts once
+ * the same agent has not worked again for [Follows.SETTLE_MS].
+ */
 internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: Pane, before: Status?, client: () -> Herdr?) {
-    if (before != Status.WORKING || !p.status.over || p.agent == null) return
-    viewModelScope.launch {
+    val key = serverId to p.id
+    val who = Follows.key(serverId, p)
+    val replaced = finishes.who.put(key, who).let { it != null && it != who }
+    if (replaced || p.status == Status.WORKING || p.status == Status.NEEDS_YOU) finishes.jobs.remove(key)?.cancel()
+    if (replaced || before != Status.WORKING || !p.status.over || p.agent == null) return
+    val h = client()
+    val connection = h?.connectionIdentity
+    finishes.jobs[key] = viewModelScope.launch {
         delay(Follows.SETTLE_MS)
-        val key = serverId to p.id
-        if (!watching || lastStatus[key]?.over != true || probePane(serverId, p.id)) return@launch
+        // After a reconnect the pane id may belong to something else, so nothing is read, said or used up.
+        fun over() = watching && lastStatus[key]?.over == true && finishes.who[key] == who && !probePane(serverId, p.id) &&
+            h === client() && h?.connectionIdentity === connection
+        if (!over()) return@launch
         val app = getApplication<Application>()
         val prefs = AppPrefs(app)
-        val text = runCatching { client()?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true) }.getOrNull().orEmpty()
-        if (lastStatus[key]?.over != true) return@launch
+        val text = runCatching { h?.read(p.id, NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }.getOrNull().orEmpty()
+        ensureActive()
+        if (!over()) return@launch
         val followed = Follows.has(prefs, serverId, p)
         if (followed) Follows.set(prefs, serverId, p, false)
         if (paneOnScreen(serverId, p.id)) return@launch
@@ -69,9 +91,16 @@ internal fun AppViewModel.alertFailedSend(serverId: String, paneId: String, text
     Notify.sendFailed(getApplication(), serverId, server.label, paneId, text)
 }
 
-/** Back in front: what the quiet summary and the failed-send alerts said is on screen now. */
+/**
+ * [pane], "server, pane", came on screen: its chat and its terminal both show the note about a failed send. After
+ * Android ended the app that note is gone, and the alert is all that is left of it.
+ */
+internal fun AppViewModel.failedSendSeen(pane: Pair<String, String>) {
+    if (sendNotices.any { it.serverId == pane.first && it.paneId == pane.second }) Notify.clearSendFailed(getApplication(), pane.first, pane.second)
+}
+
+/** Back in front: the agent list says what the quiet summary said. A failed send stays until its own pane is on screen. */
 internal fun AppViewModel.quietReturn() {
     away.returned()
     QuietSummary.clear(getApplication())
-    Notify.clearSendFailed(getApplication())
 }

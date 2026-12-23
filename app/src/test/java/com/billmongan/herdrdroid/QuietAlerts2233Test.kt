@@ -21,6 +21,9 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import java.time.Duration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,9 +116,115 @@ class QuietAlerts2233Test {
         assertTrue(titles().single().startsWith("A message didn't go through"))
         vm.onForeground()
         idle()
+        assertEquals("not seen yet", 1, titles().size)
+        open()
         assertTrue("the chat says it now", titles().isEmpty())
         vm.noteSendProblem(server.id, pane.id, "Not sent to claude: something else.")
         assertTrue(titles().isEmpty())
+    }
+
+    /** Only the chat of the pane says what failed, so another pane or the lock leaves the alert. */
+    @Test fun aFailedSendStaysUntilItsOwnPaneIsSeenUnlocked() {
+        vm.noteSendProblem(server.id, pane.id, "Not sent to claude: a question is open.")
+        state("locked", true)
+        vm.onForeground()
+        open()
+        assertEquals("locked", 1, titles().size)
+        open("w1:p2")
+        state("locked", false)
+        idle()
+        assertEquals("another pane", 1, titles().size)
+        open()
+        assertTrue(titles().isEmpty())
+    }
+
+    /** Done, working, done: five seconds from the second done, and one line. */
+    @Test fun theWaitStartsAgainWithEachTurn() {
+        poll(pane)
+        poll(pane.copy(status = Status.DONE))
+        pass(3)
+        poll(pane)
+        poll(pane.copy(status = Status.DONE))
+        pass(3)
+        assertTrue("only three seconds done", lines().isEmpty())
+        pass(3)
+        assertEquals(1, lines().size)
+    }
+
+    @Test fun aTurnThatStartsDuringTheReadEndsIt() {
+        val stuck = Fake("All done.") { awaitCancellation() }.client
+        poll(pane) { stuck }
+        poll(pane.copy(status = Status.DONE)) { stuck }
+        pass(6)
+        // Both lists before the cancelled read can run again.
+        for (s in listOf(Status.WORKING, Status.DONE)) vm.noticeChanges(server.id, server.label, listOf(pane.copy(status = s))) { null }
+        pass(1)
+        assertTrue("the first turn's read is over", lines().isEmpty())
+        pass(5)
+        assertEquals(1, lines().size)
+    }
+
+    @Test fun aReadCutOffWithTheAppSaysNothing() {
+        val stuck = Fake("All done.") { awaitCancellation() }.client
+        poll(pane) { stuck }
+        poll(pane.copy(status = Status.DONE)) { stuck }
+        pass(6)
+        vm.clearForTest()
+        pass(1)
+        assertTrue(lines().isEmpty())
+    }
+
+    @Test fun anotherAgentInThePaneNeverGetsTheFinish() {
+        val other = pane.copy(status = Status.DONE, agent = "pi", terminalId = "term-2")
+        poll(pane)
+        poll(other)
+        settle()
+        assertTrue("it never worked", lines().isEmpty())
+        poll(pane)
+        poll(pane.copy(status = Status.DONE))
+        poll(other)
+        settle()
+        assertTrue("it came while the first one settled", lines().isEmpty())
+    }
+
+    @Test fun anAgentReplacedDuringTheReadDoesNotAlert() {
+        Follows.set(prefs, server.id, pane, true)
+        val client = Fake("All done.") {
+            withContext(Dispatchers.Main) {
+                vm.noticeChanges(server.id, server.label, listOf(pane.copy(status = Status.DONE, terminalId = "term-2"))) { null }
+            }
+        }.client
+        poll(pane) { client }
+        poll(pane.copy(status = Status.DONE)) { client }
+        settle()
+        assertTrue(titles().toString(), titles().isEmpty())
+        assertTrue(lines().isEmpty())
+    }
+
+    /** The pane id may belong to something else then. The follow is kept for a finish that is sure. */
+    @Test fun aReconnectBeforeOrDuringTheReadEndsIt() {
+        Follows.set(prefs, server.id, pane, true)
+        for (during in listOf(false, true)) {
+            var reads = 0
+            lateinit var fake: Fake
+            fake = Fake("The old screen.") { reads++; if (during) fake.connection = Any() }
+            poll(pane) { fake.client }
+            poll(pane.copy(status = Status.DONE)) { fake.client }
+            if (!during) fake.connection = Any()
+            settle()
+            assertEquals("during: $during", during, reads > 0)
+            assertTrue("during: $during", titles().isEmpty() && lines().isEmpty())
+            assertTrue("during: $during", Follows.has(prefs, server.id, pane))
+        }
+    }
+
+    /** Android ended the app, and its note with it: the alert is the only word left about the failure. */
+    @Test fun aFailedSendThePaneNoLongerShowsKeepsItsAlert() {
+        vm.noteSendProblem(server.id, pane.id, "Not sent to claude: a question is open.")
+        state("sendNotices", emptyList<AppViewModel.SendNotice>())
+        vm.onForeground()
+        open()
+        assertEquals(1, titles().size)
     }
 
     @Test fun openingTheAppEmptiesTheSummary() {
@@ -154,6 +263,20 @@ class QuietAlerts2233Test {
         idle()
     }
 
+    /** Puts [id] on screen, as opening its chat does. */
+    private fun open(id: String = pane.id) {
+        vm.screen = Screen.Agent(id)
+        idle()
+    }
+
+    private fun pass(seconds: Long) {
+        idle()
+        repeat(5) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
+        repeat(5) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
+        idle()
+    }
+
     private fun idle() {
         Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idle()
@@ -165,13 +288,13 @@ class QuietAlerts2233Test {
         Thread.sleep(5)
     }
 
-    private class Fake(private val screen: String) : Herdr.Commands {
+    private class Fake(private val screen: String, private val onRead: suspend () -> Unit = {}) : Herdr.Commands {
         val client = Herdr(HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null }), "/fixture/herdr", Backend.TUI, null, this)
         override var connection: Any? = Any()
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
-        private fun answer(command: String) =
-            if ("'--source'" in command) ExecResult(0, screen, "") else ExecResult(1, "", "not in the fake")
+        private suspend fun answer(command: String) =
+            if ("'--source'" in command) { onRead(); ExecResult(0, screen, "") } else ExecResult(1, "", "not in the fake")
     }
 
     @Suppress("UNCHECKED_CAST")
