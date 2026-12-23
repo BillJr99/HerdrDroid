@@ -160,10 +160,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     }
 
     // 2.2.15: the same agent in the same terminal ([sameKeyOccupant]); its folder or session moving is not a new occupant,
-    // and the box's own words are checked before the key goes. A proven stuck composer draft under a stale raw
-    // NEEDS_YOU (with no dialog signal) counts as IDLE on action as well as display.
+    // and the box's own words are checked before the key goes. A stale raw NEEDS_YOU ([isStaleBlockedStatus])
+    // counts as IDLE on action as well as display.
     private fun effectiveStatus(pane: Pane, visible: String?): Status {
-        if (isVibeStuckDraftStatusOverride(pane.agent, pane.status, visible)) return Status.IDLE
+        if (isStaleBlockedStatus(pane.agent, pane.status, visible)) return Status.IDLE
         return pane.status
     }
 
@@ -490,7 +490,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     private suspend fun verifiedViewport(shown: Pane, expected: String, port: Port): String? {
         val last = port.viewport(shown.id) ?: return null
         if (hasRealDialogSignal(last, shown.agent)) return null
-        if (shown.status == Status.NEEDS_YOU && !isVibeStuckDraftStatusOverride(shown.agent, shown.status, last)) return null
+        if (shown.status == Status.NEEDS_YOU && !isStaleBlockedStatus(shown.agent, shown.status, last)) return null
         val still = draftOn(shown, last) ?: return null
         return last.takeIf { still.bounded && !still.menu && still.text.trimEnd() == expected.trimEnd() }
     }
@@ -561,6 +561,18 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         }
     }
 }
+
+/**
+ * True when a raw [Status.NEEDS_YOU] is left over and [visible] asks nothing. 2.3.0 (the user: "a command that won't send because
+ * it claims it is asking a question"): herdr can keep an OpenCode pane blocked after a dismissed or failed turn (and after
+ * /new). Its question and permission dialogs take the input box's place, so a box on screen, empty or typed in, means there
+ * is no question.
+ */
+internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: String?): Boolean =
+    isVibeStuckDraftStatusOverride(agent, status, visible) ||
+        status == Status.NEEDS_YOU && isOpenCode(agent) && !visible.isNullOrBlank() && !openCodeBackgroundDrawer(agent, visible) &&
+        (openCodeComposerEmpty(visible) || openCodeComposerDraft(visible) != null) &&
+        detectPrompt(forPhone(visible), true, agent) == null
 
 /** True when raw [Status.NEEDS_YOU] on a Vibe pane represents a proven stuck composer draft with no dialog/usage frame. */
 internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, visible: String?): Boolean =

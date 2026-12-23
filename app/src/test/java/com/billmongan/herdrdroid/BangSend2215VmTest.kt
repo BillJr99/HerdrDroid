@@ -632,7 +632,19 @@ class BangSend2215VmTest {
         link(Link.CONNECTED)
         vm.sendQueuedNow(vm.queued.single())
         repeat(6) { if (vm.queued.single().note == null) connected(1) }
-        assertEquals("Codex is working or asking a question. The command runs when it is ready.", vm.queued.single().note)
+        assertEquals("Codex is working. The command runs when it is ready.", vm.queued.single().note)
+        assertTrue(writes().isEmpty() && bangs().isEmpty())
+    }
+
+    /** 2.3.0: a question on the screen is said as a question, never mixed up with a working turn. */
+    @Test fun sendImmediatelyOnACommandUnderAQuestionSaysSo() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
+        offline("! echo asked")
+        viewport = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel · Tab to amend\n"
+        link(Link.CONNECTED)
+        vm.sendQueuedNow(vm.queued.single())
+        repeat(6) { if (vm.queued.single().note == null) connected(1) }
+        assertEquals("Claude Code is asking a question. The command runs once it is answered.", vm.queued.single().note)
         assertTrue(writes().isEmpty() && bangs().isEmpty())
     }
 

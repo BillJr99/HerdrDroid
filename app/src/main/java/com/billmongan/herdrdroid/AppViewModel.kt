@@ -4536,7 +4536,7 @@ class AppViewModel internal constructor(
         // 2.2.32: "Send again" is consent for this text to this agent, so what only passes is waited out.
         if (linkDown || connection == null) return waitOn(pending, LINK_HOLD, binding)
         if (target == null) return waitOn(pending, UNLISTED_HOLD, binding)
-        if (target.status == Status.NEEDS_YOU || hasPendingQuestion(target)) return waitOn(pending, "a question is open in it; answer it first", binding)
+        if (hasPendingQuestion(target)) return waitOn(pending, "a question is open in it; answer it first", binding)
         if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
             return waitOn(pending, "${target.agentName} takes no input while it works", binding)
         if (refuseUnconfirmedSend(target.id)) return
@@ -12517,11 +12517,8 @@ class AppViewModel internal constructor(
             return
         }
         if (waitsForLink(q.id)) return
-        if (hasPendingQuestion(target)) {
-            flash("Answer the pending question before sending.")
-            return
-        }
-        if (q.command) sendQueuedNow(q) else dispatchQueued(q, target)
+        // 2.3.0: a blocked status may be stale and this pane's screen unread here, so [sendQueuedNow] reads it now.
+        if (q.command || hasPendingQuestion(target)) sendQueuedNow(q) else dispatchQueued(q, target)
     }
 
     // A Send anyway's validity.
@@ -12710,7 +12707,9 @@ class AppViewModel internal constructor(
                 why == Herdr.BangSend.BANG_LEFT -> back(null, tap = false)
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
                 why == Herdr.BangSend.NOT_IDLE ->
-                    back(if (force) "${p.agentName} is working or asking a question. The command runs when it is ready." else null, tap = false)
+                    back(if (force) "${p.agentName} is working. The command runs when it is ready." else null, tap = false)
+                why == Herdr.BangSend.ASKING ->
+                    back(if (force) "${p.agentName} is asking a question. The command runs once it is answered." else null, tap = false)
                 why == null || why == Herdr.BangSend.NOT_CHECKED ->
                     back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
                 why == Herdr.BangSend.HELPER_VIEW ->
