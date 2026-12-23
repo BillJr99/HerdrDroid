@@ -22,6 +22,7 @@ internal fun AppViewModel.warn(text: String, serverId: String?, pane: Pane?) {
     val there = pane == null || serverId == current?.id && (screen as? Screen.Agent)?.paneId == pane.id
     val said = if (there) text else "${sessionName(checkNotNull(pane))}: $text"
     toast = said
+    lastToast = said
     toastJob?.cancel()
     toastJob = viewModelScope.launch { delay(TOAST_MS); if (toast == said) toast = null }
     // Away from the app: it is also in "While you were away".
