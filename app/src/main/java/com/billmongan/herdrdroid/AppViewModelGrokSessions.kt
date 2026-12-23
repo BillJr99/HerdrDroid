@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 /** How long "Show it" only looks at the screen after its Enter, for a Grok that is slow to open the session. */
 private const val GROK_OPEN_READS = 15
 
-/** The most keys "Show it" presses: Ctrl+\, Tab, the rows down to the first waiting one, Enter. */
-private const val GROK_KEYS = 10
+/** The most keys "Show it" presses: Ctrl+\, Tab, the rows and headers up or down to the first waiting one, Enter. */
+private const val GROK_KEYS = 30
 
 private fun AppViewModel.grokAllowed(t: CardTarget, h: Herdr) =
     !locked && foreground && h.backend == Backend.TUI && t.pane.agent.equals("grok", true) && t.client === h && cardTarget(t.pane.id)?.let {
@@ -79,11 +79,13 @@ private suspend fun AppViewModel.walkToGrokQuestion(t: CardTarget, settle: Long,
     var sessions = 0
     var last: String? = null
     var repeats = 0
+    var up = false
     repeat(GROK_KEYS + 1) {
         if (!grokAllowed(t, t.client)) return "the app left this pane or lost the connection"
         val screen = grokScreen(t)
         if (GrokDashboard.isDashboard(screen)) sessions = GrokDashboard.sessions(screen)
-        val step = GrokDashboard.next(screen)
+        up = GrokDashboard.rising(screen, up)
+        val step = GrokDashboard.next(screen, up)
         when (step) {
             GrokStep.Asking -> return null
             is GrokStep.Stop -> return step.why

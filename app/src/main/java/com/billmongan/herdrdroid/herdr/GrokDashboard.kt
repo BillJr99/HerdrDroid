@@ -44,19 +44,27 @@ internal object GrokDashboard {
     /** The sessions the dashboard counts in its group headers. */
     fun sessions(screen: String): Int = COUNT.findAll(screen).sumOf { it.groupValues[1].toInt() }
 
-    /** What to do next toward the waiting session, from the plain live [screen]. */
-    fun next(screen: String): GrokStep {
+    /**
+     * Whether the way to the first waiting row is up. Grok marks a selected session with "▏" but a selected group header
+     * only by its colour, so on a header the walk goes on the way it went ([was]); else it would circle around that header.
+     */
+    fun rising(screen: String, was: Boolean): Boolean {
+        val rows = screen.lines()
+        val head = rows.indexOfFirst { has(it, AWAITING) }
+        val picked = rows.indexOfFirst { it.trimStart().startsWith("▏") }
+        return if (head < 0 || picked < 0) was else picked > head + 2
+    }
+
+    /** What to do next toward the waiting session, from the plain live [screen]; [up] is the way there ([rising]). */
+    fun next(screen: String, up: Boolean = rising(screen, false)): GrokStep {
         // A question that is open comes first, whatever stands around it: no key goes to a screen that asks.
         if (asks(screen)) return GrokStep.Asking
         if (isDashboard(screen)) {
             if (!has(screen, AWAITING)) return GrokStep.Stop("Grok's dashboard lists no session that waits")
             if (has(screen, IN_BOX)) return press("tab", BOARD, IN_BOX, AWAITING)
             if (has(screen, PICKED) && has(screen, OPEN)) return press("enter", BOARD, IN_LIST, OPEN, PICKED)
-            val rows = screen.lines()
-            val head = rows.indexOfFirst { has(it, AWAITING) }
-            val picked = rows.indexOfFirst { it.trimStart().startsWith("▏") }
             // The first waiting row is under its header; the selection goes toward it one row at a time.
-            return press(if (picked > head + 2) "up" else "down", BOARD, IN_LIST, AWAITING)
+            return press(if (up) "up" else "down", BOARD, IN_LIST, AWAITING)
         }
         if (has(screen, SESSION)) return GrokStep.Press(GrokKey(OPEN_DASHBOARD, listOf(SESSION), listOf(RADIO)))
         return GrokStep.Stop("the screen doesn't read as Grok's")

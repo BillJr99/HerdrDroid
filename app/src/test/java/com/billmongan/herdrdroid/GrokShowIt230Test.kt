@@ -29,23 +29,23 @@ class GrokShowIt230Test {
     private val working = cap("working")
     private val question = cap("question")
 
-    /** Grok's dashboard with the mark on row [at]: 0 "+ New Agent", 1 the Awaiting header, 2 the waiting session. */
+    /** Grok's dashboard with row [at] selected: 0 "+ New Agent", 1 the Awaiting header, 2 the waiting session, 3 the Working header, 4 its session. A header has no mark. */
     private fun board(at: Int, inBox: Boolean = false): String {
         fun m(row: Int) = if (at == row) "▏" else " "
         val footer = when {
             inBox -> "Enter:create  │  Tab:list  │  Shift+Tab:mode"
             at == 0 -> "Enter:create  │  Tab:input  │  Esc:back"
-            at == 1 -> "Enter:collapse  │  Tab:input"
+            at == 1 || at == 3 -> "Enter:collapse  │  Tab:input"
             else -> "Enter:open  │  Tab:input  │  Ctrl+x:archive"
         }
         return """
             | ${m(0)}+ New Agent                                  Resume Session /resume
-            | ${m(1)}▾ Awaiting 1 ─────────────────────────────────────────────
+            |  ▾ Awaiting 1 ─────────────────────────────────────────────
             | ${m(2)} ◆ A review · grok                              3m
             | ${m(2)}   Pending: Find a file
             |  ▾ Working 1 ──────────────────────────────────────────────
-            |    ⸬ Another job · grok                           12m
-            |      Thinking
+            | ${m(4)} ⸬ Another job · grok                           12m
+            | ${m(4)}   Thinking
             |  $footer
         """.trimMargin()
     }
@@ -59,7 +59,9 @@ class GrokShowIt230Test {
         assertEquals("down", press(board(1)))
         assertEquals("enter", press(board(2)))
         assertEquals("tab", press(board(2, inBox = true)))
-        assertEquals("up", press(board(9).replace("    ⸬ Another", "  ▏ ⸬ Another")))
+        assertEquals("up", press(board(4)))
+        assertTrue(GrokDashboard.rising(board(3), true))
+        assertFalse(GrokDashboard.rising(board(1), false))
         assertEquals(2, GrokDashboard.sessions(board(0)))
         assertEquals(GrokStep.Asking, GrokDashboard.next(stripAnsi(question)))
         assertTrue(GrokDashboard.next("$ ls\n") is GrokStep.Stop)
@@ -103,6 +105,26 @@ class GrokShowIt230Test {
         drainWithTime { vm.grokWalking.isEmpty() }
         assertEquals(listOf("ctrl+]"), sent)
         assertTrue(vm.grokBack.isEmpty())
+    }
+
+    /** As the real Grok 1.0.116 did: the dashboard opens on the session that was on screen, below the waiting one. */
+    @Test fun showItGoesUpPastTheHeaderThatHasNoMark() = on(working) {
+        var at = 4
+        var box = true
+        afterKeys = { key ->
+            when (key) {
+                """ctrl+\""" -> board(at, box)
+                "tab" -> { box = !box; board(at, box) }
+                // A session takes the keys in its reply box when the selection comes from above, as Grok does.
+                "down" -> board(++at)
+                "up" -> board(if (at == 4) 3.also { at = 3 } else 2.also { at = 2 })
+                "enter" -> question
+                else -> working
+            }
+        }
+        showIt()
+        assertEquals(listOf("""ctrl+\""", "tab", "up", "up", "enter"), sent)
+        assertNull(vm.error)
     }
 
     @Test fun anUnexpectedScreenStopsItWithoutAnotherKey() = on(working) {
