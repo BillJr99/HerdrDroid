@@ -46,6 +46,8 @@ internal object GrokDashboard {
 
     /** What to do next toward the waiting session, from the plain live [screen]. */
     fun next(screen: String): GrokStep {
+        // A question that is open comes first, whatever stands around it: no key goes to a screen that asks.
+        if (asks(screen)) return GrokStep.Asking
         if (isDashboard(screen)) {
             if (!has(screen, AWAITING)) return GrokStep.Stop("Grok's dashboard lists no session that waits")
             if (has(screen, IN_BOX)) return press("tab", BOARD, IN_BOX, AWAITING)
@@ -56,7 +58,6 @@ internal object GrokDashboard {
             // The first waiting row is under its header; the selection goes toward it one row at a time.
             return press(if (picked > head + 2) "up" else "down", BOARD, IN_LIST, AWAITING)
         }
-        if (asks(screen)) return GrokStep.Asking
         if (has(screen, SESSION)) return GrokStep.Press(GrokKey(OPEN_DASHBOARD, listOf(SESSION), listOf(RADIO)))
         return GrokStep.Stop("the screen doesn't read as Grok's")
     }
@@ -64,7 +65,7 @@ internal object GrokDashboard {
     /** The key back from the session "Show it" opened. */
     val back = GrokKey(NEXT_SESSION, listOf(SESSION))
 
-    private fun press(key: String, vararg need: String) = GrokStep.Press(GrokKey(key, need.toList()))
+    private fun press(key: String, vararg need: String) = GrokStep.Press(GrokKey(key, need.toList(), listOf(RADIO)))
 }
 
 /** Run on the computer right before a key: the pane is at its bottom and its screen matches the key's patterns. */

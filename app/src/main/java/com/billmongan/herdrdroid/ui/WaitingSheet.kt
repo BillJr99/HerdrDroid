@@ -77,7 +77,9 @@ internal fun WaitingSheet(vm: AppViewModel, pane: Pane?, liveSession: String?) {
     val takeAll = remember { mutableStateOf<List<QuestionEntry>?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).pointerInput(Unit) { detectTapGestures { close() } }
         .systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.fillMaxSize().padding(top = 32.dp).testTag("waiting-sheet"), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = Palette.Ground) {
+        Surface(Modifier.fillMaxSize().padding(top = 32.dp)
+            // A tap on the sheet's own text or empty space is not one on the dark edge that closes it.
+            .pointerInput(Unit) { detectTapGestures { } }.testTag("waiting-sheet"), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = Palette.Ground) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,

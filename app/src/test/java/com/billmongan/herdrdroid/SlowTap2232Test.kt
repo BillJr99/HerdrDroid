@@ -249,6 +249,28 @@ class SlowTap2232Test {
         assertEquals(emptyList<String>(), failures)
     }
 
+    /** 2.3.0 audit: Codex shows only the path of an edit, so two edits of one file read alike. A Yes must not follow. */
+    @Test fun aYesForOneFileEditNeverAnswersAnother() = run(asks()) {
+        val source = CardMatrix2215.sources().single { it.id == "screens/codex/captured-2026-11-14/edit-approval" }
+        liveAgent = source.agent
+        status(Status.NEEDS_YOU)
+        val shown = checkNotNull(kotlinx.coroutines.runBlocking { CardMatrix2215.card(source) })
+        assertEquals(true, changesFiles(shown))
+        val live = checkNotNull(CardMatrix2215.fresh(source.raw, source.agent, shown))
+        fun sends(row: com.billmongan.herdrdroid.herdr.Choice): Boolean {
+            val a = HeldAnswer("fixture", checkNotNull(vm.pane("p1")), shown, AnswerAct.Pick(row), row.label)
+            a.above = work
+            val attempt = AnswerAttempt().apply { of = a; toProve = a }
+            return try {
+                kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, live) { "Another edit\n" + source.raw } }
+                true
+            } catch (_: AskIsNew) { false }
+        }
+        assertEquals("a Yes", false, sends(shown.choices.single { it.label.startsWith("Yes, proceed") }))
+        assertEquals("a No approves nothing", true, sends(shown.choices.single { it.label.startsWith("No, and tell Codex") }))
+        assertEquals("a shell command says all of it", false, changesFiles(card()))
+    }
+
     private val words = "it was a separate allotment, because the shop's plan changed for a week"
 
     private fun SuccessiveCardAnswerTest.Fixture.type(card: Prompt) {

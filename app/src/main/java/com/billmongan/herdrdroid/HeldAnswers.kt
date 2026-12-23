@@ -229,8 +229,26 @@ private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
     if (prompt.parts != live.parts || prompt.question != live.question) return false
     if (scope == ApprovalScope.REFUSAL) return true
     val parts = prompt.parts ?: return false
-    return scope == ApprovalScope.ONCE && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
+    return scope == ApprovalScope.ONCE && !changesFiles(prompt) && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
 }
+
+/**
+ * A prompt to edit or write a file names the file, while the change itself may stand above it (Codex shows only the path).
+ * Two such prompts can read alike and mean different changes, so a Yes never follows from one to the other.
+ */
+internal fun changesFiles(p: Prompt): Boolean {
+    val parts = p.parts
+    val command = parts?.command?.trim().orEmpty()
+    // Its asking line only: a shell command in the text may well hold such a word.
+    return p.question.lines().any { it.trim().endsWith("?") && FILE_CHANGE.containsMatchIn(it) } ||
+        parts?.blocks.orEmpty().any { it.kind == com.billmongan.herdrdroid.herdr.QKind.HEADING && FILE_CHANGE.containsMatchIn(it.text) } ||
+        // Only a path, or no command at all: what is approved is not in the card unless a command line says it.
+        command.isNotEmpty() && ONLY_A_PATH.matches(command) ||
+        command.isEmpty() && parts?.details.orEmpty().any(FILE_CHANGE::containsMatchIn)
+}
+
+private val FILE_CHANGE = Regex("""\b(edits?|editing|writ(e|es|ing)|creat(e|es|ing|ion)|overwrit(e|es|ing)|patch(es)?|modif(y|ies|ying)|sav(e|es|ing)|replac(e|es|ing)|updat(e|es|ing)|appl(y|ies|ying)|changes?)\b""", RegexOption.IGNORE_CASE)
+private val ONLY_A_PATH = Regex("""(~|\.{1,2})?/\S+|\S+\.[A-Za-z0-9]{1,8}""")
 
 /** Distinguish a redraw from a later request. A new request never starts a second send. */
 internal suspend fun AppViewModel.proveAsk(t: AnswerAttempt, live: Prompt, history: suspend () -> String) {

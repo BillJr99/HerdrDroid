@@ -119,6 +119,19 @@ class GrokShowIt230Test {
         assertNotNull(vm.error)
     }
 
+    /** 2.3.0 audit: a second Enter would land on the marked "Yes, proceed" of a session that was slow to open. */
+    @Test fun aSlowGrokGetsOneEnterAndNothingElse() = on(board(2)) {
+        afterKeys = { board(2) }
+        showIt()
+        assertEquals(listOf("enter"), sent)
+        assertFalse(vm.error.orEmpty(), "Nothing was approved" in vm.error.orEmpty())
+        assertTrue(vm.error.orEmpty(), "Look in Terminal" in vm.error.orEmpty())
+    }
+
+    @Test fun aQuestionUnderTextThatLooksLikeTheDashboardTakesNoKey() {
+        assertEquals(GrokStep.Asking, GrokDashboard.next(board(2) + "\n" + stripAnsi(question)))
+    }
+
     /** The check the computer runs before each key, against a stand-in herdr. */
     @Test fun theComputerTypesOnlyOnTheExpectedScreen() {
         val herdr = tmp.newFile("herdr")
@@ -137,6 +150,7 @@ class GrokShowIt230Test {
         assertEquals(0, run(board(2), enter))
         assertNotEquals(0, run(board(1), enter))
         assertNotEquals(0, run(board(0), enter))
+        assertNotEquals(0, run(board(2) + "\n" + stripAnsi(question), enter))
         assertNotEquals(0, run(board(2), enter, offset = 4))
         val open = GrokDashboard.next(stripAnsi(working)) as GrokStep.Press
         assertEquals(0, run(stripAnsi(working), open))

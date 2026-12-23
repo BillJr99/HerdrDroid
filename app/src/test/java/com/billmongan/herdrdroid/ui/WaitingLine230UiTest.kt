@@ -137,6 +137,13 @@ class WaitingLine230UiTest {
         rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-own.")
     }
 
+    @Test fun aTapOnTheSheetsOwnTextLeavesItOpen() = chat {
+        a.ask("Q-1", tab = "elsewhere"); show()
+        tap("queue-others")
+        rule.onNodeWithText("Waiting on you").performClick(); rest()
+        rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
+    }
+
     @Test fun backClosesTheSheetAndLeavesTheChatAndItsDraftAsTheyWere() = chat {
         state("transcriptItems", (1..80).map { UserItem("u$it", "message $it") })
         a.ask("Q-1", tab = "elsewhere"); show()

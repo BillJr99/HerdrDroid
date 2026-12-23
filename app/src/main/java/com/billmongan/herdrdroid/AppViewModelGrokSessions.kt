@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 
 // 2.3.0: "Show it" and "Back to the other session" on Grok's card for a question in another session (herdr/GrokDashboard.kt).
 
+/** How long "Show it" only looks at the screen after its Enter, for a Grok that is slow to open the session. */
+private const val GROK_OPEN_READS = 15
+
 /** The most keys "Show it" presses: Ctrl+\, Tab, the rows down to the first waiting one, Enter. */
 private const val GROK_KEYS = 10
 
@@ -45,7 +48,7 @@ private suspend fun AppViewModel.grokPress(t: CardTarget, press: GrokKey): Boole
     }
 }
 
-private fun AppViewModel.grokRun(t: CardTarget, run: suspend () -> String?) {
+private fun AppViewModel.grokRun(t: CardTarget, entered: () -> Boolean = { false }, run: suspend () -> String?) {
     val lane = t.server to t.pane.id
     if (lane in grokWalking) return
     grokWalking = grokWalking + lane
@@ -58,7 +61,7 @@ private fun AppViewModel.grokRun(t: CardTarget, run: suspend () -> String?) {
             } catch (_: Exception) {
                 "the computer didn't answer"
             }
-            if (why != null) error = "Stopped: $why. Nothing was approved. Open Terminal to go on."
+            if (why != null) error = "Stopped: $why. " + if (entered()) "Look in Terminal to see where Grok is." else "Nothing was approved. Open Terminal to go on."
             if (grokAllowed(t, t.client)) readPane(t.pane.id, forceLive = true)
         } finally {
             grokWalking = grokWalking - lane
@@ -67,35 +70,53 @@ private fun AppViewModel.grokRun(t: CardTarget, run: suspend () -> String?) {
 }
 
 /** Opens Grok's dashboard and its first waiting session. [settle] is the pause for Grok to redraw. */
-internal fun AppViewModel.showGrokQuestion(t: CardTarget, settle: Long = 400L) = grokRun(t) {
+internal fun AppViewModel.showGrokQuestion(t: CardTarget, settle: Long = 400L) {
+    var opened = false
+    grokRun(t, { opened }) { walkToGrokQuestion(t, settle) { opened = true } }
+}
+
+private suspend fun AppViewModel.walkToGrokQuestion(t: CardTarget, settle: Long, enter: () -> Unit): String? {
     var sessions = 0
     var last: String? = null
     var repeats = 0
-    var opened = false
     repeat(GROK_KEYS + 1) {
-        if (!grokAllowed(t, t.client)) return@grokRun "the app left this pane or lost the connection"
+        if (!grokAllowed(t, t.client)) return "the app left this pane or lost the connection"
         val screen = grokScreen(t)
         if (GrokDashboard.isDashboard(screen)) sessions = GrokDashboard.sessions(screen)
         val step = GrokDashboard.next(screen)
-        if (opened && !GrokDashboard.isDashboard(screen)) {
-            grokBack = grokBack + ((t.server to t.pane.id) to (sessions == 2))
-            return@grokRun null
-        }
         when (step) {
-            GrokStep.Asking -> return@grokRun null
-            is GrokStep.Stop -> return@grokRun step.why
+            GrokStep.Asking -> return null
+            is GrokStep.Stop -> return step.why
             is GrokStep.Press -> {
                 // A key that changed nothing is tried once more, then the walk ends.
                 repeats = if (screen == last) repeats + 1 else 0
-                if (repeats > 1) return@grokRun "Grok didn't react to the key"
+                if (repeats > 1) return "Grok didn't react to the key"
                 last = screen
-                if (!grokPress(t, step.press)) return@grokRun "the screen changed before the key"
-                if (step.press.key == "enter") opened = true
+                val enters = step.press.key == "enter"
+                // Noted before the key goes: a lost connection must not leave it unsaid.
+                if (enters) enter()
+                if (!grokPress(t, step.press)) return "the screen changed before the key"
+                // One Enter for a walk, never a second: a slow Grok would take that one as the answer to its question.
+                if (enters) return awaitGrokSession(t, settle, sessions)
             }
         }
         delay(settle)
     }
-    "the waiting session wasn't reached"
+    return "the waiting session wasn't reached"
+}
+
+/** After Enter: only reads, until Grok shows the session. */
+private suspend fun AppViewModel.awaitGrokSession(t: CardTarget, settle: Long, sessions: Int): String? {
+    repeat(GROK_OPEN_READS) {
+        delay(settle)
+        if (!grokAllowed(t, t.client)) return "the app left this pane or lost the connection"
+        val screen = grokScreen(t)
+        if (GrokDashboard.asks(screen) || !GrokDashboard.isDashboard(screen)) {
+            grokBack = grokBack + ((t.server to t.pane.id) to (sessions == 2))
+            return null
+        }
+    }
+    return "Grok didn't open the session"
 }
 
 /** Ctrl+], Grok's next session: back to the one that was on screen before "Show it". */
