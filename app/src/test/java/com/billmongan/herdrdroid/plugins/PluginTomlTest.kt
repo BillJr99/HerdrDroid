@@ -154,7 +154,7 @@ class PluginTomlTest {
             "board" to Triple("herdrdroid.board", "Board", "1.2.0"),
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.0"),
-            "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.0.0"),
+            "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.0"),
             "herdr-bridge" to Triple("herdr-bridge", "Hermes bridge", "1.0.0"),
         )
         val expectedFiles = mapOf(

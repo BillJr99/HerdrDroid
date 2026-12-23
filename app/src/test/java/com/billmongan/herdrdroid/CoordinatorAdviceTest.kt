@@ -1,0 +1,49 @@
+package com.billmongan.herdrdroid
+
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneQuotaHold
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class CoordinatorAdviceTest {
+    private val pane = Pane("p1", "t1", "w", "claude", Status.IDLE, "", "/work", tabLabel = "lead")
+    private val requests = listOf("a", "b").map { id ->
+        AskRow("server", "Server", AskItem(id, id.repeat(32), 1, 0, "worker", "t2", "other", "", "/work",
+            "pwd", false, "Show folder", "Check first", Undo.YES), 0)
+    }
+    private fun reply() = JSONObject().put("ok", true).put("notice", "Recommend only.")
+        .put("coordinator", JSONObject().put("version", 1).put("coordinator", "lead").put("pane_id", "p1"))
+        .put("items", JSONArray().apply { requests.forEach { r ->
+            put(JSONObject().put("id", r.item.id).put("digest", r.item.digest))
+        } })
+
+    @Test fun onlyTheSameTwoOpenRequestsCanStillGo() {
+        val batch = checkNotNull(adviceBatch(reply(), requests, listOf(pane)))
+        assertEquals(requests.map { it.key }.toSet(), batch.keys)
+        assertTrue(batch.current(requests))
+        assertFalse(batch.current(requests.drop(1)))
+        assertNull(adviceBatch(reply(), requests.drop(1), listOf(pane)))
+        assertNull(adviceBatch(reply().apply { getJSONArray("items").getJSONObject(1).put("digest", "x") }, requests, listOf(pane)))
+    }
+
+    @Test fun absentPausedOrAskingCoordinatorGetsNothing() {
+        assertNull(adviceBatch(reply(), requests, emptyList()))
+        assertNull(adviceBatch(reply().apply { getJSONObject("coordinator").put("paused", true) }, requests, listOf(pane)))
+        for (row in listOf(requests.first().item.copy(tab = "t1"), requests.first().item.copy(pane = "lead"))) {
+            assertNull(adviceBatch(reply(), listOf(requests.first().copy(item = row), requests.last()), listOf(pane)))
+        }
+    }
+
+    @Test fun aDraftQuestionBusyTurnOrHoldWaitsUntilIdle() {
+        assertFalse(adviceReady(pane, clear = false))
+        for (state in listOf(Status.NEEDS_YOU, Status.WORKING, Status.UNKNOWN))
+            assertFalse(adviceReady(pane.copy(status = state), clear = true))
+        assertFalse(adviceReady(pane.copy(quotaHold = PaneQuotaHold(null, Instant.EPOCH)), clear = true))
+        assertTrue(adviceReady(pane, clear = true))
+    }
+}

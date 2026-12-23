@@ -89,7 +89,7 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-confirm").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
         button(AppPlugin.APPROVALS).assertIsNotEnabled().assertTextEquals("Installed")
-        rule.onNodeWithTag("plugin-state-approvals").assertTextEquals("Version 1.0.0.")
+        rule.onNodeWithTag("plugin-state-approvals").assertTextEquals("Version 1.1.0.")
         rule.onNodeWithTag("plugin-remove-approvals").assertExists()
     }
 

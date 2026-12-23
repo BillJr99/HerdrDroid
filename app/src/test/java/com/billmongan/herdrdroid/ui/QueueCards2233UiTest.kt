@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -488,6 +489,24 @@ class QueueCards2233UiTest {
             rule.onNodeWithTag("ask-recommend").assertTextContains("Recommended:", substring = true)
             assertEquals(before, places())
         }
+    }
+
+    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingOrChoosingAnAnswer() = chat {
+        a.ask("Q-1"); a.suggest("Q-1", by = "worker")
+        show()
+        fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        val before = places()
+        a.suggest("Q-1", "no", by = "codex", reason = "It deletes a file.")
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        a.suggest("Q-1", by = "worker")
+        look(); rest()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended by the coordinator (Codex): Deny. “It deletes a file.”")
+        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Recommended by the coordinator (Codex)", substring = true)
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
+        rule.onNodeWithTag("ask-deny").assertIsNotSelected()
+        assertEquals(before, places())
+        assertEquals(0, a.decided.size)
     }
 
     /** What the file says stands in quotes that it can't close, so it can't go on in the app's voice. */

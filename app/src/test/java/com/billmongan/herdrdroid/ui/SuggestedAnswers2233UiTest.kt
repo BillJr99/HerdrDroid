@@ -20,7 +20,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -95,33 +94,28 @@ class SuggestedAnswers2233UiTest {
         rest()
     }
 
-    @Test fun everySuggestedAnswerIsOnTheReviewWithItsCommandAndGoesWithOneTap() = chat {
-        val command = (1..7).joinToString("\n") { "echo line $it" }
-        a.ask("Q-1", command = command, summary = "Prints seven lines.", age = 90); a.ask("Q-2", summary = "Makes a second file.")
-        a.suggest("Q-1", reason = "It only prints."); a.suggest("Q-2", "no", reason = "It is not needed.")
+    @Test fun skippingSuggestedAnswersLeavesSendDisabled() = chat {
+        a.ask("Q-1", age = 90); a.ask("Q-2")
+        a.suggest("Q-1"); a.suggest("Q-2", "no")
         show()
-        rule.onNodeWithTag("ask-title").assertTextEquals("Review your answers")
-        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt only prints.\u201D", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("Suggested by \u201Chelper\u201D: \u201CIt is not needed.\u201D", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         rule.onNodeWithTag("ask-suggest-note").assertExists()
-        part("ask-review-command").assertTextEquals(command)
-        val lines = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        part("ask-review-command").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
-        assertEquals("all of it, not its first lines", false, lines.single().hasVisualOverflow)
-        val where = rule.onAllNodesWithTag("ask-review-where", useUnmergedTree = true).assertCountEquals(2)
-        where[0].assertTextEquals("Folder /work/demo · Computer builder")
-        assertEquals("nothing went out by itself", 0, a.decided.size)
+        tap("ask-next")
+        rule.onNodeWithTag("ask-deny").assertIsNotSelected()
+        tap("ask-next")
+        rule.onNodeWithTag("ask-title").assertTextEquals("Review your answers")
+        val answers = rule.onAllNodesWithTag("ask-review-answer", useUnmergedTree = true).assertCountEquals(2)
+        for (i in 0..1) answers[i].assertTextEquals("No answer yet")
+        rule.onNodeWithTag("ask-send").assertIsNotEnabled()
+        assertEquals(0, a.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         pictures("suggested-review")
-        tap("ask-send")
-        assertEquals(listOf("Q-1" to "approve", "Q-2" to "deny"), a.decided.map { it[0] to it[1] })
     }
 
-    @Test fun theSuggestedChoiceIsMarkedAndCanBeChanged() = chat {
+    @Test fun onlyTheExplicitChoiceGoesOut() = chat {
         a.ask("Q-1"); a.suggest("Q-1")
         show()
-        // One request shows its question, with the suggested choice marked.
-        rule.onNodeWithTag("ask-approve").assertIsSelected()
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
         pictures("suggested-page")
         tap("ask-deny")
@@ -136,6 +130,7 @@ class SuggestedAnswers2233UiTest {
         for (name in listOf("worker", "Claude", "tab")) {
             a.suggest("Q-1", by = name); look()
             part("ask-suggested").assertTextEquals("Suggested by the agent that asks")
+            part("ask-recommend").assertTextEquals("Suggested by the agent that asks: Approve. “It only makes a file.”")
         }
     }
 
@@ -152,13 +147,12 @@ class SuggestedAnswers2233UiTest {
         assertEquals(0, a.decided.size)
     }
 
-    /** The page stays under the finger, and the marked choice shows on it. */
     @Test fun aSuggestionThatArrivesLaterDoesNotTurnThePage() = chat {
         a.ask("Q-1"); show()
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         a.suggest("Q-1"); look()
         rule.onNodeWithTag("ask-title").assertTextEquals("Your approval")
-        rule.onNodeWithTag("ask-approve").assertIsSelected()
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
     }
 
     @Test fun oddTextInTheFileIsWrittenOutCutAndNamed() = chat {
