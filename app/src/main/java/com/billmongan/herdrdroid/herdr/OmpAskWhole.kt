@@ -55,13 +55,75 @@ internal object OmpAskWhole {
     fun of(box: Box): OmpAsk.Dialog? {
         val all = synchronized(known) { known.toList() }.sortedByDescending { it.fromLog }
         // The log's words are the agent's own; a view read off the screen says the same with the row ends cut.
-        val fits = all.mapNotNull { k -> onto(k, box)?.let { k to it } }.distinctBy { texts(it.second) }
+        val fits = all.mapNotNull { k -> (onto(k, box) ?: folded(k, box))?.let { k to it } }.distinctBy { texts(it.second) }
+        if (fits.isEmpty()) ofFolds(box)?.let { return it }
         val (from, live) = fits.singleOrNull() ?: return null
         if (!from.fromLog && live.questions.any { it.boxes } && from.dialog.questions.map { it.picks } != live.questions.map { it.picks }) synchronized(known) {
             known.remove(from)
             known.addFirst(Known(live, false))
         }.also { PromptMemo.clear() }
         return live
+    }
+
+    /** A question that the box shows folded, whole: its text and the shortened answers under it, the chosen ones after "✓". */
+    private class Fold(val text: String, val answers: List<String>) {
+        val picks get() = answers.indices.filter { answers[it].startsWith("✓") }
+        val labels get() = answers.map { it.removePrefix("✓").trim() }
+
+        /** [q] with the answers chosen here, or null when this is another question. */
+        fun on(q: OmpAsk.Question): OmpAsk.Question? {
+            fun same(a: String, b: String): Boolean {
+                val x = flat(a); val y = flat(b)
+                return x == y || x.isNotEmpty() && a.trimEnd().endsWith("…") && y.startsWith(x) || y.isNotEmpty() && b.trimEnd().endsWith("…") && x.startsWith(y)
+            }
+            val own = q.options.filterNot(::isTypedAnswerChoice)
+            if (!same(text, q.text) && !same(text.replace(NUMBER, ""), q.text) || own.isEmpty() || labels.size !in own.size..own.size + 1 || !own.indices.all { same(labels[it], own[it]) }) return null
+            // Text typed at "Other" stands after the options.
+            val typed = labels.drop(own.size)
+            if (typed.any { !isTypedAnswerChoice(it) }) return null
+            val options = if (typed.isEmpty()) q.options else own + typed
+            return q.copy(options = options, answered = picks.isNotEmpty(), cursor = null, picks = picks, chosenAt = picks.firstOrNull(),
+                chosen = picks.joinToString("\n") { options[it] }.ifEmpty { null })
+        }
+    }
+
+    private fun folds(rows: List<String>): List<Fold> {
+        val out = mutableListOf<Fold>()
+        var i = 0
+        while (i < rows.size) {
+            val head = FOLD.matchEntire(rows[i])?.takeIf { i == 0 || rows[i - 1].isBlank() }?.groupValues?.get(1)
+            i++
+            if (head == null) continue
+            val text = StringBuilder(head)
+            while (i < rows.size && rows[i].startsWith("  ") && !rows[i].startsWith("   ")) text.append(' ').append(rows[i++].trim())
+            val answers = mutableListOf<String>()
+            while (i < rows.size && rows[i].startsWith("   ")) answers += rows[i++].trim().split(Regex("""\s{3,}"""))
+            // Without the blank row under it, the end of the box can hide more of it.
+            if (answers.isNotEmpty() && i < rows.size && rows[i].isBlank()) out += Fold(text.toString(), answers)
+        }
+        return out
+    }
+
+    private fun onSubmit(box: Box) = box.rows.any { it.trim() == "❯ Submit" }
+
+    /** The highlight is on Submit, and every question stands folded in the box with its answer. */
+    private fun folded(k: Known, box: Box): OmpAsk.Dialog? {
+        if (k.dialog.total != box.total || !onSubmit(box)) return null
+        val seen = folds(box.rows)
+        val questions = k.dialog.questions.map { q -> seen.mapNotNull { it.on(q) }.singleOrNull() ?: return null }
+        return k.dialog.copy(questions = questions, answered = box.answered ?: questions.count { it.answered }, onSubmit = true)
+    }
+
+    /** The same with nothing known from before: the shortened words are all there is. */
+    private fun ofFolds(box: Box): OmpAsk.Dialog? {
+        if (!onSubmit(box)) return null
+        val seen = folds(box.rows).takeIf { it.size == box.total } ?: return null
+        val questions = seen.mapIndexed { i, f ->
+            OmpAsk.Question(i + 1, f.text.replace(NUMBER, ""), f.picks.isNotEmpty(), f.labels, f.picks.joinToString("\n") { f.labels[it] }.ifEmpty { null },
+                false, null, f.picks.firstOrNull(), f.picks)
+        }
+        return OmpAsk.Dialog(if (box.atTop) emptyList() else listOf(OmpAskScan.MORE_ABOVE), questions, box.answered ?: questions.count { it.answered }, box.total,
+            true, numbered = seen.all { NUMBER.containsMatchIn(it.text) })
     }
 
     private fun onto(k: Known, box: Box): OmpAsk.Dialog? {
@@ -92,16 +154,23 @@ internal object OmpAskWhole {
         if (q.boxes && k.fromLog && rows.size < q.options.size) return null
         val seen = rows.indices.map { first + it }.toSet()
         val livePicks = rows.indices.filter { rows[it].picked }.map { first + it }
-        val picks = if (!q.boxes && livePicks.isNotEmpty()) livePicks else (q.picks.filter { it !in seen } + livePicks).sorted()
+        // One answer at most, and it is out of sight: the log says only which one the question came with.
+        val picks = if (!q.boxes && (livePicks.isNotEmpty() || k.fromLog)) livePicks else (q.picks.filter { it !in seen } + livePicks).sorted()
         val labels = q.options.mapIndexed { i, o -> rows.getOrNull(i - first)?.text?.takeIf(::isTypedAnswerChoice)?.replace(Regex("""\s{2,}"""), " ") ?: o }
         val open = q.copy(options = labels, cursor = first + focus, picks = picks, chosenAt = picks.firstOrNull(),
             chosen = picks.joinToString("\n") { labels[it] }.ifEmpty { null }, answered = picks.isNotEmpty(), expanded = true)
-        // The other questions' answers are out of sight: none is said to be chosen, so the card offers no Submit for them.
-        return d.copy(questions = d.questions.mapIndexed { i, o -> if (i == at) open else o.copy(cursor = null, picks = emptyList(), chosenAt = null, chosen = null, answered = false) },
+        // The other questions' answers are those the box shows. One out of sight is not said to be chosen, so the card then
+        // offers no Submit.
+        val seenFolds = folds(box.rows)
+        return d.copy(questions = d.questions.mapIndexed { i, o ->
+            if (i == at) open else seenFolds.mapNotNull { it.on(o) }.singleOrNull()
+                ?: o.copy(cursor = null, picks = emptyList(), chosenAt = null, chosen = null, answered = box.answered == d.total)
+        },
             answered = box.answered ?: open.picks.size.coerceAtMost(1), onSubmit = false)
     }
 
     private const val MIN_WORDS = 20
+    private val FOLD = Regex("""^[✓○]\s+(.+)$""")
     private val NUMBER = Regex("""^(?:[✓○]\s+)?(?:Q\d+:|\d+\.)\s+""")
 
     // ---- The agent's log.
