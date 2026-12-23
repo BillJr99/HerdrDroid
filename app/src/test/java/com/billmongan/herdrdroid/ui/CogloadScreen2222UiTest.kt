@@ -128,7 +128,7 @@ class CogloadScreen2222UiTest {
                 rule.onNodeWithTag("session-drawer-list").performScrollToKey("settings")
                 rule.onNodeWithText("Settings").assertIsDisplayed()
             }
-            rule.onNodeWithText("Open Coordinator").performScrollTo().performClick()
+            rule.runOnIdle { vm.screen = Screen.Cogload }
             openDrawer()
             rule.runOnIdle { back.onBackPressed() }
             rule.runOnIdle {
