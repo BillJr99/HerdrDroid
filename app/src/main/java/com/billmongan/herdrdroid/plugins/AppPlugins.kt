@@ -497,7 +497,7 @@ internal fun leafAllowed(plugin: AppPlugin, path: String): Boolean {
  * must be no link, else nothing runs and the shell says the link is left alone; with no $HOME it does
  * nothing and says that. The rm is one quoted word, never a glob, and a read-back says what is left.
  */
-internal fun leftoverRemoveCommand(path: String): String {
+internal fun removeLeftoverCommand(path: String): String {
     val quoted = "\"\$HOME/$path\""
     return "H=\${HOME%/}; if [ -z \"\$H\" ]; then echo 'no HOME, left alone'; exit 4; fi; " +
         "if [ -L \"\$H\" ]; then echo 'a link, left alone'; exit 3; fi; " +
@@ -535,7 +535,7 @@ internal suspend fun removeLeftovers(
         }
         if (!stillCurrent()) throw java.io.IOException("The server connection changed during removal. Reconnect and retry.")
         onProgress("Removing $trimmed...")
-        val said = herdr.now(leftoverRemoveCommand(trimmed), connection)
+        val said = herdr.now(removeLeftoverCommand(trimmed), connection)
         if (said.exit == 0) removed += trimmed
         else if (said.exit == 3) leftAlone += "$trimmed (a link, left alone)"
         else if (said.exit == 4) kept += "$trimmed (no HOME, left alone)"
