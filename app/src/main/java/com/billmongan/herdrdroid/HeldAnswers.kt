@@ -469,8 +469,8 @@ private suspend fun AppViewModel.submitAfter(a: HeldAnswer) {
         heldAnswerPause(HELD_LOOK_MS)
         // Another tap since: the user is at it.
         if (locked || heldAnswer(a.server, a.pane.id) != null) return
-        // The list reads on its own turns; this one is read now.
-        if (a.fromQuestions) { questionsFeed.reread("${a.server}|${a.pane.id}"); questionsFeed.refreshNow() }
+        // The list reads on its own turns; this waits for one that began after the answer, so a slow server costs no look.
+        if (a.fromQuestions) { questionsFeed.reread("${a.server}|${a.pane.id}"); questionsFeed.refreshAfter() }
         else readAfter(a.server, a.pane.id)
         val card = (if (a.fromQuestions) questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")?.prompt
             else cardCache.get(a.server, a.pane.id, null)?.prompt) ?: return@repeat

@@ -64,6 +64,25 @@ class QuestionsFeedTest {
         }
     }
 
+    /** 2.3.0: a look for the review step must not be spent while a slow server's round is still running. */
+    @Test fun aRefreshThatNeedsItsOwnRoundWaitsForTheOneThatRuns() = runBlocking {
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val question = src("open", "p1")
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(question) }, {
+            if (++reads == 1) release.await()
+            QuestionRead(prompt("Read $reads", "Yes"), Any())
+        }, { false }) { now }
+        val slow = launch { feed.refreshNow() }
+        while (reads == 0) kotlinx.coroutines.yield()
+        val looks = launch { feed.refreshAfter(); feed.reread(question.key); feed.refreshAfter() }
+        repeat(20) { kotlinx.coroutines.yield() }
+        assertFalse("it waits", looks.isCompleted)
+        release.complete(Unit)
+        kotlinx.coroutines.withTimeout(5_000) { looks.join(); slow.join() }
+        assertEquals("Read 2", feed.entries.single().prompt?.question)
+    }
+
     @Test fun theFeedHoldsAnEntryWhileItsAnswerIsInFlight() = runBlocking {
         val p1 = src("open", "p1")
         var listed = listOf(p1)

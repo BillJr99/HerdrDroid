@@ -118,6 +118,8 @@ class QuestionsFeed(
      * runs add at most one more round, and its reads are only of panes due by then.
      */
     suspend fun refreshNow() = refreshRound(waitForRound = false)
+    /** A whole round of its own: one that is running is waited for first. */
+    suspend fun refreshAfter() = refreshRound(waitForRound = true)
 
     private suspend fun refreshRound(waitForRound: Boolean) {
         if (waitForRound) round.lock()
