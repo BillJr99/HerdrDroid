@@ -241,6 +241,21 @@ class MultiRun2233Test {
         assertEquals(content, again.steps.single().content)
     }
 
+    @Test fun aScriptThatNamesAnApprovalToolIsNotRunAsYou() = fixture {
+        files { "#!/bin/sh\nask-queue answer 123456 yes 1\n" }
+        val card = card(fileCard)
+        assertNull(ask(card))
+        assertEquals(com.billmongan.herdrdroid.herdr.SHELL_APPROVAL, vm.bangCards.shells.values.single().line)
+        assertTrue("nothing ran", inputs.isEmpty() && writes().isEmpty())
+        assertTrue("Run stays", vm.bangCardsShown().single().runnable)
+    }
+
+    @Test fun aScriptLongerThanWhatCanBeReadIsNotRunAsYou() = fixture {
+        files { "echo ok\n".repeat(10_000) }
+        assertNull(ask(card(fileCard)))
+        assertEquals(com.billmongan.herdrdroid.herdr.SHELL_UNREADABLE, vm.bangCards.shells.values.single().line)
+    }
+
     @Test fun hiddenCharactersAreRefused() = fixture {
         files { "echo ok \u202e# ko\n" }
         assertNull(ask(card(fileCard)))
