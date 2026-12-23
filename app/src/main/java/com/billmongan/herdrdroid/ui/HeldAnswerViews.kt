@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,8 +45,10 @@ internal fun HeldAnswerLine(held: HeldCard) {
         AnswerPhase.DROPPED -> {
             // It stays until it is read: he may have been with another agent when it was dropped.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // The button names no choice, so the row does.
-                Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("held-answer-note"))
+                val confirm = held.again?.takeIf { a.note == ANSWER_MARKED }
+                val line = Modifier.weight(1f).testTag("held-answer-note")
+                // Both taps start a new checked answer against the live card.
+                Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = if (confirm == null) line else line.clickable(onClick = confirm))
                 held.again?.let { again -> TextButton(onClick = again, modifier = Modifier.testTag("held-answer-again")) { Text("Send again") } }
                 TextButton(onClick = { held.cancel(a) }) { Text("OK") }
             }

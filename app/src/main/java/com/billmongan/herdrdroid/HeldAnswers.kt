@@ -8,7 +8,8 @@ import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
-import com.billmongan.herdrdroid.herdr.approvesFromNowOn
+import com.billmongan.herdrdroid.herdr.ApprovalScope
+import com.billmongan.herdrdroid.herdr.approvalScope
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.rowsAboveAsk
@@ -213,28 +214,22 @@ internal fun AppViewModel.canWaitForLink(server: String, paneId: String, p: Prom
 internal fun isMenu(p: Prompt): Boolean = p.claudeAsk || p.compactAsk != null || p.codexQuestion || p.copilotAsk || p.grokAsk || p.museAsk ||
     p.ompAsk != null || p.ompForm != null || p.hermesClarify || p.openCodeQuestionFrame != null || p.codexQueued
 
-private val DENIALS = setOf("no", "deny", "reject")
-private val ONE_TIME = setOf("yes", "yes, proceed", "yes, proceed (y)", "allow once", "approve once", "yes, just once")
-
 private fun HeldAnswer.withinTapWindow(): Boolean =
-    isMenu(prompt) || choice?.label?.lowercase() in DENIALS ||
+    isMenu(prompt) || choice?.approvalScope() == ApprovalScope.REFUSAL ||
         android.os.SystemClock.elapsedRealtime() - tappedAt in 0L until FRESH_YES_MS
 
 /** Only named, single-use choices can follow a changed request. A raw key could mean something else. */
 private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
     val c = (act as? AnswerAct.Pick)?.choice ?: return false
-    if (approvesFromNowOn(c) ||
-        c !in prompt.choices || c !in live.choices || !cardAnswerStillFits(prompt, live)) return false
+    val scope = c.approvalScope()
+    if (scope == ApprovalScope.STANDING || c !in prompt.choices || c !in live.choices || !cardAnswerStillFits(prompt, live)) return false
     if (prompt.clipped || live.clipped || prompt.topOffScreen || live.topOffScreen ||
         prompt.recoveredClippedApproval || live.recoveredClippedApproval || prompt.unreadQuestion || live.unreadQuestion) return false
-    if (c.label.contains("approve everything", ignoreCase = true) ||
-        c.description?.let { com.billmongan.herdrdroid.herdr.grantsStandingPermission(it) } == true) return false
     if (isMenu(prompt)) return true
     if (prompt.parts != live.parts || prompt.question != live.question) return false
-    val label = c.label.lowercase()
-    if (label in DENIALS) return true
+    if (scope == ApprovalScope.REFUSAL) return true
     val parts = prompt.parts ?: return false
-    return label in ONE_TIME && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
+    return scope == ApprovalScope.ONCE && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
 }
 
 /** Distinguish a redraw from a later request. A new request never starts a second send. */

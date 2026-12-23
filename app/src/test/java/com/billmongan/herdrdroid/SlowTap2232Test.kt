@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.CardMatrix2215
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
@@ -187,6 +188,8 @@ class SlowTap2232Test {
             checkTap(true, act = AnswerAct.Pick(p.choices.last()))
             checkTap(true, menuCard)
             checkTap(false, old = true)
+            val denial = p.choices.last().copy(label = "No, reject (type to add feedback)")
+            checkTap(true, p.copy(choices = listOf(denial)), old = true)
             checkTap(false, other = true)
             checkTap(false, gone = true)
             checkTap(false, p.copy(clipped = true))
@@ -206,30 +209,42 @@ class SlowTap2232Test {
         }
     }
 
+    /** Exercise the last write guard with real parser output from each agent. */
     @Test fun everyAgentCanUseItsOwnApprovalOrRefusalAfterOutputGrows() = run(asks()) {
-        val p = card()
-        val pane = checkNotNull(vm.pane("p1"))
         val examples = mapOf(
-            "agy" to "Yes, run command", "claude" to "No, and tell Claude what to do differently (esc)",
-            "codex" to "No, and tell Codex what to do differently (esc)", "copilot" to "No (Esc to stop)",
-            "freehand" to "No, keep them", "grok" to "No, reject (type to add feedback)",
-            "hermes" to "Allow once", "junie" to "Deny", "kiro" to "Yes, single permission",
-            "muse" to "Allow this stage once (y)", "omp" to "Approve", "opencode" to "Reject",
-            "pi" to "Yes · (this once)", "vibe" to "Allow once")
+            "screens/agy/captured-2.2.12-ci/cmd-approval-134" to "Yes, run command",
+            "screens/claude/captured-2.1.332-webfetch-approval/screen" to "No, and tell Claude what to do differently (esc)",
+            "screens/codex/captured-2026-11-13/run-command" to "No, and tell Codex what to do differently (esc)",
+            "screens/copilot/captured-2.2.12-ci/hook-permission-134" to "No (Esc to stop)",
+            "screens/freehand/captured-2.2.20/undo-mid" to "No, keep them",
+            "captures/grok-4.7-2213/grok-prompt-permission-rule" to "No, reject (type to add feedback)",
+            "captures/hd2215-cards/hermes/dangerous-cmd-2256-134x47" to "Allow once",
+            "captures/hd2217-junie/fixture-permission" to "Deny",
+            "screens/kiro/captured-2026-11-13/shell-approval" to "No (Tab to edit)",
+            "screens/muse/captured-2026-11-15/command-approval" to "Abort the entire command (esc)",
+            "screens/omp/captured-2.2.12-ci/allow-bash-134" to "Deny",
+            "captures/hd2215/opencode/34-approval-sudo" to "Reject",
+            "screens/pi/live-2026-11-29-gate/options-two-spaces-134" to "No · (stop the run)",
+            "captures/hd2215-submit/vibe/live-dialog-1" to "Deny")
+        val sources = CardMatrix2215.sources().associateBy { it.id }
         val failures = mutableListOf<String>()
-        for ((agent, label) in examples) {
-            val row = p.choices.first().copy(label = label)
-            val shown = p.copy(choices = listOf(row))
-            val a = HeldAnswer("fixture", pane, shown, AnswerAct.Pick(row), label)
+        for ((id, label) in examples) {
+            val source = sources.getValue(id)
+            liveAgent = source.agent
+            status(Status.NEEDS_YOU)
+            val shown = checkNotNull(kotlinx.coroutines.runBlocking { CardMatrix2215.card(source) }) { id }
+            val live = checkNotNull(CardMatrix2215.fresh(source.raw, source.agent, shown)) { id }
+            val row = shown.choices.single { it.label == label }
+            val a = HeldAnswer("fixture", checkNotNull(vm.pane("p1")), shown, AnswerAct.Pick(row), label)
             a.above = work
             slow()
             val attempt = AnswerAttempt().apply { of = a; toProve = a }
             var sends = 0
             try {
-                kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, shown) { asks(above = work + "More output") } }
+                kotlinx.coroutines.runBlocking { vm.proveAsk(attempt, live) { "More output\n" + source.raw } }
                 repeat(2) { attempt.writing(); sends++ }
             } catch (_: AskIsNew) { /* A second send must stop. */ }
-            if (sends != 1) failures += "$agent $label sent $sends"
+            if (sends != 1) failures += "$id $label sent $sends"
         }
         assertEquals(emptyList<String>(), failures)
     }

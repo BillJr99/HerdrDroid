@@ -43,6 +43,8 @@ class ApprovalScopeTest {
     @Test fun unfamiliarAffirmativesNeverBecomeOneTimeApprovals() {
         for (label in listOf("Yes, proceed with other requests", "Allow everything today", "Approve only similar changes"))
             assertEquals(ApprovalScope.UNKNOWN, Choice(label, "1", false).approvalScope())
+        for (label in listOf("No, don't ask again", "Deny forever", "Reject and create a deny rule"))
+            assertEquals(ApprovalScope.STANDING, Choice(label, "2", false).approvalScope())
         assertEquals(ApprovalScope.STANDING, Choice("Yes", "1", false, description = "Always allow").approvalScope())
     }
 }
