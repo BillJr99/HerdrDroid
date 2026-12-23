@@ -19,7 +19,7 @@ private val SGR_END = Regex("""\u001B\[[0-9;]*m""")
  */
 internal fun emptyBlankRows(text: String, agent: String? = null): String {
     val rows = text.split('\n')
-    val filled = !agent.equals("opencode", true) && filledToOneWidth(rows)
+    val filled = !isOpenCode(agent) && filledToOneWidth(rows)
     var any = false
     val out = rows.map { row ->
         when {

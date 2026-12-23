@@ -19,7 +19,7 @@ class ListAboveDialog2233Test {
     /** Said of a dialog that starts on the pane's first row; with chat above it there is nothing unseen. */
     private val TOP_UNSEEN = "More may stand above this in the terminal. "
 
-    private fun cards(change: (String) -> String): List<String> = QuestionCaptures.all().mapNotNull { c ->
+    private fun cards(chatAbove: Boolean, change: (String) -> String): List<String> = QuestionCaptures.all().mapNotNull { c ->
         val screen = c.screen.readText()
         val card = detectPrompt(screen, true, c.agent)?.forCard() ?: return@mapNotNull null
         // A dialog whose top is above the screen has no chat over it, and one that says it goes on ("↑ 1 more line") fills it.
@@ -28,14 +28,14 @@ class ListAboveDialog2233Test {
         when {
             now == null -> "${c.id}: no card"
             now.choices.map { it.keys to it.label } != card.choices.map { it.keys to it.label } -> "${c.id}: options ${now.choices.map { it.label }} for ${card.choices.map { it.label }}"
-            QuestionCaptures.cardText(now) != QuestionCaptures.cardText(card).replace(TOP_UNSEEN, "") -> "${c.id}: \"${QuestionCaptures.cardText(now).take(160)}\" for \"${QuestionCaptures.cardText(card).take(160)}\""
+            QuestionCaptures.cardText(now) != QuestionCaptures.cardText(card).let { if (chatAbove) it.replace(TOP_UNSEEN, "") else it } -> "${c.id}: \"${QuestionCaptures.cardText(now).take(160)}\" for \"${QuestionCaptures.cardText(card).take(160)}\""
             else -> null
         }
     }
 
     /** Claude always draws a rule between the chat and its dialog; some captures begin just under it. It is as wide as the pane, so never
      *  shorter than a row with the spaces it ends in. */
-    @Test fun aListAboveADialogChangesNothing() = assertEquals("", cards { screen ->
+    @Test fun aListAboveADialogChangesNothing() = assertEquals("", cards(true) { screen ->
         val top = screen.lines().map(::stripAnsi).first { it.isNotBlank() }.trim()
         val claude = Regex("""^(?:[☐☒✔]|Ask |←).*""").matches(top)
         val rows = screen.trimEnd('\n').split("\n").map(::columns)
@@ -54,7 +54,7 @@ class ListAboveDialog2233Test {
         assertEquals("a\n\nb ", emptyBlankRows("a\n   \nb "))
     }
 
-    @Test fun paddedRowsChangeNothing() = assertEquals("", cards { screen ->
+    @Test fun paddedRowsChangeNothing() = assertEquals("", cards(false) { screen ->
         val rows = screen.trimEnd('\n').split("\n")
         val width = rows.maxOf(::columns)
         rows.joinToString("\n") { it + " ".repeat(width - columns(it)) }

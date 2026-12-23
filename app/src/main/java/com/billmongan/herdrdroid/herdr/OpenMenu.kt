@@ -36,7 +36,7 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     // Muse draws its input box under its question, and its hints alone fill a narrow pane.
     if (agent.equals("muse", true) && rows.takeLast(12).joinToString(" ", transform = ::inner).replace(Regex("""\s+"""), " ")
             .let { "to switch question" in it || "question · Tab" in it || "Tab for an optional note" in it }) return true
-    if (agent.equals("opencode", true) && formOffScreen(rows)) return true
+    if (isOpenCode(agent) && formOffScreen(rows)) return true
     // The hints wrap in a narrow pane, so each row is read with the next one.
     val foot = rows.indices.reversed().take(8)
         .firstOrNull { MENU_HINT.findAll(rows.subList(it, minOf(it + 2, rows.size)).joinToString(" ", transform = ::inner)).count() >= 2 }

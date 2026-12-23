@@ -1597,8 +1597,8 @@ internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true
     if (content.size < 3) return null
     val submitRow = content[content.lastIndex - 1]
     val cancelRow = content.last()
-    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value) ?: return null
-    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value) ?: return null
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value.trimEnd()) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value.trimEnd()) ?: return null
     val focused = listOf("1" to submit.groupValues[1], "2" to cancel.groupValues[1])
         .singleOrNull { it.second.isNotEmpty() }?.first ?: return null
     val summary = content.dropLast(2).let {
