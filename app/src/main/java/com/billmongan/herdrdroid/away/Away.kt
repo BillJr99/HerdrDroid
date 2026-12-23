@@ -42,6 +42,16 @@ internal class Away(private val vm: AppViewModel) {
     var card by mutableStateOf(readAwaySummary(prefs.awayCard))
         private set
 
+    /** 2.3.0: when you left, of the last summary you opened. */
+    private var seen by mutableStateOf(prefs.awaySeen)
+    val unread get() = card?.let { it.left != seen } == true
+
+    fun opened() {
+        val left = card?.left ?: return
+        seen = left
+        prefs.awaySeen = left
+    }
+
     private fun keep(next: AwayLog) {
         val changed = next.events != log.events || next.left != log.left || next.back != log.back
         log = next
@@ -185,11 +195,6 @@ internal class Away(private val vm: AppViewModel) {
         if (now != null && !e.isBy(now.who)) return false
         vm.switchTo(e.serverId, e.paneId)
         return true
-    }
-
-    fun dismiss() {
-        put(null)
-        if (!log.away) { stop(); pending = emptySet(); keep(AwayLog()) }
     }
 
     companion object {

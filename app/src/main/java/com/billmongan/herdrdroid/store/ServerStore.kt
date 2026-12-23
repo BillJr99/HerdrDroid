@@ -338,7 +338,12 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("awayLog", "") ?: ""
         set(v) = prefs.edit().putString("awayLog", v).apply()
 
-    /** 2.2.33: the "While you were away" card, until it is dismissed. */
+    /** 2.3.0: the "While you were away" summary last opened, by when you left. */
+    var awaySeen: Long
+        get() = prefs.getLong("awaySeen", 0)
+        set(v) = prefs.edit().putLong("awaySeen", v).apply()
+
+    /** 2.2.33: the "While you were away" summary, until the next one. */
     var awayCard: String
         get() = prefs.getString("awayCard", "") ?: ""
         set(v) = prefs.edit().putString("awayCard", v).apply()

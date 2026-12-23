@@ -223,12 +223,6 @@ fun TabsScreen(vm: AppViewModel) {
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            vm.away.card?.let { away ->
-                item(key = "_away") {
-                    AwayCard(away.against { e -> vm.sessions(includeShells = true).firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }, needs = { e -> vm.sessions().any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
-                        onOpen = { e -> vm.away.open(e) }, onDismiss = vm.away::dismiss)
-                }
-            }
             // Something shared from another app, waiting for an agent.
             vm.pendingShare?.let { sh ->
                 item(key = "_share") {
