@@ -69,7 +69,6 @@ import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.AskHeld
 import com.billmongan.herdrdroid.questions.AskHint
-import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.Undo
@@ -191,8 +190,13 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     val long = item.cut || longCommand(item.command)
     val hidden = waiting.hidden(row)
     val hint = waiting.hintOf(row)
-    val own = hint != null && ownName(hint, item, name)
-    val suggested = hint?.let { suggestedText(it, item, name) }
+    val own = hint != null && listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
+    val mark = hint?.let { recommender(it, own) }
+    val suggested = hint?.let {
+        val answer = if (it.approve) "Approve" else "Deny"
+        if (it.coordinator || own) "$mark: $answer. ${quoted(it.reason)}"
+        else "Recommended: $answer. $mark: ${quoted(it.reason)}"
+    }
     var open by remember { mutableStateOf(false) }
     /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
     val atFirst = remember(open, whole) { hint }
@@ -213,7 +217,8 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), own = own)
+        Text(suggested ?: NO_HINT, color = if (hint == null) Palette.Muted else Palette.Blue, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("ask-recommend"))
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
@@ -234,7 +239,6 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val mark = hint?.let { recommender(it.by, own = own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
@@ -265,20 +269,15 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/** What is recommended for the request on screen, by whom and why. [approve] null: nobody recommends anything. */
-@Composable
-private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
-    if (approve == null) NO_HINT else "Recommended: ${if (approve) "Approve" else "Deny"}. ${recommender(by, coordinator, own)}: ${quoted(reason)}",
-    color = if (approve == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
-
-/**
- * Who suggests an answer. A yes from the one that asks is no second opinion. A name from a file stands in quotes that it
- * can't close, as its reason does, so neither can pass for the app's own words.
- */
-private fun recommender(by: String, coordinator: Boolean = false, own: Boolean = false): String =
-    "Suggested by " + if (coordinator) "the coordinator" else if (own) "the agent that asks" else quoted(by)
-private fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
-private fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
+/** The asking agent is not a second opinion. Keep untrusted names in quotes they cannot close. */
+private fun recommender(hint: AskHint, own: Boolean): String = when {
+    hint.coordinator -> {
+        val name = if (hint.by.matches(Regex("[a-zA-Z0-9_-]+"))) hint.by.replaceFirstChar(Char::uppercase) else quoted(hint.by)
+        "Recommended by the coordinator ($name)"
+    }
+    own -> "Suggested by the agent that asks"
+    else -> "Suggested by ${quoted(hint.by)}"
+}
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
 private const val NO_HINT = "No recommendation. Read the command and decide."
@@ -296,24 +295,16 @@ private fun ReviewPage(vm: AppViewModel, rows: List<AskRow>, onTurn: (Int) -> Un
     val batch = vm.waiting.batch
     Title("Review your answers")
     Text("Nothing is sent until you tap Send. Tap an answer to change it.", color = Palette.Muted, fontSize = 13.sp)
-    if (rows.any(batch::onlySuggested)) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
     rows.forEachIndexed { i, r -> key(r.key) {
         val pick = batch.pickOf(r)
-        // The user may not have seen its page, so all of the command and its folder are here.
-        val hint = if (batch.onlySuggested(r)) vm.waiting.hintOf(r) else null
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change it") { onTurn(i) }.heightIn(min = 48.dp).padding(vertical = 4.dp).testTag("ask-review-row"),
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(when (pick) { AskPick.YES -> "Approve"; AskPick.NO -> "Deny"; AskPick.LATER -> "Not now"; null -> "No answer yet" },
                 color = if (pick == null) Palette.OrangeInk else Palette.Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("ask-review-answer"))
             Text("${vm.waiting.chat.nameOf(r)} on ${r.serverLabel}: ${inertLine(r.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
-            hint?.let {
-                Text(suggestedText(it, r.item, vm.waiting.chat.nameOf(r)), color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggested"))
-                if (it.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
-                WhereText(r, "ask-review-where")
-            }
             if (pick == AskPick.YES) {
                 askConfirmWhy(r.item)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-why")) }
-                if (r.item.command.isNotBlank()) CommandText(vm.waiting.wholeOf(r) ?: r.item.command, if (hint != null) Int.MAX_VALUE else SHORT_LINES, tag = "ask-review-command")
+                if (r.item.command.isNotBlank()) CommandText(vm.waiting.wholeOf(r) ?: r.item.command, SHORT_LINES, tag = "ask-review-command")
             }
         }
     } }

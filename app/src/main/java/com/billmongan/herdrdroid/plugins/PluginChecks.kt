@@ -79,12 +79,16 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Whether [setting] is on for [server]. */
     fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
+        PluginSetting.COORDINATOR_ADVICE -> vm.coordinatorAdviceEnabled(server)
         PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
     }
 
     /** Turns the settings of [plugin] on or off for [server], and gives the names of those that this changed. */
     fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.switches.filter { on(server, it) != on }.onEach {
-        when (it) { PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on); PluginSetting.MESSAGE_PAUSE -> Unit }
+        when (it) {
+            PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on)
+            PluginSetting.COORDINATOR_ADVICE, PluginSetting.MESSAGE_PAUSE -> Unit
+        }
     }.map { it.label }
 
     /** Looks at [server] now. */

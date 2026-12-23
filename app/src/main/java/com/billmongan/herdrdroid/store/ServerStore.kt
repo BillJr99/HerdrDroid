@@ -264,6 +264,10 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()
 
+    var coordinatorAdviceOff: Set<String>
+        get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
+
     /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
     var approvalNoticeServers: Set<String>
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()

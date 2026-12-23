@@ -49,6 +49,7 @@ import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.herdr.ApprovalNotice
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
+import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -186,6 +187,16 @@ internal fun ApprovalNoticeSettings(vm: AppViewModel, servers: List<Server> = vm
     if (vm.approvalNoticeText != ApprovalNotice.DEFAULT)
         TextButton(onClick = { vm.changeApprovalNoticeText(""); draft = null }, modifier = Modifier.testTag("approval-notice-reset")) { Text("Reset to default") }
     NoticeControls(vm, cards = true, enabled = servers.any { it.id in vm.approvalNoticeServers })
+}
+
+@Composable
+internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) {
+    val setting = PluginSetting.COORDINATOR_ADVICE
+    Text(setting.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    servers.forEach { s -> key(s.id) {
+        SwitchRow(s.label, vm.coordinatorAdviceEnabled(s.id), "${setting.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, it) }
+    } }
+    Note(setting.does)
 }
 
 /** The Coordinator plugin's setting, for every server at once: hold automatic messages for a while. */

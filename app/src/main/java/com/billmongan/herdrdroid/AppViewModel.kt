@@ -367,6 +367,15 @@ class AppViewModel internal constructor(
         updateNoticeLoop()
     }
 
+    private var coordinatorAdviceOff by mutableStateOf(prefs.coordinatorAdviceOff)
+
+    fun coordinatorAdviceEnabled(server: String): Boolean = server !in coordinatorAdviceOff
+
+    fun changeCoordinatorAdvice(server: String, on: Boolean) {
+        coordinatorAdviceOff = if (on) coordinatorAdviceOff - server else coordinatorAdviceOff + server
+        prefs.coordinatorAdviceOff = coordinatorAdviceOff
+    }
+
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
     var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
         private set
@@ -1120,6 +1129,7 @@ class AppViewModel internal constructor(
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
+        changeCoordinatorAdvice(server.id, true)
         changeApprovalTool(server.id, ""); changeCodeTool(server.id, "")
         widgetForget(server.id)
         prose.forget(server.id)

@@ -167,7 +167,11 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
         }
         if (having.isNotEmpty()) plugin.settings.forEach { s -> key(s) {
             Column(Modifier.testTag("plugin-setting-${s.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (s) { PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having); PluginSetting.MESSAGE_PAUSE -> MessagePauseSettings(vm) }
+                when (s) {
+                    PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having)
+                    PluginSetting.COORDINATOR_ADVICE -> CoordinatorAdviceSettings(vm, having)
+                    PluginSetting.MESSAGE_PAUSE -> MessagePauseSettings(vm)
+                }
             }
         } }
     }

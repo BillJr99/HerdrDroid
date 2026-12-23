@@ -1,15 +1,32 @@
 # Approvals (herdr plugin)
 
 This plugin connects HerdrDroid to a server's approval queue: a tool on the server where an agent
-files a command that needs your yes or no, and then goes on with other work. The plugin does two
-things for the queue:
+files a command that needs your yes or no, and then goes on with other work. The plugin helps in three ways.
 
 - It tells the app that the queue changed, so a new request shows at once. Without the plugin the
   app reads the queue every few seconds while you look at it, and once a minute otherwise.
 - It sends several answers at once with one code from your authenticator, on a server where the app
   cannot give the queue tool a code itself.
 
-It also turns on a notice in the app, **Tell agents how you answer**. The app then tells each agent on
+- It prepares a request for advice from the coordinator on that server.
+
+## Ask the coordinator for a recommendation
+
+This switch in **Plugins** is on by default for each server. If you set a coordinator in
+`~/.herdrdroid/coordinator.json`, the app waits for that pane to be idle with no question,
+draft or hold. It skips the coordinator's own requests. The phone groups open requests and
+sends each id and digest once. It can retry while the request waits. You can answer at any time.
+
+The notice includes the asking agent, folder, reason and command as the queue displays it,
+with masking intact. The app treats the fenced command as data. It asks the coordinator to
+recommend no if anything is hidden or unclear, and never to run the command or answer for you.
+
+The coordinator can write `~/.local/share/user-suggestions/coordinator/ID.json` with
+`{"v":1,"id":"ID","digest":"DIGEST","answer":"no","reason":"One sentence.","by":"name"}`.
+The app prefers a matching recommendation there to one in `~/.local/share/user-suggestions/ID.json`.
+It cannot verify the writer. Neither file selects an answer. Only you choose and send it.
+
+The plugin also turns on a notice in the app, **Tell agents how you answer**. The app then tells each agent on
 that server to use its question tool when it asks you something. This part works on a server without
 an approval queue too. There it is all that the plugin gives you.
 
@@ -25,8 +42,9 @@ plugin therefore proves nothing about who made it. For that reason:
   only that tool checks it. Without a code the plugin does not start the tool to answer.
 - The code travels on standard input. It is not an argument, because arguments show in the process
   list and in herdr's command log. The plugin does not store it, print it or try it twice.
-- The plugin has no command that lists requests or shows one. `wait` returns a fingerprint that
-  says only that something changed.
+- `wait` returns only a fingerprint of the queue and suggestion file changes.
+- `advice` takes `{"items":[{"id","digest"}]}` and returns the coordinator, matching open items
+  and a notice for the app to deliver. The plugin never writes suggestions or sends notices.
 - Each answer names the request and the digest of its text. The tool refuses a request that
   changed since you read it, and the others still go through.
 - herdr itself can start only `info`, which reports whether the server has an approval tool.
@@ -86,7 +104,7 @@ input and writes one on standard output: `{"ok": true, ...}`, or
   returns one result for each: `approved`, `denied`, `refused` with the tool's words, or `unknown`
   when the tool said nothing about it. Read the list again before you repeat an `unknown` one.
 
-`wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. No
+`advice`, `wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. No
 other tool is tried when it is not there.
 
 The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`,

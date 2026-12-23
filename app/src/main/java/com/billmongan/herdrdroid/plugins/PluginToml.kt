@@ -43,7 +43,7 @@ private val ROW_RE = Regex("^\\[\\[([A-Za-z]+)\\]\\]$")
 private val SCALAR_RE = Regex("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\"(.*)\"$")
 private val LIST_RE = Regex("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\\[(.*)\\]$")
 private val KNOWN_TOP = setOf("id", "name", "version", "runs", "description", "min_herdr_version", "needs", "better", "shows", "answers", "home")
-private val KNOWN_SETTINGS = setOf("approval-notice", "message-pause")
+private val KNOWN_SETTINGS = setOf("approval-notice", "coordinator-advice", "message-pause")
 private val KNOWN_SECTIONS = setOf("lifecycle", "files", "settings", "leaves")
 private val FIXED_LIFECYCLE = mapOf(
     PluginHost.HERDR to mapOf("install" to "link", "update" to "relink", "remove" to "unlink", "check" to "info"),
