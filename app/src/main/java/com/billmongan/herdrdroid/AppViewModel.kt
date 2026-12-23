@@ -114,6 +114,8 @@ import com.billmongan.herdrdroid.herdr.completeClippedDialog
 import com.billmongan.herdrdroid.herdr.isClippedDialogViewport
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.activePiQuestion
+import com.billmongan.herdrdroid.herdr.isPiCut
+import com.billmongan.herdrdroid.herdr.ompFromLog
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.backgroundSupport
 import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
@@ -7733,6 +7735,12 @@ class AppViewModel internal constructor(
                             target.takeUnless { recovered.terminalReview || recovered.historyReviewOnly })
                     }
                 }
+                if (agent == "omp" && com.billmongan.herdrdroid.herdr.isOmpCut(parsed)) parsed = withPiLogNow(client, parsed, fresh)
+                if (agent == "pi" && isPiCut(parsed)) {
+                    val cut = parsed
+                    parsed = withPiLogRead(cut, src.serverId, pane.id)?.takeIf { it.piCall != "" } ?: withPiLogNow(client, cut, fresh)
+                    if (!stillCurrent()) return null
+                }
                 parsed = parsed?.forCard()?.takeIf { it.terminalReview || it.choices.isNotEmpty() }
                 if (agent.equals("vibe", true)) {
                     if (vibeEpisode(src.serverId, fresh).running) return QuestionRead(null, null)
@@ -8094,8 +8102,16 @@ class AppViewModel internal constructor(
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI) {
             // pi's live select first (any status); a blocked pi pane's other questions (a numbered or y/n
             // prompt, an approval box) are read as detectPrompt reads them for its card.
-            activePiQuestion(text, versionFor(server, pane.agent)) ?: if (currentPane.status == Status.NEEDS_YOU)
-                detectPrompt(text, true, currentPane.agent, versionFor(server, pane.agent)) else null
+            (activePiQuestion(text, versionFor(server, pane.agent)) ?: if (currentPane.status == Status.NEEDS_YOU)
+                detectPrompt(text, true, currentPane.agent, versionFor(server, pane.agent)) else null).let { p ->
+                // 2.2.33: the command comes from the log as it is now, never from the one the card was drawn with.
+                if (shown.piCall == "" && isPiCut(p)) com.billmongan.herdrdroid.herdr.withPiLog(p, emptyList())
+                else withPiLogNow(h, p, currentPane)
+            }.also { p ->
+                if (!isCurrent(h)) return null
+                // A command that could not be read again proves nothing about the one that was asked.
+                if (!shown.piCall.isNullOrEmpty() && p?.piCall == "") return null
+            }
         } else if (shown.recoveredClaudeAsk) {
             val blocked = currentPane.status == Status.NEEDS_YOU
             val recovered = recoverClaudeAsk(h, raw, blocked) ?: return unrebuilt()
@@ -8114,6 +8130,8 @@ class AppViewModel internal constructor(
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             val evaluated = if (currentPane.agent.equals("claude", true)) {
                 com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
+            } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) withPiLogNow(h, detected, currentPane).also { p ->
+                if (!isCurrent(h) || shown.ompFromLog && p?.ompFromLog != true) return null
             } else detected
             evaluated ?: if (currentPane.status == Status.NEEDS_YOU &&
                 (shown.topOffScreen || shown.rebuiltTallDialog) &&
@@ -8318,11 +8336,12 @@ class AppViewModel internal constructor(
         // Codex's review: Submit only answers the app can tell apart on every read (no typed Other, none missing).
         if (!dialog.verifiable) return false
         // 2.2.7 (Codex's review): the same questions with the same answers as at the tap, or nothing is sent.
-        fun same(a: Prompt, b: Prompt) = b.ompAsk?.questions == a.ompAsk?.questions && a.ompAsk != null && b.ompAsk != null && OmpAsk.sameAnswers(a.ompAsk!!, b.ompAsk!!) &&
-            b.ompAsk?.allAnswered == true
+        fun same(a: Prompt, b: Prompt) = b.ompAsk?.questions == a.ompAsk?.questions && a.ompAsk != null && b.ompAsk != null && b.ompAsk?.allAnswered == true &&
+            // 2.2.33: a tall box can hide an answer on the way; on Submit every one must show.
+            if (b.ompAsk!!.tall && !b.ompAsk!!.onSubmit) OmpAsk.sameShownAnswers(a.ompAsk!!, b.ompAsk!!) else OmpAsk.sameAnswers(a.ompAsk!!, b.ompAsk!!)
         var live = first
         var guard = firstGuard
-        repeat(dialog.questions.size * 12 + 4) {
+        repeat(maxOf(dialog.questions.size * 12 + 4, if (dialog.tall) 60 else 0)) {
             val state = live.ompAsk ?: return false
             if (!state.allAnswered) return false
             if (state.onSubmit) {
@@ -9261,6 +9280,10 @@ class AppViewModel internal constructor(
                 reread(FREE_TEXT_NO_CHECK)
                 return@answerOnce
             }
+            if (fresh.piCall != null && (keys == null || guard == null || voiceAllowed != null)) {
+                reread(FREE_TEXT_NO_CHECK)
+                return@answerOnce
+            }
             if (fresh.openCodePermission && (keys == null || guard == null)) {
                 reread(ROW_UNSEEN_NOTE)
                 return@answerOnce
@@ -9384,6 +9407,13 @@ class AppViewModel internal constructor(
                 report(submitUnsureNote(agentName))
                 readAfter(target.server, paneId)
                 if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$paneId")
+                return@answerOnce
+            }
+            // 2.2.33: the highlight was out of sight, so pi's log says whether it took this answer.
+            if (!fresh.piCall.isNullOrEmpty()) piAnswerProblem(h, target.pane, fresh.piCall, choice.keys == com.billmongan.herdrdroid.herdr.PI_YES) { submitReceiptPause(SUBMIT_RECEIPT_MS) }?.let {
+                DiagLog.log("answer", "$paneId: pi's log does not confirm the answer", target.server)
+                report(it)
+                readAfter(target.server, paneId)
                 return@answerOnce
             }
             val sent = dispatchedKeys?.joinToString(" ") { keyName(it) } ?: choice.keys

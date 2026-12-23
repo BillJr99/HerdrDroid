@@ -81,7 +81,7 @@ internal fun piCutPrompt(plain: String): Prompt? {
 
 /** A card with no answer buttons for a prompt that is partly off screen, showing [shown] of it. */
 private fun piReview(rows: List<String>, last: Int, shown: List<String>): Prompt {
-    val title = "pi asks for an answer; part of its prompt is off screen, so answer it in Terminal"
+    val title = PI_CUT_TITLE
     val text = shown.joinToString("\n") { it.removePrefix(" ").trimEnd() }.trim('\n')
     return Prompt(title, emptyList(), region = rows.take(last + 1), terminalReview = true,
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, title), QBlock(QKind.COMMAND, text))))

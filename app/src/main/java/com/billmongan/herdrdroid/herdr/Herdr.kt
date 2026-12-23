@@ -2353,6 +2353,8 @@ data class Prompt(
      * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
      */
     internal val selectedAssumed: Boolean = false,
+    /** 2.2.33: pi's permission prompt taller than its pane ([withPiLog]): the log's id of the command it asks about, "" when unread. */
+    internal val piCall: String? = null,
 ) {
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
@@ -3931,6 +3933,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly || prompt.compactAsk != null) return null
+    if (prompt.piCall != null) return piKeys(prompt, choice)
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
@@ -8062,6 +8065,7 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
 /** Guard the dialog rows when known, otherwise the whole screen. */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
     val r = when {
+        p?.piCall != null -> null
         p?.codexPickerOpen == true -> CodexQueuedQuestion.pickerRegion(raw)
         p?.codexQueued == true -> CodexQueuedQuestion.queuedRegion(raw)
         else -> p?.let { cardRegion(raw, it) }

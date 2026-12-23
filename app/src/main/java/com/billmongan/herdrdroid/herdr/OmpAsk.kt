@@ -55,9 +55,12 @@ object OmpAsk {
      * typed Other that differs only after the point where the dialog cuts it can't be seen on the
      * screen; the place check is the most the screen can prove there.
      */
-    fun sameAnswers(a: State, b: State): Boolean = a.verifiable && b.verifiable && a.answers.size == b.answers.size &&
+    fun sameAnswers(a: State, b: State): Boolean = b.verifiable && sameShownAnswers(a, b)
+
+    /** 2.2.33: [sameAnswers] for a tall box on the way to Submit: an answer that [b] has out of sight is no difference yet. */
+    fun sameShownAnswers(a: State, b: State): Boolean = a.verifiable && a.answers.size == b.answers.size &&
         a.answers.indices.all { i ->
-            val x = a.answers[i]!!; val y = b.answers[i]!!
+            val x = a.answers[i]!!; val y = b.answers[i] ?: return@all true
             fun fits(short: String, full: String) = short.endsWith("…") && !full.endsWith("…") &&
                 short.removeSuffix("…").trimEnd().isNotEmpty() && full.startsWith(short.removeSuffix("…").trimEnd())
             val xs = x.lines(); val ys = y.lines()
@@ -473,7 +476,7 @@ object OmpAsk {
 
     private fun promptCore(plain: String): Prompt? {
         val box = box(plain)
-        if (box?.scrolled == true) return OmpAskWhole.of(box)?.let(::promptOf)?.takeIf { it.selected != null }?.let { it.copy(ompAsk = it.ompAsk!!.copy(tall = true)) } ?: partOf(box)
+        if (box?.scrolled == true) return OmpAskWhole.of(box)?.let(::promptOf)?.takeIf { it.selected != null || it.ompAsk?.onSubmit == true }?.let { it.copy(ompAsk = it.ompAsk!!.copy(tall = true)) } ?: partOf(box)
         val d = parse(plain)
         val focusUnknown = d?.focusVisible == false
         val rows = box?.rows.orEmpty().filter(String::isNotBlank)
@@ -513,6 +516,7 @@ object OmpAsk {
         val others = d.questions.filter { it != current }.map { q ->
             "${if (q.answered) "✓ " else ""}${title(q)}" + when {
                 q.answered && q.chosen != null -> ": ${q.chosen.replace("\n", ", ")}"
+                q.answered && q.expanded -> " (answered; its answer is out of sight in the terminal)"
                 q.expanded -> " (" + q.options.joinToString(" / ") + ")"
                 else -> ""
             }
