@@ -28,7 +28,9 @@ class RenderAll2232Test {
     /** A question whose start is above the screen says so, and a narrower pane shows less of it. */
     private fun asked(s: String) = letters(s.removePrefix("Start of the text is not available.:"))
     /** The options the agent drew: the app's own "Submit all answers" and "Cancel the questions" rows are left out. */
-    private fun labels(p: Prompt?) = p?.choices.orEmpty().filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }.map { letters(ticks(it.label)) }
+    private fun labels(p: Prompt?) = p?.choices.orEmpty().filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }
+        // Hermes's "Other (type your answer)" is "Other" on the card its own parser makes.
+        .map { letters(ticks(it.label).removeSuffix(" (type your answer)")) }
 
     private suspend fun card(raw: String, agent: String, blocked: Boolean, history: String?) =
         runCatching { QuestionCaptures.pipelineCard(raw, agent, blocked, null, null) { history } }.getOrNull()
@@ -137,6 +139,11 @@ class RenderAll2232Test {
         // As the agent drew it, at every size it was captured in, a question always has a card or the keys.
         val drawn = bad.filter { "\tas captured\t" in it }
         assertTrue("${drawn.size} captured questions with a wrong card or nothing:\n" + drawn.joinToString("\n"), drawn.isEmpty())
+        // 2.2.33: nor does a whole one in another size. What is left is a dialog cut off while it is drawn.
+        val whole = bad.filter { " cut" !in it.split('\t')[2] }
+        assertTrue("${whole.size} whole questions with a wrong card or nothing:\n" + whole.joinToString("\n"), whole.isEmpty())
+        val wrong = bad.filter { it.startsWith("WRONG") }
+        assertTrue("${wrong.size} wrong cards:\n" + wrong.joinToString("\n"), wrong.isEmpty())
         // The redrawn ones never get worse. Lower these when a parser reads more of them.
         val worse = MOST.entries.filter { (a, most) -> bad.count { it.split('\t')[1] == a } > most }
         assertTrue("more redrawn questions with a wrong card or nothing than before: " +
@@ -234,8 +241,8 @@ class RenderAll2232Test {
         const val LATE = 4
         val AGENTS = setOf("claude", "codex", "grok", "pi", "omp", "opencode", "hermes", "agy", "muse", "kiro", "copilot", "freehand", "junie", "vibe")
         const val READS = 48
-        /** Screens that are no open question: messages queued under a turn, background agents, old menus and the model list. */
-        val NOT_ASKED = Regex("""neg-|queued|send-?now|background-agent|stale-under-output|model-picker""")
+        /** Screens that are no open question: messages queued under a turn, background agents, old menus the model list, and Codex's page about hooks. */
+        val NOT_ASKED = Regex("""neg-|queued|send-?now|background-agent|stale-under-output|model-picker|derived-hooks-0.172.0/browser""")
         val MOST = mapOf("agy" to 57, "claude" to 455, "codex" to 142, "copilot" to 94, "freehand" to 64, "grok" to 139, "hermes" to 1081,
             "junie" to 55, "kiro" to 21, "muse" to 115, "omp" to 59, "opencode" to 128, "pi" to 90, "vibe" to 129)
     }

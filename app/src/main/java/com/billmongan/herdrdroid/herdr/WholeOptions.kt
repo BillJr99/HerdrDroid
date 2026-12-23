@@ -14,6 +14,9 @@ private val OPTION_HEAD = Regex("""^\s*([❯›>▶➤⟩→]\s*)?(\d{1,2}[.)]\s
 private val SIDE_COLUMN = Regex("""[│┃┌┐└┘├┤╭╮╰╯]""")
 private val LABEL_MARK = Regex("""^(?:\d{1,2}[.)]\s+)?(?:\[[ xX✓✔]]\s+|[☐☒◉○●◯]\s+)?""")
 
+/** Claude's note under an option on what a key does ("shift+tab to approve with this feedback"): not the option's text. */
+private val KEY_NOTE = Regex("""^(?:(?:shift|ctrl|alt)\+\S+|tab|esc|enter|space) to \S""", RegexOption.IGNORE_CASE)
+
 /** [row] without its frame: a border at its start is a space, so columns stay; one at its end goes. */
 private fun unframed(row: String): String {
     val t = row.trimEnd()
@@ -57,7 +60,7 @@ internal fun wholeOptions(plain: String, p: Prompt): Prompt {
             if (letters(text).isEmpty() || h.groupValues[1].isNotEmpty() || h.groupValues[2].isNotEmpty() || SIDE_COLUMN.containsMatchIn(row)) break
             val start = row.indexOfFirst { !it.isWhitespace() }
             if (if (numbered) start < col else start <= col) break
-            if (isDialogFooterRow(row)) break
+            if (isDialogFooterRow(row) || KEY_NOTE.containsMatchIn(text)) break
             if (letters(text) !in have) left += text.trim()
             r++
         }
@@ -112,7 +115,9 @@ internal fun endsOnMenu(rows: List<String>, agent: String?): Boolean {
         else -> all.filter { it.i != on.i && !it.pointed && it.number == null && it.col == on.col && kotlin.math.abs(it.i - on.i) <= 6 }
     }
     // The first option alone, right under its question: the rest is still to be drawn.
-    if (beside.isEmpty()) return on.number == 1 && on.i == tail.lastIndex && tail.getOrNull(on.i - 1)?.trimEnd()?.endsWith("?") == true
+    // Claude and Codex draw a sent message the same way, Codex always with its input box under it.
+    if (beside.isEmpty()) return on.number == 1 && on.i == tail.lastIndex &&
+        (!agent.equals("claude", true) || tail.getOrNull(on.i - 1)?.trimEnd()?.endsWith("?") == true)
     val end = (all.filter { on.number != null && it.number != null || on.radio && it.radio } + beside + on).maxOf { it.i }
     return tail.lastIndex - end <= 8
 }

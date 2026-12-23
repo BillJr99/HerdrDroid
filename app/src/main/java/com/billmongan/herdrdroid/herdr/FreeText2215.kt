@@ -270,10 +270,11 @@ internal fun grokAskQuestion(plain: String): Prompt? {
  * "[ ]" list, a second highlight): its question and every row it shows, to read, answered in Terminal. Never
  * a card read from the rows above the dialog (before this, such a screen fell to the generic parser, which
  * took the user's own numbered prompt above it for the options).
+ * 2.2.33: also the dialog left with Esc, still open under Grok's scrollback: its number keys work only after Tab.
  */
 internal fun grokAskReview(plain: String): Prompt? {
     val rows = plain.lines().map { it.trimEnd() }.dropLastWhile { it.isBlank() }
-    if (rows.size < 6 || !GROK_ASK_BOTTOM.matches(rows.last().trim())) return null
+    if (rows.size < 6 || !GROK_ASK_BOTTOM.matches(rows.last().trim()) && !rows.last().trim().startsWith("Tab:question ")) return null
     var end = rows.size - 1
     while (end > 0 && rows.size - 1 - end < 3 && rows[end - 1].isBlank()) end--
     var top = end

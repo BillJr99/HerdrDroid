@@ -24,7 +24,7 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     val rows = stripAnsi(screen).replace("\r", "").lines().filter { inner(it).isNotEmpty() }.takeLast(60)
     if (agent.equals("hermes", true) && rows.takeLast(24).any { HERMES_ASKS in it }) return true
     // These three draw no key hints.
-    if (agent.equals("claude", true) && rows.takeLast(4).any { it.trim() == CLAUDE_KEY_ASK }) return true
+    if (agent.equals("claude", true) && rows.takeLast(8).any { it.trim() == CLAUDE_KEY_ASK }) return true
     if (agent.equals("omp", true)) rows.takeLast(40).map { it.trim() }.let { all ->
         val ask = all.indexOfLast(OMP_ASKS::matches)
         if (ask >= 0 && all.drop(ask).any(OMP_SUBMIT::matches)) return true
@@ -32,6 +32,7 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
         val submit = all.indexOfLast(OMP_SUBMIT::matches)
         if (submit >= 0 && all.drop(submit + 1).any { it.startsWith("╰─") }) return true
     }
+    if (ownDialogRow(rows, agent)) return true
     // The hints wrap in a narrow pane, so each row is read with the next one.
     val foot = rows.indices.reversed().take(8)
         .firstOrNull { MENU_HINT.findAll(rows.subList(it, minOf(it + 2, rows.size)).joinToString(" ", transform = ::inner)).count() >= 2 }
@@ -46,6 +47,27 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
     val menu = above.subList(maxOf(0, last - 30), last + 1)
     val numbers = menu.mapNotNull { MENU_NUMBER.matchEntire(it)?.groupValues?.get(1)?.toInt() }
     return menu.any(MENU_FOCUS::matches) || 1 in numbers && 2 in numbers
+}
+
+/**
+ * 2.2.33: dialogs with no pointer and no list of numbers, or whose key hints are one row of their own words: that row, as
+ * the agent draws it, among the last rows and with no input row under it.
+ */
+private val OWN_ROWS = mapOf(
+    "agy" to Regex("""^ctrl\+k approve · alt\+j manage$"""),
+    "codex" to Regex("""^option \d+/\d+ \|.*"""),
+    "grok" to Regex("""^a:approve\s+│\s+s:request changes\b.*"""),
+    "junie" to Regex("""^>\s+Or (?:type your own|reject with a reason).*"""),
+    "opencode" to Regex("""^\d{1,2}\. Type your own answer$"""),
+    "vibe" to Regex("""^(?:.* )?←→ navigate\s+Enter select$"""),
+)
+private fun ownDialogRow(rows: List<String>, agent: String?): Boolean {
+    val key = agent?.lowercase()
+    val tail = rows.takeLast(10).map { row -> row.trim { it.isWhitespace() || it in "│┃║|" } }
+    // Muse's quota menu highlights no row at first.
+    if (key == "muse") return rows.takeLast(16).any { it.trim() == "You're using your quota fast" } && tail.takeLast(5).any { it == "Keep going" }
+    val at = tail.indexOfLast { OWN_ROWS[key]?.matches(it) == true }
+    return at >= 0 && tail.drop(at + 1).none { INPUT_ONLY.matches(it) || Regex("""^[❯›>⟩]\s.*""").matches(it) }
 }
 
 /** An input box or prompt row at the bottom: the agent takes a message, so rows above it are its chat. */

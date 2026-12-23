@@ -100,6 +100,10 @@ internal object ScreenVariants {
             // 2.2.33: a box narrower than its screen, and that still fits, is drawn as it was.
             val boxRow = s.first() in "╭╰┌└" && ruled >= 12 || s.first() in "│┃║" && s.length > 1 && s.last() == s.first()
             if (boxRow && t.length <= width && t.length < had) { out += row; continue }
+            // Hermes cuts its status row and its footer at the edge ("⏱..."), it never wraps them.
+            if (t.length > width && (s.startsWith("☤ ") || s.startsWith("── ") && ruled < 12)) { out += row.take(width - 3) + List(3) { Cell('.', "") }; continue }
+            // A box on the left of a wider screen is as wide as the terminal once it no longer fits.
+            val was = if (boxRow && t.length < had) t.length else had
             if (ruled >= 12 && (t.length >= had * 6 / 10 || t.length > width)) {
                 // A rule, or a box's edge with a title in it: its longest run of rule marks takes up the change.
                 var best = 0 to 0
@@ -110,7 +114,7 @@ internal object ScreenVariants {
                     if (j - i > best.second - best.first) best = i to j
                     i = maxOf(j, i + 1)
                 }
-                val len = maxOf(3, best.second - best.first + (width - had))
+                val len = maxOf(3, best.second - best.first + (width - was))
                 out += row.take(best.first) + List(len) { row[best.first] } + row.drop(best.second)
                 continue
             }
@@ -119,7 +123,7 @@ internal object ScreenVariants {
             if (edge != null) {
                 val left = row.take(lead + 1)
                 val inner = (if (closed) row.drop(lead + 1).dropLast(1) else row.drop(lead + 1)).dropLastWhile { it.c == ' ' }
-                val room = maxOf(12, width - (if (closed) (had - t.length).coerceAtLeast(0) else 0) - left.size - if (closed) 2 else 0)
+                val room = maxOf(12, width - (if (closed) (was - t.length).coerceAtLeast(0) else 0) - left.size - if (closed) 2 else 0)
                 val hang = MARKER.find(plain(inner))!!.value.length.coerceAtMost(room / 2)
                 for (r in wrap(inner, room, hang))
                     out += if (closed) left + r + List((room + 1 - r.size).coerceAtLeast(0)) { Cell(' ', "") } + row.last() else left + r
