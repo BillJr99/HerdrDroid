@@ -35,12 +35,14 @@ class ShellRefusal2233Test {
     @Test fun decodedOrEvaluated() = every(SHELL_UNREADABLE,
         "eval \"\$x\"", "echo YXNr | base64 -d | sh", "echo x | bash", "printf '\\x61' | sh", "\$'\\141sk' list",
         "xargs -a f run", "make approve", "python3 -c 'print(1)'", "find . -exec x {} ;", "git -c alias.x=!y x", "timeout 5 tool",
-        "busybox sh ./x.sh", "strace -f tool", "unshare -r tool", "git -c core.pager=./x log", "git -C demo -c core.pager=./x log", "hash -p ./x ls")
+        "busybox sh ./x.sh", "strace -f tool", "unshare -r tool", "git -c core.pager=./x log", "git -C demo -c core.pager=./x log", "hash -p ./x ls",
+        "git -C \"my dir\" -c core.pager=./x log", "git --git-dir x -c core.pager=./x log", "git -p -c core.pager=./x log",
+        "git --config-env=core.pager=X log", "git --exec-path=./x log", "GIT_PAGER=./x git log", "git '-c' core.pager=./x log")
 
     @Test fun anOrdinaryScriptStillRuns() = every(null,
         "#!/usr/bin/env bash\n# Restart the demo.\nset -eu\ncd \"\$HOME/demo\"\nmkdir -p out && cp -p a.conf out/\nsystemctl --user restart demo\necho \"done: \$(date)\"\n",
         "my-tool decide Q-1 approve", "fake-queue decide Q-1 approve", "if [ -f a ]; then echo yes; fi",
-        "for f in a b; do rm -- \"\$f\"; done", "/usr/bin/systemctl --user status demo >/dev/null 2>&1", "git log --oneline -3", "git switch -c demo", "git -C demo status")
+        "for f in a b; do rm -- \"\$f\"; done", "/usr/bin/systemctl --user status demo >/dev/null 2>&1", "git log --oneline -3", "git switch -c demo", "git -C demo switch -c demo", "git --no-pager log -c", "git commit -m \"x\"", "git -C demo status")
 
     /** Its text goes to the shell as an argument: what then works another way than in the file is not run. */
     @Test fun aScriptThatWouldActAnotherWayIsRefused() {

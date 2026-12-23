@@ -19,9 +19,9 @@ private val APPROVAL_NAMES = Regex("""(?i)ask[-_.]?queue|protected[-_](?:propose
 
 /** Words and marks that hide what runs. */
 private val HIDES = Regex("""\$'|\b(?:eval|source|base64|base32|basenc|xxd|uudecode|openssl)\b|`|alias\b|--(?:to-command|checkpoint-action)|""" +
-    """(?:^|[\s;&|])(?:PATH|BASH_ENV|ENV|LD_[A-Z_]+)\+?=|""" +
+    """(?:^|[\s;&|])(?:PATH|BASH_ENV|ENV|LD_[A-Z_]+|GIT_[A-Z_0-9]+|PAGER|EDITOR|VISUAL)\+?=|""" +
     // A setting for one Git command can name a program to run. "git switch -c" is not one.
-    """\bgit(?:\s+-C\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+-c\s""")
+    """\bgit(?:\s+(?:-C|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|(?:\\.|[^\s\\])+)|\s+-(?!c\b)\S+)*\s+["']?(?:-c\b|--config-env|--exec-path)""")
 /** Programs that run a file, a text or their own arguments, none of which the app has read. */
 private val RUNNERS = setOf(".", "sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "perl", "ruby", "node", "deno",
     "bun", "php", "lua", "awk", "gawk", "mawk", "nawk", "env", "xargs", "find", "parallel", "make", "just", "npm", "npx", "pnpm",
