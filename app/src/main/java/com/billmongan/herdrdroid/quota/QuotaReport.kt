@@ -4,6 +4,9 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.ago
+import com.billmongan.herdrdroid.herdr.isEstimableWindow
+import com.billmongan.herdrdroid.herdr.realUsedPercent
+import com.billmongan.herdrdroid.herdr.sameResetTime
 import com.billmongan.herdrdroid.herdr.pickPlan
 import com.billmongan.herdrdroid.herdr.resetTime
 import com.billmongan.herdrdroid.herdr.withNewest
@@ -21,27 +24,42 @@ import org.json.JSONObject
  */
 internal fun estimateQuota(previous: QuotaReading?, latest: QuotaReading?, nowMs: Long): QuotaReading? {
     val last = latest ?: return null
-    val left = last.tightest ?: return last
+    // One estimate per window: every real plan window moves on its own rate, not just the fullest one.
+    val items = last.items.map { estimateItem(it, previous, last.at, nowMs) }
+    return last.copy(items = items, estimated = items.any { it.estimated })
+}
+
+/** A single window's estimate; a context gauge or session spend is copied unchanged. */
+private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, nowMs: Long): QuotaItem {
+    if (!item.isEstimableWindow()) return item
+    val real = item.realUsedPercent()
     // The window reset since the last real reading: its new window starts empty, never with the old figure.
-    left.resets?.let { reset ->
-        val passed = resetTime(reset, Instant.ofEpochMilli(last.at).atZone(ZoneId.systemDefault()))
+    item.resets?.let { reset ->
+        val passed = resetTime(reset, Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
         if (passed != null && !passed.toInstant().isAfter(Instant.ofEpochMilli(nowMs))) {
-            val fresh = left.copy(usedPercent = 0.0)
-            return last.copy(items = last.items.map { if (it === left) fresh else it }, estimated = true)
+            return item.copy(usedPercent = 0.0, estimated = true, realPercent = real)
         }
     }
-    val before = previous?.takeIf { !it.estimated } ?: return last
-    val right = before.items.firstOrNull { it.label == left.label && it.resets == left.resets } ?: return last
-    if (last.at <= before.at || nowMs - last.at > ESTIMATE_MAX_AGE_MS) return last
-    val rate = (left.usedPercent - right.usedPercent) / (last.at - before.at)
-    val value = (left.usedPercent + rate * (nowMs - last.at)).coerceIn(left.usedPercent, 99.0)
-    if (value <= left.usedPercent) return last
-    val item = left.copy(usedPercent = value)
-    return last.copy(items = last.items.map { if (it === left) item else it }, estimated = true)
+    val before = previous ?: return item
+    // A reading just read is still the real figure: wait a minute before showing it as an estimate.
+    // Whole-number percents need a base of at least ten minutes or the rate is noise.
+    if (before.at >= at || at - before.at < ESTIMATE_MIN_BASE_MS ||
+        nowMs - at < ESTIMATE_MIN_AGE_MS || nowMs - at > ESTIMATE_MAX_AGE_MS) return item
+    val prior = before.items.firstOrNull { b -> b.label == item.label && sameResetTime(b.resets, before.at, item.resets, at) } ?: return item
+    val rate = (real - prior.realUsedPercent()) / (at - before.at)
+    val value = (real + rate * (nowMs - at)).coerceIn(real, 99.0)
+    if (value <= real) return item
+    return item.copy(usedPercent = value, estimated = true, realPercent = real)
 }
 
 /** The estimate is only worth showing within two hours of a real reading. */
 internal const val ESTIMATE_MAX_AGE_MS = 2 * 3_600_000L
+
+/** A fresh reading stands as the real figure for a minute before an estimate is shown. */
+internal const val ESTIMATE_MIN_AGE_MS = 60_000L
+
+/** Two readings closer together than this give a noisy rate for whole-number percents, so they are not an estimate. */
+internal const val ESTIMATE_MIN_BASE_MS = 10 * 60_000L
 
 /** One pane's quota hold state, read from Hermes's saved subscription report; [observedAtMs] is its provider's own time, if it has one. */
 data class QuotaHold(val pane: String, val usedPercent: Double, val held: Boolean, val observedAtMs: Long? = null)

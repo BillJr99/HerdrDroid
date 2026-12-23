@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
+import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
@@ -37,16 +38,20 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }
 
-internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null): String = when {
+internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null): String {
+    // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure.
+    val realPercent = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
+    return when {
     held != null -> held
     figure == null && QuotaProfiles.noPlan(agent) -> quotaMissing(reading, agent)
     figure == null -> quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
     // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
-    reading?.from != null -> if (figure.usedPercent >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
+    reading?.from != null -> if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
     reading?.plan == null -> unheld(hold)
     // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
-    quotaAge(figure, now) != null -> if (figure.usedPercent >= QUOTA_HOLD_PERCENT) "Was at limit" else "Was below limit"
+    quotaAge(figure, now) != null -> if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "Was at limit" else "Was below limit"
     else -> "Below limit"
+    }
 }
 
 private fun unheld(hold: PaneQuotaHold?): String = if (hold?.none == true) "No hold" else "Hold unknown"

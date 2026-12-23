@@ -57,7 +57,8 @@ Agents on other servers: """
     /** Whether the known usage of an agent is at or above [threshold] percent. 100 never skips; unknown never skips. */
     fun quotaSkips(reading: QuotaReading?, threshold: Int): Boolean {
         if (threshold >= 100 || reading == null || !reading.own || reading.items.isEmpty()) return false
-        return (pickPlan(reading.items, { it.group }, { it.usedPercent })?.usedPercent ?: return false) >= threshold
+        val real = reading.real()
+        return (pickPlan(real.items, { it.group }, { it.usedPercent })?.usedPercent ?: return false) >= threshold
     }
 
     const val DEFAULT_QUOTA_THRESHOLD = 95

@@ -76,7 +76,7 @@ fun UsageScreen(vm: AppViewModel) {
                         if (heldLabels.size in 1 until entry.readings.size) {
                             Text("Held on ${heldLabels.joinToString(", ")}", color = Palette.OrangeInk, fontSize = 12.sp)
                         }
-                        for (source in entry.readings) {
+                        for ((index, source) in entry.readings.withIndex()) {
                             val r = source.reading
                             val server = source.serverId
                             val panes = panesOn(vm, server, entry.agent)
@@ -98,14 +98,14 @@ fun UsageScreen(vm: AppViewModel) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row {
                                         Text(i.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        val shownEstimated = r.estimated && i.label == r.tightest?.label
+                                        val shownEstimated = i.estimated
                                         Text("${quotaPercent(i.usedPercent)} used" + if (shownEstimated) " (estimated)" else "",
                                             color = if (i.usedPercent >= 80) Palette.OrangeInk else Palette.Muted,
                                             fontStyle = if (shownEstimated) FontStyle.Italic else FontStyle.Normal,
                                             fontSize = 13.sp)
                                     }
                                     i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
-                                    val points = entry.history.mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
+                                    val points = entry.histories.getOrNull(index).orEmpty().mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
                                     if (points.size >= 2) WeekChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                                 }
                             }

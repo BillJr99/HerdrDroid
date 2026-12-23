@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.resetsInZone
+import com.billmongan.herdrdroid.herdr.sameResetTime
 import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.quota.estimateQuota
@@ -27,9 +28,25 @@ internal fun AppViewModel.reportDue(serverId: String, now: Long, known: Map<Stri
     (showQuotas && inFront && screenOn() && known.keys.any { QuotaProfiles.forAgent(it)?.reportOnly == true }) ||
         linkedReportDue(serverId, now, backgroundTry)
 
+/**
+ * 2.3.0: remembers the reading a newer one replaced, for estimates. While the new reading is under half an hour
+ * after the stored previous one (and the window has not reset), the older base stays: a close pair gives a noisy rate.
+ */
+internal fun AppViewModel.rememberQuotaPrevious(serverId: String, key: String, old: QuotaReading?, new: QuotaReading) {
+    if (old == null || new.at <= old.at) return
+    val map = quotaPrevious.getOrPut(serverId) { mutableMapOf() }
+    val stored = map[key]
+    val left = stored?.plan
+    val right = new.plan
+    val sameWindow = left == null || right == null || (left.label == right.label && sameResetTime(left.resets, stored?.at ?: 0L, right.resets, new.at))
+    if (stored != null && sameWindow && new.at - stored.at < 30 * 60_000L) return
+    map[key] = old
+}
+
 /** Reads what is due of [s]'s usage on [h], a connection the app already has, and keeps whatever is newer than what is shown. */
 internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>) {
     val stored = prefs.quotas(s.id).toMutableMap()
+    val previousStored = stored.toMap()
     val now = System.currentTimeMillis()
     if (reportDue(s.id, now, stored)) {
         val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
@@ -63,6 +80,8 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     // The open server's own round may have saved newer readings meanwhile.
     prefs.saveQuotas(s.id, prefs.quotas(s.id).withNewest(stored, now))
     serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
+    // 2.3.0: every server keeps the reading a newer one replaced, for estimates of its own figures.
+    for ((key, r) in stored) rememberQuotaPrevious(s.id, key, previousStored[key], r)
     // The open server's cards take the new readings at once.
     if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
 }
@@ -83,7 +102,9 @@ internal fun listedHold(pane: Pane): PaneQuotaHold? =
 internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaReading?): QuotaReading? {
     val key = QuotaProfiles.key(pane?.agent)
     val base = shownQuotaBase(serverId, pane, own, key)
-    return estimateQuota(quotaPrevious[serverId]?.get(key), base, System.currentTimeMillis())
+    // A figure borrowed from another server is estimated from that server's own previous reading.
+    val source = base?.from?.let { label -> servers.firstOrNull { it.label == label }?.id } ?: serverId
+    return estimateQuota(quotaPrevious[source]?.get(key), base, System.currentTimeMillis())
 }
 
 /** The real figure before any estimate: [shownQuota]'s old choice, plus the fallback to another saved server. */
