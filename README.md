@@ -1106,7 +1106,7 @@ To keep a new test class safe:
 
 ### 2.2.33
 
-- The home-screen widget covers every server: how many agents wait on you, work or are held by a usage limit, and which one has waited longest. See [Home-screen widget](#widget).
+- The home-screen widget covers every server: how many agents wait on you, work or are held by a usage limit, and which one has waited longest. Tap it to open **Waiting on you**. See [Home-screen widget](#widget).
 - **Saved messages** replace snippets. Tap one to put it in the message box, or hold it to send it now. You can save a message from the box, from the chat or in Settings, put them in order, undo a delete, and keep one for a single agent or server. `{agent}`, `{folder}` and `{date}` fill themselves in. Your snippets are kept.
 - Fewer sounds. The app now makes a sound only when an agent needs you or stops with an error, when a message or answer fails while you are away, or when an agent you follow finishes. Everything else waits in one silent notification. Settings has **Quiet hours**, and an agent's long-press menu has **Tell me when it finishes**. See [What makes a sound](#quiet-alerts).
 - After 30 minutes away, a card at the top of the agent list says what finished, failed and needs you. See [While you were away](#while-away).
@@ -1134,6 +1134,8 @@ To keep a new test class safe:
 - A long question says when there is more of it to scroll, inside its card.
 - More Claude Code questions get their card: a list to tick with no row for a typed answer, a typed answer still being edited, a question whose title rows are above the screen, the "Enter plan mode?" dialog, and questions whose tab bar wraps over several rows in a narrow pane.
 - A question the app cannot read leaves its layout, with the words masked, in the diagnostic log.
+- A sentence in an agent's message, such as "Do you want to allow ...", over an empty input box or your draft is no longer taken for a dialog. The message keeps its Reply card.
+- An answer you type among a question's keys belongs to the menu you began it under. If another menu appears, the text stays with a note, and Send is off until you move or clear it.
 - Opening the app, or an agent on another server, shows that agent at once from an encrypted copy on the phone, while the app connects. Switching agents and new question cards are faster too. With **Keep connected in the background** on, the agents' screens stay up to date while the phone is idle or locked. Settings shows the size of the cache and can clear it. See [Agents show at once](#kept-on-the-phone).
 
 ### 2.2.32
