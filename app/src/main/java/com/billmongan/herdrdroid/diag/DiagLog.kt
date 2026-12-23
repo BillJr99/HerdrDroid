@@ -7,8 +7,10 @@ import java.util.Locale
 /**
  * The app's diagnostic log: the last [MAX] lines, in memory only, available under Settings with Copy,
  * Save and Clear. Nothing secret goes in: no addresses of WebSocket servers, no keys, no
- * passwords, no file contents. Byte previews are limited to the protocol's opening lines (an SSH
- * identification string), and everything after that is counted, not shown.
+ * passwords, no file contents. Nor does anything a pane or the user wrote (a question, a choice, an answer, a
+ * message, a name): a line names the pane, the question's or choice's number, the step and the result. Byte previews
+ * are limited to the protocol's opening lines (an SSH identification string), and everything after that is counted,
+ * not shown.
  */
 object DiagLog {
     const val MAX = 1500

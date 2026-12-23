@@ -66,6 +66,8 @@ internal data class FailureReport(
 internal class FailureReports(private val dir: File, private val disk: Executor = Executor { it.run() }) {
     private val all = LinkedHashMap<String, FailureReport>()
     private val screens = HashMap<String, List<String>>()
+    /** The ids of early reports that joined a stored one, with its id ([join]). */
+    private val joined = HashMap<String, String>()
     /** The reports whose last write failed; touched on [disk] only. */
     private val unwritten = mutableSetOf<String>()
     /** The waiting messages whose failure was noted, so a row that stays on screen counts once ([com.billmongan.herdrdroid.watchRowFailures]). */
@@ -86,23 +88,40 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
             runCatching { read(JSONObject(f.readText())) }.getOrElse { f.delete(); null }
         }.sortedBy { it.lastAt }
         synchronized(this) {
-            // What was noted while they were read is newer, so it stays and comes after them.
+            // What was noted while they were read is newer, so it comes after them.
             val since = all.values.toList()
             all.clear()
             (old + since).forEach { all[it.id] = it }
+            since.forEach(::join)
             ready = true
             version++
         }
     }
 
+    /**
+     * Joins [early], noted before the stored reports were in, to the stored report of the same failure. That one keeps its
+     * id, and its text once the user kept it. Beside a kept one, an early one that the user kept or is reviewing stays.
+     */
+    private fun join(early: FailureReport) {
+        val stored = all.values.filter { it.key == early.key && it.id != early.id }.maxWithOrNull(compareBy({ it.kept }, { it.lastAt })) ?: return
+        if (stored.kept && (early.kept || early.id == reviewing)) return
+        val screen = screens[early.id]
+        delete(early.id)
+        joined[early.id] = stored.id
+        if (!stored.kept && !early.kept && screen != null) screens[stored.id] = screen
+        put((if (stored.kept) stored else early).copy(id = stored.id, count = stored.count + early.count, lastAt = early.lastAt))
+    }
+
+    private fun now(id: String): String = joined[id] ?: id
+
     /** Notes [f]. The same failure of the same pane again is counted; a report that is kept or under review keeps its text. */
     @Synchronized fun record(f: Failure): FailureReport {
         val base = base(f.serverId, f.paneId, f.agent, f.reason)
         val key = sha256Hex("$base|${f.mark.orEmpty()}".toByteArray())
-        val old = all.values.firstOrNull { it.key == key }
+        val old = all.values.filter { it.key == key }.maxByOrNull { it.lastAt }
         // One failure can be said in two places at once.
         if (old != null && f.at - old.lastAt in 0 until SAME_MS) return old
-        if (old != null && (old.kept || old.id == reviewing)) return put(old.copy(count = old.count + 1, lastAt = f.at))
+        if (old != null && (old.kept || old.id == reviewing?.let(::now))) return put(old.copy(count = old.count + 1, lastAt = f.at))
         val id = old?.id ?: sha256Hex("$key|${f.at}".toByteArray()).take(16)
         if (f.leftOut != null && f.screen != null) screens[id] = f.screen else screens.remove(id)
         return put(FailureReport(id, key, base, f.serverId, f.paneId, INSTALLED_AGENT_NAMES.firstOrNull { it == f.agent } ?: "agent",
@@ -118,27 +137,28 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
             .maxByOrNull { it.lastAt }
     }
 
-    @Synchronized fun get(id: String): FailureReport? = all[id]
+    @Synchronized fun get(id: String): FailureReport? = all[now(id)]
 
     /** The Reports list, newest first. */
     @Synchronized fun kept(): List<FailureReport> = all.values.filter { it.kept }.sortedByDescending { it.lastAt }
 
     /** The screen that was left out, or null once the app was locked or closed. */
-    @Synchronized fun leftOutScreen(id: String): List<String>? = screens[id]?.let(::screenLines)
+    @Synchronized fun leftOutScreen(id: String): List<String>? = screens[now(id)]?.let(::screenLines)
 
     /** Keeps [id] with the text the user left in it. */
     @Synchronized fun keep(id: String, lines: List<String>, note: String): FailureReport? {
-        val r = all[id] ?: return null
-        screens.remove(id)
+        val r = get(id) ?: return null
+        screens.remove(r.id)
         return put(r.copy(lines = lines, note = note.trim(), kept = true, leftOut = null))
     }
 
     /** Whether [id] is in this phone's storage as it is now, once every write asked for so far is done. */
-    suspend fun stored(id: String): Boolean = suspendCancellableCoroutine { c -> disk.execute { c.resume(id !in unwritten) } }
+    suspend fun stored(id: String): Boolean = suspendCancellableCoroutine { c -> disk.execute { c.resume(synchronized(this) { now(id) } !in unwritten) } }
 
-    @Synchronized fun saved(id: String, path: String) { all[id]?.let { put(it.copy(path = path)) } }
+    @Synchronized fun saved(id: String, path: String) { get(id)?.let { put(it.copy(path = path)) } }
 
-    @Synchronized fun delete(id: String) {
+    @Synchronized fun delete(report: String) {
+        val id = now(report)
         all.remove(id)
         screens.remove(id)
         disk.execute { File(dir, "$id.json").delete(); unwritten.remove(id) }
@@ -161,7 +181,7 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
             }.getOrDefault(false)
             if (written) unwritten.remove(r.id) else unwritten.add(r.id)
         }
-        val (kept, moments) = all.values.filter { it.id != reviewing }.partition { it.kept }
+        val (kept, moments) = all.values.filter { it.id != reviewing?.let(::now) }.partition { it.kept }
         (kept.dropLast(KEEP) + moments.dropLast(MOMENTS)).forEach { delete(it.id) }
         version++
         return r

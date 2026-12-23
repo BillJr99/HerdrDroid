@@ -296,7 +296,7 @@ private fun AppViewModel.followBtw(rec: OpenedUsage) {
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            com.billmongan.herdrdroid.diag.DiagLog.log("btw", "${rec.pane}: reading the side answer failed: ${com.billmongan.herdrdroid.diag.DiagLog.describe(e)}")
+            com.billmongan.herdrdroid.diag.DiagLog.log("btw", "${rec.pane}: reading the side answer failed: ${e.javaClass.simpleName}")
         } finally {
             withContext(kotlinx.coroutines.NonCancellable) {
                 val read = got
@@ -390,7 +390,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         if (!isOpen()) return
         lastAppliedPaneRead = attempt
         paneReadsApplied++
-        if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read: $why", serverId)
+        if (paneReadProblem != why) com.billmongan.herdrdroid.diag.DiagLog.log("read", "$paneId: the screen couldn't be read", serverId)
         paneReadProblem = why
         openingPanePreview = null
         paneTextTarget = null
@@ -709,7 +709,7 @@ internal suspend fun AppViewModel.readPaneImpl(paneId: String, forceLive: Boolea
         val dialog = com.billmongan.herdrdroid.herdr.showsQuestionDialog(text)
         val sig = if (p == null && !dialog) "none" else
             "dialog ${if (dialog) "open" else "not seen"}, herdr ${status?.name?.lowercase()}, " +
-                (p?.let { "${it.choices.size} choice(s) [${it.choices.joinToString(",") { c -> c.keys }}], question ${it.question.length} chars${if (it.question.endsWith("?")) " ending in ?" else ""}, highlighted ${it.selected ?: "none"}" } ?: "no card")
+                (p?.let { "${it.choices.size} choice(s), question ${it.question.length} chars${if (it.question.endsWith("?")) " ending in ?" else ""}" } ?: "no card")
         val sigKey = "$serverId|$paneId"
         if (lastPromptSig[sigKey] != sig) {
             if (p != null) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: card read in ${android.os.SystemClock.elapsedRealtime() - started} ms", serverId)

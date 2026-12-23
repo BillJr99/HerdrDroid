@@ -1066,7 +1066,7 @@ class AppViewModel internal constructor(
      */
     private fun lockedFor(server: Server, e: Throwable) {
         if (e !is com.billmongan.herdrdroid.store.VaultLocked) return
-        DiagLog.log("vault", "${server.label}: saved secret locked (fingerprint window passed)")
+        DiagLog.log("vault", "${LinkDiag.serverTag(server.id)}: saved secret locked (fingerprint window passed)")
         if (!foreground && lockedNoticeSent.add(server.id)) Notify.locked(getApplication(), server.id, server.label)
     }
 
@@ -1637,7 +1637,7 @@ class AppViewModel internal constructor(
         val step = (backoff[id]?.second ?: 30_000L) * 2
         val wait = step.coerceAtMost(10 * 60_000L)
         backoff[id] = (System.currentTimeMillis() + wait) to wait
-        DiagLog.log("check", "server ${servers.firstOrNull { it.id == id }?.label} unreachable; next try in ${wait / 1000} s")
+        DiagLog.log("check", "server ${LinkDiag.serverTag(id)} unreachable; next try in ${wait / 1000} s")
     }
     private fun succeeded(id: String) { backoff.remove(id) }
 
@@ -3856,7 +3856,7 @@ class AppViewModel internal constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.message ?: e.javaClass.simpleName}")
+                DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.javaClass.simpleName}")
                 false
             }
             if (removed) chatDiskEvicting.remove(ckKey, gen)
@@ -4138,17 +4138,17 @@ class AppViewModel internal constructor(
         if (!r.ok) {
             // Why the chat view stays off is worth a line in the diagnostics (1.4.1).
             if (transcriptItems.isEmpty()) {
-                DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent}): ${r.why}")
+                DiagLog.log("chat", "$paneId: no chat view (${pane(paneId)?.agent})")
                 transcriptState = TranscriptMode.OFF
                 if (hermesRebindHold.containsKey(ck(paneId))) {
-                    DiagLog.log("chat", "$paneId: Hermes log unavailable during rebind (${r.why}); showing screen view")
+                    DiagLog.log("chat", "$paneId: Hermes log unavailable during rebind; showing screen view")
                     releaseHermesRebind(paneId, bound)
                 }
             }
             // A kept cursor the reader can't use any more: read the whole log next time, keeping
             // what is shown until it arrives (1.2.9).
             else if (transcriptCursor.isNotEmpty()) {
-                DiagLog.log("chat", "$paneId: the reader couldn't continue from the kept cursor (${r.why}); reading the log again")
+                DiagLog.log("chat", "$paneId: the reader couldn't continue from the kept cursor; reading the log again")
                 transcriptCursor = ""
             }
             return
@@ -5040,7 +5040,7 @@ class AppViewModel internal constructor(
         val next = read?.prompts.orEmpty()
         if (next != hermesGatewayPrompts) {
             DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
-                next.joinToString { "${it.kind} from ${it.sourceLabel}" } + ")")
+                next.joinToString { "${it.kind}" } + ")")
             hermesGatewayPrompts = next
         }
     }
@@ -5076,7 +5076,7 @@ class AppViewModel internal constructor(
                     hermesGatewayAnswering = null
                 }
             }
-            DiagLog.log("answer", "Hermes ${p.sourceLabel} ${p.kind}: ${outcome.name.lowercase()}")
+            DiagLog.log("answer", "Hermes ${p.kind}: ${outcome.name.lowercase()}")
             if (sameConnection()) {
                 flash(outcome.note)
                 refreshHermesGatewayPrompts()
@@ -5232,7 +5232,7 @@ class AppViewModel internal constructor(
             ?: "Hermes"
         val row = HermesPromptActivity(System.currentTimeMillis(), source, prompt.kind == HermesNativePromptKind.APPROVAL, action)
         hermesPromptActivity = (listOf(row) + hermesPromptActivity).take(HERMES_PROMPT_ACTIVITY_MAX)
-        DiagLog.log("hermes", row.text)
+        DiagLog.log("hermes", "answered a prompt: ${prompt.kind}")
     }
 
     private fun hermesPaneId(): String? = panes.firstOrNull { it.agent?.lowercase() == "hermes" && !it.isProbe }?.id
@@ -5757,15 +5757,14 @@ class AppViewModel internal constructor(
                     else -> holdReason(pane.id, screenNow)
                 }
                 if (why != null && failed != null) {
-                    // Pre-review L7: the reason only, never screen text quoted in it.
-                    DiagLog.log("send", "to ${pane.id}: send now not sent, ${why.replace(Regex("\\(\".*?\"\\)"), "").trim()}; still queued", serverId)
+                    DiagLog.log("send", "to ${pane.id}: send now not sent; still queued", serverId)
                     pendingSends = pendingSends.filterNot { it.id == pendingId }
                     if (onHeld != null) onHeld() else failed(why, false)
                     return@act
                 }
                 if (why != null && opensUsage) {
                     // Not held for the quiet retry: a held usage command would open its dialog later, unwatched.
-                    DiagLog.log("send", "to ${pane.id}: usage command not sent yet, $why", serverId)
+                    DiagLog.log("send", "to ${pane.id}: usage command not sent yet", serverId)
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = false, undelivered = true, awaitingLink = false) else it }
                     // 2.2.15 (the user: "no refusals allowed, always fix and proceed"): it is sent again, through this
                     // same send and every check, once the agent is idle with nothing ahead of it ([retryUsageWhenIdle]).
@@ -5781,7 +5780,7 @@ class AppViewModel internal constructor(
                 if (why != null) {
                     // Held, then retried quietly (1.4.4, the user: "have the app do that seamlessly and only
                     // report if it fails").
-                    DiagLog.log("send", "to ${pane.id}: held, $why; retrying until it goes", serverId)
+                    DiagLog.log("send", "to ${pane.id}: held; retrying until it goes", serverId)
                     if (pendingSends.any { it.id == pendingId }) holdRow(why)
                     return@act
                 }
@@ -5851,7 +5850,7 @@ class AppViewModel internal constructor(
                 // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
             } catch (e: Exception) {
-                DiagLog.log("send", "to ${pane.id}: failed: ${DiagLog.describe(e)}", serverId)
+                DiagLog.log("send", "to ${pane.id}: failed: ${e.javaClass.simpleName}", serverId)
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
                 val hold = notTypedHold(e)
                 val busy = hold != null && e !is com.billmongan.herdrdroid.ssh.ConnectionChanged
@@ -6210,7 +6209,7 @@ class AppViewModel internal constructor(
                 }
                 // 2.2.15: nothing was typed while it was held, so it keeps waiting (the pane's retry loop takes it
                 // up again at once) and goes as soon as the blocker clears. 2.2.32: for as long as that takes.
-                log("still held after window $round: ${outcome.why}; waiting on")
+                log("still held after window $round; waiting on")
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = outcome.why, said = it.said.takeIf { _ -> it.held == outcome.why }) else it }
                 noteRecovery(server, p.paneId, HeldRearm.waitingNote(agentName, outcome.why))
             }
@@ -6419,7 +6418,7 @@ class AppViewModel internal constructor(
         if (text == null) { if (kept.size != recoveryNotes.size) recoveryNotes = kept; return }
         val note = RecoveryNote(serverId, paneId, text)
         recoveryNotes = kept + note
-        DiagLog.log("recover", "$paneId: $text", serverId)
+        DiagLog.log("recover", "$paneId: recovery note shown", serverId)
         if (clearAfterMs > 0) viewModelScope.launch {
             delay(clearAfterMs)
             if (note in recoveryNotes) recoveryNotes = recoveryNotes - note
@@ -8712,7 +8711,7 @@ class AppViewModel internal constructor(
         val headings = pillHeadings.getOrPut(dialog) { mutableMapOf() }
         while (pillHeadings.size > 16) pillHeadings.remove(pillHeadings.keys.first())
         val agentName = paneOn(target.server, id)?.agentName ?: "the agent"
-        DiagLog.log("answer", "$id: tapped question pill ${index + 1} \"${title.take(40)}\"", target.server)
+        DiagLog.log("answer", "$id: tapped question pill ${index + 1}", target.server)
         answerOnce(id, feedback, serverId = target.server) { h ->
             tallAskScans.remove("${target.server}|$id")
             var blocked = false
@@ -9472,7 +9471,7 @@ class AppViewModel internal constructor(
             return
         }
         val agentName = paneOn(target?.server, paneId)?.agentName ?: "the agent"
-        DiagLog.log("answer", "$paneId: tapped \"${choice.label.take(60)}\" (option ${choice.keys}, highlighted ${prompt.selected})", target?.server)
+        DiagLog.log("answer", "$paneId: tapped choice ${prompt.choices.indexOf(choice) + 1}", target?.server)
         val nativeChat = voiceAllowed == null && target?.questionsVisit == -1L &&
             prompt.hasNativeClaudeChatAnswer()
         // A held answer's carry belongs to the screen showing its card, when one does (2.2.20).
@@ -9688,7 +9687,7 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
             val sent = dispatchedKeys?.joinToString(" ") { keyName(it) } ?: choice.keys
-            DiagLog.log("answer", "$paneId: sent $sent", target.server)
+            DiagLog.log("answer", "$paneId: sent ${if (dispatchedKeys != null) "keys" else "its text"}", target.server)
             if (voiceAllowed != null && target.isCurrent(h)) {
                 // The live card may never have appeared in a chat poll. Record it only after delivery.
                 observeQuestion(target.server, paneId, fresh, target.pane.status, agentName)
@@ -12192,7 +12191,7 @@ class AppViewModel internal constructor(
                 val name = label.lowercase().replace(Regex("[^a-z0-9_-]"), "-").trim('-').take(32).let { if (it.firstOrNull()?.isLetter() == true) it else "a$it" }
                 val ws = if (serverId == current?.id) mainWorkspace() else null
                 val pane = h.startAgent(kind, folder.ifBlank { "~" }, label, name, ws)
-                DiagLog.log("session", "started $kind as \"$label\" on ${servers.firstOrNull { it.id == serverId }?.label}")
+                DiagLog.log("session", "started $kind")
                 if (!firstMessage.isNullOrBlank()) {
                     val p = h.panes().firstOrNull { it.id == pane }
                     if (p != null) h.sendMessage(p, firstMessage, clearBashMode = false)
@@ -12291,7 +12290,7 @@ class AppViewModel internal constructor(
             when (result.outcome) {
                 PaneClose.Outcome.CLOSED -> {
                     com.billmongan.herdrdroid.ui.clearClosedDrafts(this@AppViewModel, pending.marked)
-                    DiagLog.log("session", "closed \"${pane.tabLabel}\"")
+                    DiagLog.log("session", "closed ${pane.id}")
                 }
                 PaneClose.Outcome.CHANGED ->
                     error = "Not closed: the session changed or the connection was replaced. Check it and try again."
@@ -12366,7 +12365,7 @@ class AppViewModel internal constructor(
                     connectJob?.join()
                     // A server waiting on a choice (which herdr to use, a new host key) stops here.
                     if (current != null || pendingBackendChoice != null || pendingHostKey != null) return@launch
-                    DiagLog.log("start", "${s.label} didn't answer at startup; trying the next server")
+                    DiagLog.log("start", "${LinkDiag.serverTag(s.id)} didn't answer at startup; trying the next server")
                 }
                 // No server answered: only now the server screen, with the last error on it; unless
                 // Back already took the user to the main screen (pre-review L9), which stays.
@@ -14199,7 +14198,7 @@ class AppViewModel internal constructor(
             val h = herdr
             val r = if (h == null) Result.failure(IllegalStateException("Not connected.")) else runCatching { h.stopProcess(paneId, pid, force, transcriptScript) }
             DiagLog.log("work", "stop ${if (force) "KILL" else "TERM"} pid $pid in $paneId: " +
-                r.fold({ "sent to $it process(es)" }, { "failed: ${it.message}" }))
+                r.fold({ "sent to $it process(es)" }, { "failed: ${it.javaClass.simpleName}" }))
             done(r)
             refreshWork(paneId)
         }
@@ -14415,7 +14414,7 @@ class AppViewModel internal constructor(
         menuWaits.remove(key)?.cancel()
         if (error?.startsWith(what) == true) error = null
         menuRows = menuRows + (key to MenuRow(what, why))
-        DiagLog.log("menu", "$paneId: $what waits: $why")
+        DiagLog.log("menu", "$paneId: $what waits")
         val job = viewModelScope.launch {
             while (isActive) {
                 delay(menuWaitPollMs)
@@ -14546,7 +14545,7 @@ class AppViewModel internal constructor(
         if (retry != null && why != MENU_UNCERTAIN && why != MENU_NO_IDENTITY && waitThenRun(paneId, what, why, retry)) return
         menuWaitSince.remove(ck(paneId))
         error = "$what: not sent, because $why."
-        DiagLog.log("menu", "$paneId: $what refused: $why")
+        DiagLog.log("menu", "$paneId: $what refused")
     }
 
     /** The guarded identity a menu action keeps: this server, this client and connection, this occupant. */
@@ -14649,7 +14648,7 @@ class AppViewModel internal constructor(
                     outcome == null -> notice = "$title: $label (confirmed on screen)"
                     else -> error = "$title not changed to $label: $outcome."
                 }
-                DiagLog.log("mode", "$paneId: to $target: ${outcome ?: "done"}, now $last")
+                DiagLog.log("mode", "$paneId: to $target: ${if (outcome == null) "done" else "not confirmed"}")
             }
             readPane(paneId)
         }
@@ -15141,7 +15140,7 @@ class AppViewModel internal constructor(
     fun acknowledgeError(pane: Pane, notice: AgentErrorNotice) {
         val serverId = current?.id
         acknowledgedErrors[errorKey(serverId, pane, notice)] = System.currentTimeMillis()
-        DiagLog.log("prompt", "${pane.id}: error acknowledged (${notice.summary})")
+        DiagLog.log("prompt", "${pane.id}: error acknowledged")
         if (serverId != null) runCatching { Notify.clear(getApplication<Application>(), serverId, pane.id) }
     }
 
@@ -15174,7 +15173,7 @@ class AppViewModel internal constructor(
             return
         }
         retriedErrors[errorKey(current?.id, pane, notice)] = System.currentTimeMillis()
-        DiagLog.log("send", "${pane.id}: retry after error (${notice.summary})")
+        DiagLog.log("send", "${pane.id}: retry after error")
         sendMessage(fresh, text)
     }
 
