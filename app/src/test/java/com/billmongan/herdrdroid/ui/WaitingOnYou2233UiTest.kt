@@ -165,7 +165,7 @@ class WaitingOnYou2233UiTest {
         rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
         tap("ask-approve"); tap("ask-deny"); tap("ask-approve")
         title("Review your answers")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone.")
+        rule.onNodeWithTag("ask-why", useUnmergedTree = true).assertTextEquals("It can't be undone.")
         assertEquals("a choice sends nothing", 0, a.decided.size + b.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         picture("list-review")

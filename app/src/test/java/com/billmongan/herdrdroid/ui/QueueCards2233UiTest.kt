@@ -90,7 +90,7 @@ class QueueCards2233UiTest {
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: AssertionError) { }
         rest(); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle()
     }
-    private fun gone(tag: String) = rule.onNodeWithTag(tag).assertDoesNotExist()
+    private fun gone(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
     private val record = RoborazziOptions(taskType = RoborazziTaskType.Record)
     /** Another theme builds the screen anew, as in the app: [again] brings back what was open or chosen on it. */
     private fun pictures(name: String, dialog: Boolean = false, again: () -> Unit = {}) {
@@ -108,8 +108,10 @@ class QueueCards2233UiTest {
 
     /** Chooses [answer] for the request on screen, which then turns the page. */
     private fun choose(answer: String) = tap("ask-$answer")
-    private fun send() { tap("ask-send"); rest() }
+    private fun sendAll() { tap("ask-send"); rest() }
     private fun code(digits: String) { rule.onNodeWithTag("code-field").performTextInput(digits); rule.waitForIdle(); rest() }
+    /** A row of the review is one button for a screen reader, so its parts are in the unmerged tree. */
+    private fun review(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true)
     private fun title() = rule.onNodeWithTag("ask-title")
 
     @Test fun aRequestIsAQuestionWithThreeChoicesAndThenAReview() = chat {
@@ -126,10 +128,10 @@ class QueueCards2233UiTest {
         pictures("one")
         choose("approve")
         assertEquals("a choice sends nothing", 0, a.decided.size)
-        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
-        rule.onNodeWithTag("ask-review-command").assertTextEquals("git tag -d v0.0.1")
+        review("ask-review-answer").assertTextEquals("Approve")
+        review("ask-review-command").assertTextEquals("git tag -d v0.0.1")
         pictures("review-one")
-        send()
+        sendAll()
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("ask-result").assertTextEquals("Approved. The agent can run it once.")
         gone("ask-approve")
@@ -141,12 +143,12 @@ class QueueCards2233UiTest {
     @Test fun whatCannotBeUndoneIsSaidOnTheReviewBeforeSend() = chat {
         a.ask("Q-1", undo = "no"); show()
         choose("approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone.")
+        review("ask-why").assertTextEquals("It can't be undone.")
         assertEquals(0, a.decided.size)
         // Back changes the answer, and nothing went out in between.
         tap("ask-back"); choose("deny")
         gone("ask-why")
-        send()
+        sendAll()
         assertEquals("deny", a.decided.single()[1])
     }
 
@@ -164,9 +166,9 @@ class QueueCards2233UiTest {
         repeat(16) { rule.onNodeWithTag("ask-form").performTouchInput { swipeUp(durationMillis = 600) }; rest() }
         gone("ask-read-first")
         choose("approve")
-        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It is a long command. Check that you have read all of it.")
-        send()
+        review("ask-review-answer").assertTextEquals("Approve")
+        review("ask-why").assertTextEquals("It is a long command. Check that you have read all of it.")
+        sendAll()
         assertEquals("approve", a.decided.single()[1])
     }
 
@@ -194,7 +196,7 @@ class QueueCards2233UiTest {
         assertEquals(0, a.decided.size)
         rule.onNodeWithText("Send 2 answers").assertExists()
         val digests = vm.waiting.chat.rows(a.server.id, a.pane()).associate { it.item.id to it.item.digest }
-        send()
+        sendAll()
         assertEquals(listOf("Q-1" to "deny", "Q-2" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-1", "Q-2").map(digests::get), a.decided.map { it[3] })
         rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
@@ -209,7 +211,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; show()
         choose("later"); choose("later")
         rule.onNodeWithTag("ask-send").assertTextEquals("Done")
-        send()
+        sendAll()
         gone("code-field")
         assertEquals(0 to 0, a.decided.size to a.answers.size)
         rule.onAllNodesWithTag("ask-put-off").assertCountEquals(2)
@@ -220,7 +222,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1", command = "touch one.txt", undo = "no"); show()
         choose("approve")
         a.ask("Q-1", command = "touch two.txt", undo = "no"); look(); rest()
-        rule.onNodeWithTag("ask-review-answer").assertTextEquals("No answer yet")
+        review("ask-review-answer").assertTextEquals("No answer yet")
         rule.onNodeWithTag("ask-send").assertIsNotEnabled()
         tap("ask-back")
         rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_CHANGED)
@@ -233,7 +235,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1"); show()
         rule.runOnIdle { state("link", Link.OFFLINE) }; look()
         rule.onNodeWithTag("ask-offline").assertExists()
-        choose("approve"); send()
+        choose("approve"); sendAll()
         rule.onNodeWithTag("ask-held").assertIsDisplayed()
         gone("ask-approve"); gone("ask-deny")
         pictures("kept")
@@ -241,7 +243,7 @@ class QueueCards2233UiTest {
         rule.runOnIdle { a.connection = Any(); state("link", Link.CONNECTED) }
         look(); look(); rest()
         assertEquals("taken back, so nothing went out by itself", 0, a.decided.size)
-        tap("ask-back"); choose("deny"); send()
+        tap("ask-back"); choose("deny"); sendAll()
         assertEquals(listOf("deny"), a.decided.map { it[1] })
     }
 
@@ -267,8 +269,8 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-summary").assertTextEquals("Removes\u2039U+202E\u203A a file.")
         pictures("inert")
         choose("approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals(com.billmongan.herdrdroid.questions.ODD_COMMAND)
-        rule.onNodeWithTag("ask-review-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
+        review("ask-why").assertTextEquals(com.billmongan.herdrdroid.questions.ODD_COMMAND)
+        review("ask-review-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
         assertEquals(0, a.decided.size)
     }
 
@@ -322,7 +324,7 @@ class QueueCards2233UiTest {
         }
         choose("approve"); choose("deny")
         gone("code-field")
-        send()
+        sendAll()
         assertEquals("one try found out that a code is needed", 1, a.decided.size)
         title().assertTextEquals("Code for fixture-a")
         rule.onNodeWithTag("code-for").assertTextEquals("Type the 6 digits from your authenticator app. They send your 2 answers to fixture-a.")
@@ -350,13 +352,13 @@ class QueueCards2233UiTest {
 
     @Test fun backFromTheCodeKeepsTheAnswers() = chat {
         a.ask("Q-1", undo = "no"); a.decideExit = 5; show()
-        choose("approve"); send()
+        choose("approve"); sendAll()
         rule.onNodeWithTag("code-field").performTextInput("123")
         tap("code-back")
         gone("code-field")
-        rule.onNodeWithTag("ask-review-answer").assertTextEquals("Approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone.")
-        send()
+        review("ask-review-answer").assertTextEquals("Approve")
+        review("ask-why").assertTextEquals("It can't be undone.")
+        sendAll()
         rule.onNodeWithText("123", substring = true).assertDoesNotExist()
         assertEquals("known now: not tried without a code again", 1 to 0, a.decided.size to a.stdin.size)
         code("123456")
@@ -365,7 +367,7 @@ class QueueCards2233UiTest {
 
     @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
         a.ask("Q-1"); a.decideExit = 5; show()
-        choose("approve"); send()
+        choose("approve"); sendAll()
         a.end("Q-1", "denied", "telegram")
         code("123456")
         assertEquals("the code was not used up", emptyList<String>(), a.stdin)
@@ -380,7 +382,7 @@ class QueueCards2233UiTest {
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeFitsANarrowPhoneWithLargeText() = chat {
         a.ask("Q-1"); a.decideExit = 5; scale = 2f; show()
-        choose("approve"); send()
+        choose("approve"); sendAll()
         rule.onNodeWithTag("code-field").performScrollTo(); rest()
         rule.onNodeWithTag("phone").captureRoboImage("build/reports/tests/queue-cards/code-narrow-large.png", roborazziOptions = record)
         for (tag in listOf("code-field", "code-back")) {

@@ -19,6 +19,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -75,6 +77,9 @@ class ApprovalCode2233UiTest {
             rig.test()
         } finally { rule.runOnUiThread { rig.close() } }
     }
+    /** On the first server's own row. */
+    private fun own(tag: String) = rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("approval-code-fixture-a")))
+    private fun tapOwn(tag: String) { own(tag).performScrollTo().performClick(); rule.waitForIdle() }
     private fun tap(tag: String) { rule.onNodeWithTag(tag).performScrollTo().performClick(); rule.waitForIdle() }
     /** The buttons of a dialog are outside what scrolls. */
     private fun press(tag: String) { rule.onNodeWithTag(tag).performClick(); rule.waitForIdle() }
@@ -92,7 +97,7 @@ class ApprovalCode2233UiTest {
         picture("approval-code")
         assertFalse(secure())
         rule.onNodeWithTag("approval-code-${a.server.id}").assertExists()
-        tap("code-create")
+        tapOwn("code-create")
         assertTrue("no screenshot and no picture in the recents", secure())
         picture("approval-code-start")
         opens = false; press("code-make")
@@ -119,15 +124,15 @@ class ApprovalCode2233UiTest {
         press("code-done")
         assertFalse(secure())
         rule.onNodeWithText("Set up").assertExists()
-        rule.onNodeWithTag("code-create").assertDoesNotExist()
-        rule.onNodeWithTag("code-replace").assertExists()
+        own("code-create").assertDoesNotExist()
+        own("code-replace").assertExists()
     }
 
     @Test fun replaceAsksForACurrentCodeFirst() {
         settings {
             a.codeTool.active = "s7"
             rule.runOnUiThread { vm.waiting.code.refresh(a.server.id) }; rule.waitForIdle()
-            tap("code-replace")
+            tapOwn("code-replace")
             rule.onNodeWithTag("code-make").assertIsNotEnabled()
             rule.onNodeWithTag("code-setup-field").performTextInput(a.codeTool.codeOf("s7"))
             press("code-make")
@@ -153,7 +158,7 @@ class ApprovalCode2233UiTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun largeTextKeepsTheButtonsOnScreen() = settings {
         rule.runOnIdle { scale = 2f }; rule.waitForIdle()
-        tap("code-create"); press("code-make")
+        tapOwn("code-create"); press("code-make")
         val b = rule.onNodeWithTag("code-confirm").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("$b", b.right <= 320.dp && b.bottom <= 640.dp)
         rule.onNodeWithTag("code-qr").performScrollTo().assertIsDisplayed()
