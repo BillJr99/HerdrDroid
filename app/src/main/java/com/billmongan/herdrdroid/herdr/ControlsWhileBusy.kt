@@ -48,8 +48,8 @@ internal fun agentListOn(text: String, agent: String?): List<String>? {
     if (menu.claudeModelControl) return listOf(menu.question) + labels
     fun squeezed(l: String) = l.trim().replace(Regex("""\s+"""), " ")
     val rows = text.lines().filter { it.isNotBlank() }.map(::squeezed)
-    val names = labels.map { squeezed(it).take(24) }.filter { it.length > 2 }
-    // Not every choice is drawn as it reads, so any of them marks a row of the menu.
+    // A label joins its row's columns with a dot, so its first one marks the row; one such row is enough.
+    val names = labels.map { squeezed(it.substringBefore(" · ")).take(24) }.filter { it.length > 2 }
     val drawn = rows.indices.filter { i -> names.any { it in rows[i] } }
     val last = drawn.lastOrNull() ?: return null
     var first = last
