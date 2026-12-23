@@ -121,23 +121,50 @@ class ShellHintDraft2233Test {
         assertEquals("ls -la", shellModeText(box("$e[2m", "ls -la"), "codex"))
     }
 
-    /** The app's own "! command": the hint behind the "!" it just typed does not stop it. */
-    @Test fun aCommandRunsWhileTheHintShows() = runBlocking {
-        val sim = BangSim(screen(80, "❯", "", false, true, false).replace("  ⎿  Running… (4s)\n", "").replace(" · esc to interrupt", ""))
-        sim.bang = screen(80, "!", queuedHint, true, true, false)
+    /** Runs [text] in a pane that goes from [start] to [bang] on the "!" and to [after] on the command: the result and its writes. */
+    private fun runs(text: String, start: String, bang: String, after: String, force: Boolean = false): Pair<Herdr.BangSend, List<String>> = runBlocking {
+        val sim = BangSim(start)
+        sim.bang = bang
+        sim.after = after
         val writes = mutableListOf<String>()
         val seam = object : Herdr.Commands {
             override val connection: Any = Any()
             override suspend fun bulk(command: String) = ExecResult(0, "", "")
             override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
-                command.contains("'pane' 'get' 'p1'") -> ExecResult(0, """{"result":{"pane":{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","agent_status":"idle","cwd":"/work","terminal_id":"term-1","agent_session":{"kind":"id","agent":"claude","value":"s1"},"scroll":{"offset_from_bottom":0}}}}""", "")
+                command.contains("'pane' 'get' 'p1'") -> ExecResult(0, PANE_JSON, "")
                 command.contains("'pane' 'read' 'p1'") -> ExecResult(0, sim.screen, "")
                 else -> { writes += command; sim.write(command); ExecResult(0, "", "") }
             }
         }
         val herdr = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, seam).also { it.bangReadPauseMs = 0 }
         val pane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "/work", scrollOffset = 0, terminalId = "term-1", sessionId = "s1")
-        assertEquals(Herdr.BangSend.SENT, herdr.submitBangCommand(pane, "! ls", seam.connection, allowed = { true }))
+        herdr.submitBangCommand(pane, text, seam.connection, force = force, allowed = { true }) to writes
+    }
+
+    /** [entry] as Claude adds it to the chat: under everything else, right over the input box (captured, queued-command). */
+    private fun withEntry(screen: String, entry: String): String {
+        val rows = screen.trimEnd('\n').split("\n")
+        val rule = rows.indices.filter { "────" in rows[it] }.let { it[it.size - 2] }
+        return (rows.take(rule) + entry.split("\n") + "" + rows.drop(rule)).joinToString("\n")
+    }
+
+    /** The app's own "! command": the hint behind the "!" it just typed does not stop it. */
+    @Test fun aCommandRunsWhileTheHintShows() {
+        val start = screen(80, "❯", "", false, true, false).replace("  ⎿  Running… (4s)\n", "").replace(" · esc to interrupt", "")
+        val (sent, writes) = runs("! ls", start, screen(80, "!", queuedHint, true, true, false), withEntry(start, "! ls\n  ⎿  ok"))
+        assertEquals(Herdr.BangSend.SENT, sent)
         assertEquals(2, writes.size)
+    }
+
+    /** The captured screens in turn: a command runs, a message waits, and the hint shows behind "❯" and behind "!". */
+    @Test fun aCommandGoesBehindACapturedQueueWithItsHint() {
+        val start = fixture("queued")
+        val (sent, writes) = runs("! ls", start, fixture("queued-in-shell-mode"), withEntry(start, "! ls\n  ⎿  Queued · ctrl+enter to send now"), force = true)
+        assertEquals(Herdr.BangSend.SENT, sent)
+        assertEquals(2, writes.size)
+    }
+
+    private companion object {
+        const val PANE_JSON = """{"result":{"pane":{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","agent_status":"idle","cwd":"/work","terminal_id":"term-1","agent_session":{"kind":"id","agent":"claude","value":"s1"},"scroll":{"offset_from_bottom":0}}}}"""
     }
 }
