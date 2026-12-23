@@ -2292,6 +2292,8 @@ data class Prompt(
      * only Ctrl+F, which expands it in Grok's own box, after which the card reads it again.
      */
     internal val clipped: Boolean = false,
+    /** 2.3.0: Grok's approval box: its card lists plain Yes and No first, and its numbers may skip one ([skipsRows]). */
+    internal val grokBox: Boolean = false,
     /** AGY subagent Bash approval takes only the explicitly displayed Ctrl+K shortcut. */
     internal val agyApproval: Boolean = false,
     internal val agyFileAccess: Boolean = false,
@@ -2387,13 +2389,20 @@ data class Prompt(
     fun shownParts(): QuestionParts = parts ?: questionParts(listOf(QLine(question)))
 
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
-    internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
+    internal fun answerRows(): List<Choice> = if (grokBox) choices.sortedBy { if (approvesFromNowOn(it) || isRefusalStanding(it.label)) 1 else 0 }
+    else claudeCheckboxAction?.let { action ->
         val (beforeAction, afterAction) = choices.partition {
             isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label) || compactAsk != null
         }
         beforeAction + action + afterAction
     } ?: choices
 }
+
+/** A standing refusal ("Never allow: …"): listed after the plain Yes and No. */
+private fun isRefusalStanding(label: String) = label.startsWith("Never allow", ignoreCase = true)
+
+/** Grok's approval skips a number ("1", "3", "4"): an arrow moves one drawn row, not one number. */
+internal val Prompt.skipsRows: Boolean get() = grokBox && choices.mapNotNull { it.keys.toIntOrNull() }.zipWithNext().any { (a, b) -> b != a + 1 }
 
 /** What a card with no options shows when the app couldn't read the screen (1.4.2). */
 const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
@@ -3991,9 +4000,13 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     // Codex names each option's own key at the end of its label: "Yes, proceed (y)", "Yes, and don't
     // ask again for these files (a)". That key answers it directly (1.4.2).
     if (prompt.shortcuts && prompt.choices.any { it.keys == choice.keys }) SHORTCUT_LABEL.find(choice.label)?.let { return listOf(it.groupValues[1]) }
-    val from = prompt.selected?.toIntOrNull() ?: return null
-    val to = choice.keys.toIntOrNull() ?: return null
+    var from = prompt.selected?.toIntOrNull() ?: return null
+    var to = choice.keys.toIntOrNull() ?: return null
     if (prompt.choices.none { it.keys == choice.keys }) return null
+    if (prompt.skipsRows) {
+        from = prompt.choices.indexOfFirst { it.keys == prompt.selected }.takeIf { it >= 0 } ?: return null
+        to = prompt.choices.indexOfFirst { it.keys == choice.keys }
+    }
     val step = if (prompt.horizontal) (if (to > from) "right" else "left") else if (to > from) "down" else "up"
     // A checkbox row is toggled with Space, not picked with Enter (1.4.0); "Submit" is Enter.
     val last = if (prompt.multi && isCheckbox(choice.label)) "space" else "enter"
@@ -4016,7 +4029,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
+internal val Prompt.movesThenConfirms: Boolean get() = skipsRows || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
@@ -6314,6 +6327,14 @@ internal fun grokWorkingBelowAnyQuestion(plain: String): Boolean {
     return running > maxOf(question, grokPlanOrTrustBottom(rows))
 }
 
+/** 2.3.0: Grok 1.0.116 can leave a number out of its approval rows ("1 (○)", "3 (●)"): two radio rows close by still make one menu. */
+private fun grokRowSkipped(lines: List<String>, at: Int, number: Int, nextAt: Int, next: Int): Boolean =
+    next > number && nextAt - at <= 2 && GROK_RADIO_ROW.containsMatchIn(lines[at]) && GROK_RADIO_ROW.containsMatchIn(lines[nextAt])
+
+/** A row of Grok's box cut short with its "… Ctrl+F" mark at the right edge, the command's own expand hint aside. */
+private val GROK_CUT_ROW = Regex("""^\s*┃.*…\s+Ctrl\+F\s*$""")
+internal const val GROK_CUT_NOTE = "Grok cut a line above short (…). Ctrl+F in Terminal shows all of it."
+
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
@@ -6463,9 +6484,15 @@ internal fun grokApproval(plain: String, parsed: Prompt): Prompt {
     // Walk only the approval frame when looking above the options for clipped command text.
     var i = first - 1
     var clipped = false
+    var cut = false
     while (i >= 0 && GROK_APPROVAL_FRAME.containsMatchIn(rows[i])) {
+        if (GROK_CUT_ROW.matches(rows[i])) cut = true
         if (GROK_EXPAND_HINT.matches(rows[i].trimStart().drop(1).trim().trimEnd('│', '┃', '|').trimEnd())) clipped = true
         i--
+    }
+    if (approval) {
+        val shown = out.shownParts()
+        out = out.copy(grokBox = true, parts = if (!cut) out.parts else shown.copy(blocks = shown.blocks + QBlock(QKind.TEXT, GROK_CUT_NOTE))).withSpanOf(p)
     }
     return if (clipped) out.copy(clipped = true).withSpanOf(p) else out
 }
@@ -6824,7 +6851,8 @@ private fun detectPlainPrompt(
     // screen isn't mixed into the menu.
     val run = mutableListOf<Triple<Int, String, String>>()
     for (o in optionRows) {
-        if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1) run.clear()
+        if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1 &&
+            !(agent.equals("grok", true) && grokRowSkipped(lines, run.last().first, run.last().second.toInt(), o.first, o.second.toInt()))) run.clear()
         run += o
     }
     // 2.2.33: a list in the agent's last message is not the menu of the dialog drawn under it (Pi's "Yes" and "No",
