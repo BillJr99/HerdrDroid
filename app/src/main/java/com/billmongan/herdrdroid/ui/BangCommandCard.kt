@@ -75,7 +75,7 @@ internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
 internal fun bangStateText(card: BangCard, run: BangRun): String = if (card.several) severalStateText(card, run) else when (run.state) {
     BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
         else "Run opens a new Command tab for it."
-    BangState.QUEUED -> "Queued. " + (run.note ?: "It runs as soon as ${card.agentName} can take it.")
+    BangState.QUEUED -> run.note ?: "Waiting for ${card.agentName} to be ready. It runs by itself."
     BangState.SENDING, BangState.RAN -> "Running…"
     BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
 }
@@ -219,8 +219,9 @@ internal fun BangCommandCard(
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
-                if (card.several && (run.state == BangState.QUEUED || run.state == BangState.SENDING)) {
-                    OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text("Stop") }
+                // A waiting command can be taken back and keep its card.
+                if (run.state == BangState.QUEUED || card.several && run.state == BangState.SENDING) {
+                    OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text(if (card.several) "Stop" else "Cancel") }
                 }
                 if (copyOnly == null && card.composer && !card.several) TextButton(onClick = onNewTab, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }

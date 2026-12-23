@@ -182,7 +182,17 @@ internal object BangCommands {
 
     /** An ask that starts its line, with its colon, and what follows it. */
     private val ASK = Regex("""(?i)^ {0,3}((?:run this(?: command)?|please run(?: this(?: command)?)?|you can run|ask \w+ to run|run:)(?::|[ \t]|$))[ \t]*(.*)$""")
-    private val SHELL = setOf("", "sh", "shell", "bash", "zsh")
+    private val SHELL = setOf("", "sh", "shell", "bash", "zsh", "console")
+
+    /**
+     * 2.2.33: in a block that begins at a "$ " prompt, the commands are the prompt lines and what a backslash continues;
+     * the rest is what they printed, which must never be run.
+     */
+    private fun typedLines(body: List<String>): List<String> {
+        if (body.firstOrNull { it.isNotBlank() }?.trimStart()?.startsWith("$ ") != true) return body
+        var on = false
+        return body.filter { line -> (on || line.trimStart().startsWith("$ ")).also { on = it && line.endsWith("\\") } }
+    }
     private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
     private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)\b| (?:to|for example|because|which|when|if|so that) |[.?!]$""")
 
@@ -451,7 +461,7 @@ internal object BangCommands {
                 val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
                 if (bang != null) { if (!reported(before) && !optional) out += bang }
                 else if (j < lines.size && open.groupValues[2].trim().lowercase() in SHELL && !own && !optional && (followsAsk || asksFor(before, after, body))) {
-                    val command = body.joinToString("\n")
+                    val command = typedLines(body).joinToString("\n")
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
                 }
                 before = ""

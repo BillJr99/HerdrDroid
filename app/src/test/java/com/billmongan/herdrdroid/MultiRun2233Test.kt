@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import com.billmongan.herdrdroid.BangSend2215VmTest.Fixture
+import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.SHELL_CHANGED
@@ -135,6 +137,47 @@ class MultiRun2233Test {
         assertEquals(commands, typed())
     }
 
+    @Test fun aWaitingCommandCanBeTakenBackAndKeepsItsCard() = fixture {
+        viewport = screen("half a message")
+        val card = card("Run `! make test` yourself.")
+        start(card) { false }
+        vm.stopBangSteps(card)
+        assertTrue(vm.queued.isEmpty() && writes().isEmpty())
+        assertEquals(BangState.READY, vm.bangRun(card).state)
+        assertEquals(1, vm.bangCardsInPane(pane).size)
+    }
+
+    /** The reported case: on an Oh My Pi pane Run must start the command and close the card. */
+    @Test fun anOmpCardRunsAndGoesAway() = fixture("omp") {
+        val card = card("Please run `! make test`")
+        vm.runBangCommand(card)
+        settle()
+        assertEquals(1, inputs.size)
+        assertEquals(BangState.RAN, vm.bangRun(card).state)
+        assertTrue(vm.bangCardsInPane(pane).isEmpty())
+    }
+
+    // ---- Which text asks ----
+
+    /** The reported miss: a command in a span on its own line, under a paragraph that ends in a colon. */
+    @Test fun aSpanOnItsOwnLineUnderAColonGetsACard() {
+        val command = "cd ~/proxy-folder && cp -p settings.json settings.json.before-threads && jq '.server.threads=64' settings.json.before-threads > settings.json && ~/bin/my-redeploy --restart"
+        for (lead in listOf(
+            "This raises the limit to 64 without showing any keys, keeps a backup, and restarts the proxy, which briefly interrupts the panes:",
+            "The number is in the settings file that holds your keys, which I'm not allowed to open, so please run this one line:",
+        )) {
+            val message = "**What it is:** a program.\n\n$lead\n\n`! $command`\n\nIt shows no keys. After that, I'll restart the sweep."
+            val found = BangCommands.requests(listOf(TextItem("t", message)))
+            assertEquals(lead, listOf(command), found.map { it.command })
+            assertEquals(listOf("! $command"), found.single().typed)
+        }
+    }
+
+    @Test fun aConsoleBlockRunsItsPromptLinesAndNeverItsOutput() {
+        val found = BangCommands.find("Run this:\n\n```console\n$ make\nbuilt ok\n$ make test \\\n  all\n3 passed\n```")
+        assertEquals(listOf("make", "make test all"), found.single().steps)
+    }
+
     // ---- Run in my shell ----
 
     private val script = "#!/usr/bin/env bash\nfake-queue decide Q-1 approve\n"
@@ -199,7 +242,7 @@ class MultiRun2233Test {
     @Test fun hiddenCharactersAreRefused() = fixture {
         files { "echo ok \u202e# ko\n" }
         assertNull(ask(card(fileCard)))
-        assertTrue(vm.notice.orEmpty(), "can't be seen" in vm.notice.orEmpty())
+        assertTrue("can't be seen" in vm.bangCards.shells.values.single().line)
     }
 
     @Test fun aNonzeroExitMidwayStopsAndTheRestCanGoOn() = fixture("pi") {

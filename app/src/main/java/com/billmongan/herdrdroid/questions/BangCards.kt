@@ -408,11 +408,11 @@ private fun AppViewModel.runSteps(card: BangCard, live: Pane, now: BangRun) {
 internal fun AppViewModel.stopBangSteps(card: BangCard) {
     val run = bangCards.runs[card.key] ?: return
     var late = false
-    for (row in queued.filter { it.id in run.rows }) {
-        if (row.mayHaveSent && !row.inFlight()) bangCards.stepDone(card, run.rows.indexOf(row.id), sure = false)
+    for (row in queued.filter { it.id in run.rows || it.id == run.rowId }) {
+        if (row.id in run.rows && row.mayHaveSent && !row.inFlight()) bangCards.stepDone(card, run.rows.indexOf(row.id), sure = false)
         if (!cancelQueued(row)) late = true
     }
-    if (late) flashNote("The command being sent may still run. The rest will not be sent.")
+    if (late) flashNote("The command being sent may still run." + if (card.several) " The rest will not be sent." else "")
     else bangCards.put(card, null)
 }
 

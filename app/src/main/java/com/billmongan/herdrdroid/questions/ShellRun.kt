@@ -71,11 +71,20 @@ internal fun AppViewModel.askShellRun(card: BangCard) {
     if (bangCards.shells[card.key]?.running == true) return
     if (bangRun(shown).let { it.state == BangState.QUEUED || it.state == BangState.SENDING })
         return flashNote("It is already queued for ${card.agentName}. Stop or dismiss that first.")
+    // The tap shows at once; reading a script file takes a moment.
+    fun say(line: String?, running: Boolean) {
+        bangCards.shells = if (line == null) bangCards.shells - card.key else bangCards.shells + (card.key to ShellRun(running, line))
+    }
+    say("Reading the command…", true)
     viewModelScope.launch {
-        try { bangCards.shellAsk = readShellAsk(shown) }
+        try {
+            val ask = readShellAsk(shown)
+            // Dismissed meanwhile: nothing comes up.
+            if (bangCards.shells[card.key] != null) { say(null, false); bangCards.shellAsk = ask }
+        }
         catch (c: CancellationException) { throw c }
-        catch (e: Refused) { flashNote(e.message.orEmpty()) }
-        catch (_: Exception) { flashNote("Not run: the computer could not be read. Try again.") }
+        catch (e: Refused) { say(e.message.orEmpty(), false) }
+        catch (_: Exception) { say("Not run: the computer could not be read. Try again.", false) }
     }
 }
 

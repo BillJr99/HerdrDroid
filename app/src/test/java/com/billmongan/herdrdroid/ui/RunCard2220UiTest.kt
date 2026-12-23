@@ -62,7 +62,7 @@ class RunCard2220UiTest {
         val dismiss = rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left }
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder /work/app · runs in Claude's own shell (! in its input box)")
         for ((state, says) in listOf(
-            BangRun(BangState.QUEUED, rowId = 1) to "Queued. It runs as soon as Claude can take it.",
+            BangRun(BangState.QUEUED, rowId = 1) to "Waiting for Claude to be ready. It runs by itself.",
             BangRun(BangState.SENDING, rowId = 1) to "Running…",
             BangRun(BangState.FAILED, note = "Not run: no shell.") to "Not run: no shell.",
             BangRun(BangState.MAYBE, note = "It may have run.") to "It may have run.",
