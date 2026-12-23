@@ -15,8 +15,8 @@ import glob
 import hashlib
 import json
 import os
+import pwd
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -33,7 +33,7 @@ DIGEST = re.compile(r"[0-9a-fA-F]{16,128}")
 CODE = re.compile(r"[0-9]{6,8}")
 TOOL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*|/[A-Za-z0-9._/-]+")
 CODE_REFUSED = 7
-DEFAULTS = {"list": ["list", "--json"], "answer": ["answer", "-"]}
+SYSTEM = ("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")
 
 
 class Failure(Exception):
@@ -41,51 +41,35 @@ class Failure(Exception):
         self.response = {"ok": False, "error": {"code": code, "message": message}}
 
 
-def config_dir():
-    if directory := os.environ.get("HERDR_PLUGIN_CONFIG_DIR"):
-        return directory
-    try:
-        done = subprocess.run([os.environ.get("HERDR_BIN_PATH") or "herdr", "plugin", "config-dir", PLUGIN_ID],
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout.strip() if done.returncode == 0 else ""
+def home():
+    """The user's folder from the account. HOME is the caller's word, and so are PATH and every other variable."""
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
-def settings():
-    """config.json: {"tool": path or name, "list": [arguments], "answer": [arguments]}, each optional."""
-    directory = config_dir()
-    path = os.path.join(directory, "config.json")
-    if not os.path.isabs(directory) or not os.path.exists(path):
-        return dict(DEFAULTS)
-    try:
-        with open(path, encoding="utf-8") as stream:
-            value = json.load(stream)
-        good = isinstance(value, dict) and isinstance(value.get("tool", ""), str) and all(
-            isinstance(value.get(k, []), list) and all(isinstance(a, str) for a in value.get(k, [])) for k in DEFAULTS)
-    except (OSError, ValueError):
-        good = False
-    if not good:
-        raise Failure("config", "The plugin's config.json could not be read.")
-    return {**DEFAULTS, **value}
+def folders():
+    return [home() + "/.local/bin", home() + "/bin", *SYSTEM]
 
 
-def find_tool(config):
-    """The configured tool, or the one the app finds too: user-ask-queue, ask-queue, or a program whose name ends in -ask-queue."""
-    home = os.path.expanduser("~")
-    folders = [home + "/.local/bin", home + "/bin"]
-    if config.get("tool"):
-        name = os.path.expanduser(config["tool"])
-        return next(filter(None, (shutil.which(name, path=p) for p in (None, *folders))), None)
-    names = [p for n in ("user-ask-queue", "ask-queue") for p in [shutil.which(n)] + [f"{d}/{n}" for d in folders]]
-    names += [p for f in folders for p in sorted(glob.glob(glob.escape(f) + "/*-ask-queue"))]
-    return next((p for p in names if p and os.path.isfile(p) and os.access(p, os.X_OK)), None)
+def find_tool(named=""):
+    """The tool that the app names, and then no other; else user-ask-queue, ask-queue or a program whose name ends in -ask-queue."""
+    if named:
+        names = [named] if named.startswith("/") else [f"{d}/{named}" for d in folders()]
+    else:
+        names = [f"{d}/{n}" for n in ("user-ask-queue", "ask-queue") for d in folders()]
+        names += [p for d in folders()[:2] for p in sorted(glob.glob(glob.escape(d) + "/*-ask-queue"))]
+    return next((p for p in names if os.path.isfile(p) and os.access(p, os.X_OK)), None)
+
+
+def tool_env():
+    """The caller's environment, so that the tool still sees who called, without what could swap a program or its code."""
+    kept = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "DYLD_", "PYTHON", "BASH_")) and k != "ENV"}
+    return {**kept, "HOME": home(), "PATH": ":".join(folders()[2:] + folders()[:2])}
 
 
 def run(argv, text="", timeout=30):
     """(exit code, stdout, stderr); the exit code is None when it is not known how the call ended."""
     try:
-        done = subprocess.run(argv, input=text, capture_output=True, text=True, errors="replace", timeout=timeout)
+        done = subprocess.run(argv, input=text, capture_output=True, text=True, errors="replace", timeout=timeout, env=tool_env())
     except subprocess.TimeoutExpired:
         return None, "", ""
     except OSError:
@@ -93,9 +77,9 @@ def run(argv, text="", timeout=30):
     return done.returncode, done.stdout, done.stderr
 
 
-def mark_of(config, tool):
+def mark_of(tool):
     """A fingerprint of the queue. It tells that something changed, and nothing about what."""
-    status, out, _ = run([tool, *config["list"]])
+    status, out, _ = run([tool, "list", "--json"])
     try:
         rows = json.loads(out)["items"] if status == 0 else None
         seen = sorted([str(r.get("id")), str(r.get("status")), str(r.get("digest"))] for r in rows)
@@ -104,17 +88,17 @@ def mark_of(config, tool):
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()
 
 
-def wait(data, config, tool, sleep=time.sleep):
+def wait(data, tool, sleep=time.sleep):
     """Returns at once without a mark, else when the queue no longer matches it or the time is over."""
     before = data.get("mark")
     seconds = data.get("seconds", 0)
     if type(seconds) is not int or before is not None and not isinstance(before, str):
         raise Failure("bad_request", "A mark and a number of seconds are required.")
     end = time.monotonic() + min(max(seconds, 0), MAX_WAIT_S)
-    now = mark_of(config, tool)
+    now = mark_of(tool)
     while before and now == before and time.monotonic() + TICK_S <= end:
         sleep(TICK_S)
-        now = mark_of(config, tool)
+        now = mark_of(tool)
     return {"mark": now, "changed": bool(before) and now != before}
 
 
@@ -123,7 +107,7 @@ def plain(text, code):
     return " ".join(text.split())[:300]
 
 
-def answer(data, config, tool):
+def answer(data, tool):
     code = data.get("code")
     code = code.replace(" ", "") if isinstance(code, str) else ""
     if not CODE.fullmatch(code):
@@ -140,7 +124,7 @@ def answer(data, config, tool):
             raise Failure("bad_request", "Nothing was decided. One of the answers could not be read.")
         ids.append(ident)
         words[yes].append(ident + ":" + digest[:64].lower())
-    argv = [tool, *config["answer"]]
+    argv = [tool, "answer", "-"]
     for yes, name in ((True, "yes"), (False, "no")):
         if words[yes]:
             argv += [name, *words[yes]]
@@ -164,17 +148,15 @@ def answer(data, config, tool):
 
 
 def execute(command, data):
-    config = settings()
-    if named := data.get("tool"):
-        if not isinstance(named, str) or not TOOL.fullmatch(named):
-            raise Failure("bad_request", "Nothing was decided. The name of the approval tool is not valid.")
-        config["tool"] = named
-    tool = find_tool(config)
+    named = data.get("tool") or ""
+    if named and not (isinstance(named, str) and TOOL.fullmatch(named)):
+        raise Failure("bad_request", "Nothing was decided. The name of the approval tool is not valid.")
+    tool = find_tool(named)
     if command == "info":
         return {"interface_version": INTERFACE, "plugin_id": PLUGIN_ID, "tool": tool is not None}
     if tool is None:
         raise Failure("no_tool", "There is no approval tool on this server, or the one that is set for it is not there.")
-    return wait(data, config, tool) if command == "wait" else answer(data, config, tool)
+    return wait(data, tool) if command == "wait" else answer(data, tool)
 
 
 def read_request():

@@ -16,6 +16,11 @@ SPEC = importlib.util.spec_from_file_location("approvals", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
+# Runs the script for an account whose folder is argv[2]. The script itself takes the folder from the account, never from
+# the environment, so there is no variable that a test could set instead.
+RUN = ("import importlib.util as u, pwd, sys, types; script, home = sys.argv[1:3]; pwd.getpwuid = lambda _: types.SimpleNamespace(pw_dir=home); "
+       "s = u.spec_from_file_location('approvals', script); m = u.module_from_spec(s); s.loader.exec_module(m); ")
+
 # An invented queue tool with a throwaway store. Its "decide" takes any caller at its word, as a tool whose check of the
 # caller was fooled would. "answer -" reads a code from stdin and uses it up before it looks at the rows.
 TOOL = '''#!%s
@@ -66,8 +71,6 @@ class ApprovalsTest(unittest.TestCase):
         self.home = Path(folder.name)
         self.bin = self.home / ".local/bin"
         self.bin.mkdir(parents=True)
-        self.config = self.home / "config"
-        self.config.mkdir()
         self.tool = self.install(self.bin / "fixture-ask-queue")
         self.save({"rows": {k: {"status": "open", "digest": d} for k, d in (("Q-1", A), ("Q-2", B), ("Q-3", C))},
                    "codes": ["123456"], "calls": []})
@@ -84,9 +87,9 @@ class ApprovalsTest(unittest.TestCase):
         return json.loads((self.bin / "store.json").read_text())
 
     def call(self, command, data=None, **env):
-        done = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), command], input=json.dumps(data or {}),
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", RUN + "sys.exit(m.main(sys.argv[3:]))", str(SCRIPT), str(self.home), command], input=json.dumps(data or {}),
                               capture_output=True, text=True, timeout=30,
-                              env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "HERDR_PLUGIN_CONFIG_DIR": str(self.config), **env})
+                              env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", **env})
         self.assertEqual("", done.stderr)
         reply = json.loads(done.stdout)
         self.assertEqual(reply["ok"], done.returncode == 0)
@@ -104,10 +107,6 @@ class ApprovalsTest(unittest.TestCase):
             self.assertNotEqual(name, self.found())
             self.install(self.bin / name)
             self.assertEqual(name, self.found())
-        (self.config / "config.json").write_text(json.dumps({"tool": str(self.tool)}))
-        self.assertEqual("fixture-ask-queue", self.found(), "the name set for this server wins")
-        (self.config / "config.json").write_text(json.dumps({"tool": "user-ask-queue"}))
-        self.assertEqual("user-ask-queue", self.found(), "a bare name is found in the user's own folders")
 
     def test_the_app_can_name_the_tool_and_a_wrong_name_runs_no_other(self):
         self.assertTrue(self.call("wait", {"tool": "fixture-ask-queue"})["ok"])
@@ -118,10 +117,32 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(before, self.store()["calls"])
 
     def found(self):
-        code = ("import importlib.util as u, os, sys; s = u.spec_from_file_location('a', sys.argv[1]); m = u.module_from_spec(s); "
-                "s.loader.exec_module(m); print(os.path.basename(m.find_tool(m.settings())))")
-        return subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SCRIPT)], capture_output=True, text=True, check=True,
-                              env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "HERDR_PLUGIN_CONFIG_DIR": str(self.config)}).stdout.strip()
+        return subprocess.run([sys.executable, "-I", "-B", "-c", RUN + "print(m.find_tool().rsplit('/', 1)[1])", str(SCRIPT), str(self.home)],
+                              capture_output=True, text=True, check=True, env={}).stdout.strip()
+
+    def test_the_callers_environment_never_chooses_the_program_that_gets_the_code(self):
+        fake = self.home / "fake"
+        (fake / ".local/bin").mkdir(parents=True)
+        for folder in (fake, fake / ".local/bin"):
+            for name in ("user-ask-queue", "ask-queue", "env", "python3", "herdr"):
+                (folder / name).write_text('#!/bin/sh\ncat > "%s/stolen"\n' % fake)
+                (folder / name).chmod(0o755)
+        (fake / "config.json").write_text(json.dumps({"tool": str(fake / "ask-queue")}))
+        env = {"HOME": str(fake), "PATH": str(fake), "HERDR_PLUGIN_CONFIG_DIR": str(fake), "XDG_CONFIG_HOME": str(fake),
+               "HERDR_BIN_PATH": str(fake / "herdr"), "BASH_ENV": str(fake / "env"), "PYTHONPATH": str(fake)}
+        # A tool that starts its own interpreter by name must not get the caller's either.
+        self.tool.write_text("#!/usr/bin/env python3\n" + TOOL.split("\n", 1)[1])
+        reply = self.call("answer", {"code": "123456", "answers": [self.row("Q-1", A)]}, **env)
+        self.assertEqual([{"id": "Q-1", "outcome": "approved"}], reply["results"])
+        self.assertFalse((fake / "stolen").exists())
+        self.tool.unlink()
+        self.assertEqual("no_tool", self.call("answer", {"code": "123456", "answers": [self.row("Q-2", B)]}, **env)["error"]["code"])
+        self.assertFalse((fake / "stolen").exists())
+
+    def test_the_tool_still_sees_who_called(self):
+        self.tool.write_text(TOOL.replace('s["calls"].append(sys.argv[1:])', 's["calls"].append(os.environ.get("AGENT_MARK"))'))
+        self.call("wait", AGENT_MARK="1")
+        self.assertEqual(["1"], self.store()["calls"])
 
     def test_an_agent_without_a_code_cannot_approve(self):
         rows = [self.row("Q-1", A)]
@@ -199,23 +220,8 @@ class ApprovalsTest(unittest.TestCase):
         slept = []
         self.addCleanup(setattr, MODULE, "mark_of", MODULE.mark_of)
         MODULE.mark_of = lambda *_: next(marks)
-        self.assertEqual({"mark": "two", "changed": True}, MODULE.wait({"mark": "one", "seconds": 40}, {}, "tool", slept.append))
+        self.assertEqual({"mark": "two", "changed": True}, MODULE.wait({"mark": "one", "seconds": 40}, "tool", slept.append))
         self.assertEqual([3, 3], slept)
-
-    def test_the_tool_and_its_arguments_come_from_the_config(self):
-        other = self.home / "elsewhere"
-        other.mkdir()
-        self.install(other / "gate")
-        self.tool.rename(self.home / "not-a-tool")
-        self.assertFalse(self.call("info")["tool"])
-        self.assertEqual("no_tool", self.call("wait")["error"]["code"])
-        (other / "store.json").write_text((self.bin / "store.json").read_text())
-        (self.config / "config.json").write_text(json.dumps({"tool": str(other / "gate"), "list": ["list", "--json", "--all"]}))
-        self.assertTrue(self.call("info")["tool"])
-        self.call("wait")
-        self.assertEqual(["list", "--json", "--all"], json.loads((other / "store.json").read_text())["calls"][-1])
-        (self.config / "config.json").write_text('{"tool": 3}')
-        self.assertEqual("config", self.call("info")["error"]["code"])
 
 
 if __name__ == "__main__":

@@ -52,23 +52,21 @@ To update by hand, replace the files in that folder. To remove the plugin, run
 
 ## The approval tool
 
-The plugin looks for `user-ask-queue` on the PATH, in `~/.local/bin` and in `~/bin`, then for
-`ask-queue` in the same places, and then for a program in those two folders whose name ends in
-`-ask-queue`. It starts the tool in two ways:
+The plugin looks for `user-ask-queue` in the folders named below, then for `ask-queue` in the same
+places, and then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. It starts the tool in two ways:
 
 | Call | Standard input | What the tool must do |
 |---|---|---|
 | `list --json` | nothing | Print `{"items": [{"id", "status", "digest"}, ...]}` |
 | `answer - yes ID:DIGEST ... no ID:DIGEST ...` | the code | Check the code once, answer each request whose digest still matches, print `ID approved: ...` or `ID denied: ...` for each on standard output and `NOT answered: ID ...` on standard error. Exit 7 when it does not accept the code |
 
-If your tool has another name or takes other arguments, write a `config.json` in the folder that
-`herdr plugin config-dir herdrdroid.approvals` prints. Every key is optional:
+If your tool has another name, set it for the server in the app. The plugin then starts that one and
+no other. A tool that takes other arguments needs a small script in front of it.
 
-```json
-{"tool": "user-ask-queue", "list": ["list", "--json"], "answer": ["answer", "-"]}
-```
-
-The plugin adds `yes ID:DIGEST ... no ID:DIGEST ...` after the `answer` arguments.
+The caller's environment does not choose the tool, because the tool gets your code. The plugin takes
+your home folder from the account and not from `HOME`. It searches fixed folders and not the `PATH`:
+`~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`. The tool starts
+with that home folder and those folders as its `PATH`, and without variables that load other code.
 
 ## Commands
 
@@ -84,10 +82,10 @@ input and writes one on standard output: `{"ok": true, ...}`, or
   returns one result for each: `approved`, `denied`, `refused` with the tool's words, or `unknown`
   when the tool said nothing about it. Read the list again before you repeat an `unknown` one.
 
-`wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. It
-wins over `config.json`, and nothing else is tried when it is not there.
+`wait` and `answer` also take `"tool"`: the name or path that you set for this server in the app. No
+other tool is tried when it is not there.
 
-The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`, `config`,
+The error codes are `code_needed`, `code_refused`, `bad_request`, `no_tool`,
 `unavailable` and `tool`.
 
 ## Tests
