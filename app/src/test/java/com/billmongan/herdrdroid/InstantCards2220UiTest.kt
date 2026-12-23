@@ -182,8 +182,7 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        drainWithTime { rule.waitForIdle(); vm.toast != null }
-        assertTrue("${vm.toast}", "no longer on the screen" in vm.toast.orEmpty())
+        assertTrue("${vm.lastToast}", "no longer on the screen" in vm.lastToast.orEmpty())
     }
 
     @Test fun aLinkLostAfterTheKeysIsNeverSentAgain() = run {
@@ -269,8 +268,7 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { status(Status.NEEDS_YOU); reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        drainWithTime { rule.waitForIdle(); vm.toast != null }
-        assertTrue("${vm.toast}", "Another agent or session is in this pane now" in vm.toast.orEmpty())
+        assertTrue("${vm.lastToast}", "Another agent or session is in this pane now" in vm.lastToast.orEmpty())
     }
 
     @Test fun anApprovalThatCannotBeReadInFullIsNotSent() = run {
