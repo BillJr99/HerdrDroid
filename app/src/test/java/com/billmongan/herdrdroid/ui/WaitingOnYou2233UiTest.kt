@@ -303,13 +303,14 @@ class WaitingOnYou2233UiTest {
             if (here) QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> },
                 onKey = { _, _, _ -> }, onType = { _, _, _ -> }, messages = rows, place = place)
         }
-        rule.onNodeWithTag("questions-list").performScrollToNode(androidx.compose.ui.test.hasText("“message r20.”"))
+        // The last row: with a row below, Robolectric's look-ahead never comes to rest after a scroll.
+        rule.onNodeWithTag("questions-list").performScrollToNode(androidx.compose.ui.test.hasText("“message r24.”"))
         rule.waitForIdle()
         here = false
         rule.waitForIdle()
         here = true
         rule.waitForIdle()
-        rule.onNodeWithText("“message r20.”").assertExists()
+        rule.onNodeWithText("“message r24.”").assertExists()
         rule.onNodeWithText("“message r1.”").assertDoesNotExist()
     }
 }
