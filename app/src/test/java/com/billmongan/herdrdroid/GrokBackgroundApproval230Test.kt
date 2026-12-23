@@ -6,6 +6,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.herdr.menuKeys
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,6 +42,18 @@ class GrokBackgroundApproval230Test {
         val p = card()
         assertTrue(p.parts!!.blocks.joinToString("\n") { it.text }, p.parts!!.blocks.any { "cut" in it.text && "Ctrl+F" in it.text })
     }
+
+    /** Synthetic: the capture with its second command row ending as Grok ends a row it cut ("…  Ctrl+F"). */
+    @Test fun aCommandRowGrokCutShortClipsTheCard() {
+        val tail = "release/meterfw"
+        assertTrue(tail in screen)
+        val cut = checkNotNull(detectPrompt(forPhone(screen.replace(tail, "rel…  Ctrl+F")), true, "grok"))
+        assertTrue(cut.toString(), cut.clipped)
+        assertTrue(cut.parts!!.blocks.any { "cut" in it.text && "Ctrl+F" in it.text })
+    }
+
+    /** The captured screen cuts only the reason row: the note is enough, the command is whole. */
+    @Test fun aReasonRowCutShortDoesNotClipTheCard() = assertFalse(card().clipped)
 
     /** The rows skip 2, so the arrows count drawn rows, not numbers. */
     @Test fun arrowsCountTheDrawnRows() {
