@@ -7640,6 +7640,7 @@ class AppViewModel internal constructor(
                 }
                 if (!stillCurrent()) return null
                 var plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
+                if (agent in OMP_ASK_AGENTS) noteOmpAskLog(src.serverId, pane.id)
                 var parseText = when {
                     claude -> com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
                     styled -> raw
@@ -7713,6 +7714,7 @@ class AppViewModel internal constructor(
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
                     rememberCard(src.serverId, fresh, parsed, plain)
+                    if (session.current) autoReadOmpAsk(target, parsed) { screen == Screen.Questions }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
             }
@@ -7844,7 +7846,7 @@ class AppViewModel internal constructor(
         else fleet?.herdr(serverId)?.connectionIdentity != null && fleetStates[serverId]?.let { it.error == null } == true
 
     /** A pane read after an answer: the open server's through the chat read, another's through the Questions list. */
-    private suspend fun readAfter(server: String?, paneId: String) {
+    internal suspend fun readAfter(server: String?, paneId: String) {
         if (server == null || server == current?.id) readPane(paneId)
         else { fleet?.pokeServer(server); questionsFeed.reread("$server|$paneId") }
     }
@@ -7914,6 +7916,10 @@ class AppViewModel internal constructor(
     @Volatile internal var tallScanEpoch = 0L
     private val tallScanEpochOfFrame = java.util.Collections.synchronizedMap(java.util.WeakHashMap<TerminalFrame, Long>())
     internal var scanningTallAskKey by mutableStateOf<String?>(null)
+    /** 2.2.33: counts the reads of an Oh My Pi Ask taller than its box, so its card is made again ([readWholeOmpAsk]). */
+    internal var ompAskReads by mutableStateOf(0)
+    internal val ompAskTries = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    internal val ompAskLogged = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal var questionRescanNotes by mutableStateOf<Map<String, String>>(emptyMap())
 
     fun isScanningTallAsk(serverId: String?, paneId: String): Boolean =
@@ -9578,6 +9584,11 @@ class AppViewModel internal constructor(
         }
         // 2.2.12 (omp's form Ask showed as an odd "Ask" card): its one text field, or a reply instead.
         if (prompt.ompForm != null) { answerOmpForm(target, prompt, choice, text, feedback, delivered); return }
+        if (choice?.keys == OmpAsk.OTHER_UNREAD) {
+            if (text.isBlank() || text.any(Char::isISOControl)) { val why = "Not sent. Type one line of text."; flash(why); feedback?.invoke(why) }
+            else answerUnreadOmpOther(target, text, feedback, delivered)
+            return
+        }
         // 2.2.12 (Codex's review): Oh My Pi's Ask takes typed text only in its Other row's empty field.
         // Unbound, the text would go in wherever the highlight is and Enter would submit that row; in a
         // field that already holds text, it would be added to it.
@@ -11547,7 +11558,7 @@ class AppViewModel internal constructor(
                     choice?.let { com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) ||
                         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) != null } == true ||
                     a.keys == com.billmongan.herdrdroid.herdr.OMP_STEER ||
-                    a.keys == OmpAsk.SUBMIT || a.keys.startsWith("grok-privacy:")) {
+                    a.keys == OmpAsk.SUBMIT || a.keys == OmpAsk.OTHER_UNREAD || a.keys.startsWith("grok-privacy:")) {
                     refuse("This option must be answered in the app.")
                     return
                 }

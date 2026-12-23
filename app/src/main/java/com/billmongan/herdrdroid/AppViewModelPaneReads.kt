@@ -702,6 +702,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         autoShowFullCommand(serverId.orEmpty(), paneId, p, cardOwner)
         autoRevealVibe(serverId.orEmpty(), paneId, p, cardOwner, text)
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
+        if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
@@ -922,6 +923,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
 
     if (requiresLivePiQuestion(pane)) return currentPiQuestion(pane)?.forCard()
     val parseText = styledCardText(paneId, text) ?: text
+    if (pane.agent in OMP_ASK_AGENTS) { ompAskReads; noteOmpAskLog(current?.id, paneId) }
     // 2.2.19: a dialog on screen is read as one before herdr says the pane waits (background agents keep it "working").
     val blocked = com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(cardStatus(pane) == Status.NEEDS_YOU, parseText, pane.agent)
     val card = com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, pane.agent, versionOf(paneId)), pane)?.forCard()

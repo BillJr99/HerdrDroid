@@ -2349,6 +2349,9 @@ data class Prompt(
      * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
      */
     internal val selectedAssumed: Boolean = false,
+    /** 2.2.33: Oh My Pi's Ask, taller than its box; [ompPart] while only the rows on the screen are known ([OmpAskWhole]). */
+    internal val ompTall: Boolean = false,
+    internal val ompPart: Boolean = false,
 ) {
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
@@ -4006,7 +4009,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompTall
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
