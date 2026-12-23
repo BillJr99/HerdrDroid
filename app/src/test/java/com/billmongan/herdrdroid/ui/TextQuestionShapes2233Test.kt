@@ -86,4 +86,26 @@ class TextQuestionShapes2233Test {
         assertEquals("1. Should I water now? Yes\n3. Which day suits you? Friday",
             TextQuestion.reply(listOf("1. Should I water now?", "2. May I empty it?", "Which day suits you?"), listOf("Yes", " ", "Friday")))
     }
+
+    private val report = arrayOf(
+        "Watering already follows the **weekly limit**, so nothing changed there. I added four checks and all four passed:",
+        "- **At the low mark:** I'm told to write up my notes.\n- **At the high mark:** the job moves to the helper.",
+        "**Still running:**\n- the soil test on the second bed\n- the slow count of the seed trays",
+        "**The gardener is waiting for an answer from you.** They want to compare two seed lists. It changes nothing in the beds. I recommend approving it.",
+    )
+
+    @Test fun `a long report that ends in one question, with a recommendation`() {
+        val q = of(*report, "Should I approve the gardener's comparison, just this once?")
+        assertEquals(listOf("Yes", "No"), labels(q))
+        assertEquals(true, q?.waits)
+        assertEquals("Yes", q?.recommended)
+    }
+
+    @Test fun `only clear wording marks a button`() {
+        assertEquals("Yes", of("Recommended: yes.", "Should I water now?")?.recommended)
+        assertEquals("No", of("My recommendation is no.", "Should I water now?")?.recommended)
+        assertNull(of("I recommend approving it.", "Should I cancel the order?")?.recommended)
+        assertNull(of("I might recommend it, but I am not sure.", "Should I water now?")?.recommended)
+        assertNull(of("I recommend approving neither.", "Should I approve it?")?.recommended)
+    }
 }

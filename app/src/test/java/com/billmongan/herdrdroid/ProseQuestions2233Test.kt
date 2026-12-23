@@ -275,6 +275,32 @@ class ProseQuestions2233Test {
         assertFalse(vm.prose.stillAsks(w, screen("claude", "The shed is painted. Should I hang the door now?", 80)))
     }
 
+    @Test fun anAnswerThatMayHaveArrivedIsNotCalledUnsent() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        vm.prose.deliver = { _, _, _ -> ProseQuestions.UNSURE }
+        vm.prose.answer(vm.prose.open().single(), "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Not sure it arrived. Check the chat before you send it again. Your answer: Yes", vm.prose.failed(vm.prose.open().single()))
+    }
+
+    /** A shell still running under an agent at its prompt shows the pane as working; its question still waits. */
+    @Test fun backgroundWorkDoesNotHideTheQuestion() = away(emptyList()) { vm, _, list ->
+        val busy = pane(status = Status.WORKING).copy(backgroundBusy = true)
+        list(listOf(busy))
+        runBlocking { vm.prose.read(server.id, busy, screen("claude", question, 80)) }
+        list(listOf(busy))
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        assertEquals(1, vm.prose.open().size)
+        list(listOf(pane(status = Status.WORKING)))
+        assertNull(vm.sessions().single().asks)
+    }
+
+    @Test fun aBackgroundNoticeUnderTheMessageDoesNotHideIt() {
+        val rows = listOf("● The beds are dug. Want me to plant the beans now?", "", "● Background command \"count the trays\" completed (exit code 0)", "",
+            "✻ Baked for 4s", "", "─".repeat(70), "❯ ", "─".repeat(70), "  ⏵⏵ auto mode on")
+        assertNotNull(TextQuestion.onScreen(rows.joinToString("\n"), "claude"))
+    }
+
     @Test fun itIsReadOnceForAFinishedTurnAndNotAgain() = away(emptyList()) { vm, far, list ->
         far.screen = screen("claude", question, 80)
         val idle = { ms: Long -> repeat(4) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); Thread.sleep(50) } }
