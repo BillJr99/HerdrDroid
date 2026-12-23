@@ -212,7 +212,7 @@ class FastSwitch2233Test {
         until("the slow stream", step = 50) { vm.paneReader.behind && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.commands.clear()
         far.drop()
-        until("signed in again and streaming", step = 1_000) { far.commands.any { "__panes__ 1800 30 " in it } }
+        until("signed in again and streaming", step = 100) { far.commands.any { "__panes__ 1800 30 " in it } }
         assertTrue("it names the screens it holds", "\"w1:p10\":\"" in far.commands.last { "__panes__" in it })
     }
 
