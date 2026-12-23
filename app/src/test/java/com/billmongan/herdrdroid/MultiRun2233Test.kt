@@ -101,11 +101,15 @@ class MultiRun2233Test {
 
     @Test fun aReconnectMidwaySendsTheRestOnce() = fixture {
         val card = card(six)
-        start(card) { typed().size >= 2 }
+        // A draft holds the third back, so that no command is on its way when the connection goes: that one would be unclear.
+        onRun = { then(if (typed().size == 2) screen("half a message") else screen()) }
+        start(card) { false }
+        assertEquals(2 to BangState.QUEUED, vm.bangRun(card).sent to vm.bangRun(card).state)
         link(Link.OFFLINE)
-        val before = typed().size
+        onRun = { then() }
+        then()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
-        assertEquals(before, typed().size)
+        assertEquals(tools.take(2), typed())
         connected(20) { vm.queued.isEmpty() }
         assertEquals(tools, typed())
     }
