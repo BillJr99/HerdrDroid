@@ -13,15 +13,45 @@ private val SGR_END = Regex("""\u001B\[[0-9;]*m""")
 
 /**
  * [text] with its blank rows empty: one filled with spaces up to the pane's width stood for text, and the rows above it were
- * lost. Only blank rows: the end of any other is what the agent drew, and an approval is checked against all of it.
+ * lost. The end of any other row is what the agent drew, and an approval is checked against all of it. Only when every
+ * row ends in the same column do its last spaces go too: then they are the pane's fill, and say nothing.
  */
 internal fun emptyBlankRows(text: String): String {
+    val rows = text.split('\n')
+    val filled = filledToOneWidth(rows)
     var any = false
-    val rows = text.split('\n').map { row ->
-        if (row.isEmpty() || !row.replace(SGR_END, "").isBlank()) return@map row
-        SGR_END.findAll(row).joinToString("") { it.value }.also { if (it != row) any = true }
+    val out = rows.map { row ->
+        if (row.isEmpty() || !filled && !row.replace(SGR_END, "").isBlank()) row
+        else withoutEndSpaces(row).also { if (it != row) any = true }
     }
-    return if (any) rows.joinToString("\n") else text
+    return if (any) out.joinToString("\n") else text
+}
+
+private const val FILLED_ROWS = 4
+
+private fun filledToOneWidth(rows: List<String>): Boolean {
+    val drawn = rows.dropLastWhile { it.isEmpty() }
+    if (drawn.size < FILLED_ROWS) return false
+    val plain = drawn.map { it.removeSuffix("\r").replace(SGR_END, "") }
+    val length = plain[0].length
+    return length > 0 && plain.any { it.endsWith(" ") } &&
+        (plain.all { it.length == length } || displayColumn(plain[0], length).let { w -> plain.all { displayColumn(it, it.length) == w } })
+}
+
+/** [row] without the spaces it ends in; the style codes among them stay. */
+private fun withoutEndSpaces(row: String): String {
+    var end = row.length
+    var codes = ""
+    var cut = false
+    while (end > 0) {
+        val c = row[end - 1]
+        if (c == ' ' || c == '\t') { end--; cut = true; continue }
+        val esc = if (c == 'm') row.lastIndexOf('\u001B', end - 1) else -1
+        if (esc < 0 || !SGR_END.matches(row.substring(esc, end))) break
+        codes = row.substring(esc, end) + codes
+        end = esc
+    }
+    return if (cut) row.substring(0, end) + codes else row
 }
 
 private val NUMBERED_LABEL = Regex("""^\d{1,2}[.)]\s""")

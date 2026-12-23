@@ -27,12 +27,22 @@ class ListAboveDialog2233Test {
         }
     }
 
-    /** Claude always draws a rule between the chat and its dialog; some captures begin just under it. */
+    /** Claude always draws a rule between the chat and its dialog; some captures begin just under it. It is as wide as the pane, so never
+     *  shorter than a row with the spaces it ends in. */
     @Test fun aListAboveADialogChangesNothing() = assertEquals("", cards { screen ->
         val top = screen.lines().map(::stripAnsi).first { it.isNotBlank() }.trim()
         val claude = Regex("""^(?:[☐☒✔]|Ask |←).*""").matches(top)
-        list + (if (claude) "─".repeat(screen.lines().maxOf { stripAnsi(it).trimEnd().length }) + "\n" else "") + screen
+        list + (if (claude) "─".repeat(screen.lines().maxOf { stripAnsi(it).length }) + "\n" else "") + screen
     }.joinToString("\n"))
+
+    /** One row with other spaces at its end is another command; a pane filled to its width says nothing with them. */
+    @Test fun onlyAFilledPaneLosesTheSpacesAtItsRowEnds() {
+        val rows = listOf("Run this command?", "$ rm old.txt  ", "", "1. Yes", "2. No")
+        assertEquals(rows.joinToString("\n"), emptyBlankRows(rows.joinToString("\n")))
+        val filled = rows.map { it.padEnd(30) }
+        assertEquals(rows.joinToString("\n") { it.trimEnd() }, emptyBlankRows(filled.joinToString("\n")))
+        assertEquals("a\n\nb ", emptyBlankRows("a\n   \nb "))
+    }
 
     @Test fun paddedRowsChangeNothing() = assertEquals("", cards { screen ->
         val rows = screen.trimEnd('\n').split("\n")
