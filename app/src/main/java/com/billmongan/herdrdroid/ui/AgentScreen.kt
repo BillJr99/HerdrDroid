@@ -1128,6 +1128,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        OthersLine(vm, pane)
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
         vm.agentExitFor(paneId)?.let { exit ->

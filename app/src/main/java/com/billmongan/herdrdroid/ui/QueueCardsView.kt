@@ -130,7 +130,16 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     } }
     val behind = all.size - rows.size
     if (behind > 0) AskLine(if (behind == 1) "1 request waits for your approval. Answer the question first, or open the list." else "$behind requests wait for your approval. Answer the question first, or open the list.", "queue-behind", openList)
-    if (others > 0) AskLine(othersText(others), "queue-others", openList)
+}
+
+/** 2.3.0: the requests of other chats, one line under the open chat's title bar, where it does not scroll away. */
+@Composable
+internal fun OthersLine(vm: AppViewModel, pane: Pane?) {
+    val server = vm.current?.id ?: return
+    if (pane == null) return
+    val chat = vm.waiting.chat
+    val others = chat.others(server, chat.rows(server, pane, vm.newestText(pane)))
+    if (others > 0) AskLine(othersText(others), "queue-others") { vm.screen = Screen.Questions }
 }
 
 /** A minute after your yes the agent has not gone on: one button tells it, and nothing is run by the app. */

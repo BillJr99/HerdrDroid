@@ -274,14 +274,10 @@ class QueueCards2233UiTest {
         assertEquals(0, a.decided.size)
     }
 
-    @Test fun requestsOfOtherChatsAreOneLineThatOpensTheList() = chat {
+    /** Their one line is under the title bar ([WaitingLine230UiTest]). */
+    @Test fun requestsOfOtherChatsPutNothingOverTheMessageBox() = chat {
         a.ask("Q-1", tab = "elsewhere"); a.ask("Q-2", tab = "elsewhere"); show()
-        gone("ask-form")
-        rule.onNodeWithText("2 more requests wait in other chats").assertIsDisplayed()
-        pictures("others")
-        tap("queue-others")
-        assertEquals(Screen.Questions, vm.screen)
-        assertEquals("1 more request waits in another chat", othersText(1))
+        for (tag in listOf("ask-form", "queue-others", "queue-none")) gone(tag)
     }
 
     @Test fun aNewRequestDoesNotPushAnOpenQuestionAwayButIsNamed() = chat {
