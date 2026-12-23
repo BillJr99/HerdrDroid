@@ -115,7 +115,7 @@ class RenderAll2232Test {
                     got[i] == want[i] || got[i].isNotEmpty() && want[i].startsWith(got[i]) && (got[i] + letters(c.description.orEmpty())).startsWith(want[i])
                 }
                 when {
-                    got != want && !part && !split -> Outcome(Shown.WRONG, "options ${card.choices.map { it.label }}")
+                    got != want && !part && !split -> Outcome(Shown.WRONG, "options ${card.choices.map { it.label to it.description }}")
                     !v.cut && q != b && q !in b && b !in q -> Outcome(Shown.WRONG, "question \"${card.question.take(90)}\"")
                     else -> Outcome(Shown.RIGHT, "")
                 }

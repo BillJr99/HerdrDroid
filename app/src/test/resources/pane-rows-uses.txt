@@ -64,7 +64,7 @@ MainActivity.kt: if (glance != null) {
 MainActivity.kt: val glance = vm.glance
 transcript/ChatCache.kt: @Synchronized fun loadScreens(serverId: String): String? {
 transcript/ChatCache.kt: @Synchronized fun saveScreens(serverId: String, json: String): Boolean =
-ui/AgentScreen.kt: !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+ui/AgentScreen.kt: !backgroundDrawer && openingPreview == null && !waitingForHermes &&
 ui/AgentScreen.kt: (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
 ui/AgentScreen.kt: .takeIf { it != logical || visibleTail == text }
 ui/AgentScreen.kt: Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }

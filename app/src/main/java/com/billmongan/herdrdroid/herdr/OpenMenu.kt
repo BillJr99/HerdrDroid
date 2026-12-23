@@ -67,8 +67,8 @@ private const val QUOTA_FAST = "You're using your quota fast"
 private fun ownDialogRow(rows: List<String>, agent: String?): Boolean {
     val key = agent?.lowercase()
     val tail = rows.map { it.replace(FRAME, " ").trim() }.filter { it.isNotEmpty() }.takeLast(28)
-    // Muse's quota menu highlights no row at first.
-    if (key == "muse") return tail.any { it == QUOTA_FAST } && tail.takeLast(8).any { it == "Keep going" }
+    // Muse's quota menu highlights no row at first, and its title can be above the screen.
+    if (key == "muse") return tail.any { it == QUOTA_FAST || it.startsWith("Switch to Spark —") } && tail.takeLast(8).any { it == "Keep going" }
     val own = OWN_ROWS[key] ?: return false
     val last = tail.takeLast(14)
     val end = last.indices.lastOrNull { e -> (0..2).any { n -> e >= n && own.matches(last.subList(e - n, e + 1).joinToString(" ")) } } ?: return false

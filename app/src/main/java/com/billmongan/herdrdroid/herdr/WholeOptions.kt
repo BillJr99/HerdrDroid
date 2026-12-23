@@ -115,6 +115,8 @@ internal fun wholeOptions(plain: String, p: Prompt, agent: String? = null): Prom
         val numbered = head.groupValues[2].isNotEmpty()
         val have = letters(c.label + c.description.orEmpty())
         val left = mutableListOf<String>()
+        val under = mutableListOf<String>()
+        val label = letters(c.label)
         var above = letters(head.groupValues[3])
         var r = at[i] + 1
         while (r < (at.getOrNull(i + 1) ?: rows.size)) {
@@ -128,11 +130,17 @@ internal fun wholeOptions(plain: String, p: Prompt, agent: String? = null): Prom
             if (if (numbered) start < col && !agent.equals("agy", true) else start <= col) break
             if (isDialogFooterRow(row) || KEY_NOTE.containsMatchIn(text)) break
             // With the end of the row above it: a short row ("'for'") can also stand elsewhere in the label.
-            if (above.takeLast(12) + letters(text) !in have && (letters(text).length < 12 || letters(text) !in have)) left += text.trim()
+            fun notIn(shown: String) = above.takeLast(12) + letters(text) !in shown && (letters(text).length < 12 || letters(text) !in shown)
+            if (notIn(have)) left += text.trim()
+            if (notIn(label)) under += text.trim()
             above = letters(text)
             r++
         }
-        if (left.isEmpty()) c else { changed = true; c.copy(description = (listOfNotNull(c.description) + left).joinToString(" ")) }
+        if (left.isEmpty()) return@mapIndexed c
+        changed = true
+        // In the order of the screen when the description is one of these rows: the label's last words, then "(Recommended)".
+        val drawn = under.joinToString(" ")
+        c.copy(description = if (letters(c.description.orEmpty()) in letters(drawn)) drawn else (listOfNotNull(c.description) + left).joinToString(" "))
     }
     return if (changed) p.copy(choices = choices).withSpanOf(p) else p
 }
