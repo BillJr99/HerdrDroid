@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.ChatFallback
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -86,9 +85,9 @@ class WholeOptions2233Test {
         assertNotNull(detectPrompt("$half\n│                                      │\n│ ❯ 1. Yes                             │\n│   2. No                              │\n│                                      │\n│ ↑↓ to navigate · Enter to select     │\n╰──────────────────────────────────────╯", blocked = true, agent = "copilot"))
     }
 
-    @Test fun whatTheCardCannotReadStillOffersTheKeys() = runBlocking {
+    @Test fun whatTheCardCannotReadStillOffersTheKeys() {
         val odd = "Something new\n\n  ❯ Alpha\n    Beta"
         assertTrue(showsOpenMenu(odd, "vibe"))
-        assertTrue(ChatFallback.shows(blocked = true, card = null, promptLike = true, armed = false))
+        assertTrue(ChatFallback.shows(blocked = true, prompt = null, promptLike = true, armed = false))
     }
 }
