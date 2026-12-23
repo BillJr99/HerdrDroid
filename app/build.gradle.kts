@@ -124,6 +124,8 @@ android {
 dependencies {
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // Draws the QR code of an authenticator key (2.2.33).
+    implementation("com.google.zxing:core:3.5.3")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

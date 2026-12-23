@@ -95,7 +95,27 @@ class AskQueue2233Test {
             File(home, "bin").mkdirs()
             File(home, "bin/demo-ask-queue").apply { writeText("#!/bin/sh\nprintf '%s|' \"\$@\"\nexit 4\n"); setExecutable(true) }
             assertEquals(4 to "decide|it's \$HOME|--digest|", run(askQueueCommand("decide", "it's \$HOME", "--digest")))
+            // The usual name comes before any other one, and a name that was set is the only one.
+            fun tool(name: String) = File(home, "bin/$name").apply { writeText("#!/bin/sh\necho $name\n"); setExecutable(true) }
+            tool("user-ask-queue"); tool("gatekeeper")
+            assertEquals(0 to "user-ask-queue\n", run(askQueueCommand("list")))
+            assertEquals(0 to "gatekeeper\n", run(askQueueCommand("list", tool = "gatekeeper")))
+            assertEquals(0 to "gatekeeper\n", run(askQueueCommand("list", tool = "${home.path}/bin/gatekeeper")))
+            assertEquals(NO_ASK_QUEUE, run(askQueueCommand("list", tool = "gone")).first)
+            assertEquals("a name that is no name runs nothing", NO_ASK_QUEUE, run(askQueueCommand("list", tool = "x; echo hello")).first)
         } finally { home.deleteRecursively() }
+    }
+
+    @Test fun aToolNameIsOneProgram() {
+        for (ok in listOf("user-ask-queue", "a", "my.tool_2", "/opt/tools/queue")) assertTrue(ok, toolNameOk(ok))
+        for (no in listOf("", "-x", "a b", "a;b", "~/bin/x", "bin/x", "/", "/a/", "\$(x)", "a\nb")) assertFalse(no, toolNameOk(no))
+    }
+
+    @Test fun aLineThatNamesOneOfTheToolsIsKnown() {
+        for (yes in listOf("demo-ask-queue answer", "x; ~/bin/user-ask-queue list", "user-totp create", "ask-queue")) assertTrue(yes, namesTool(yes))
+        for (no in listOf("my-task-queue", "ask-queues", "totpology", "make test")) assertFalse(no, namesTool(no))
+        assertTrue(namesTool("cd /x && gatekeeper list", "gatekeeper")); assertTrue(namesTool("/opt/gatekeeper list", "/opt/gatekeeper"))
+        assertFalse(namesTool("gatekeepers", "gatekeeper"))
     }
 
     /** Run by a real shell, with the answer typed as a person would: the tool prints the request and gets exactly that answer. */

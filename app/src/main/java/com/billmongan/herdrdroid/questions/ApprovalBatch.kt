@@ -38,7 +38,7 @@ internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this com
 
 /**
  * 2.2.33: several requests, from any of the servers, answered with one tap. Each has its own mark, and each answer
- * carries the digest of the request as it was marked, so one that changed is named and not answered. The answers go over
+ * carries the digest of the request as it was marked. The lists are read once more first; when a marked request changed, it is named and nothing is sent. The answers go over
  * the app's own login, with one code for all of a server's answers where that server asks for one. A code is used for
  * one call and kept nowhere. Nothing here is saved, and nothing is sent again by itself.
  */
@@ -62,6 +62,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         results.clear()
         vm.viewModelScope.launch {
             try {
+                // The lists as they are now. When a marked request changed, no answer goes out and no code is used.
+                val stale = waiting.recheck(answers.map { it.row to it.approve }).filterValues { it == ASK_CHANGED || it == ASK_GONE }
+                if (stale.isNotEmpty()) return@launch answers.forEach { a ->
+                    results += AskResult(a.row, a.approve, stale[a.row.key]?.also { waiting.note(a.row, it); marks.remove(a.row.key) } ?: ASK_HELD_BACK)
+                }
                 val came = coroutineScope {
                     answers.groupBy { it.row.serverId }.map { (server, some) -> async { sendTo(server, some, codes[server]) } }.awaitAll()
                 }.flatten().associateBy { it.row.key }
@@ -105,7 +110,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val connection = client?.connectionIdentity ?: return all(ASK_OFFLINE)
         val root = vm.pluginChecks.approvalsRoot(client, connection) ?: return all(ASK_NO_CODE_WAY)
         return waiting.deciding(go.map { it.row }) {
-            val reply = try { client.approvalsAnswer(root, connection, go, code) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val reply = try { client.approvalsAnswer(root, connection, go, code, vm.approvalTool(server)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             reply?.optJSONObject("error")?.let { return@deciding all(it.optString("message").ifBlank { ASK_TROUBLE }) }
             val rows = reply?.optJSONArray("results") ?: JSONArray()
             val by = (0 until rows.length()).mapNotNull(rows::optJSONObject).associateBy { it.optString("id") }
@@ -142,7 +147,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
                 val root = vm.pluginChecks.approvalsRoot(client, connection)
                 var mark: String? = null
                 while (root != null && (vm.inFront || vm.watching) && vm.serverLive(s.id) && vm.clientFor(s.id)?.connectionIdentity === connection) {
-                    val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) } }
+                    val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) }; vm.approvalTool(s.id).ifBlank { null }?.let { put("tool", it) } }
                     val reply = try { client.callPlugin(root, SCRIPT, "wait", body, connection, "approvals", WAIT_SECONDS + 30, optional = true) }
                         catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     val now = reply?.optString("mark")?.ifBlank { null } ?: break
@@ -174,9 +179,9 @@ private const val WAIT_SECONDS = 50L
 private val SCRIPT = checkNotNull(AppPlugin.APPROVALS.answersInfo)
 
 /** The plugin's `answer`: one call for all of [answers], the code on standard input. The plugin gives its tool 45 seconds for each. */
-private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers: List<AskAnswer>, code: String): JSONObject {
+private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers: List<AskAnswer>, code: String, tool: String): JSONObject {
     val body = JSONObject().put("code", code).put("answers", JSONArray(answers.map {
         JSONObject().put("id", it.row.item.id).put("digest", it.row.item.digest).put("approve", it.approve)
-    }))
+    })).apply { if (tool.isNotBlank()) put("tool", tool) }
     return callPlugin(root, SCRIPT, "answer", body, connection, "approvals", 60 + 45L * answers.size)
 }

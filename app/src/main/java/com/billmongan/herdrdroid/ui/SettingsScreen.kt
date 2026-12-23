@@ -155,7 +155,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 }
                 CrossServerNoticeSettings(vm)
             }
-            Box(Modifier.bringIntoViewRequester(toNotice)) { Section("Questions and approvals") { ApprovalNoticeSettings(vm, showPlugins) } }
+            Box(Modifier.bringIntoViewRequester(toNotice)) { Section("Questions and approvals") { ApprovalNoticeSettings(vm, showPlugins); ApprovalCodeSettings(vm) } }
             Section("Coordinator") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 var pausedUntil by remember { mutableStateOf(com.billmongan.herdrdroid.cogload.CogloadPrefs.quietUntil(context)) }

@@ -258,7 +258,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             onAskOpen = vm.waiting::openWhole,
             onAskMark = vm.waiting.batch::mark,
             onAskTerminal = vm.waiting.chat::openTerminal,
-            askOffer = { ApprovalsOffer(vm) },
+            askOffer = { vm.waiting.chat.stalled().forEach { r -> androidx.compose.runtime.key(r.key) { AskNudge(vm.waiting.chat, r) } }; ApprovalsOffer(vm) },
             messages = vm.waiting.messages(),
             onMessageSend = { m -> m.queued?.let(vm::sendQueuedImmediately) },
             onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },

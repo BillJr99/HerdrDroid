@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Reference for the server side of docs/approval-code.md: the key behind an approval queue's 6-digit codes.
+
+HerdrDroid does not install or start this file. Keys and codes go through standard input and output only.
+"""
+import base64
+import contextlib
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import struct
+import subprocess
+import sys
+import time
+
+USAGE, GONE, SET, LOGIN, WRONG, LOCKED = 2, 3, 4, 5, 7, 9
+STEP, PENDING_SECONDS, LOCK_SECONDS, TRIES = 30, 600, 600, 5
+WRAPPERS = ("herdr", "tmux", "screen")
+
+
+class Stop(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+def folder():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "user-totp")
+
+
+@contextlib.contextmanager
+def state():
+    """The saved state, locked while it is used; written back whole, for this user only."""
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    os.chmod(folder(), 0o700)
+    lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = os.path.join(folder(), "state.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            data = {}
+        before = json.dumps(data)
+        try:
+            yield data
+        finally:
+            if json.dumps(data) != before:
+                fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(path + ".new", path)
+    finally:
+        os.close(lock)
+
+
+def parents():
+    """The names of the programs that this one was started by, nearest first."""
+    rows = {}
+    for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True).stdout.splitlines():
+        pid, parent, name = line.split(None, 2)
+        rows[int(pid)] = (int(parent), os.path.basename(name.strip()))
+    names, pid = [], os.getppid()
+    while pid in rows and pid > 1:
+        parent, name = rows[pid]
+        names.append(name)
+        pid = parent
+    return names
+
+
+def refuse_agents(env, names, ssh=True):
+    """An agent's own shell runs inside Herdr, tmux or screen, or has no SSH login of its own."""
+    if any(k.startswith("HERDR_") or k in ("TMUX", "STY") for k in env):
+        raise Stop(LOGIN, "not from inside Herdr, tmux or screen")
+    if any(n.lower().startswith(WRAPPERS) for n in names):
+        raise Stop(LOGIN, "not from inside Herdr, tmux or screen")
+    if ssh and not (env.get("SSH_CONNECTION") and any(n.startswith("sshd") for n in names)):
+        raise Stop(LOGIN, "only over an SSH login")
+
+
+def code_at(key, counter):
+    raw = base64.b32decode(key + "=" * (-len(key) % 8))
+    digest = hmac.new(raw, struct.pack(">Q", counter), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return "%06d" % ((struct.unpack(">I", digest[at:at + 4])[0] & 0x7FFFFFFF) % 1000000)
+
+
+def matching(entry, code, now):
+    """The time step whose code this is: the current one or a neighbour, and none that was used before."""
+    step = int(now) // STEP
+    for counter in (step, step - 1, step + 1):
+        if counter not in entry.get("used", []) and hmac.compare_digest(code_at(entry["key"], counter), code):
+            return counter
+    return None
+
+
+def use(entry, counter):
+    entry["used"] = [c for c in entry.get("used", []) if c >= counter - 4] + [counter]
+
+
+def check(data, code, now):
+    """Takes a code of the active key once. Five wrong ones in ten minutes close it for ten minutes."""
+    if "active" not in data:
+        raise Stop(GONE, "no code is set up")
+    wrong = [t for t in data.get("wrong", []) if now - t < LOCK_SECONDS]
+    if len(wrong) >= TRIES:
+        raise Stop(LOCKED, "too many wrong codes, wait ten minutes")
+    counter = matching(data["active"], code, now)
+    if counter is None:
+        data["wrong"] = wrong + [now]
+        raise Stop(WRONG, "the code was not accepted")
+    use(data["active"], counter)
+    data["wrong"] = []
+
+
+def new_pending(data, now):
+    key = base64.b32encode(secrets.token_bytes(20)).decode()
+    data["pending"] = {"id": secrets.token_hex(8), "key": key, "expires": int(now) + PENDING_SECONDS}
+    return {"v": 1, "key": key, "id": data["pending"]["id"], "expires": PENDING_SECONDS}
+
+
+def run(args, stdin, now, env, names, tty=False):
+    """The reply of one command; raises Stop."""
+    if args in (["status"], ["status", "--json"]):
+        with state() as data:
+            if "active" in data:
+                return {"v": 1, "code": "set", "id": data["active"]["id"]}
+            return {"v": 1, "code": "pending" if data.get("pending", {}).get("expires", 0) > now else "none"}
+    if args == ["check"]:
+        code = stdin()
+        with state() as data:
+            check(data, code, now)
+        return {"v": 1, "ok": True}
+    if args == ["reset"]:
+        refuse_agents(env, names(), ssh=False)
+        if not tty:
+            raise Stop(LOGIN, "only in a terminal, by hand")
+        if stdin("Type reset to forget the key. The app can then create a new one: ") != "reset":
+            raise Stop(USAGE, "nothing changed")
+        with state() as data:
+            data.clear()
+        return {"v": 1, "code": "none"}
+    if args in (["create"], ["replace"]):
+        refuse_agents(env, names())
+        code = stdin() if args == ["replace"] else None
+        with state() as data:
+            if code is not None:
+                check(data, code, now)
+            elif "active" in data:
+                raise Stop(SET, "a code is already set up")
+            return new_pending(data, now)
+    if len(args) == 2 and args[0] == "confirm":
+        refuse_agents(env, names())
+        code = stdin()
+        with state() as data:
+            pending = data.get("pending")
+            if not pending or pending["id"] != args[1] or pending["expires"] <= now:
+                data.pop("pending", None) if pending and pending["expires"] <= now else None
+                raise Stop(GONE, "this setup is over")
+            counter = matching(pending, code, now)
+            if counter is None:
+                raise Stop(WRONG, "the code was not accepted")
+            data["active"] = {"id": pending["id"], "key": pending["key"]}
+            use(data["active"], counter)
+            del data["pending"]
+            data["wrong"] = []
+        return {"v": 1, "code": "set", "id": args[1]}
+    raise Stop(USAGE, "usage: user-totp status --json | create | confirm ID | replace | check | reset")
+
+
+def main():
+    def line(prompt=""):
+        if prompt:
+            print(prompt, end="", file=sys.stderr, flush=True)
+        return sys.stdin.readline(64).strip()
+    try:
+        reply = run(sys.argv[1:], line, time.time(), os.environ, parents, sys.stdin.isatty())
+    except Stop as stop:
+        print("user-totp: %s" % stop, file=sys.stderr)
+        return stop.code
+    print(json.dumps(reply))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

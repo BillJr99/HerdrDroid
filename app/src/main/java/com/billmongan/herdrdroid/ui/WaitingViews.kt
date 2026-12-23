@@ -115,7 +115,7 @@ internal data class AskView(val whole: String?, val note: String? = null, val bu
 
 /**
  * A request from a server's approval queue: what it does, whether it can be undone, why it asks, and where it runs. The
- * exact command is one tap away; a shortened one has to be opened, whole, before Approve works. A tap only marks the
+ * exact command is one tap away; Approve on a long one that is not open opens all of it first. A tap only marks the
  * answer: [ApprovalBar] sends what is marked. A card that just moved takes no tap ([tapsOnlyAtRest]).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,8 +123,9 @@ internal data class AskView(val whole: String?, val note: String? = null, val bu
 internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> Unit, onMark: (Boolean?) -> Unit, onTerminal: () -> Unit = {}) {
     val item = row.item
     var showing by remember(row.key) { mutableStateOf(false) }
-    val seen = !item.cut || (showing && view.whole != null)
     val private = item.command.isBlank()
+    val seen = !item.cut && !longCommand(item.command) || showing && view.whole != null
+    fun show() { showing = true; if (item.cut && view.whole == null) onOpenWhole() }
     Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).tapsOnlyAtRest(row.key).testTag("ask-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,7 +137,7 @@ internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> U
             if (item.reason.isNotBlank()) Text("Why it asks: ${item.reason}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
             Text(listOfNotNull(item.cwd.takeIf { it.isNotBlank() }?.let { "Folder $it" }, "Computer ${item.host.ifBlank { row.serverLabel }}").joinToString(" · "),
                 color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-where"))
-            if (!private) TextButton(onClick = { showing = !showing; if (showing && item.cut && view.whole == null) onOpenWhole() },
+            if (!private) TextButton(onClick = { if (showing) showing = false else show() },
                 modifier = Modifier.testTag("ask-show")) { Text(if (showing) "Hide command" else "Show command") }
             if (showing) {
                 val text = view.whole ?: item.command
@@ -147,14 +148,15 @@ internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> U
                 GapNote(text)
                 if ("[masked]" in text) Text("[masked] stands for a key, token or password.", color = Palette.Muted, fontSize = 12.5.sp)
             }
-            if (!seen) Text(if (showing) "This is only its beginning. The rest is being read, or could not be." else "The command is long. Open all of it before you approve.",
+            if (!seen) Text(if (showing) "This is only its beginning. The rest is being read, or could not be." else "The command is long. Approve opens all of it first, and is at its end.",
                 color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-cut"))
             val shown = view.whole ?: item.command
             if (!private && !BangCommands.valid(shown)) Text(ODD_COMMAND, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("ask-odd"))
             if (view.masked) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AskMark("Approve", "ask-approve", row, view.mark == true, seen && !view.busy && !view.masked) { onMark(true) }
+                // Without the whole command, or with a part of it hidden, there is a terminal instead.
+                if (!view.masked && view.note != ASK_NO_WHOLE) AskMark("Approve", "ask-approve", row, view.mark == true, !view.busy) { if (seen) onMark(true) else show() }
                 AskMark("Deny", "ask-deny", row, view.mark == false, !view.busy) { onMark(false) }
                 AskMark("Leave", "ask-leave", row, view.mark == null, !view.busy) { onMark(null) }
                 if (view.masked || view.note == ASK_NO_WHOLE) OutlinedButton(onClick = onTerminal, enabled = !view.busy, modifier = Modifier.testTag("ask-terminal")) { Text("Answer in a terminal") }

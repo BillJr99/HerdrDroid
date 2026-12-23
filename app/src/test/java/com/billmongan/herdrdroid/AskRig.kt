@@ -82,6 +82,7 @@ internal class AskSide(id: String) : Herdr.Commands {
     /** Every other command, such as one that types into a pane. */
     val others = mutableListOf<String>()
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (" approval-code " in command) return codeTool.answer(command, input.decodeToString())
         if (" ask-queue " !in command) return plugins.input(command, input) ?: ExecResult(0, "", "").also { others += command }
         check(expectedConnection === connection) { "an answer on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
@@ -110,6 +111,8 @@ internal class AskSide(id: String) : Herdr.Commands {
         return ExecResult(exit, out.toString(), err.toString())
     }
 
+    val codeTool = FakeCodeTool()
+
     fun pane() = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = "worker", scrollOffset = 0, terminalId = "t-${server.id}")
 
     override suspend fun bulk(command: String): ExecResult { others += command; return ExecResult(0, "", "") }
@@ -119,6 +122,7 @@ internal class AskSide(id: String) : Herdr.Commands {
 
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
         plugins.immediate(command)?.let { return it }
+        if (" find-tool " in command) return codeTool.find(command, hasTool)
         if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
@@ -149,6 +153,49 @@ internal class AskSide(id: String) : Herdr.Commands {
 
     companion object {
         fun digestOf(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** The made-up server's code tool, as docs/approval-code.md has it. Its codes are made up too: a key's code is in [codeOf]. */
+internal class FakeCodeTool {
+    var there = true
+    /** An older tool that knows none of the commands. */
+    var old = false
+    var active: String? = null
+    var pending: String? = null
+    /** The connection breaks at the next command of this name, before or after it was done. */
+    var breaksBefore: String? = null
+    var breaksAfter: String? = null
+    var exit: Int? = null
+    var made = 0
+    val commands = mutableListOf<String>()
+    val finders = mutableListOf<String>()
+    fun keyOf(id: String) = "ABCDEFGH234567" + "ABCDEFGHJKLMNPQR"[id.last().digitToInt()] + "ABCDEFGHJKLMNPQRS"
+    fun codeOf(id: String) = "70000" + id.last()
+
+    fun find(command: String, queue: Boolean): ExecResult {
+        finders += command
+        val name = if ("user-ask-queue" in command || "ask-queue" in command) "user-ask-queue" else "user-totp"
+        return if (if (name == "user-totp") there else queue) ExecResult(0, "/home/dev/bin/$name", "") else ExecResult(127, "", "")
+    }
+    fun answer(command: String, input: String): ExecResult {
+        commands += command
+        val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" approval-code ")).map { it.groupValues[1] }.toList()
+        if (breaksBefore == args[0]) { breaksBefore = null; throw java.io.IOException("broken pipe") }
+        if (old) return ExecResult(2, "", "usage")
+        exit?.let { exit = null; return ExecResult(it, "", "no") }
+        fun json(vararg p: Pair<String, Any>) = ExecResult(0, JSONObject().put("v", 1).apply { p.forEach { put(it.first, it.second) } }.toString(), "")
+        fun key(): ExecResult { val id = "s${++made}"; pending = id; return json("key" to keyOf(id), "id" to id, "expires" to 600) }
+        val r = when (args[0]) {
+            "status" -> active?.let { json("code" to "set", "id" to it) } ?: json("code" to if (pending != null) "pending" else "none")
+            "create" -> if (active != null) ExecResult(4, "", "") else key()
+            "replace" -> if (input != codeOf(active!!) + "\n") ExecResult(7, "", "") else key()
+            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != codeOf(args[1]) + "\n") ExecResult(7, "", "")
+                else { active = pending; pending = null; json("code" to "set", "id" to args[1]) }
+            else -> ExecResult(2, "", "usage")
+        }
+        if (breaksAfter == args[0]) { breaksAfter = null; throw java.io.IOException("broken pipe") }
+        return r
     }
 }
 

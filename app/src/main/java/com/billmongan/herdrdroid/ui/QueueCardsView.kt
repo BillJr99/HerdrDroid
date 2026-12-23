@@ -132,7 +132,7 @@ internal fun ChatAskCard(
                     color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("queue-reading"))
                 else -> {
                     AskCommandBox(state.whole, if (compact) 96.dp else 180.dp, row.key, onSeen)
-                    if (state.whole.length > LONG_COMMAND || state.whole.count { it == '\n' } >= LONG_LINES)
+                    if (longCommand(state.whole))
                         TextButton(onClick = onShowAll, modifier = Modifier.testTag("queue-all")) { Text("Open the whole command") }
                 }
             }
@@ -365,9 +365,10 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val all = chat.rows(server, pane, text)
     val done = chat.done(server, pane, placed)
     val others = chat.others(server, all)
+    chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
     if (all.isEmpty() && done.isEmpty() && others == 0) {
         // The queue's command has no Run card here, so its place says why there is nothing.
-        if (waiting.fresh(server) && namesQueueList(text)) Text("Nothing waits for your approval.", color = Palette.Muted, fontSize = 13.sp,
+        if (waiting.fresh(server) && namesQueueList(text, vm.approvalTool(server))) Text("Nothing waits for your approval.", color = Palette.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
         return
     }
@@ -425,10 +426,25 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     }
 }
 
+/** A minute after your yes the agent has not gone on: one button tells it, and nothing is run by the app. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AskNudge(chat: com.billmongan.herdrdroid.questions.QueueCards, row: AskRow) {
+    val name = chat.nameOf(row)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-stalled")) {
+        Text("$name has not gone on since you approved ${row.item.id}: ${inertLine(row.item.summary)}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { chat.nudge(row) }, modifier = Modifier.testTag("queue-nudge")) { Text("Tell $name") }
+            TextButton(onClick = { chat.leave(row) }, modifier = Modifier.testTag("queue-nudge-no")) { Text("Dismiss") }
+        }
+    }
+}
+
 @Composable
 private fun AskLine(text: String, tag: String, onClick: () -> Unit) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 14.dp).testTag(tag))
 
 private val CARDS_HEIGHT = 520.dp
+internal fun longCommand(text: String): Boolean = text.length > LONG_COMMAND || text.count { it == '\n' } >= LONG_LINES
 private const val LONG_COMMAND = 400
 private const val LONG_LINES = 8

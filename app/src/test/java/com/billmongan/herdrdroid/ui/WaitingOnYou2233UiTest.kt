@@ -114,15 +114,29 @@ class WaitingOnYou2233UiTest {
     @Test fun aShortenedCommandCannotBeApprovedUntilAllOfItIsOnScreen() {
         var whole by mutableStateOf<String?>(null)
         rule.setContent { List_(listOf(ask("a", cut = true, command = "echo start"))) { AskView(whole) } }
-        rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
         rule.onNodeWithTag("ask-deny").assertIsEnabled()
-        rule.onNodeWithTag("ask-show").performClick()
-        rule.runOnIdle { assertEquals(listOf("open:a"), events) }
-        rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+        // Approve reads and opens it, and marks nothing, however often it is tapped.
+        rule.onNodeWithTag("ask-approve").performClick()
+        rule.onNodeWithTag("ask-approve").performClick()
+        rule.runOnIdle { assertEquals(setOf("open:a"), events.toSet()) }
         whole = "echo start; echo end"
         rule.waitForIdle()
         rule.onNodeWithTag("ask-command").assertTextEquals("echo start; echo end")
-        rule.onNodeWithTag("ask-approve").assertIsEnabled()
+        events.clear()
+        rule.onNodeWithTag("ask-approve").performClick()
+        rule.runOnIdle { assertEquals(listOf("approve:a"), events) }
+    }
+
+    @Test fun aLongCommandIsOpenedByTheFirstApproveAndMarkedByTheSecond() {
+        val long = (1..20).joinToString("\n") { "echo $it" }
+        rule.setContent { List_(listOf(ask("a", command = long))) }
+        rule.onNodeWithTag("ask-command").assertDoesNotExist()
+        rule.onNodeWithTag("ask-approve").performClick()
+        rule.runOnIdle { assertEquals(emptyList<String>(), events) }
+        val end = rule.onNodeWithTag("ask-command").assertTextEquals(long).getUnclippedBoundsInRoot().bottom
+        assertTrue("Approve is at its end", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= end)
+        rule.onNodeWithTag("ask-approve").performClick()
+        rule.runOnIdle { assertEquals(listOf("approve:a"), events) }
     }
 
     @Test fun aCommandWithAHiddenPartSaysSoAndCanOnlyBeDenied() {
@@ -130,7 +144,8 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("ask-show").performClick()
         rule.onNodeWithTag("ask-command").assertTextEquals("echo start; login --token=[masked]")
         rule.onNodeWithTag("ask-masked").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_MASKED)
-        rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+        rule.onNodeWithTag("ask-approve").assertDoesNotExist()
+        rule.onNodeWithTag("ask-terminal").assertIsEnabled()
         rule.onNodeWithTag("ask-deny").assertIsEnabled()
     }
 
@@ -241,6 +256,41 @@ class WaitingOnYou2233UiTest {
         assertEquals("one code, one line", listOf("123456\n"), a.stdin)
         assertEquals(emptyList<AskRow>(), vm.waiting.open())
         rule.onAllNodesWithTag("ask-result", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    /** The questions page from end to end: two servers, a long command, a list that changes before Send, one code, and the result. */
+    @Test fun aListThatChangedBeforeSendStopsAllOfItAndThenGoesWithOneCode() = screen {
+        val long = (1..20).joinToString("\n") { "echo $it" }
+        a.ask("Q-1", command = long, age = 600); a.ask("Q-2", command = "touch old.txt", age = 500); b.ask("Q-3", age = 30)
+        a.decideExit = 5
+        rule.runOnUiThread { read() }
+        rule.setContent { QuestionsScreen(vm) }
+        rule.onAllNodesWithTag("ask-approve")[0].performClick()
+        rule.onNodeWithTag("ask-bar").assertDoesNotExist()
+        rule.onAllNodesWithTag("ask-approve")[0].performClick()
+        rule.onAllNodesWithTag("ask-approve")[1].performClick()
+        rule.onAllNodesWithTag("ask-deny")[2].performClick()
+        // Between the marks and Send another request takes the second one's place.
+        a.ask("Q-2", command = "touch new.txt", age = 500)
+        fun send() {
+            rule.onNodeWithTag("ask-send").performClick(); rule.waitForIdle()
+            if (rule.onAllNodesWithTag("ask-confirm-send").fetchSemanticsNodes().isNotEmpty()) rule.onNodeWithTag("ask-confirm-send").performClick()
+            rule.waitForIdle()
+        }
+        send()
+        assertEquals("nothing went to either server", emptyList<List<String>>(), a.decided + b.decided + a.answers)
+        assertEquals(listOf(com.billmongan.herdrdroid.questions.ASK_HELD_BACK, com.billmongan.herdrdroid.questions.ASK_CHANGED, com.billmongan.herdrdroid.questions.ASK_HELD_BACK),
+            vm.waiting.batch.results.map { it.text })
+        rule.onNodeWithTag("ask-results-close").performClick()
+        rule.onNodeWithText("Send 2 answers").assertExists()
+        rule.onAllNodesWithTag("ask-approve")[1].performClick()
+        send()
+        rule.onNodeWithTag("code-field").performTextInput("123456")
+        send()
+        assertEquals(listOf("123456\n"), a.stdin)
+        assertEquals("by its id and the digest that was read", listOf("answer", "-", "yes") + listOf("Q-1", "Q-2").map { "$it:" + a.items.getValue(it).getString("digest") }, a.answers.single())
+        assertEquals(listOf("Q-3" to "deny"), b.decided.map { it[0] to it[1] })
+        assertEquals(emptyList<AskRow>(), vm.waiting.open())
     }
 
     @Test fun aServerWithAQueueAndNoPluginOffersItAndInstallsAfterOneQuestion() = screen {

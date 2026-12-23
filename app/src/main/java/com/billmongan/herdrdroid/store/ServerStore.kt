@@ -269,6 +269,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("approvalNoticeServers", v).apply()
 
+    /** 2.2.33: the names that the user gave the approval and code tools, by kind and server. */
+    var toolNames: Map<String, String>
+        get() = runCatching { org.json.JSONObject(prefs.getString("toolNames", "{}").orEmpty()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
+        set(v) = prefs.edit().putString("toolNames", org.json.JSONObject(v).toString()).apply()
+
     /** 2.2.33: the user's own words for it; blank: the default. */
     var approvalNoticeText: String
         get() = prefs.getString("approvalNoticeText", "").orEmpty()
