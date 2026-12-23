@@ -9,6 +9,47 @@ package com.billmongan.herdrdroid.herdr
  *   offers the keys if it stays that way.
  */
 
+private val SGR_END = Regex("""\u001B\[[0-9;]*m""")
+
+/** [text] without the spaces that rows end in; the style codes among them stay. */
+internal fun trimRowEnds(text: String): String {
+    if (text.isEmpty()) return text
+    var any = false
+    val rows = text.split('\n').map { row ->
+        var end = row.length
+        var codes = ""
+        var cut = false
+        while (end > 0) {
+            val c = row[end - 1]
+            if (c == ' ' || c == '\t') { end--; cut = true; continue }
+            val esc = if (c == 'm') row.lastIndexOf('\u001B', end - 1) else -1
+            if (esc < 0 || !SGR_END.matches(row.substring(esc, end))) break
+            codes = row.substring(esc, end) + codes
+            end = esc
+        }
+        if (cut) { any = true; row.substring(0, end) + codes } else row
+    }
+    return if (any) rows.joinToString("\n") else text
+}
+
+private val NUMBERED_LABEL = Regex("""^\d{1,2}[.)]\s""")
+
+/** Whether [under], the rows below a numbered list, hold a menu of their own: rows with a highlight, buttons, or letters. */
+internal fun ownMenuUnder(under: List<String>, agent: String?, blocked: Boolean): Boolean {
+    if (under.none { it.isNotBlank() }) return false
+    val text = under.joinToString("\n")
+    return detectUnnumberedMenu(text)?.choices?.none { NUMBERED_LABEL.containsMatchIn(it.label) } == true ||
+        detectButtonRow(text, numberedOk = agent.equals("vibe", true)) != null || detectLetterMenu(text, blocked) != null
+}
+
+/** Whether [got], the rows read so far above an approval's options, starts with the heading that Codex or Antigravity draws first. */
+internal fun approvalHeadAt(agent: String?, got: List<QLine>): Boolean {
+    val head = got.firstOrNull()?.text ?: return false
+    if (agent.equals("agy", true)) return head.trim() == "Run this command?" && got.getOrNull(1)?.text?.trimStart()?.startsWith("$ ") == true
+    // A narrow pane wraps the heading over up to three rows.
+    return agent.equals("codex", true) && (1..3).any { n -> isCodexApprovalHeading(got.take(n).joinToString(" ") { it.text.trim() }) }
+}
+
 /** An option row: its marker, number, box or radio, and its text (group 3) from the column its wrapped rows start in. */
 private val OPTION_HEAD = Regex("""^\s*([❯›>▶➤⟩→]\s*)?(\d{1,2}[.)]\s+|\d{1,2}\s+\([○●]\)\s+)?(?:\[[ xX✓✔]]\s+|[☐☒◉○●◯]\s+)?(\S.*)$""")
 private val SIDE_COLUMN = Regex("""[│┃┌┐└┘├┤╭╮╰╯]""")

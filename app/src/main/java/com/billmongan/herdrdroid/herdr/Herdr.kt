@@ -5774,6 +5774,7 @@ private val CODEX_OTHER_APPROVAL = Regex(
     """^(?:Would you like to (?:make the following edits|run the following tool|allow network access|grant these permissions)|Do you want to approve network access to .+|Approve app tool call)\?$""",
     RegexOption.IGNORE_CASE,
 )
+internal fun isCodexApprovalHeading(text: String) = CODEX_COMMAND_HEADING.matches(text) || CODEX_OTHER_APPROVAL.matches(text)
 private val HIDDEN_CODEX_COMMAND = Regex(
     """^(?:…|\.{3})(?:\s|$)|^(?:\[|\()?(?:\d+\s+(?:lines?|characters?)\s+(?:omitted|hidden)|command (?:truncated|hidden))\b|(?:…|\.{3})$""",
     RegexOption.IGNORE_CASE,
@@ -5953,7 +5954,8 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
-    PromptMemo.of(text, blocked, agent, version) { detectPromptNow(text, blocked, agent, version) }
+    // 2.2.33: rows padded to the pane's width read as any others, whatever parser takes them ([trimRowEnds]).
+    trimRowEnds(text).let { t -> PromptMemo.of(t, blocked, agent, version) { detectPromptNow(t, blocked, agent, version) } }
 
 private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
@@ -6805,6 +6807,9 @@ private fun detectPlainPrompt(
         if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1) run.clear()
         run += o
     }
+    // 2.2.33: a list in the agent's last message is not the menu of the dialog drawn under it (Pi's "Yes" and "No",
+    // Vibe's folder trust): a tap there would have answered the dialog with words that it does not show.
+    if (run.isNotEmpty() && !claudeAskScreen && ownMenuUnder(raw.drop(rawAt[run.last().first] + 1), agent, blocked)) run.clear()
     // An option's label wrapped onto the next line goes on there (1.4.9, from Grok's review: Copilot's
     // "(Manual" over "Approval for this session; …)"): the next line, when it is not an option row, while a
     // "(" is still open or it starts in lower case. A description under it (capitalised, its own sentence) is not.
@@ -7025,6 +7030,8 @@ private fun detectPlainPrompt(
                     else if (isCmd && tl.startsWith("┃")) c.trimEnd().removeSuffix("·").trimEnd() else c
                 if (row.any(Char::isLetterOrDigit) && !row.contains("narrow scope") && !row.contains("widen scope") && !(grokRows && GROK_EXPAND_HINT.matches(row.trim()))) got.add(0, QLine(row.trimStart('›', '❯', ' ').replace(Regex("""^\?\s+"""), ""), isCmd, bar = !isCmd && tl.startsWith("│"), indent = bodyCol))
                 i--
+                // 2.2.33: an approval starts at its own heading; a list or a reply right above it is the chat's.
+                if (approvalHeadAt(agent, got)) break
             }
             walkTop = if (edgeRow >= 0) edgeRow else i + 1
             // A "┆" row goes on the line above only when that row ends in Grok's "·" wrap mark; else
