@@ -76,7 +76,6 @@ import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Waiting
 import com.billmongan.herdrdroid.questions.WaitingPlace
 import com.billmongan.herdrdroid.questions.approvalChoices
-import com.billmongan.herdrdroid.questions.askConfirmWhy
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.policyPaneLabel
@@ -158,9 +157,8 @@ fun QuestionsScreen(vm: AppViewModel) {
     // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
     // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
     var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
-    var asking by remember { mutableStateOf<AskConfirm?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null; asking = null } }
+    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
@@ -175,8 +173,9 @@ fun QuestionsScreen(vm: AppViewModel) {
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         CommandOutput(vm)
-        OverChat(vm.notice, onDismiss = { vm.notice = null }, notes = listOfNotNull(vm.waiting.said))
-        QuestionsList(
+        OverChat(vm.notice, onDismiss = { vm.notice = null })
+        val asks = vm.waiting.open()
+        Box(Modifier.weight(1f)) { QuestionsList(
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
             policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
@@ -256,24 +255,20 @@ fun QuestionsScreen(vm: AppViewModel) {
                 }
             } },
             gatewaySince = vm.waiting::gatewaySince,
-            asks = vm.waiting.open(),
-            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r), vm.waiting.hidden(r)) },
+            asks = asks,
+            askView = { r -> AskView(vm.waiting.wholeOf(r), vm.waiting.noteOf(r), vm.waiting.busy(r), vm.waiting.hidden(r), vm.waiting.batch.markOf(r)) },
             onAskOpen = vm.waiting::openWhole,
-            onAskApprove = { r -> if (askConfirmWhy(r.item) == null) vm.waiting.decide(r, true) else asking = AskConfirm.One(r) },
-            onAskDeny = { r -> vm.waiting.decide(r, false) },
+            onAskMark = vm.waiting.batch::mark,
             onAskTerminal = vm.waiting.chat::openTerminal,
-            asksTogether = { rows -> rows.filter(vm.waiting::together) },
-            onAskTogether = { asking = AskConfirm.Several(it) },
+            askOffer = { ApprovalsOffer(vm) },
             messages = vm.waiting.messages(),
             onMessageSend = { m -> m.queued?.let(vm::sendQueuedImmediately) },
             onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
             place = vm.waiting.place,
-        )
+        ) }
+        ApprovalBarHost(vm, asks)
     }
     AskTerminalHost(vm)
-    asking?.let { c ->
-        AskConfirmDialog(c, onOne = { vm.waiting.decide(it, true) }, onSeveral = { vm.waiting.approveTogether(it) }, onDismiss = { asking = null })
-    }
     takeAll?.let { snapshot ->
         // Same split as the notification: the shared picker trusts the highlight, the alert does not (L5).
         val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
@@ -410,12 +405,11 @@ internal fun QuestionsList(
     asks: List<AskRow> = emptyList(),
     askView: (AskRow) -> AskView = { AskView(it.item.command) },
     onAskOpen: (AskRow) -> Unit = {},
-    onAskApprove: (AskRow) -> Unit = {},
-    onAskDeny: (AskRow) -> Unit = {},
+    /** True marks the request for Approve, false for Deny, null for neither. */
+    onAskMark: (AskRow, Boolean?) -> Unit = { _, _ -> },
     onAskTerminal: (AskRow) -> Unit = {},
-    /** The rows that one confirmation may approve together. */
-    asksTogether: (List<AskRow>) -> List<AskRow> = { emptyList() },
-    onAskTogether: (List<AskRow>) -> Unit = {},
+    /** Under the list: the Approvals plugin, for a server that has a queue and no plugin. */
+    askOffer: (@Composable () -> Unit)? = null,
     /** 2.2.33: messages that nothing sends without you. */
     messages: List<StuckMessage> = emptyList(),
     onMessageSend: (StuckMessage) -> Unit = {},
@@ -438,7 +432,6 @@ internal fun QuestionsList(
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
     })
-    val together = asksTogether(rows.mapNotNull { (it as? Waiting.Approval)?.row })
     val slots = buildList<Slot> {
         if (nothing) add(Slot("nothing") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NothingWaits() } })
         var lastHeader: String? = null
@@ -457,12 +450,6 @@ internal fun QuestionsList(
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
                 })
             }
-            if (together.size > 1 && w is Waiting.Approval && rows.take(index).none { it is Waiting.Approval })
-                add(Slot("ask-together") {
-                    OutlinedButton(onClick = { onAskTogether(together) }, modifier = Modifier.padding(horizontal = 12.dp).testTag("ask-together")) {
-                        Text("Approve the ${together.size} that can be undone…")
-                    }
-                })
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e) {
                     QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
@@ -482,13 +469,14 @@ internal fun QuestionsList(
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
                 is Waiting.Approval -> AskCard(w.row, askView(w.row), now, onOpenWhole = { onAskOpen(w.row) },
-                    onApprove = { onAskApprove(w.row) }, onDeny = { onAskDeny(w.row) }, onTerminal = { onAskTerminal(w.row) })
+                    onMark = { onAskMark(w.row, it) }, onTerminal = { onAskTerminal(w.row) })
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
             } })
         }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
+        if (askOffer != null) add(Slot("ask-offer") { askOffer() })
         // A server that is off is one quiet line under what waits: its rows just are not there.
         serverProblems.forEach { p -> add(Slot("problem:" + p.serverId) { ServerProblemLine(p) { onReconnect(p.serverId) } }) }
     }

@@ -173,6 +173,10 @@ jobs:
         working-directory: herdr-plugin/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
+      - name: Approvals plugin tests
+        working-directory: herdr-plugin/approvals/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
       - name: APK
         run: |
           ./gradlew --no-daemon --console=plain assembleRelease
@@ -279,6 +283,10 @@ jobs:
 
       - name: Hermes Telegram plugin tests
         working-directory: herdr-plugin/hermes-telegram/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      - name: Approvals plugin tests
+        working-directory: herdr-plugin/approvals/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download

@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,7 +75,15 @@ internal class AskSide(id: String) : Herdr.Commands {
 
     override suspend fun bulk(command: String): ExecResult = ExecResult(0, "", "")
 
+    /** The server's plugin side: what `herdr plugin list` and the look for needs answer. */
+    val plugins = FakePlugins()
+    override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        check(expectedConnection === connection) { "input on another connection" }
+        return plugins.input(command, input)
+    }
+
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+        plugins.immediate(command)?.let { return it }
         if (" ask-queue " !in command) return ExecResult(0, "", "")
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
@@ -108,6 +117,62 @@ internal class AskSide(id: String) : Herdr.Commands {
     }
 }
 
+/** herdr's and Hermes's plugin commands on a made-up server. */
+internal class FakePlugins {
+    class Entry(var version: String, var enabled: Boolean, var root: String)
+    val herdr = LinkedHashMap<String, Entry>()
+    /** Null: `hermes plugins list` fails. */
+    var hermes: String? = "[]"
+    var there = setOf("python3", "git", "hermes", "queue")
+    var listWorks = false
+    var probeWorks = true
+    var linkError: String? = null
+    /** What the next plugin list waits for. */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    val ran = mutableListOf<String>()
+    val uploaded = LinkedHashMap<String, ByteArray>()
+    /** Answers a plugin's own script: its command and the request. */
+    var script: (String, JSONObject) -> JSONObject? = { command, _ -> if (command == "info") JSONObject().put("ok", true) else null }
+
+    suspend fun immediate(command: String): ExecResult? = when {
+        "'plugin' 'list'" in command -> {
+            val open = gate; gate = null; open?.await()
+            if (!listWorks) ExecResult(1, "", "no server") else ExecResult(0, JSONObject().put("result", JSONObject().put("plugins", JSONArray(herdr.map { (id, e) ->
+                JSONObject().put("plugin_id", id).put("version", e.version).put("enabled", e.enabled).put("plugin_root", e.root)
+            }))).toString(), "")
+        }
+        "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
+            val key = command.substringAfterLast('/').trim('"')
+            val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)
+            herdr[Regex("""^id = "(.+)"""", RegexOption.MULTILINE).find(text)!!.groupValues[1]] = Entry(com.billmongan.herdrdroid.plugins.manifestVersion(text)!!, true, "/home/dev/.local/share/herdrdroid/plugins/$key")
+            ExecResult(0, "{}", "")
+        } }
+        "'plugin' 'unlink'" in command -> { ran += command; herdr.remove(command.substringAfterLast(' ').trim('\'')); ExecResult(0, "{}", "") }
+        "'plugin' 'enable'" in command -> { ran += command; herdr[command.substringAfterLast(' ').trim('\'')]?.enabled = true; ExecResult(0, "{}", "") }
+        " plugins " in command -> {
+            ran += command
+            if (" enable " in command) hermes = """[{"name":"herdr-bridge","status":"enabled","version":"${com.billmongan.herdrdroid.plugins.manifestVersion(uploaded.getValue("herdr-bridge/plugin.yaml").toString(Charsets.UTF_8))}"}]"""
+            if (" disable " in command) hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
+            ExecResult(0, "", "")
+        }
+        "mkdir -p" in command -> { ran += command; ExecResult(0, "", "") }
+        else -> null
+    }
+
+    fun input(command: String, input: ByteArray): ExecResult {
+        if (" -I -B " !in command && !command.startsWith("cat > ")) return ExecResult(0, "", "")
+        if (command.startsWith("cat > ")) {
+            uploaded[command.substringBefore(" && ").substringAfter("plugins/").replace("\"", "").replace("/.", "/").removeSuffix(".tmp")] = input
+            return ExecResult(0, "", "")
+        }
+        ran += command
+        val reply = script(command.substringAfterLast(' '), JSONObject(input.toString(Charsets.UTF_8))) ?: throw java.io.IOException("broken pipe")
+        return ExecResult(if (reply.opt("ok") == true) 0 else 2, reply.toString(), "")
+    }
+}
+
 /** The open server [a] and a watched server [b] in one view model. */
 internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = AskSide("fixture-b")) {
     val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
@@ -138,7 +203,16 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
     fun idle() = shadowOf(Looper.getMainLooper()).idle()
     fun read(): List<AskRow> { runBlocking { vm.waiting.round() }; return vm.waiting.open() }
     fun row(id: String, side: AskSide = a) = vm.waiting.open().single { it.item.id == id && it.serverId == side.server.id }
-    fun decide(row: AskRow, approve: Boolean = true) { vm.waiting.decide(row, approve); idle() }
+    /** What came of the last [decide]. */
+    var said: String? = null
+    fun decide(row: AskRow, approve: Boolean = true) { vm.viewModelScope.launch { vm.waiting.settle(row, approve)?.let { said = it } }; idle() }
+    /** The list's way: marks [picks] and sends them all together. */
+    fun send(vararg picks: Pair<AskRow, Boolean>, codes: Map<String, String> = emptyMap()): List<String> {
+        val batch = vm.waiting.batch
+        picks.forEach { (r, yes) -> batch.mark(r, yes) }
+        batch.send(batch.picked(picks.map { it.first }), codes); idle()
+        return batch.results.map { it.text }
+    }
 
     fun close() {
         vm.questionsFeed.hide()

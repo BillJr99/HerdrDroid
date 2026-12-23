@@ -146,6 +146,8 @@ internal class WaitingPlace {
 internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The same requests as cards in the chats. */
     val chat = QueueCards(vm, this)
+    /** The answers marked in the list, and what came of them. */
+    val batch = ApprovalBatch(vm, this)
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
     /** Whole commands by row key, read by "Show command" on a shortened one. */
     private val whole = mutableStateMapOf<String, String>()
@@ -155,11 +157,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val deciding = mutableStateMapOf<String, Boolean>()
     /** Why nothing was decided, on the row itself: by server and request, so that it is there on the changed row too. */
     private val notes = mutableStateMapOf<String, String>()
-    /** The outcome of the last decision, for a moment. */
-    var said by mutableStateOf<String?>(null)
-        private set
-    private var saidJob: Job? = null
-
     /** Each server's last read: on which connection, when, whether it turned out to have no such tool, and whether a list came. */
     private class LastRead(val connection: Any, val at: Long, val without: Boolean, val ok: Boolean)
     private val reads = mutableStateMapOf<String, LastRead>()
@@ -205,6 +202,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val ids = rows.values.flatten().map { it.noteKey }.toSet()
         notes.keys.filter { it !in ids }.forEach(notes::remove)
         chat.afterRound(keys)
+        batch.tend()
         // Against what was last told: a request can also run out between two reads.
         if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }
@@ -335,22 +333,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
     }
 
-    /** The tap on Approve (after its confirmation) or Deny. */
-    fun decide(row: AskRow, approve: Boolean) {
-        vm.viewModelScope.launch { say(settle(row, approve) ?: return@launch) }
-    }
-
-    /** Whether [row] may be in "Approve several": the server says it can be undone, all of it was shown, and nothing about it needs a second look. */
-    fun together(row: AskRow): Boolean = row.item.undo == Undo.YES && !row.item.cut && !hidden(row) && row.item.command.isNotBlank() && askConfirmWhy(row.item) == null
-
-    /** Approves the [picked] rows, each as it was listed in the confirmation, one after the other. */
-    fun approveTogether(picked: List<AskRow>) {
-        vm.viewModelScope.launch {
-            val done = picked.filter(::together).count { settle(it, true) == APPROVED }
-            say(if (done == picked.size) "Approved $done." else "Approved $done of ${picked.size}. The others say why.")
-        }
-    }
-
     /** Sends one decision, once. What came of it, or null when one is already on its way. */
     suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null): String? {
         if (busy(row)) return null
@@ -360,18 +342,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
         val client = vm.clientFor(row.serverId)
         val connection = client?.connectionIdentity ?: return ASK_OFFLINE.also { note(row, it) }
-        deciding[row.key] = true
-        decided(row.serverId)
-        try {
+        return deciding(listOf(row)) {
             val r = try { client.askQueueDecide(connection, row.item, approve) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             // The connection broke, or the computer had no room or time: the next list tells whether it arrived.
-            if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); return null }
-            return outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0)
-        } finally {
-            decided(row.serverId)
-            deciding.remove(row.key)
-            poke()
+            if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
+            else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0)
         }
     }
 
@@ -408,10 +384,15 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     fun note(row: AskRow, text: String) { notes[row.noteKey] = text }
 
-    private fun say(text: String) {
-        said = text
-        saidJob?.cancel()
-        saidJob = vm.viewModelScope.launch { delay(SAID_MS); said = null }
+    /** Marks [some] as being decided while [send] runs, so that no other tap decides them too. */
+    suspend fun <T> deciding(some: List<AskRow>, send: suspend () -> T): T {
+        some.forEach { deciding[it.key] = true }
+        some.map { it.serverId }.toSet().forEach(::decided)
+        try { return send() } finally {
+            some.map { it.serverId }.toSet().forEach(::decided)
+            some.forEach { deciding.remove(it.key) }
+            poke()
+        }
     }
 
     companion object {
@@ -425,6 +406,5 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         private const val TRIES = 3
         private const val OPEN_MS = 5_000L
         private const val QUIET_MS = 60_000L
-        private const val SAID_MS = 6_000L
     }
 }

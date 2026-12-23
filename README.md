@@ -17,6 +17,7 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
   - [Board](#board)
   - [Coordinator](#coordinator)
   - [Staying connected](#staying-connected)
+- [Plugins](#plugins)
 - [Cross-server messages between agents](#cross-server-messages-between-agents)
   - [Reading a pane on another server](#reading-a-pane-on-another-server)
 - [Voice Control and Bluetooth](#voice-control-and-bluetooth)
@@ -289,9 +290,11 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
   - **When the connection is gone.** A tap on a card in the chat is kept for up to ten minutes, as long as the app runs, and goes out when the app is connected again, but only if the request is still the same. The card says so, and **Take it back** drops the tap. If a connection breaks while an answer is on its way, the app reads the list again first and repeats the answer only while the same request is still open, three times at most.
   - **The terminal.** It prints the request as the server holds it and asks you to type yes or no. The app never types the answer for you. Closing it decides nothing.
   - **With a code in the chat.** Some servers don't let the app read the queue. There an agent can name the queue's own list command, and that line always gets a **Run** card. After you run it in the chat, the app turns the printed list into a card: **Approve**, **Deny** or **Leave** for each request, one field for the 6-digit code from your authenticator, and one **Send**. A request that was printed only in part has **Read all** first. One with a hidden part can only be denied. The code goes out once and is not kept in the app. If the agent is busy or the tool refuses the code, nothing is sent again by itself: enter a new one.
-  - **Approve and Deny.** Each decision goes out once, and only for the exact request you saw. If the request changed in the meantime, the server refuses, nothing is decided, and the row asks you to read it again. If someone already decided it, the app says so. If the connection breaks, the app says that it can't tell what happened and reads the list again; a decision from this list is never repeated by itself.
-  - **When it asks twice.** The app asks you to confirm unless the server says the action can be undone and nothing in it looks risky. A long command that the server shortened can't be approved until you have opened all of it. A server that can't send the whole command leaves you **Deny** and the terminal.
-  - **Several at once.** When at least two requests can be undone and need no second look, one button offers to approve them together. It lists each one with its command first. There is no button that approves everything.
+  - **Several at once.** In the list, a tap on **Approve** or **Deny** only marks the request, and **Leave** takes the mark away. The bar at the bottom sends all marked answers together, over all your servers: **Send 3 answers**. After that it says for each request what came of it.
+  - **When it asks twice.** Before it sends, the app lists every marked answer with its command, unless the server says that each approved action can be undone and nothing in it looks risky. A long command that the server shortened can't be approved until you have opened all of it. A server that can't send the whole command leaves you **Deny** and the terminal.
+  - **When a computer asks for a code.** The bar shows a field for the 6-digit code from your authenticator. One code sends all of your answers to that computer. It goes out once and the app does not keep it. If the computer refuses it, your marks stay and you type a new one.
+  - **Only what you saw.** Each answer counts for the exact request you marked. If the request changed in the meantime, that one is not decided and the row asks you to read it again; the others still go. If someone already decided it, the app says so. If the connection breaks, the app says that it can't tell what happened and reads the list again. It never repeats an answer from this list by itself.
+  - **The Approvals plugin.** It is optional. With it, a new request shows at once instead of at the app's next look. When a server has a queue and no plugin, a line under the list offers to install it. See [Plugins](#plugins).
   - **What it leaves out.** A request whose card is already on the agent's screen shows once, as that card. A server without the tool adds no rows. An offline server adds one quiet line with **Reconnect**. Nothing is shown or decided while the app is locked, voice can't decide a request, and no notification names a command or has a button for one.
 - <a id="questions-view-228"></a>**The Questions view (2.2.8; named Waiting on you since 2.2.33).** The drawer that lists your agents has a **Waiting on you** item in the scrolling menu, next to **Board** and **Settings**, with a badge counting what is waiting for you (no badge when nothing is). It opens a view of every open question and approval the app can see: every pane waiting for you on the open server and on the other servers the drawer watches, and an Oh My Pi or pi pane whose approval or Ask dialog is on screen while herdr calls it working (such a pane is listed only once its dialog reads the same twice). With nothing open, it says "Nothing is waiting". The question waiting longest comes first, whichever server it is on. Each entry is compact: the agent's tile, its pane name and server, when the app first saw it waiting ("first seen 4m ago"), and the first three lines of the question; **Show all** opens the whole question laid out as on its card (code boxes and all). Under it are the answers exactly as the pane's own card shows them (Approve, Approve for this session, Deny, the options of a menu, Esc, Tab and Ctrl+C, **Type a different answer**, and the typed rows such as "Type something." or Oh My Pi's **Type to deny and steer**, which open a box for your text). Tap the agent's name to open its chat. The view is live while it is on screen: a new question shows as soon as its pane starts waiting, and an entry goes away once its pane stops waiting or its dialog closes, whether it was answered here, on the pane's own card, at the computer, from another device, or the agent moved on. An entry that goes says **Answered** for a moment first. The list holds still under your finger: while you press an entry, type its answer, or its answer is being sent, it is not read again, moved or removed. A question shows only after two reads of the pane's live screen agree on it (the same confirmation the card uses), over the connection the app already has to that server; no new connection is opened. The view reads again every few seconds and whenever the app sees a pane's state change, and stops reading when it is closed or the app goes behind. An answer sent from the view goes through the same checks as one from the pane's card: the same pane, server, connection and agent session as when it was read; a fresh read that must still show the same question; and the check on the computer, against the occupant and screen digests of that read, before any key is typed. If any check fails, nothing is sent and the entry says why (for example that another agent or session is in the pane now); nothing is retried by itself. When the keys failed after the check on the computer had passed, the entry says the answer may have been sent and to check the pane before answering again; it is never sent again by itself. Refresh, and every change the app sees, wake the view's one reading loop: reads run one round at a time, and an older read that finishes late never replaces a newer one. (2.2.15) An entry on any connected server is answered in place, through that server's own connection and with the same checks as the open server's (the occupant, a fresh read that must still show the same question, the check on the computer, and the confirmation for an approve-from-now-on choice); a send meant for one server can never reach another, even when two servers use the same pane id. A server the app can't reach shows a line under the list with the reason and a **Reconnect** button, and its entries say they can't be answered yet instead of doing nothing. A card shown only for reading (the app can read the dialog but can't check its options before pressing them) says why it has no answer buttons, and **Open pane** switches to it. An entry the app can't read says why and offers **Open pane** too: its screen shows no question the app can read, the pane is scrolled back at the computer, the server's herdr can't show the pane's screen, or the pane's agent can't be identified; such a pane is read again only every few seconds. A dialog that keeps changing and never reads the same twice is not taken as answered: what the entry shows stays until a read settles. A typed answer that wasn't sent says why inside its box as well as on the entry. Leaving the view, or the app going behind, forgets the list and every answer target in it; a new visit reads again from the start, so nothing read before can answer. Each pane's read has 15 seconds, and each one shows as soon as it is in, so a slow server never holds the others back.
 - <a id="question-text-222"></a>**Question text.** The app cleans question text by where a mark sits on the terminal's rows, not by looking for one symbol, so a new agent version that draws a different arrow or gutter still reads clean: a focus marker at the start of a choice or row, a box gutter or edge, a trailing key hint and colour-code remnants are left out, and a ">" that is part of the text ("a > b", "->", "=>", a quoted line, a shell redirect) stays. Lines the terminal wrapped join into one paragraph (a word split at a hyphen joins without a space); blank lines, list items and commands keep their own lines, and commands, paths and `inline code` show in monospace. Inside an answer button, inline code sits on a tint of the button's own text colour, so it reads on the blue highlighted button in both themes (2.2.18). A command the agent wrote in its text (a "$ " line, or a line that starts with a program such as git or make and has flags, paths, pipes or redirects), a fenced ``` block, a path on its own and a JSON line each show as a separate code box with their lines, indentation and characters kept (since 2.2.8 no code box folds or wraps; see [Long questions and code](#long-questions-228)); the box drops a terminal frame, a gutter down every row, Grok's "·" wrap marks and a focus marker at a row's start, keeps real pipes and ">" in the code, and long-press copies exactly what it shows. When the app is unsure whether a line is code, it stays prose. Each choice's description shows under its label in smaller, quieter type, the highlighted choice is the card's blue button, and a number the card already shows is not repeated in the label. The alert, the question history in chat and the voice card show the same cleaned text. This is display only: the card's identity, the history's record and the keys each answer sends come from the screen as it was read.
@@ -600,6 +603,79 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 **Connections (2.2.8).** HerdrDroid keeps one SSH connection per server and runs everything for that server (the pane list, the chat log, card checks, uploads, Hermes's gateway) as channels on it. The open server has its connection; each other server the drawer watches has the watcher's; the server you just left is kept for five minutes, then closed. Since 2.2.8 the server list's checks use the watcher's live connection to a server instead of signing in again, every connection is closed when the app is closed (the open server's, the one kept from a moment ago, one still signing in, and the watcher's; a connection whose TCP connect or sign-in finishes after the close is dropped at once and never counted or used), and the wait for an agent's state change ends on the computer as soon as the phone closes its channel, so no `herdr agent wait` is left running there. The diagnostic log says how many connections are open to a server each time one opens. SSHJ's keepalive runs every 15 seconds on every connection.
 
 **Link diagnostics.** Settings › **Diagnostics** (and the debug bundle, which now carries the last 40 `[link]` lines) records, for each connection: the time of each stage in milliseconds (TCP connect, version exchange and algorithm lists, the server's key exchange reply, new keys, sign-in), the negotiated key exchange, host key, cipher, MAC and compression names, and the SSH keepalive interval; the socket after connecting (MSS asked for and in effect, send and receive buffer sizes, TCP_NODELAY, SO_KEEPALIVE); and the phone's network type (Wi-Fi, cellular, VPN, Ethernet) with a count of network changes. Each pane list, chat log and probe read logs its bytes, time to first byte, total time, channel open time and exit status, and a read that times out says whether no byte came or how many arrived before it stalled. A lost link logs the error's class chain, the time since the last byte and the keepalive intervals that passed in silence (SSHJ's keepalive is a heartbeat the server does not answer, so missed replies can't be counted directly); each reconnect logs its attempt number, the wait before it, its reason and its result; and disconnecting writes one summary line (reconnect attempts and successes, stalls, bytes in, whether the fallback was used, network changes). Repeated lines are held back (a completed read once per 30 seconds, a failed one once per 10) and the next line says how many were held. These lines carry opaque server tags, fixed words, numbers and class names only: never a host, address, URL, network name, credentials, command text, command output, pane titles or chat contents.
+
+## Plugins
+
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has five:
+
+| Plugin | What it does | What it needs |
+|---|---|---|
+| **Board** ([README](herdr-plugin/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git |
+| **Coordinator** ([README](herdr-plugin/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 |
+| **Hermes Telegram** ([README](herdr-plugin/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes |
+| **Approvals** ([README](herdr-plugin/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself | herdr, Python 3, an approval queue tool |
+| **Hermes bridge** ([README](hermes-plugin/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes |
+
+The first four run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
+
+### Install from the app
+
+1. Open **Settings** and go to **Plugins**.
+2. Choose a server in the menu at the top. The app looks at that server and shows every plugin in the list with its state.
+3. Tap **Install**. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
+
+| Button | What it means |
+|---|---|
+| **Install** | The plugin is not on this server. When it is grey, the line above says what the server lacks |
+| **Installed**, grey | The plugin is there. The line above names its version |
+| **Update** | The app has a newer version than the server |
+| **Turn on** | The plugin is there but turned off |
+| **Retry** | The app could not check. That does not mean that the plugin is missing |
+
+The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
+
+The Board is set up in the same way as on the Board page: the app looks for a board that is already on the server, and keeps it. Hermes loads the bridge the next time its gateway restarts, and the app does not restart it.
+
+### Install by hand
+
+The repository also holds every released APK, so a full clone is large. Get only the plugin folders:
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/BillJr99/HerdrDroid.git
+cd HerdrDroid
+git sparse-checkout set herdr-plugin hermes-plugin
+```
+
+You can also copy one plugin's folder to the server. Then link the plugin and check that it is listed as enabled:
+
+```sh
+herdr plugin link ./herdr-plugin/approvals    # or board, cogload, hermes-telegram
+herdr plugin list --json
+```
+
+The Board needs one more command, `herdr plugin action invoke initialize --plugin herdrdroid.board`. For the Hermes bridge, copy its folder and turn it on:
+
+```sh
+mkdir -p ~/.hermes/plugins
+cp -r hermes-plugin/herdr-bridge ~/.hermes/plugins/herdr-bridge
+hermes plugins validate ~/.hermes/plugins/herdr-bridge
+hermes plugins enable herdr-bridge
+```
+
+### Update and remove
+
+- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** in Settings. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
+- **Remove.** Tap **Remove** in Settings. herdr or Hermes stops using the plugin, and its files stay on the server. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram` and `herdrdroid.approvals`. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+
+### What a plugin can access
+
+A plugin runs as your own user on the server, with that user's rights. This is what each one uses:
+
+- **Board** reads and writes its own Git store in herdr's state folder.
+- **Coordinator** runs the server's own tools for pane health, the message queue, the board and decisions, and writes the short hold while you type. It does not return the text of queued messages.
+- **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
+- **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code and never prints a request.
+- **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
 
 ## Cross-server messages between agents
 
@@ -1130,7 +1206,9 @@ To keep a new test class safe:
 - A second copy of a message that waits for the connection is dropped when the agent's log shows the first one arrived.
 - After you unlock the app, held messages, usage commands and `/btw` questions check the pane again first. They don't go to a session that replaced yours.
 - Background on a running command tries again by itself for two minutes when the screen moves or a question is open.
-- [**Waiting on you**](#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. You can approve or deny requests from a server's approval queue there, each only as you saw it. Back from a chat you opened in the list returns to your place.
+- [**Waiting on you**](#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. Mark requests from the servers' approval queues with **Approve** or **Deny** and send all your answers with one tap, each only for the request as you saw it. Back from a chat you opened in the list returns to your place.
+- Settings has [**Plugins**](#plugins). Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first.
+- The new [Approvals plugin](herdr-plugin/approvals/README.md) tells the app at once when a request comes to an approval queue.
 - A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
 - **Run in my shell** runs a card's command as you, over the app's SSH login, after a confirmation that shows the command and any script file it names.
 - A waiting command has **Cancel**, and a `console` block runs its `$` lines only.
@@ -1543,7 +1621,8 @@ Each release's APK is in `release/`, and the git history has the details.
 | `app/src/main/java/.../AppViewModel.kt` | App state, connecting and reconnecting, the send queue, usage checks, and answers |
 | `app/src/main/java/.../ui/` | The screens: servers, settings, all agents, one agent, files, the Hermes chat, and Coordinator |
 | `app/src/main/java/.../cogload/Cogload.kt` | Coordinator replies: health, queue, needs-you, decisions, the typing hold, and the board summary |
-| `herdr-plugin/cogload/` | The coordinator plugin the phone runs over SSH |
+| `app/src/main/java/.../plugins/` | The list of plugins the app ships, the check of what a server has, and the installer |
+| `herdr-plugin/`, `hermes-plugin/` | The [plugins](#plugins) for herdr and for Hermes, each with its own README and tests |
 | `app/src/test/` | Unit tests and the screen library |
 | `app/src/main/res/font/`, `app/src/main/assets/licenses/` | The bundled fonts (Inter, Source Serif 4, JetBrains Mono) and their SIL Open Font License texts |
 | `build-in-docker.sh` | The containerised build |

@@ -7,24 +7,19 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-val boardAssets = layout.buildDirectory.dir("generated/boardAssets")
-val bundleBoardPlugin by tasks.registering(Sync::class) {
-    from(rootProject.file("herdr-plugin/board")) {
-        include("board.py", "herdr-plugin.toml", "README.md")
+// The plugins that Settings, Plugins installs on a server. PluginList2233Test checks this list against the app's own.
+val appPlugins = listOf("herdr-plugin/board", "herdr-plugin/cogload", "herdr-plugin/hermes-telegram", "herdr-plugin/approvals", "hermes-plugin/herdr-bridge")
+val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
+val bundlePlugins by tasks.registering(Sync::class) {
+    appPlugins.forEach { path ->
+        from(rootProject.file(path)) {
+            include("*.py", "*.toml", "*.yaml", "README.md")
+            into(path.substringAfterLast('/') + "-plugin")
+        }
     }
-    into(boardAssets.map { it.dir("board-plugin") })
+    into(pluginAssets)
 }
-val cogloadAssets = layout.buildDirectory.dir("generated/cogloadAssets")
-val bundleCogloadPlugin by tasks.registering(Sync::class) {
-    from(rootProject.file("herdr-plugin/cogload")) {
-        include("cogload.py", "herdr-plugin.toml", "README.md")
-    }
-    into(cogloadAssets.map { it.dir("cogload-plugin") })
-}
-tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(bundleBoardPlugin)
-    dependsOn(bundleCogloadPlugin)
-}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundlePlugins) }
 
 android {
     namespace = "com.billmongan.herdrdroid"
@@ -45,8 +40,7 @@ android {
     // The Compose UI tests live in src/sharedTest: Robolectric runs them with the unit tests, and an
     // emulator runs the same file as instrumented tests in CI.
     sourceSets {
-        getByName("main").assets.srcDir(boardAssets)
-        getByName("main").assets.srcDir(cogloadAssets)
+        getByName("main").assets.srcDir(pluginAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
         getByName("androidTest").assets.srcDir("src/test/resources/captures")

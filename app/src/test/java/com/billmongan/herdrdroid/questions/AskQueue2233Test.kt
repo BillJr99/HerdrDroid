@@ -216,9 +216,9 @@ class AskQueue2233Test {
 
     @Test fun nothingInVoiceOrNotificationsCanDecideARequest() {
         val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java") }.first { it.isDirectory }
-        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\bwaiting\.(?:decide|settle)\b|\bchat\.(?:tap|all|type|openTerminal)\b|::openTerminal\b|\baskQueueTerminal\b""")
+        val names = Regex("""\baskQueue(?:Decide|Answer)\b|\banswerWithCode\b|\bapprovalsAnswer\b|\bbatch\.send\b|\bwaiting\.settle\b|\bchat\.(?:tap|all|type|openTerminal)\b|::openTerminal\b|\baskQueueTerminal\b""")
         val users = main.walkTopDown().filter { it.extension == "kt" && names.containsMatchIn(it.readText()) }.map { it.name }.toSet()
-        assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QueueCards.kt", "QuestionsScreen.kt", "QueueCardsView.kt"), users)
+        assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QueueCards.kt", "ApprovalBatch.kt", "QuestionsScreen.kt", "ApprovalBarView.kt", "QueueCardsView.kt"), users)
     }
 
     @Test fun theWaitingNotificationCountsTheQueueAndNamesNothing() {

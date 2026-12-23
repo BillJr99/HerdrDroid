@@ -11,8 +11,10 @@ import com.billmongan.herdrdroid.questions.ASK_ALREADY
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_CUT
 import com.billmongan.herdrdroid.questions.ASK_GONE
+import com.billmongan.herdrdroid.questions.ASK_LEFT_OUT
 import com.billmongan.herdrdroid.questions.ASK_LOCKED
 import com.billmongan.herdrdroid.questions.ASK_MASKED
+import com.billmongan.herdrdroid.questions.ASK_NO_CODE_WAY
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.ASK_OFFLINE
 import com.billmongan.herdrdroid.questions.ASK_UNSURE
@@ -40,11 +42,11 @@ class WaitingOnYou2233Test {
         decide(there)
         assertEquals(listOf(sent("Q-1", true, there.item.digest)), b.decided)
         assertEquals("nothing for the same id on the other server", emptyList<List<String>>(), a.decided)
-        assertEquals(WaitingOnYou.APPROVED, vm.waiting.said)
+        assertEquals(WaitingOnYou.APPROVED, said)
         assertEquals(listOf(a.server.id), vm.waiting.open().map { it.serverId })
         decide(row("Q-1"), approve = false)
         assertEquals("deny", a.decided.single()[1])
-        assertEquals(WaitingOnYou.DENIED, vm.waiting.said)
+        assertEquals(WaitingOnYou.DENIED, said)
         assertEquals(0, vm.waiting.count())
     }
 
@@ -55,7 +57,7 @@ class WaitingOnYou2233Test {
         val now = read().single()
         decide(drawn)
         assertEquals(emptyList<List<String>>(), a.decided)
-        assertEquals(ASK_CHANGED, vm.waiting.said)
+        assertEquals(ASK_CHANGED, said)
         assertEquals("the new text says so too", ASK_CHANGED, vm.waiting.noteOf(now))
         decide(now)
         assertEquals(listOf(sent("Q-1", true, now.item.digest)), a.decided)
@@ -66,11 +68,11 @@ class WaitingOnYou2233Test {
         read()
         a.decideExit = 3
         decide(row("Q-1"))
-        assertEquals(ASK_CHANGED, vm.waiting.said)
+        assertEquals(ASK_CHANGED, said)
         assertEquals("it is read again and stays", 1, vm.waiting.open().size)
         a.decideExit = 4
         decide(row("Q-1"))
-        assertEquals(ASK_ALREADY, vm.waiting.said)
+        assertEquals(ASK_ALREADY, said)
         assertEquals(0, vm.waiting.open().size)
     }
 
@@ -79,7 +81,7 @@ class WaitingOnYou2233Test {
         read()
         a.decideExit = null
         decide(row("Q-1"))
-        assertEquals(ASK_UNSURE, vm.waiting.said)
+        assertEquals(ASK_UNSURE, said)
         assertEquals(ASK_UNSURE, vm.waiting.noteOf(row("Q-1")))
         repeat(3) { read(); idle() }
         assertEquals(1, a.decided.size)
@@ -91,7 +93,7 @@ class WaitingOnYou2233Test {
         val r = read().single()
         assertNull(vm.waiting.wholeOf(r))
         decide(r)
-        assertEquals(ASK_CUT, vm.waiting.said)
+        assertEquals(ASK_CUT, said)
         assertEquals(emptyList<List<String>>(), a.decided)
         vm.waiting.openWhole(r); idle()
         assertEquals("echo start; echo end", vm.waiting.wholeOf(r))
@@ -119,7 +121,7 @@ class WaitingOnYou2233Test {
         vm.waiting.openWhole(r); idle()
         assertEquals("echo start; login --token=[masked]", vm.waiting.wholeOf(r))
         assertTrue(vm.waiting.hidden(r))
-        repeat(2) { read(); decide(r); assertEquals(ASK_MASKED, vm.waiting.said) }
+        repeat(2) { read(); decide(r); assertEquals(ASK_MASKED, said) }
         assertEquals(emptyList<List<String>>(), a.decided)
         decide(r, approve = false)
         assertEquals("deny", a.decided.single()[1])
@@ -128,9 +130,8 @@ class WaitingOnYou2233Test {
     @Test fun aRowTheListAlreadyMarksAsHiddenIsNotApprovedEither() = rig {
         a.ask("Q-1"); a.items.getValue("Q-1").put("masked", true)
         val r = read().single()
-        assertFalse("nor with several", vm.waiting.together(r))
         decide(r)
-        assertEquals(ASK_MASKED, vm.waiting.said)
+        assertEquals(ASK_MASKED, said)
         assertEquals(emptyList<List<String>>(), a.decided)
     }
 
@@ -140,7 +141,7 @@ class WaitingOnYou2233Test {
         state("locked", true)
         assertEquals(0, vm.waiting.count())
         decide(r); decide(r, approve = false)
-        assertEquals(ASK_LOCKED, vm.waiting.said)
+        assertEquals(ASK_LOCKED, said)
         assertEquals(emptyList<List<String>>(), a.decided)
     }
 
@@ -151,7 +152,7 @@ class WaitingOnYou2233Test {
         seed(error = "Connection refused")
         assertEquals(listOf("Q-1"), vm.waiting.open().map { it.item.id })
         decide(gone)
-        assertEquals(ASK_OFFLINE, vm.waiting.said)
+        assertEquals(ASK_OFFLINE, said)
         assertEquals(emptyList<List<String>>(), b.decided)
         assertEquals(listOf(b.server.id), vm.serverProblems().map { it.serverId })
         seed(error = null)
@@ -208,7 +209,7 @@ class WaitingOnYou2233Test {
         val r = read().single()
         a.items.clear(); read()
         decide(r)
-        assertEquals(ASK_GONE, vm.waiting.said)
+        assertEquals(ASK_GONE, said)
         assertEquals(emptyList<List<String>>(), a.decided)
     }
 
@@ -239,22 +240,86 @@ class WaitingOnYou2233Test {
         assertEquals(0, read().size)
     }
 
-    @Test fun severalAreApprovedOnlyWhereTheServerSaysTheyCanBeUndone() = rig {
-        a.ask("Q-1"); a.ask("Q-2", undo = "no"); a.ask("Q-3", undo = "unknown"); a.ask("Q-4", cut = true); a.ask("Q-5", command = "rm notes.txt"); b.ask("Q-6")
-        val rows = read()
-        assertEquals(setOf("Q-1", "Q-6"), rows.filter(vm.waiting::together).map { it.item.id }.toSet())
-        vm.waiting.approveTogether(rows); idle()
-        assertEquals("even when more were handed over", listOf("Q-1"), a.decided.map { it[0] })
-        assertEquals(listOf("Q-6"), b.decided.map { it[0] })
+    // ---- several answers with one tap ----
+
+    @Test fun severalAnswersGoToTheirOwnServersAndEachSaysWhatCameOfIt() = rig {
+        a.ask("Q-1", age = 60); a.ask("Q-2", age = 50); b.ask("Q-3", age = 40); b.ask("Q-4", age = 30)
+        read()
+        assertEquals(listOf(WaitingOnYou.APPROVED, WaitingOnYou.DENIED, WaitingOnYou.APPROVED), send(row("Q-1") to true, row("Q-2") to false, row("Q-3", b) to true))
+        assertEquals(listOf(sent("Q-1", true, a.items.getValue("Q-1").getString("digest")), sent("Q-2", false, a.items.getValue("Q-2").getString("digest"))), a.decided)
+        assertEquals(listOf("Q-3"), b.decided.map { it[0] })
+        assertEquals("what was left is still there", listOf("Q-4"), vm.waiting.open().map { it.item.id })
     }
 
-    @Test fun oneThatChangedWhileTheListWasOpenIsLeftOutOfSeveral() = rig {
-        a.ask("Q-1"); a.ask("Q-2")
-        val listed = read()
-        a.ask("Q-2", command = "touch else.txt"); read()
-        vm.waiting.approveTogether(listed); idle()
-        assertEquals(listOf("Q-1"), a.decided.map { it[0] })
-        assertTrue(checkNotNull(vm.waiting.said).startsWith("Approved 1 of 2."))
+    @Test fun oneThatChangedIsNamedAndTheOthersStillGo() = rig {
+        a.ask("Q-1", command = "touch one.txt"); a.ask("Q-2")
+        read()
+        val drawn = row("Q-1"); val other = row("Q-2")
+        a.ask("Q-1", command = "touch two.txt")
+        read()
+        assertEquals(listOf(ASK_CHANGED, WaitingOnYou.APPROVED), send(drawn to true, other to true))
+        assertEquals(listOf("Q-2"), a.decided.map { it[0] })
+        assertNull("the mark on the old text is not one on the new", vm.waiting.batch.markOf(row("Q-1")))
+    }
+
+    @Test fun aServerThatWantsACodeTakesAllOfThemWithOne() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
+        a.decideExit = 5
+        read()
+        val picks = arrayOf(row("Q-1") to true, row("Q-2") to false)
+        assertEquals(listOf(ASK_LEFT_OUT, ASK_LEFT_OUT), send(*picks))
+        assertEquals("the second one is not tried", 1, a.decided.size)
+        assertTrue(vm.waiting.needsCode(a.server.id))
+        assertEquals("no code, no call", listOf(ASK_LEFT_OUT, ASK_LEFT_OUT), send(*picks))
+        assertEquals(emptyList<String>(), a.stdin)
+        val refused = send(*picks, codes = mapOf(a.server.id to "000000"))
+        assertEquals(1, refused.toSet().size); assertTrue(refused[0], refused[0].startsWith("The code was not accepted"))
+        assertEquals("still marked", true, vm.waiting.batch.markOf(row("Q-1")))
+        repeat(3) { read(); idle() }
+        assertEquals("a code is never sent again", listOf("000000\n"), a.stdin)
+        // One of them changes between the look and the send.
+        a.items.getValue("Q-2").put("digest", AskSide.digestOf("other"))
+        val came = send(*picks, codes = mapOf(a.server.id to "123456"))
+        assertEquals(listOf(WaitingOnYou.APPROVED, ASK_CHANGED), came)
+        assertEquals(listOf("000000\n", "123456\n"), a.stdin)
+        assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
+        assertEquals(1, a.decided.size)
+    }
+
+    @Test fun aToolThatTakesNoCodeIsReachedThroughThePluginOnly() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.code = null; a.decideExit = 5
+        read()
+        val picks = arrayOf(row("Q-1") to true, row("Q-2") to true)
+        send(*picks)
+        val codes = mapOf(a.server.id to "123456")
+        assertEquals(listOf(ASK_NO_CODE_WAY, ASK_NO_CODE_WAY), send(*picks, codes = codes))
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, "/srv/approvals")
+        val asked = mutableListOf<org.json.JSONObject>()
+        a.plugins.script = { command, body ->
+            if (command != "answer") null else { asked += body; a.end("Q-1", "approved", "code")
+                org.json.JSONObject("""{"ok":true,"results":[{"id":"Q-1","outcome":"approved"},{"id":"Q-2","outcome":"refused","text":"has changed"}]}""") }
+        }
+        val came = send(*picks, codes = codes)
+        assertEquals(WaitingOnYou.APPROVED, came[0]); assertEquals("It was not answered. The computer says: has changed", came[1])
+        assertEquals("123456", asked.single().getString("code"))
+        assertEquals(picks[0].first.item.digest, asked.single().getJSONArray("answers").getJSONObject(0).getString("digest"))
+        assertFalse(a.plugins.ran.any { "123456" in it })
+        // An answer that broke off: said so, not sent again.
+        a.plugins.script = { _, _ -> null }
+        assertEquals(listOf(ASK_UNSURE), send(row("Q-2") to true, codes = codes))
+    }
+
+    @Test fun thePluginsNoticeHasTheListReadAtOnce() = rig {
+        a.ask("Q-1")
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, "/srv/approvals")
+        val marks = ArrayDeque(listOf("one"))
+        a.plugins.script = { command, _ -> if (command == "wait" && marks.isNotEmpty()) org.json.JSONObject().put("ok", true).put("mark", marks.removeFirst()) else null }
+        read(); idle()
+        assertEquals("one held call, then none after it broke", 2, a.plugins.ran.count { it.endsWith(" wait") })
+        read(); idle()
+        assertEquals(2, a.plugins.ran.count { it.endsWith(" wait") })
     }
 
     @Test fun afterTheAppWasEndedNothingIsRepeatedAndAShortenedCommandIsOpenedAgain() {
@@ -275,7 +340,7 @@ class WaitingOnYou2233Test {
                 assertEquals("the one decision from before", 1, a.decided.size)
                 assertNull(vm.waiting.wholeOf(r))
                 decide(r)
-                assertEquals(ASK_CUT, vm.waiting.said)
+                assertEquals(ASK_CUT, said)
             } finally { close() }
         }
     }

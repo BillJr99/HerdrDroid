@@ -6,6 +6,7 @@ import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -247,8 +248,8 @@ class Cogload2216Test {
             onProgress = { progress += it },
         )
 
-        assertTrue(result is CogloadInstallResult.Success)
-        val success = result as CogloadInstallResult.Success
+        assertTrue(result is PluginInstallResult.Success)
+        val success = result as PluginInstallResult.Success
         assertTrue(success.info.installed)
         assertTrue(success.info.enabled)
         assertEquals("1.0.0", success.info.version)
@@ -278,8 +279,8 @@ class Cogload2216Test {
             onProgress = {},
         )
 
-        assertTrue(result is CogloadInstallResult.Success)
-        assertTrue((result as CogloadInstallResult.Success).initialized)
+        assertTrue(result is PluginInstallResult.Success)
+        assertTrue((result as PluginInstallResult.Success).initialized)
         assertTrue(fake.commands.any { "plugin' 'enable'" in it })
         assertTrue(fake.commands.any { "action' 'invoke' 'initialize'" in it })
         assertFalse(fake.commands.any { "plugin link --" in it })
@@ -290,13 +291,13 @@ class Cogload2216Test {
         val app = RuntimeEnvironment.getApplication()
         val files = loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
         val ok = installCogloadPlugin(fake.client(), fake.connection!!, files, "1.0.0", { true }, {})
-        assertTrue(ok is CogloadInstallResult.Success)
+        assertTrue(ok is PluginInstallResult.Success)
         assertTrue(fake.commands.any { Regex("plugin link [^-]").containsMatchIn(it) })
         assertFalse(fake.commands.any { "plugin link --" in it })
         val failFake = FakeInstallCommands(failLink = true)
         val bad = installCogloadPlugin(failFake.client(), failFake.connection!!, files, "1.0.0", { true }, {})
-        assertTrue(bad is CogloadInstallResult.Failure)
-        assertTrue((bad as CogloadInstallResult.Failure).message.contains("permission denied linking plugin"))
+        assertTrue(bad is PluginInstallResult.Failure)
+        assertTrue((bad as PluginInstallResult.Failure).message.contains("permission denied linking plugin"))
     }
 
     @Test fun updatePluginReplacesExistingFilesAndPreservesLink() = runBlocking {
@@ -318,7 +319,7 @@ class Cogload2216Test {
             onProgress = {},
         )
 
-        assertTrue(result is CogloadInstallResult.Success)
+        assertTrue(result is PluginInstallResult.Success)
         assertEquals(cogloadBundleFiles.toSet(), fake.uploaded.keys)
         assertFalse(fake.commands.any { "plugin link" in it })
     }
@@ -328,29 +329,29 @@ class Cogload2216Test {
         val files = loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
 
         val coreFail = installCogloadPlugin(FakeInstallCommands().client(Backend.CORE), Any(), files, "1.0.0", { true }, {})
-        assertTrue(coreFail is CogloadInstallResult.Failure)
-        assertTrue("herdr-core" in (coreFail as CogloadInstallResult.Failure).message)
+        assertTrue(coreFail is PluginInstallResult.Failure)
+        assertTrue("herdr-core" in (coreFail as PluginInstallResult.Failure).message)
 
         val uploadFailFake = FakeInstallCommands(failUploadFile = "cogload.py")
         val uploadFail = installCogloadPlugin(uploadFailFake.client(), uploadFailFake.connection!!, files, "1.0.0", { true }, {})
-        assertTrue(uploadFail is CogloadInstallResult.Failure)
-        assertTrue("disk full writing cogload.py" in (uploadFail as CogloadInstallResult.Failure).message)
+        assertTrue(uploadFail is PluginInstallResult.Failure)
+        assertTrue("disk full writing cogload.py" in (uploadFail as PluginInstallResult.Failure).message)
         assertFalse(uploadFailFake.commands.any { "plugin link" in it })
 
         val linkFailFake = FakeInstallCommands(failLink = true)
         val linkFail = installCogloadPlugin(linkFailFake.client(), linkFailFake.connection!!, files, "1.0.0", { true }, {})
-        assertTrue(linkFail is CogloadInstallResult.Failure)
-        assertTrue("Linking" in (linkFail as CogloadInstallResult.Failure).step)
+        assertTrue(linkFail is PluginInstallResult.Failure)
+        assertTrue("Linking" in (linkFail as PluginInstallResult.Failure).step)
 
         val mismatchFake = FakeInstallCommands(forceVerifyMismatch = true)
         val mismatch = installCogloadPlugin(mismatchFake.client(), mismatchFake.connection!!, files, "1.0.0", { true }, {})
-        assertTrue(mismatch is CogloadInstallResult.Failure)
-        assertTrue("expected v1.0.0" in (mismatch as CogloadInstallResult.Failure).message)
+        assertTrue(mismatch is PluginInstallResult.Failure)
+        assertTrue("expected v1.0.0" in (mismatch as PluginInstallResult.Failure).message)
 
         var current = true
         val abortFake = FakeInstallCommands()
         val aborted = installCogloadPlugin(abortFake.client(), abortFake.connection!!, files, "1.0.0", { current.also { current = false } }, {})
-        assertTrue(aborted is CogloadInstallResult.Failure)
-        assertTrue("changed" in (aborted as CogloadInstallResult.Failure).message)
+        assertTrue(aborted is PluginInstallResult.Failure)
+        assertTrue("changed" in (aborted as PluginInstallResult.Failure).message)
     }
 }

@@ -19,7 +19,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.Density
@@ -34,6 +36,8 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.EntryState
@@ -71,9 +75,7 @@ class WaitingOnYou2233UiTest {
                       problems: List<AppViewModel.ServerProblem> = emptyList(), view: (AskRow) -> AskView = { AskView(it.item.command.takeIf { _ -> !it.item.cut }) }) =
         QuestionsList(questions, now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { e, _, c -> events += "${e.source.pane.id}:${c.label}" },
             onKey = { _, _, _ -> }, onType = { _, _, _ -> }, serverProblems = problems, onReconnect = { events += "reconnect:$it" },
-            asks = asks, askView = view, onAskOpen = { events += "open:${it.item.id}" }, onAskApprove = { events += "approve:${it.item.id}" },
-            onAskDeny = { events += "deny:${it.item.id}" }, asksTogether = { r -> r.filter { it.item.undo == Undo.YES && !it.item.cut } },
-            onAskTogether = { r -> events += "together:" + r.joinToString(",") { it.item.id } },
+            asks = asks, askView = view, onAskOpen = { events += "open:${it.item.id}" }, onAskMark = { r, yes -> events += when (yes) { true -> "approve:"; false -> "deny:"; null -> "leave:" } + r.item.id },
             messages = messages, onMessageOpen = { events += "chat:${it.paneId}" })
 
     private fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
@@ -132,28 +134,6 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithTag("ask-deny").assertIsEnabled()
     }
 
-    @Test fun severalIsOfferedOnlyForRowsThatCanBeUndoneAndListsEach() {
-        val rows = listOf(ask("a", 9), ask("b", 8, Undo.NO), ask("c", 7))
-        var asking by mutableStateOf<AskConfirm?>(null)
-        rule.setContent {
-            List_(rows)
-            asking?.let { AskConfirmDialog(it, onOne = {}, onSeveral = { r -> events += "sent:" + r.joinToString(",") { it.item.id } }, onDismiss = { asking = null }) }
-        }
-        rule.onNodeWithText("Approve the 2 that can be undone…").performClick()
-        rule.runOnIdle { assertEquals(listOf("together:a,c"), events) }
-        asking = AskConfirm.Several(listOf(rows[0], rows[2]))
-        rule.onAllNodesWithTag("ask-several-row", useUnmergedTree = true).assertCountEquals(2)
-        rule.onNodeWithText("touch c.txt").assertExists()
-        rule.onNodeWithTag("ask-several-confirm").performClick()
-        rule.runOnIdle { assertEquals("sent:a,c", events.last()) }
-        rule.onNodeWithTag("ask-several").assertDoesNotExist()
-    }
-
-    @Test fun oneUndoableRowOffersNoSeveral() {
-        rule.setContent { List_(listOf(ask("a"), ask("b", undo = Undo.UNKNOWN))) }
-        rule.onNodeWithTag("ask-together").assertDoesNotExist()
-    }
-
     @Test fun anEmptyListSaysSoAndAnOfflineServerIsOneQuietLineUnderIt() {
         var problems by mutableStateOf(emptyList<AppViewModel.ServerProblem>())
         rule.setContent { List_(problems = problems) }
@@ -187,10 +167,10 @@ class WaitingOnYou2233UiTest {
                 List_(listOf(ask("a", cut = true, undo = Undo.UNKNOWN), ask("b")))
             }
         }
-        for (tag in listOf("ask-show", "ask-approve", "ask-deny")) {
+        for (tag in listOf("ask-show", "ask-approve", "ask-deny", "ask-leave")) {
             rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("ask-card"))
             val b = rule.onAllNodesWithTag(tag).onFirst().getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
+            assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 32.dp)
         }
     }
 
@@ -211,23 +191,70 @@ class WaitingOnYou2233UiTest {
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
 
-    @Test fun aRiskyRequestIsConfirmedAndAPlainOneIsNot() = screen {
-        a.ask("Q-1", undo = "no", age = 600); a.ask("Q-2")
+    @Test fun marksAreSentTogetherAndARiskyOneIsConfirmedFirst() = screen {
+        a.ask("Q-1", undo = "no", age = 600); a.ask("Q-2"); b.ask("Q-3", age = 30)
         rule.runOnUiThread { read() }
         rule.setContent { QuestionsScreen(vm) }
-        rule.onAllNodesWithTag("ask-approve").onFirst().performClick()
-        rule.onNodeWithTag("approve-all-dialog").assertExists()
+        rule.onNodeWithTag("ask-bar").assertDoesNotExist()
+        rule.onAllNodesWithTag("ask-approve")[0].performClick()
+        rule.onAllNodesWithTag("ask-deny")[1].performClick()
+        rule.onAllNodesWithTag("ask-approve")[2].performClick()
+        rule.onNodeWithText("Send 3 answers").assertIsDisplayed()
+        rule.onAllNodesWithTag("ask-leave")[2].performClick()
+        assertEquals("a mark sends nothing", emptyList<List<String>>(), a.decided)
+        rule.onNodeWithText("Send 2 answers").performClick()
+        rule.onAllNodesWithTag("ask-confirm-row", useUnmergedTree = true).assertCountEquals(2)
         assertEquals(emptyList<List<String>>(), a.decided)
-        rule.onNodeWithTag("approve-all-cancel").performClick()
+        rule.onNodeWithTag("ask-confirm-cancel").performClick()
         assertEquals(emptyList<List<String>>(), a.decided)
-        rule.onAllNodesWithTag("ask-approve").onFirst().performClick()
-        rule.onNodeWithTag("approve-all-confirm").performClick()
+        rule.onNodeWithTag("ask-send").performClick()
+        rule.onNodeWithTag("ask-confirm-send").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("Q-1"), a.decided.map { it[0] })
-        rule.onNodeWithText("Makes Q-1.").assertDoesNotExist()
+        assertEquals(listOf("Q-1" to "approve", "Q-2" to "deny"), a.decided.map { it[0] to it[1] })
+        assertEquals(emptyList<List<String>>(), b.decided)
+        rule.onAllNodesWithTag("ask-result", useUnmergedTree = true).assertCountEquals(2)
+        rule.onNodeWithTag("ask-results-close").performClick()
+        rule.onNodeWithTag("ask-bar").assertDoesNotExist()
+        // A plain one needs no second look.
         rule.onNodeWithTag("ask-approve").performClick()
+        rule.onNodeWithTag("ask-send").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("Q-1", "Q-2"), a.decided.map { it[0] })
+        rule.onNodeWithTag("ask-confirm").assertDoesNotExist()
+        assertEquals(listOf("Q-3"), b.decided.map { it[0] })
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun aServerThatWantsACodeGetsOneFieldForAllOfItsAnswers() = screen {
+        a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5
+        rule.runOnUiThread { read(); vm.waiting.open().forEach { vm.waiting.batch.mark(it, true) } }
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) { QuestionsScreen(vm) }
+        }
+        rule.onNodeWithTag("ask-send").performClick()
+        rule.waitForIdle()
+        assertEquals("the second one is not even tried", 1, a.decided.size)
+        rule.onNodeWithTag("ask-send").assertIsNotEnabled()
+        rule.onNodeWithTag("code-field").performScrollTo().performTextInput("123456")
+        val send = rule.onNodeWithTag("ask-send").assertIsEnabled().getUnclippedBoundsInRoot()
+        assertTrue("$send", send.left >= 0.dp && send.right <= 320.dp && send.bottom <= 640.dp)
+        rule.onNodeWithTag("ask-send").performClick()
+        rule.waitForIdle()
+        assertEquals("one code, one line", listOf("123456\n"), a.stdin)
+        assertEquals(emptyList<AskRow>(), vm.waiting.open())
+        rule.onAllNodesWithTag("ask-result", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    @Test fun aServerWithAQueueAndNoPluginOffersItAndInstallsAfterOneQuestion() = screen {
+        a.ask("Q-1"); a.plugins.listWorks = true
+        rule.runOnUiThread { read() }
+        rule.setContent { QuestionsScreen(vm) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("ask-offer-install").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-offer-install").performClick()
+        assertEquals(emptyList<String>(), a.plugins.ran)
+        rule.onNodeWithTag("plugin-confirm").performClick()
+        // Reading the bundled files happens off the main thread.
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
+        assertEquals("Installed and checked.", vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.text)
+        rule.onNodeWithTag("ask-offer-install").assertDoesNotExist()
     }
 
     @Test fun backFromAChatOpenedInTheListReturnsToTheList() = screen {

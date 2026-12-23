@@ -192,6 +192,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     Text("Open Coordinator")
                 }
             }
+            Section("Plugins") { PluginsSettings(vm) }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
             if (!Palette.dark) Section("Light palette") {
