@@ -29,7 +29,8 @@ CONFIG_NAME = ".repo-checks.json"
 LOCAL_PATTERNS = "info/repo-checks-patterns.txt"
 MAX_SCAN_BYTES = 2 * 1024 * 1024
 RULES = ("private-pattern", "ip", "email", "home-path", "private-key", "token",
-         "em-dash", "readme-path", "size-budget", "test-idle-rule", "loop-key")
+         "em-dash", "readme-path", "size-budget", "test-idle-rule", "loop-key",
+         "plugin-manifest")
 # Findings of these rules can only be allowlisted occurrence by occurrence (a "lines" fingerprint),
 # never by a path glob alone, so a real key added later next to a fixture is still caught.
 EXACT_ONLY = ("token", "private-key")
@@ -269,6 +270,170 @@ def blank_spans(line, spans):
     return line
 
 
+PLUGIN_RE = re.compile(r"^plugins/[^/]+/plugin\.toml$")
+PLUGIN_TOP_KEYS = ("id", "name", "version", "runs", "description", "min_herdr_version",
+                   "needs", "better", "shows", "answers", "home")
+PLUGIN_TOP_REQUIRED = ("id", "name", "version", "runs", "description", "needs", "shows", "home")
+PLUGIN_RUNS = ("herdr", "hermes")
+PLUGIN_NEEDS = ("python3", "git", "hermes", "queue")
+PLUGIN_SCOPES = ("per-server", "all")
+PLUGIN_LIFECYCLE = {
+    "herdr": {"install": "link", "update": "relink", "remove": "unlink", "check": "info"},
+    "hermes": {"install": "validate-enable", "update": "revalidate-enable",
+               "remove": "disable", "check": "list"},
+}
+PLUGIN_ID_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
+PLUGIN_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+PLUGIN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+PLUGIN_KEY_RE = re.compile(r"^[a-z0-9-]+$")
+PLUGIN_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+PLUGIN_LEAF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def parse_plugin_toml(text):
+    """The fixed plugin.toml subset: top-level scalars, [lifecycle], [[files]],
+    [[settings]], [[leaves]]. Returns (tables, errors); tables maps section names
+    to dicts (or lists of dicts for [[...]])."""
+    tables = {"": {}, "lifecycle": {}, "files": [], "settings": [], "leaves": []}
+    cur = ""
+    errors = []
+    for ln, raw in enumerate(text.split("\n"), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[\[([A-Za-z]+)\]\]$", line)
+        if m:
+            cur = m.group(1)
+            if cur not in ("files", "settings", "leaves"):
+                errors.append((ln, "unknown-section", cur))
+                cur = ""
+            else:
+                tables[cur].append({})
+            continue
+        m = re.match(r"^\[([A-Za-z]+)\]$", line)
+        if m:
+            cur = m.group(1)
+            if cur != "lifecycle":
+                errors.append((ln, "unknown-section", cur))
+                cur = ""
+            continue
+        m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(.*)"$', line)
+        if m and cur in ("", "lifecycle", "files", "settings", "leaves"):
+            key = m.group(1)
+            val = m.group(2)
+            target = tables[cur] if isinstance(tables[cur], dict) else tables[cur][-1]
+            if key in target:
+                errors.append((ln, "duplicate-key", key))
+            target[key] = val
+            continue
+        m = re.match(r"^([A-Za-z_]+)\s*=\s*\[(.*)\]$", line)
+        if m and cur == "" and m.group(1) in ("needs",):
+            inner = m.group(2).strip()
+            items = re.findall(r'"([^"]*)"', inner)
+            if inner and not re.match(r'^"[^"]*"(\s*,\s*"[^"]*")*$', inner):
+                errors.append((ln, "bad-list", m.group(1)))
+            tables[""][m.group(1)] = items
+            continue
+        errors.append((ln, "bad-line", raw.strip()[:60]))
+    return tables, errors
+
+
+def check_plugin_manifest(path, text, sibling_bytes, out):
+    """One plugins/*/plugin.toml: fixed shape, known values, files that exist with
+    matching checksums. sibling_bytes(relpath) is bytes or None. A finding's rule is
+    always plugin-manifest; the name says which check failed."""
+
+    def add(ln, name, note):
+        out.append(Finding(path, ln, "plugin-manifest", name, note,
+                           fingerprint(path, "plugin-manifest", "%s %s" % (name, note))))
+
+    if not PLUGIN_RE.match(path):
+        return
+    key = path.split("/")[1]
+    if not PLUGIN_KEY_RE.match(key):
+        add(0, "bad-key", key)
+    tables, errors = parse_plugin_toml(text)
+    for ln, name, note in errors:
+        add(ln, name, note)
+    top = tables[""]
+    for k in PLUGIN_TOP_REQUIRED:
+        if k not in top:
+            add(0, "missing-key", k)
+    for k in top:
+        if k not in PLUGIN_TOP_KEYS:
+            add(0, "unknown-key", k)
+    runs = top.get("runs", "")
+    if "runs" in top and runs not in PLUGIN_RUNS:
+        add(0, "bad-runs", runs)
+    want_home = (".hermes/plugins/" if runs == "hermes"
+                   else ".local/share/herdrdroid/plugins/") + key
+    if "home" in top and top["home"] != want_home:
+        add(0, "bad-home", top["home"] or "(empty)")
+    if "version" in top and not PLUGIN_VERSION_RE.match(top["version"]):
+        add(0, "bad-version", top["version"])
+    if "id" in top and not PLUGIN_ID_RE.match(top["id"]):
+        add(0, "bad-id", top["id"])
+    for need in top.get("needs", []):
+        if need not in PLUGIN_NEEDS:
+            add(0, "unknown-need", need)
+    if "better" in top and top["better"] not in PLUGIN_NEEDS:
+        add(0, "unknown-need", top["better"])
+    if "min_herdr_version" in top and not PLUGIN_VERSION_RE.match(top["min_herdr_version"]):
+        add(0, "bad-version", "min_herdr_version=" + top["min_herdr_version"])
+    life = tables["lifecycle"]
+    if not life:
+        add(0, "missing-key", "lifecycle")
+    want = PLUGIN_LIFECYCLE.get(runs, {})
+    for k in life:
+        if k not in ("install", "update", "remove", "check"):
+            add(0, "unknown-key", "lifecycle." + k)
+        elif want and life[k] != want.get(k):
+            add(0, "bad-lifecycle", "%s must be %s" % (k, want.get(k)))
+    seen_paths = set()
+    for entry in tables["files"]:
+        for ek in entry:
+            if ek not in ("path", "sha256"):
+                add(0, "unknown-key", "files." + ek)
+        p = entry.get("path", "")
+        if not p or p == "." or not PLUGIN_FILE_RE.match(p) or ".." in p.split("/"):
+            add(0, "bad-path", p or "(empty)")
+            continue
+        if p in seen_paths:
+            add(0, "duplicate-path", p)
+        seen_paths.add(p)
+        sha = entry.get("sha256", "")
+        if not PLUGIN_SHA_RE.match(sha):
+            add(0, "bad-sha", p)
+            continue
+        data = sibling_bytes(p)
+        if data is None:
+            add(0, "missing-file", p)
+        elif hashlib.sha256(data).hexdigest() != sha:
+            add(0, "sha-mismatch", p)
+    if "answers" in top and top["answers"] not in seen_paths:
+        add(0, "bad-answers", top["answers"])
+    for entry in tables["settings"]:
+        for ek in entry:
+            if ek not in ("key", "label", "text", "scope"):
+                add(0, "unknown-key", "settings." + ek)
+        if "key" not in entry or "label" not in entry:
+            add(0, "missing-key", "settings.key/label")
+        if entry.get("scope", "per-server") not in PLUGIN_SCOPES:
+            add(0, "bad-scope", entry.get("scope", ""))
+    for entry in tables["leaves"]:
+        for ek in entry:
+            if ek not in ("path",):
+                add(0, "unknown-key", "leaves." + ek)
+        p = entry.get("path", "")
+        state_below = ".local/state/herdr/plugins/%s/" % top.get("id", "")
+        state_single = ".local/state/herdr-%s" % key
+        if (not p or p == "." or not PLUGIN_LEAF_RE.match(p) or ".." in p.split("/")
+                or not (p == top.get("home", "") or p == state_single
+                        or (state_below != ".local/state/herdr/plugins//"
+                            and p.startswith(state_below)))):
+            add(0, "bad-leaves", p or "(empty)")
+
+
 def scan_text(path, text, cfg, private, enabled, out):
     gen = enabled("generic")
     priv = enabled("private-pattern") and private
@@ -489,6 +654,33 @@ def collect(args, repo):
     return entries, set(paths)
 
 
+def sibling_reader(args, repo, base_path):
+    """Bytes of a sibling of base_path, or None. Revisions read the tree; working-tree
+    modes (including --staged, whose siblings sit on disk next to the change) read disk."""
+    if args.rev:
+        rev = args.rev
+    elif args.range:
+        m = re.match(r"^(.*?)(\.\.\.?)(.*)$", args.range)
+        rev = (m.group(3) if m else "") or "HEAD"
+    else:
+        rev = None
+
+    def get(rel):
+        sib = posixpath.join(posixpath.dirname(base_path), rel)
+        if rev:
+            try:
+                return bytes(read_batch(repo, [rev + ":" + sib])[0])
+            except RuntimeError:
+                return None
+        try:
+            with open(os.path.join(repo, sib), "rb") as h:
+                return h.read()
+        except OSError:
+            return None
+
+    return get
+
+
 def size_budget_for(cfg, path):
     """(budget in KB or 0 for none)."""
     for s in cfg.get("size_budgets", []):
@@ -561,6 +753,8 @@ def run(args):
             check_test_idle_rule(path, text, findings, idle_counts)
         if enabled("loop-key"):
             check_loop_key(path, text, cfg, findings, loops_used)
+        if enabled("plugin-manifest") and PLUGIN_RE.match(path):
+            check_plugin_manifest(path, text, sibling_reader(args, repo, path), findings)
 
     # Only full scans see both complete source trees, including when scanning a revision.
     if args.all and enabled("test-idle-rule"):
