@@ -82,17 +82,29 @@ class WaitingOnYou2233UiTest {
     private fun List_(asks: List<AskRow> = emptyList(), questions: List<QuestionEntry> = emptyList(), messages: List<StuckMessage> = emptyList()) =
         QuestionsList(questions, now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { e, _, c -> events += "${e.source.pane.id}:${c.label}" },
             onKey = { _, _, _ -> }, onType = { _, _, _ -> }, onReconnect = { events += "reconnect:$it" },
-            asks = asks, askForm = if (asks.isEmpty()) null else { -> androidx.compose.material3.Text("the form") },
+            asks = asks, askCard = { androidx.compose.material3.Text("card ${it.item.id}") },
             messages = messages, onMessageOpen = { events += "chat:${it.paneId}" })
 
     private fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
 
-    @Test fun whatStopsAnAgentIsOnTopAndAllRequestsAreOneFormUnderIt() {
-        rule.setContent { List_(listOf(ask("new", 1), ask("old", 90)), listOf(question("late", 2), question("early", 3)),
+    /** 2.3.0: three requests of two servers and the questions of a third, no paging. */
+    @Test fun everyQuestionOfEveryServerIsThereAtOnceTheOldestFirst() {
+        rule.setContent { List_(listOf(ask("new", 1), ask("old", 90), ask("mid", 30).copy(serverId = "shed", serverLabel = "Shed")), listOf(question("late", 2), question("early", 3)),
             listOf(StuckMessage("q1", "desk", "Desk", "p7", "Claude", "a message", now - 60_000, null))) }
-        rule.onAllNodesWithText("the form").assertCountEquals(1)
-        val tops = listOf("Which one for early?", "Which one for late?", "the form").map(::top)
+        val tops = listOf("Which one for early?", "Which one for late?", "card old", "card mid", "card new").map(::top)
         assertEquals(tops.sorted(), tops)
+    }
+
+    /** 2.3.0: that something went through is no button to tap; what did not is dismissed as before. */
+    @Test fun aNoticeThatItWentHasNothingToTap() {
+        var notice by mutableStateOf("Sent 1 to Claude: Yes")
+        rule.setContent { OverChat(notice, onDismiss = { events += "gone" }) }
+        rule.onNodeWithText(notice).assertIsDisplayed()
+        rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).assertCountEquals(0)
+        for (bad in listOf("Sent /model, but the screen didn't confirm it.", "Nothing was sent.")) {
+            rule.runOnIdle { notice = bad }; rule.waitForIdle()
+            rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).assertCountEquals(1)
+        }
     }
 
     /** An agent that is done and whose message asks: its question, the way to its chat, and Dismiss. Never an approval. */
@@ -100,9 +112,9 @@ class WaitingOnYou2233UiTest {
         val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))
         val w = com.billmongan.herdrdroid.ProseWait("desk", "Desk", Pane("p1", "t1", "w1", "claude", Status.DONE, "", "/garden", tabLabel = "beds", terminalId = "t"), q, "1", now - 240_000)
         rule.setContent { QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
-            asks = listOf(ask("old", 90)), askForm = { androidx.compose.material3.Text("the form") }, prose = listOf(w), onProseOpen = { events += "chat" }, onProseDismiss = { events += "dismiss" }) }
+            asks = listOf(ask("old", 90)), askCard = { androidx.compose.material3.Text("the card") }, prose = listOf(w), onProseOpen = { events += "chat" }, onProseDismiss = { events += "dismiss" }) }
         rule.onNodeWithText("Desk · waiting 4m").assertIsDisplayed()
-        assertTrue(top("Want me to plant the beans now?") < top("the form"))
+        assertTrue(top("Want me to plant the beans now?") < top("the card"))
         rule.onNodeWithTag("prose-open").performClick()
         rule.onNodeWithTag("prose-dismiss").performClick()
         rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
@@ -141,25 +153,24 @@ class WaitingOnYou2233UiTest {
 
     /** A card takes a tap only once it stands still. */
     private fun rest() { rule.mainClock.advanceTimeBy(600); rule.waitForIdle() }
-    private fun tap(tag: String) { rule.onNodeWithTag(tag).performScrollTo(); rest(); rule.onNodeWithTag(tag).performClick(); rest() }
+    private fun tap(tag: String, at: Int = 0) { rule.onAllNodesWithTag(tag)[at].performScrollTo(); rest(); rule.onAllNodesWithTag(tag)[at].performClick(); rest() }
     private fun title(text: String) = rule.onNodeWithTag("ask-title").assertTextEquals(text)
     private fun results() = rule.onAllNodesWithTag("ask-result", useUnmergedTree = true)
     private fun picture(name: String) = rule.onRoot().captureRoboImage("build/reports/tests/queue-cards/$name.png", roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
 
-    @Test fun oneRequestAtATimeSaysWhoWhereHowLongWhatAndWhy() = screen {
+    @Test fun eachRequestSaysWhoWhereHowLongWhatAndWhy() = screen {
         a.ask("Q-1", undo = "no", age = 240); b.ask("Q-2", age = 30)
         rule.runOnUiThread { read() }
         rule.setContent { QuestionsScreen(vm) }
-        title("Question 1 of 2")
+        rule.onAllNodesWithTag("ask-question").assertCountEquals(2)
         rule.onNodeWithText("fixture-a · waiting 4m").assertIsDisplayed()
-        rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-1.")
-        rule.onNodeWithTag("ask-undo").assertTextEquals("This can't be undone.")
-        rule.onNodeWithText("Why it asks: The rules ask first.").assertIsDisplayed()
-        rule.onNodeWithTag("ask-command").assertTextEquals("touch Q-1.txt")
+        rule.onAllNodesWithTag("ask-summary")[0].assertTextEquals("Makes Q-1.")
+        rule.onAllNodesWithTag("ask-undo")[0].assertTextEquals("This can't be undone.")
+        rule.onAllNodesWithText("Why it asks: The rules ask first.").assertCountEquals(2)
+        rule.onAllNodesWithTag("ask-command")[0].assertTextEquals("touch Q-1.txt")
         rule.onNodeWithContentDescription("Approve for Claude on fixture-a", substring = true).assertIsDisplayed()
-        tap("ask-next")
         rule.onNodeWithContentDescription("Deny for Claude on fixture-b", substring = true).assertIsDisplayed()
-        rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-2.")
+        rule.onAllNodesWithTag("ask-summary")[1].assertTextEquals("Makes Q-2.")
     }
 
     /** The questions page from end to end, on two servers that each want a code of their own: a yes and a no on the first, a wrong code, the right one. */
@@ -167,14 +178,13 @@ class WaitingOnYou2233UiTest {
         a.ask("Q-1", undo = "no", age = 600); a.ask("Q-2", age = 500); b.ask("Q-3", age = 30); a.decideExit = 5; b.decideExit = 5; b.code = "654321"
         rule.runOnUiThread { read() }
         rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
-        tap("ask-approve"); tap("ask-deny"); tap("ask-approve")
-        title("Review your answers")
-        rule.onNodeWithTag("ask-why", useUnmergedTree = true).assertTextEquals("It can't be undone.")
-        assertEquals("a choice sends nothing", 0, a.decided.size + b.decided.size)
-        rule.onNodeWithTag("code-field").assertDoesNotExist()
-        picture("list-review")
-        rule.onNodeWithText("Send 3 answers").assertExists()
-        tap("ask-send")
+        picture("list-all")
+        tap("ask-approve")
+        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone. Nothing is sent yet.")
+        assertEquals("not with one tap", 0, a.decided.size + b.decided.size)
+        tap("ask-approve")
+        rule.onNodeWithTag("code-field").assertExists()
+        tap("ask-deny", 1); tap("ask-approve", 2)
         title("Code for fixture-a")
         rule.onNodeWithTag("code-for").assertTextEquals("Type the 6 digits from your authenticator app. They send your 2 answers to fixture-a. Then comes fixture-b, with a code of its own.")
         picture("list-code")
@@ -192,55 +202,51 @@ class WaitingOnYou2233UiTest {
         results().assertCountEquals(3)
         for (text in listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up.", "Approved: Q-3, worker. Made up.")) rule.onNodeWithText(text).assertExists()
         picture("list-results")
-        // 2.3.0: all of them went through, so there is nothing to close and it goes by itself.
-        rule.onNodeWithTag("ask-results-close").assertDoesNotExist()
+        // 2.3.0: it goes by itself.
         rule.runOnUiThread { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6)) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
     // Tall, for Robolectric's clock never gives a lazy list the time to prepare its next item, so one that scrolls is never at rest.
     // That all is in reach on a short phone is in QueueCards2233UiTest, where the same form scrolls by itself.
-    @Test @Config(qualifiers = "w320dp-h2400dp") fun theFormAndTheCodeFitANarrowPhoneWithLargeText() = screen {
+    @Test @Config(qualifiers = "w320dp-h4000dp") fun theFormAndTheCodeFitANarrowPhoneWithLargeText() = screen {
         a.ask("Q-1", undo = "unknown"); a.ask("Q-2"); a.decideExit = 5
         rule.runOnUiThread { read() }
         rule.setContent {
             HerdrTheme(dark = true) { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { QuestionsScreen(vm) } }
         }
         fun fits(tag: String) {
-            val b = rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+            val b = rule.onAllNodesWithTag(tag)[0].performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }
         picture("list-narrow-large")
-        for (tag in listOf("ask-approve", "ask-deny", "ask-later", "ask-next")) fits(tag)
-        tap("ask-approve"); tap("ask-deny"); fits("ask-send"); tap("ask-send")
+        for (tag in listOf("ask-approve", "ask-deny", "ask-later")) fits(tag)
+        tap("ask-approve"); tap("ask-approve"); tap("ask-deny", 1)
         assertEquals("the second one is not even tried", 1, a.decided.size)
         fits("code-field"); fits("code-back")
         picture("list-code-narrow-large")
     }
 
-    /** A long command, and a list that changes before Send: nothing goes, and then all of it with one code. */
-    @Test fun aListThatChangedBeforeSendStopsAllOfItAndThenGoesWithOneCode() = screen {
+    /** A long command, and a request that changes before the code: nothing goes to its server, and then all of it with one code. */
+    @Test fun aRequestThatChangedBeforeTheCodeStopsAllOfItAndThenItGoesWithOneCode() = screen {
         val long = (1..20).joinToString("\n") { "echo $it" }
         a.ask("Q-1", command = long, age = 600); a.ask("Q-2", command = "touch old.txt", age = 500); b.ask("Q-3", age = 30)
         a.decideExit = 5
         rule.runOnUiThread { read() }
         rule.setContent { QuestionsScreen(vm) }
         tap("ask-approve")
-        title("Question 1 of 3")
-        rule.onNodeWithTag("ask-command").assertTextEquals(long)
-        assertTrue("Approve is under it", rule.onNodeWithTag("ask-approve").getUnclippedBoundsInRoot().top >= rule.onNodeWithTag("ask-details").getUnclippedBoundsInRoot().bottom)
-        tap("ask-approve"); tap("ask-approve")
-        // Before the last choice, which sends, another request takes the second one's place.
-        a.ask("Q-2", command = "touch new.txt", age = 500)
-        tap("ask-deny")
-        assertEquals("nothing went to either server", emptyList<List<String>>(), a.decided + b.decided + a.answers)
-        assertEquals(listOf(com.billmongan.herdrdroid.questions.ASK_HELD_BACK, com.billmongan.herdrdroid.questions.ASK_CHANGED, com.billmongan.herdrdroid.questions.ASK_HELD_BACK),
-            vm.waiting.batch.results.map { it.text })
-        tap("ask-results-close")
-        title("Question 2 of 3")
-        rule.onNodeWithTag("ask-command").assertTextEquals("touch new.txt")
-        tap("ask-approve")
+        assertEquals("a yes needs all of the command on the screen", 0, a.decided.size)
+        rule.onAllNodesWithTag("ask-command")[0].assertTextEquals(long)
+        assertTrue("Approve is under it", rule.onAllNodesWithTag("ask-approve")[0].getUnclippedBoundsInRoot().top >= rule.onAllNodesWithTag("ask-details")[0].getUnclippedBoundsInRoot().bottom)
+        tap("ask-approve"); tap("ask-deny", 2); tap("ask-approve", 1)
         assertEquals("the server without a code has its answer", listOf("Q-3" to "deny"), b.decided.map { it[0] to it[1] })
+        a.ask("Q-2", command = "touch new.txt", age = 500)
+        rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
+        assertEquals("the code was not used", emptyList<Any>(), a.stdin + a.answers)
+        assertEquals(setOf(com.billmongan.herdrdroid.questions.ASK_HELD_BACK, com.billmongan.herdrdroid.questions.ASK_CHANGED),
+            vm.waiting.batch.results.filter { it.row.serverId == a.server.id }.map { it.text }.toSet())
+        rule.onAllNodesWithTag("ask-command")[1].assertTextEquals("touch new.txt")
+        tap("ask-approve"); tap("ask-approve", 1)
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
         assertEquals(listOf("123456\n"), a.stdin)
         assertEquals("by its id and the digest that was read", listOf("answer", "-", "yes") + listOf("Q-1", "Q-2").map { "$it:" + a.items.getValue(it).getString("digest") }, a.answers.single())
@@ -253,13 +259,13 @@ class WaitingOnYou2233UiTest {
         rule.runOnUiThread { read() }
         var inList by mutableStateOf(true)
         rule.setContent { if (inList) QuestionsScreen(vm) else androidx.compose.foundation.layout.Column { PaneAskCards(vm, "p1", a.pane(), questionOpen = false) } }
-        tap("ask-approve"); tap("ask-later")
+        tap("ask-approve"); tap("ask-later", 1)
         rule.onNodeWithTag("code-field").performTextInput("123"); rest()
         rule.runOnIdle { inList = false }; rest()
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         assertEquals("Not now is asked again", com.billmongan.herdrdroid.questions.AskPick.YES to null, vm.waiting.batch.pickOf(row("Q-1")) to vm.waiting.batch.pickOf(row("Q-2")))
-        title("Question 2 of 2")
-        tap("ask-deny")
+        rule.onAllNodesWithTag("ask-question").assertCountEquals(2)
+        tap("ask-approve"); tap("ask-deny", 1)
         rule.onNodeWithText("1", substring = false).assertDoesNotExist()
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
         assertEquals(listOf("123456\n"), a.stdin)

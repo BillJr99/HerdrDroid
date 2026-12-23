@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
-import com.billmongan.herdrdroid.questions.AskHeld
 import com.billmongan.herdrdroid.questions.AskHint
 import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskPick
@@ -77,71 +72,68 @@ import com.billmongan.herdrdroid.questions.inert
 import com.billmongan.herdrdroid.questions.inertLine
 
 /*
- * 2.2.33: the approval queue's requests as questions with choices, like an agent's own question with several parts: one
- * page for each, then a review, Send, and only then the code. The same form is in a chat and on the questions page.
- * Everything on it comes from the queue's own list and is drawn as plain characters ([inert]).
+ * 2.2.33: the approval queue's requests as questions with choices, the same in a chat and on the questions page. 2.3.0:
+ * each is a card of its own, all of them are there at once, and a tap on an answer sends it. Everything on a card comes
+ * from the queue's own list and is drawn as plain characters ([inert]).
  */
 
-/** [rows] as a form at [place]. [held]: answers that wait for the connection. [maxHeight]: where the page around it does not scroll. */
+/** [rows], the open requests of a chat, and what came of the last ones. It scrolls inside [maxHeight]. */
 @Composable
-internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, held: List<AskHeld>, maxHeight: Dp? = null) {
+internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, maxHeight: Dp) {
     val batch = vm.waiting.batch
-    val asked = batch.asked(rows)
-    val putOff = batch.putOff(rows)
-    val results = batch.resultsAt(place)
-    val coding = batch.pendingAt(place)
-    if (asked.isEmpty() && putOff.isEmpty() && results.isEmpty() && coding.isEmpty() && held.isEmpty()) return
-    val read = batch.read
-    val scroll = rememberScrollState()
-    Column((if (maxHeight == null) Modifier else Modifier.heightIn(max = maxHeight).verticalScroll(scroll)).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("ask-form"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (results.isNotEmpty()) FormCard(null) {
-            Title(if (coding.isEmpty()) "What came of your answers" else "Done so far")
-            results.forEach { r -> key(r.row.key) {
-                Text("${vm.waiting.chat.nameOf(r.row)}: ${inertLine(r.row.item.summary)}", color = Palette.Muted, fontSize = 13.sp)
-                Text(r.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("ask-result"))
-            } }
-            if (coding.isEmpty() && results.any { !it.done }) TextButton(onClick = batch::closeResults, modifier = Modifier.testTag("ask-results-close")) { Text("Close") }
+    val cards = (rows + batch.leftOver(place, rows)).sortedBy { it.item.created }
+    val coding = batch.pendingAt(place).isNotEmpty()
+    if (cards.isEmpty() && !coding) return
+    // The box for the code is under what scrolls, so it is in view whichever card was tapped.
+    val room = if (coding) maxHeight / 2 else maxHeight
+    Column(Modifier.testTag("ask-form")) {
+        Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            cards.forEach { r -> key(r.key) { AskCard(vm, place, r, open = r in rows) } }
         }
-        held.forEach { h -> key(h.row.key) { FormCard(null) {
-            Text(inertLine(h.row.item.summary), color = Palette.Ink, fontSize = 14.sp)
-            Text("Not connected. Your ${if (h.approve) "yes" else "no"} is kept and goes out when the app is connected again, if the request is still the same.",
-                color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-held"))
-            OutlinedButton(onClick = { vm.waiting.chat.cancelHold(h.row) }, modifier = Modifier.testTag("ask-cancel")) { Text("Take it back") }
-        } } }
-        if (coding.isNotEmpty()) {
-            val server = coding.first().row
-            val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
-            key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, batch.busy, batch.codeNote, batch::code, batch::stopCode) } }
-        } else if (asked.isNotEmpty()) {
-            val page = batch.page(place, asked)
-            val row = asked.getOrNull(page)
-            val shown = batch.picked(asked)
-            // An answer that comes to the review, or changes on it, is not sent by a tap that was on its way.
-            FormCard(row?.key ?: shown.map { it.row.key to it.approve }) {
-                LaunchedEffect(place, row?.noteKey) { batch.look(place, row) }
-                LaunchedEffect(row?.key) { if (maxHeight != null) scroll.scrollTo(0) }
-                if (row == null) ReviewPage(vm, asked) { batch.turn(place, asked, it) }
-                else key(row.key) { QuestionPage(vm, row, page, asked.size, read) { batch.choose(place, asked, row, it) } }
-                Steps(page, asked.size, batch.busy, { batch.turn(place, asked, it) }) {
-                    val n = shown.size
-                    val any = asked.any { batch.pickOf(it) != null }
-                    Button(onClick = { if (batch.picked(asked) == shown) batch.send(place, asked) }, enabled = any && !batch.busy, shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("ask-send")) {
-                        Text(if (batch.busy) "Sending…" else if (n == 0 && any) "Done" else if (n == 1) "Send 1 answer" else "Send $n answers", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        putOff.forEach { r -> key(r.key) {
-            Text("Not now: ${inertLine(r.item.summary)}", color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Answer it after all") { batch.askAgain(listOf(r)) }
-                    .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp).testTag("ask-put-off"))
-        } }
+        if (coding) Box(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, rows) }
     }
 }
 
-/** [identity]: what a tap on it means now; a page that has just come takes no tap that was meant for the one before. */
+/** One request: its question, or the answer that waits for a connection, or its line after Not now. Not [open] any more: what came of it. */
+@Composable
+internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean) {
+    val batch = vm.waiting.batch
+    val chat = vm.waiting.chat
+    val result = batch.resultsAt(place).firstOrNull { it.row.noteKey == row.noteKey }
+    val held = chat.heldFor(row)
+    if (held != null) FormCard(null) {
+        Text(inertLine(row.item.summary), color = Palette.Ink, fontSize = 14.sp)
+        Text("Not connected. Your ${if (held.approve) "yes" else "no"} is kept and goes out when the app is connected again, if the request is still the same.",
+            color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-held"))
+        OutlinedButton(onClick = { chat.cancelHold(row) }, modifier = Modifier.testTag("ask-cancel")) { Text("Take it back") }
+    } else if (!open) result?.let { r -> FormCard(null) {
+        Text("${chat.nameOf(row)} on ${row.serverLabel}: ${inertLine(row.item.summary)}", color = Palette.Muted, fontSize = 13.sp)
+        ResultText(r.text)
+    } } else if (batch.putOff(row)) Text("Not now: ${inertLine(row.item.summary)}", color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Answer it after all") { batch.askAgain(listOf(row)) }
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp).testTag("ask-put-off"))
+    // The second tap of a yes that needs one is not the end of a double tap: the card has to stand still again first.
+    else FormCard(row.key to (batch.sure == row.key)) {
+        // Of another text under the same id only the newest word counts.
+        QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text) { batch.choose(place, row, it) }
+    }
+}
+
+@Composable
+private fun ResultText(text: String) = Text(text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("ask-result"))
+
+/** Asks for the code of the first server that wants one. [rows]: the open requests here, for one code sends all the answers to a server. */
+@Composable
+internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
+    val batch = vm.waiting.batch
+    val coding = batch.pendingAt(place)
+    val server = coding.firstOrNull()?.row ?: return
+    val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
+    val others = rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
+    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote, batch::code, batch::stopCode) } }
+}
+
+/** [identity]: what a tap on it means now; a card that has just come or moved takes no tap that was meant for another. */
 @Composable
 private fun FormCard(identity: Any?, content: @Composable () -> Unit) = Surface(
     shape = RoundedCornerShape(18.dp), color = Palette.Card, border = if (identity == null) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
@@ -174,17 +166,20 @@ private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize
 
 /**
  * One request as a question. The question comes first. Under it the details scroll: what it does, why it asks, what is
- * recommended, and the command. The three answers stay where they are.
+ * recommended, and the command. The three answers stay where they are. [failed]: why the last answer to it did not go.
  */
 @Composable
-private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read: MutableMap<String, Boolean>, onPick: (AskPick) -> Unit) {
+private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick: (AskPick) -> Unit) {
     val waiting = vm.waiting
     val item = row.item
     val name = waiting.chat.nameOf(row)
     val note = waiting.noteOf(row)
     val whole = waiting.wholeOf(row)
-    val busy = waiting.batch.busy || waiting.busy(row)
-    val pick = waiting.batch.pickOf(row)
+    val batch = waiting.batch
+    val read = batch.read
+    val busy = batch.sending(row) || waiting.busy(row)
+    val pick = batch.pickOf(row)
+    val sure = batch.sure == row.key
     val private = item.command.isBlank()
     val long = item.cut || longCommand(item.command)
     val hidden = waiting.hidden(row)
@@ -201,13 +196,12 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     var again by remember { mutableStateOf(false) }
     var below by remember { mutableStateOf(false) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
-    Title(if (of == 1) "Your approval" else "Question ${page + 1} of $of")
     WaitingHead(row.agentName, row.serverLabel, row.since, System.currentTimeMillis())
     // An agent's name can come from the request itself, so it is kept short here.
     Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
     if (below) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
-    note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
+    failed?.let { ResultText(it) } ?: note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
@@ -230,19 +224,22 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
         if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
     }
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
+    if (sure) askConfirmWhy(item)?.let { Text("$it Nothing is sent yet.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-why")) }
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val mark = hint?.let { recommender(it.by, it.coordinator, own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
+        // A mark alone sends nothing, so the marked answer says how far it is.
+        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null || sure) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Not sent yet. Tap it to send it"
         if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }) { waiting.chat.openTerminal(row) }
         // The answers no longer follow the command on the page, so any command, short or long, has to have been on the screen.
-        else AskChoice("Approve", "It may run this once", pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }) {
+        else AskChoice(if (sure) "Approve anyway" else "Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }) {
             if (!private && read[row.key] != true) { again = true; if (long) show() } else onPick(AskPick.YES)
         }
-        AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }) { onPick(AskPick.NO) }
-        AskChoice("Not now", "Nothing is sent. It asks again later", pick == AskPick.LATER, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
+        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }) { onPick(AskPick.NO) }
+        AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
 }
 
@@ -292,57 +289,17 @@ private fun WhereText(row: AskRow, tag: String) = Text(
     listOfNotNull(row.item.cwd.takeIf { it.isNotBlank() }?.let { "Folder ${inertLine(it)}" }, "Computer ${inertLine(row.item.host).ifBlank { row.serverLabel }}").joinToString(" · "),
     color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag(tag))
 
-/** Every answer once more, with the command it is for and why it needs a close look. */
+/** The code for one server. [others]: more of its requests are open, so the keyboard does not come up over them. The code goes out by itself with the sixth digit and is nowhere but in this field. */
 @Composable
-private fun ReviewPage(vm: AppViewModel, rows: List<AskRow>, onTurn: (Int) -> Unit) {
-    val batch = vm.waiting.batch
-    Title("Review your answers")
-    Text("Nothing is sent until you tap Send. Tap an answer to change it.", color = Palette.Muted, fontSize = 13.sp)
-    if (rows.any(batch::onlySuggested)) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
-    rows.forEachIndexed { i, r -> key(r.key) {
-        val pick = batch.pickOf(r)
-        // The user may not have seen its page, so all of the command and its folder are here.
-        val hint = if (batch.onlySuggested(r)) vm.waiting.hintOf(r) else null
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change it") { onTurn(i) }.heightIn(min = 48.dp).padding(vertical = 4.dp).testTag("ask-review-row"),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(when (pick) { AskPick.YES -> "Approve"; AskPick.NO -> "Deny"; AskPick.LATER -> "Not now"; null -> "No answer yet" },
-                color = if (pick == null) Palette.OrangeInk else Palette.Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("ask-review-answer"))
-            Text("${vm.waiting.chat.nameOf(r)} on ${r.serverLabel}: ${inertLine(r.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
-            hint?.let {
-                Text(suggestedText(it, r.item, vm.waiting.chat.nameOf(r)), color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggested"))
-                if (it.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
-                WhereText(r, "ask-review-where")
-            }
-            if (pick == AskPick.YES) {
-                askConfirmWhy(r.item)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-why")) }
-                if (r.item.command.isNotBlank()) CommandText(vm.waiting.wholeOf(r) ?: r.item.command, if (hint != null) Int.MAX_VALUE else SHORT_LINES, tag = "ask-review-command")
-            }
-        }
-    } }
-}
-
-/** Back, Next, or on the review [send]. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Steps(page: Int, of: Int, busy: Boolean, onTurn: (Int) -> Unit, send: @Composable () -> Unit) = FlowRow(
-    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-) {
-    if (page > 0) OutlinedButton(onClick = { onTurn(page - 1) }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("ask-back")) { Text("Back", fontSize = 14.sp) }
-    if (page < of) OutlinedButton(onClick = { onTurn(page + 1) }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("ask-next")) {
-        Text(if (page + 1 == of) "Review" else "Next", fontSize = 14.sp)
-    } else send()
-}
-
-/** The code for one server, asked for after Send. It goes out by itself with the sixth digit and is nowhere but in this field. */
-@Composable
-private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boolean, note: String?, onCode: (String) -> Unit, onBack: () -> Unit) {
+private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?, onCode: (String) -> Unit, onBack: () -> Unit) {
     var digits by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(busy) { if (!busy) focus.requestFocus() }
+    LaunchedEffect(busy, others) { if (!busy && !others) focus.requestFocus() }
     KeepOffScreenshots()
     Title("Code for $server")
     Text("Type the 6 digits from your authenticator app. They send your ${if (answers == 1) "answer" else "$answers answers"} to $server." +
-        if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
+        (if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.") +
+        if (others) " You can answer the others for $server first: one code sends them all." else "", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("code-note")) }
     BasicTextField(
         digits, { typed ->
@@ -365,7 +322,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boo
         },
     )
     if (busy) Text("Sending…", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
-    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Back to your answers") }
+    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Do not send") }
 }
 
 @Composable

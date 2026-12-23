@@ -124,7 +124,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
         return
     }
     val openList = { vm.screen = Screen.Questions }
-    ApprovalForm(vm, place, rows, rows.mapNotNull(chat::heldFor), formRoom())
+    ApprovalForm(vm, place, rows, formRoom())
     done.filter { d -> sent.none { it.row.noteKey == d.row.noteKey } }.forEach { d -> key(d.row.key) {
         Text(d.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).polite().testTag("queue-done"))

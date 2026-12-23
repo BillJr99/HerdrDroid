@@ -84,8 +84,7 @@ class QueueCards2233Test {
         a.ask("Q-1"); read()
         val r = card()
         val batch = vm.waiting.batch
-        batch.pick(r, AskPick.YES)
-        repeat(3) { batch.send("here", listOf(r)) }; idle()
+        repeat(3) { batch.choose("here", r, AskPick.YES) }; idle()
         assertEquals(listOf("Q-1" to "approve"), a.sent())
     }
 
@@ -94,9 +93,8 @@ class QueueCards2233Test {
         read()
         val rows = cards()
         val batch = vm.waiting.batch
-        rows.filter { it.item.id != "Q-3" }.forEach { batch.pick(it, AskPick.YES) }
+        rows.filter { it.item.id != "Q-3" }.forEach { batch.choose("here", it, AskPick.YES) }; idle()
         assertNull("a yes to a masked one is no choice here", batch.pickOf(rows.last()))
-        batch.send("here", rows); batch.send("here", rows); idle()
         assertEquals(rows.filter { it.item.id in setOf("Q-1", "Q-2") }.map { it.item.digest }, a.decided.map { it[3] })
         assertEquals(listOf("Q-3", "Q-4"), cards().map { it.item.id })
     }
@@ -104,7 +102,6 @@ class QueueCards2233Test {
     @Test fun aRowThatChangedShowsTheNewOneAndSaysSo() = rig {
         a.ask("Q-1", command = "touch one.txt"); read()
         val old = card()
-        vm.waiting.batch.pick(old, AskPick.YES)
         a.ask("Q-1", command = "touch two.txt"); read()
         val now = card()
         assertEquals("touch two.txt", now.item.command)

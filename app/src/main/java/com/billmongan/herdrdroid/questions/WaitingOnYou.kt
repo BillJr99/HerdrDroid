@@ -104,7 +104,7 @@ internal fun AskRow.shownAs(card: ShownCard): Boolean {
         else item.commandIn(card.prompt.approvalIdentity.orEmpty() + "\n" + card.prompt.question)
 }
 
-/** Why Approve asks once more, or null when one tap is enough: only a plain action that can be undone needs no second look. */
+/** Why Approve asks for a second tap, or null when one is enough: only a plain action that can be undone needs no second look. */
 internal fun askConfirmWhy(item: AskItem): String? = when {
     item.command.isNotBlank() && !BangCommands.valid(item.command) -> ODD_COMMAND
     item.undo == Undo.NO -> "It can't be undone."
@@ -120,7 +120,7 @@ internal const val ODD_COMMAND = "This command is very long, or it has character
 /** What the app says when it does not send a decision, or when the computer refused it. */
 internal const val ASK_LOCKED = "Nothing was decided. HerdrDroid is locked; unlock it and try again."
 internal const val ASK_CHANGED = "It changed. Nothing was decided. Read it again."
-internal const val ASK_HELD_BACK = "Nothing was sent, because another one of them changed. Look at the list, then send again."
+internal const val ASK_HELD_BACK = "Nothing was sent, because another one of them changed. Look at the list, then tap your answer again."
 internal const val CODE_REFUSED = "code was not accepted"
 internal const val ASK_GONE = "It is no longer waiting. Nothing was decided."
 internal const val ASK_CUT = "Nothing was decided. Open the whole command first."
