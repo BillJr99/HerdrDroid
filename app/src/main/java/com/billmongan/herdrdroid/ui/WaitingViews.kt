@@ -43,11 +43,13 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ASK_MASKED
+import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.ODD_COMMAND
 import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Undo
 import com.billmongan.herdrdroid.questions.askConfirmWhy
+import com.billmongan.herdrdroid.questions.inert
 
 /*
  * 2.2.33: the rows that "Waiting on you" ([QuestionsScreen]) has besides the question cards, and the ways to and from it.
@@ -121,7 +123,7 @@ internal data class AskView(val whole: String?, val note: String? = null, val bu
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> Unit, onApprove: () -> Unit, onDeny: () -> Unit) {
+internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> Unit, onApprove: () -> Unit, onDeny: () -> Unit, onTerminal: () -> Unit = {}) {
     val item = row.item
     var showing by remember(row.key) { mutableStateOf(false) }
     val seen = !item.cut || (showing && view.whole != null)
@@ -142,7 +144,7 @@ internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> U
             if (showing) {
                 val text = view.whole ?: item.command
                 Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-                    Text(commandText(text), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
+                    Text(commandText(remember(text) { inert(text) }), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.padding(8.dp).testTag("ask-command"))
                 }
                 GapNote(text)
@@ -159,6 +161,7 @@ internal fun AskCard(row: AskRow, view: AskView, now: Long, onOpenWhole: () -> U
                     .semantics { contentDescription = "Approve for ${row.agentName} on ${row.serverLabel}" }) { Text(if (view.busy) "Sending…" else "Approve") }
                 OutlinedButton(onClick = onDeny, enabled = !view.busy, modifier = Modifier.testTag("ask-deny")
                     .semantics { contentDescription = "Deny for ${row.agentName} on ${row.serverLabel}" }) { Text("Deny") }
+                if (view.masked || view.note == ASK_NO_WHOLE) OutlinedButton(onClick = onTerminal, enabled = !view.busy, modifier = Modifier.testTag("ask-terminal")) { Text("Answer in a terminal") }
             }
         }
     }
@@ -208,7 +211,7 @@ internal fun AskConfirmDialog(c: AskConfirm, onOne: (AskRow) -> Unit, onSeveral:
                         Column(Modifier.testTag("ask-several-row")) {
                             Text("${r.agentName} · ${r.serverLabel}", color = Palette.Muted, fontSize = 12.sp)
                             Text(r.item.summary, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(commandText(r.item.command), color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono)
+                            Text(commandText(inert(r.item.command)), color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono)
                         }
                     } }
                 }

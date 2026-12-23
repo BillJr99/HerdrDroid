@@ -31,7 +31,7 @@ class WaitingOnYou2233Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private fun rig(test: AskRig.() -> Unit) = AskRig().run { try { test() } finally { close() } }
-    private fun sent(id: String, approve: Boolean, digest: String) = listOf(id, if (approve) "approve" else "deny", "--digest", digest)
+    private fun sent(id: String, approve: Boolean, digest: String) = listOf(id, if (approve) "approve" else "deny", "--digest", digest, "--via", "app")
 
     @Test fun twoServersShareTheListAndEachDecisionGoesToItsOwn() = rig {
         a.ask("Q-1", age = 60); b.ask("Q-1", command = "touch other.txt", age = 600)

@@ -261,6 +261,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             onAskOpen = vm.waiting::openWhole,
             onAskApprove = { r -> if (askConfirmWhy(r.item) == null) vm.waiting.decide(r, true) else asking = AskConfirm.One(r) },
             onAskDeny = { r -> vm.waiting.decide(r, false) },
+            onAskTerminal = vm.waiting.chat::openTerminal,
             asksTogether = { rows -> rows.filter(vm.waiting::together) },
             onAskTogether = { asking = AskConfirm.Several(it) },
             messages = vm.waiting.messages(),
@@ -269,6 +270,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             place = vm.waiting.place,
         )
     }
+    AskTerminalHost(vm)
     asking?.let { c ->
         AskConfirmDialog(c, onOne = { vm.waiting.decide(it, true) }, onSeveral = { vm.waiting.approveTogether(it) }, onDismiss = { asking = null })
     }
@@ -410,6 +412,7 @@ internal fun QuestionsList(
     onAskOpen: (AskRow) -> Unit = {},
     onAskApprove: (AskRow) -> Unit = {},
     onAskDeny: (AskRow) -> Unit = {},
+    onAskTerminal: (AskRow) -> Unit = {},
     /** The rows that one confirmation may approve together. */
     asksTogether: (List<AskRow>) -> List<AskRow> = { emptyList() },
     onAskTogether: (List<AskRow>) -> Unit = {},
@@ -479,7 +482,7 @@ internal fun QuestionsList(
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
                 is Waiting.Approval -> AskCard(w.row, askView(w.row), now, onOpenWhole = { onAskOpen(w.row) },
-                    onApprove = { onAskApprove(w.row) }, onDeny = { onAskDeny(w.row) })
+                    onApprove = { onAskApprove(w.row) }, onDeny = { onAskDeny(w.row) }, onTerminal = { onAskTerminal(w.row) })
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)

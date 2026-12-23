@@ -40,6 +40,7 @@ internal class AskSide(id: String) : Herdr.Commands {
     /** The exit code of the next decisions; null: the connection breaks after the command left. */
     var decideExit: Int? = 0
     var lists = 0
+    var listFails = false
     val decided = mutableListOf<List<String>>()
 
     fun ask(id: String, command: String = "touch $id.txt", undo: String = "yes", age: Long = 60, cut: Boolean = false, digest: String = digestOf(id + command),
@@ -48,6 +49,24 @@ internal class AskSide(id: String) : Herdr.Commands {
         items[id] = JSONObject().put("id", id).put("status", "open").put("created", now - age).put("expires", now - age + 86_400)
             .put("pane", "worker").put("tab", tab).put("agent", "claude").put("host", "builder").put("cwd", "/work/demo").put("card", "")
             .put("command", command).put("cut", cut).put("summary", summary).put("reason", "The rules ask first.").put("undo", undo).put("digest", digest)
+    }
+
+    /** The request was decided: as the list then has it. */
+    fun end(id: String, status: String, by: String) { items[id]?.put("status", status)?.put("decided_by", by) }
+
+    /** What the tool's terminal answers with after a typed yes or no. */
+    var terminalExit = 0
+    val terminals = mutableListOf<String>()
+    val typedLines = mutableListOf<String>()
+    override suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int {
+        check(expectedConnection === connection) { "a terminal on another connection" }
+        terminals += command
+        onText("Q as the tool prints it\r\nType yes to approve it, or no to deny it, and send: ")
+        val line = typed.receive().also { typedLines += it }
+        val id = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).first().groupValues[1]
+        if (line.lowercase() !in setOf("yes", "no")) return 90
+        if (terminalExit == 0) end(id, if (line.lowercase() == "yes") "approved" else "denied", "shell")
+        return terminalExit
     }
 
     fun pane() = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = "worker", scrollOffset = 0, terminalId = "t-${server.id}")
@@ -59,7 +78,7 @@ internal class AskSide(id: String) : Herdr.Commands {
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
         val now = System.currentTimeMillis() / 1000
-        if (args.first() == "list") lists++
+        if (args.first() == "list") { lists++; if (listFails) throw java.io.IOException("broken pipe") }
         if (!hasTool) return ExecResult(127, "", "")
         return when (args.first()) {
             "list" -> ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
@@ -75,7 +94,8 @@ internal class AskSide(id: String) : Herdr.Commands {
             "decide" -> {
                 decided += args.drop(1)
                 val exit = decideExit ?: throw java.io.IOException("broken pipe")
-                if (exit == 0 || exit == 4) items.remove(args[1])
+                if (exit == 0) end(args[1], if (args[2] == "approve") "approved" else "denied", args[6])
+                if (exit == 4 && items[args[1]]?.getString("status") == "open") items.remove(args[1])
                 ExecResult(exit, "", "")
             }
             else -> ExecResult(2, "", "")

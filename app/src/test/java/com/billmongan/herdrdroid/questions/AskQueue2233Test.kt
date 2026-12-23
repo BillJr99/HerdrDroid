@@ -98,6 +98,55 @@ class AskQueue2233Test {
         } finally { home.deleteRecursively() }
     }
 
+    /** Run by a real shell, with the answer typed as a person would: the tool prints the request and gets exactly that answer. */
+    @Test fun theTerminalShowsTheRequestAndSendsOnlyWhatIsTyped() {
+        val home = kotlin.io.path.createTempDirectory("ask-terminal").toFile()
+        val item = item("Q-tag")
+        fun run(typed: String, show: Int = 0): Triple<Int, String, String> {
+            val log = File(home, "log").apply { writeText("") }
+            File(home, "bin").mkdirs()
+            File(home, "bin/demo-ask-queue").apply {
+                writeText("#!/bin/sh\necho \"\$*\" >> ${log.path}\nif [ \"\$1\" = show ]; then echo THE REQUEST; exit $show; fi\n"); setExecutable(true)
+            }
+            val p = ProcessBuilder("sh", "-c", askTerminalCommand(item)).redirectErrorStream(true).apply { environment()["HOME"] = home.path; environment()["PATH"] = "/usr/bin:/bin" }.start()
+            p.outputStream.use { it.write(typed.toByteArray()) }
+            val out = p.inputStream.bufferedReader().readText()
+            assertTrue(p.waitFor(20, TimeUnit.SECONDS))
+            return Triple(p.exitValue(), out, log.readText())
+        }
+        val shown = "show Q-tag --digest ${item.digest}\n"
+        try {
+            for ((typed, word) in listOf("yes" to "approve", "Yes" to "approve", "no" to "deny")) {
+                val (exit, out, log) = run("$typed\n")
+                assertEquals(0, exit)
+                assertTrue(out, "THE REQUEST" in out && "Type yes to approve" in out)
+                assertEquals(shown + "decide Q-tag $word --digest ${item.digest}\n", log)
+            }
+            for (typed in listOf("\n", "yes please\n", "y\n", "")) {
+                val (exit, _, log) = run(typed)
+                assertEquals(typed, ASK_NO_ANSWER, exit)
+                assertEquals(shown, log)
+            }
+            assertEquals("a changed request is not asked about", Triple(3, "THE REQUEST\n", shown), run("yes\n", show = 3))
+        } finally { home.deleteRecursively() }
+    }
+
+    @Test fun whoDecidedARequestIsRead() {
+        val d = list().decided
+        assertEquals(setOf("Q-old"), d.keys)
+        assertEquals("Already approved in the app. Nothing was sent.", alreadyText(d.getValue("Q-old")))
+        assertEquals("Already denied from Telegram. Nothing was sent.", alreadyText(AskDecided("denied", "telegram")))
+        assertEquals("Already approved somewhere else. Nothing was sent.", alreadyText(AskDecided("approved", "")))
+    }
+
+    @Test fun whatDoesNotShowIsWrittenOut() {
+        assertEquals("a\tb\nc", inert("a\tb\nc"))
+        assertEquals("rm \u2039U+202E\u203Atxt.\u2039U+0007\u203A\u2039U+000D\u203A\u2039U+001B\u203A[2J\u2039U+200B\u203A", inert("rm \u202Etxt.\u0007\r\u001B[2J\u200B"))
+        assertEquals("\u00e9 \u4f60 \uD83D\uDE42", inert("\u00e9 \u4f60 \uD83D\uDE42"))
+        assertEquals("\u2039U+E0041\u203A", inert("\uDB40\uDC41"))
+        assertEquals("a b", inertLine(" a\n\n b "))
+    }
+
     // ---- order ----
 
     private fun pane(id: String, tab: String = "w1:t1", label: String = "worker-a") =
@@ -167,9 +216,9 @@ class AskQueue2233Test {
 
     @Test fun nothingInVoiceOrNotificationsCanDecideARequest() {
         val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java") }.first { it.isDirectory }
-        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\bwaiting\.decide\b""")
+        val names = Regex("""\baskQueueDecide\b|\bapproveTogether\b|\bwaiting\.(?:decide|settle)\b|\bchat\.(?:tap|all|type|openTerminal)\b|::openTerminal\b|\baskQueueTerminal\b""")
         val users = main.walkTopDown().filter { it.extension == "kt" && names.containsMatchIn(it.readText()) }.map { it.name }.toSet()
-        assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QuestionsScreen.kt"), users)
+        assertEquals(setOf("AskQueue.kt", "WaitingOnYou.kt", "QueueCards.kt", "QuestionsScreen.kt", "QueueCardsView.kt"), users)
     }
 
     @Test fun theWaitingNotificationCountsTheQueueAndNamesNothing() {

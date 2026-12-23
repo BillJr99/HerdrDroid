@@ -2,8 +2,10 @@ package com.billmongan.herdrdroid.ssh
 
 import com.hierynomus.sshj.key.KeyAlgorithm
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -849,6 +851,36 @@ class HerdrSsh(
             // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
             kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
             readFollowLines(cmd.inputStream, onLine)
+            cmd.join(5, TimeUnit.SECONDS)
+            cmd.exitStatus ?: -1
+        } finally {
+            runCatching { session.close() }
+        }
+    }
+
+    /**
+     * 2.2.33: runs [command] at a terminal of its own, for a program that wants a person there. [onText] gets what it
+     * prints as it comes, and each line of [typed] is what the person sent. On [expectedConnection] or not at all;
+     * cancelling closes the terminal.
+     */
+    internal suspend fun execTerminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int = withContext(Dispatchers.IO) {
+        val c = lock.withLock { requireCurrentConnection(expectedConnection, client?.takeIf { it.isConnected && it.isAuthenticated && bridge?.isOpen != false }) }
+        val session = c.startSession()
+        try {
+            session.allocatePTY("dumb", 72, 40, 0, 0, emptyMap())
+            currentCoroutineContext().ensureActive()
+            val cmd = session.exec(command)
+            coroutineScope {
+                val keys = launch { for (line in typed) { cmd.outputStream.write((line + "\n").toByteArray()); cmd.outputStream.flush() } }
+                val reader = cmd.inputStream.reader(Charsets.UTF_8)
+                val chars = CharArray(4096)
+                while (true) {
+                    val n = try { runInterruptible { reader.read(chars) } } catch (e: IOException) { currentCoroutineContext().ensureActive(); throw e }
+                    if (n < 0) break
+                    onText(String(chars, 0, n))
+                }
+                keys.cancel()
+            }
             cmd.join(5, TimeUnit.SECONDS)
             cmd.exitStatus ?: -1
         } finally {
