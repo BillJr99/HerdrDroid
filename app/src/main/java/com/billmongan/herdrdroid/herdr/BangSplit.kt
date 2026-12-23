@@ -45,7 +45,8 @@ internal object BangSplit {
                 continue
             }
             var line = raw
-            if (!more && s.quote == null) {
+            // Inside a block, a line stays as written.
+            if (command.isEmpty()) {
                 line = line.trimStart().replaceFirst(PROMPT, "")
                 if (line.isBlank() || line.startsWith("#")) continue
             }
@@ -55,7 +56,12 @@ internal object BangSplit {
             val l = read(line, s)
             when {
                 command.isEmpty() -> command.append(line)
-                join == "" -> command.append(if (line.firstOrNull()?.isWhitespace() == true) " " + line.trimStart() else line)
+                // The shell only drops the backslash and the line break; outside quotes, one space does for the rest.
+                join == "" -> command.append(when {
+                    quoted || line.firstOrNull()?.isWhitespace() != true -> line
+                    command.last().isWhitespace() -> line.trimStart()
+                    else -> " " + line.trimStart()
+                })
                 join == " " && !quoted -> command.append(' ').append(line.trimStart())
                 else -> command.append('\n').append(line)
             }

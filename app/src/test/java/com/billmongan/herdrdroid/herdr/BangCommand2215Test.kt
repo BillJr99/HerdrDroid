@@ -220,11 +220,11 @@ class BangCommand2215Test {
         fun card(agent: String, r: List<BangRequest>) = com.billmongan.herdrdroid.questions.BangCard("s", pane("v", agent), r.single(), 1)
         assertEquals("! make", card("claude", one).displayed)
         assertTrue(card("claude", one).composer)
-        // No shell mode, or several lines: a Command tab runs exactly the text shown.
+        // No shell mode: a Command tab runs exactly the text shown. Several commands go one by one (2.2.33).
         assertEquals("make", card("vibe", one).displayed)
         assertFalse(card("vibe", one).composer)
-        assertEquals("a\nb", card("claude", two).displayed)
-        assertFalse(card("claude", two).composer)
+        assertEquals("! a\n! b", card("claude", two).displayed)
+        assertTrue(card("claude", two).several)
         assertTrue(card("vibe", one).runnable && card("claude", two).runnable)
     }
 

@@ -98,8 +98,8 @@ class BangCard2215UiTest {
         assertEquals(2, rule.onAllNodesWithTag("bang-run").fetchSemanticsNodes().size)
         assertEquals(0, rule.onAllNodesWithTag("bang-copy-why").fetchSemanticsNodes().size)
         rule.onAllNodesWithTag("bang-command")[0].assertTextEquals("make test")
-        rule.onAllNodesWithTag("bang-command")[1].assertTextEquals("git status\ngit log -3")
-        rule.onAllNodesWithTag("bang-where")[1].assertTextEquals("Folder . · runs in a new Command tab")
+        rule.onAllNodesWithTag("bang-command")[1].assertTextEquals("! git status\n! git log -3")
+        rule.onAllNodesWithTag("bang-where")[1].assertTextEquals("Folder . · runs in Claude's own shell (! in its input box, one at a time)")
     }
 
     @Test fun proposedScriptShowsEveryLineAndTheTargetWithoutRunning() {

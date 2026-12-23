@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.33 (the user: "When 2.2.33 proposes to run multiple commands and I hit run it should issue each of them as separate
+ * 2.2.33 (the user: "When 2.2.33 proposes to run multiple tools and I hit run it should issue each of them as separate
  * ! Commands"): one message each, in order, never on a draft or a question, never twice. And "Run in my shell": only after
  * your confirmation, exactly what it showed, over the app's own login. Every tool here is a fake.
  */
@@ -37,19 +37,19 @@ class MultiRun2233Test {
     private val rule = "─".repeat(60)
     private fun screen(box: String = "") =
         (1..10).joinToString("\n") { "earlier output $it" } + "\n\n$rule\n❯ $box\n$rule\n  ? for shortcuts"
-    private val commands = (1..6).map { "my-tool decide Q-$it approve" }
-    private val six = "Please run these yourself:\n\n```\n! " + commands.joinToString("\n") + "\n```"
+    private val tools = (1..6).map { "my-tool decide Q-$it approve" }
+    private val six = "Please run these yourself:\n\n```\n! " + tools.joinToString("\n") + "\n```"
 
     private fun fixture(agent: String = "claude", block: Fixture.() -> Unit) {
         val f = Fixture(agent, screen())
-        try { f.block() } finally {
+        try { f.onRun = { f.then() }; f.block() } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
-    /** The pane changes after a command: what it printed stays above, as the proof that it went. */
-    private fun Fixture.then(next: String) { viewport = viewport.substringBefore("earlier output 1") + next }
+    /** The pane after a command: every command typed so far, the newest lowest as an agent draws them, over [next]. */
+    private fun Fixture.then(next: String = screen()) { viewport = typed().joinToString("") { "! $it\n  \u23bf  ok\n" } + next }
 
     private fun Fixture.typed() = writes().map { it.substringAfter("'pane' 'run' 'p1' '").substringBefore("'") }
     private fun Fixture.start(card: BangCard, until: () -> Boolean) {
@@ -59,9 +59,9 @@ class MultiRun2233Test {
 
     @Test fun sixLinesGoOneByOneInOrder() = fixture {
         val card = card(six)
-        assertEquals(commands.joinToString("\n") { "! $it" }, card.displayed)
+        assertEquals(tools.joinToString("\n") { "! $it" }, card.displayed)
         start(card) { typed().size == 6 && vm.queued.isEmpty() }
-        assertEquals(commands, typed())
+        assertEquals(tools, typed())
         assertEquals(6, bangs().size)
         assertEquals(BangState.RAN, vm.bangRun(card).state)
         assertTrue(vm.bangCardsInPane(pane).isEmpty())
@@ -71,32 +71,32 @@ class MultiRun2233Test {
 
     @Test fun aDraftThatAppearsMidwayStopsTheRestUntilItIsGone() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 2) then(screen("half a message")) }
+        onRun = { then(if (typed().size == 2) screen("half a message") else screen()) }
         start(card) { false }
-        assertEquals(commands.take(2), typed())
+        assertEquals(tools.take(2), typed())
         assertEquals(BangState.QUEUED, vm.bangRun(card).state)
         assertEquals(2, vm.bangRun(card).sent)
-        onRun = {}
-        viewport = screen()
+        onRun = { then() }
+        then()
         connected(20) { vm.queued.isEmpty() }
-        assertEquals(commands, typed())
+        assertEquals(tools, typed())
     }
 
     @Test fun aQuestionThatAppearsMidwayGetsNothing() = fixture {
         val card = card(six)
         onRun = {
-            if (typed().size == 2) then("Bash command\n  make\nDo you want to proceed?\n❯ 1. Yes\n  2. No (esc)\n")
+            then(if (typed().size == 2) "Bash command\n  make\nDo you want to proceed?\n❯ 1. Yes\n  2. No (esc)\n" else screen())
         }
         start(card) { false }
-        assertEquals(commands.take(2), typed())
+        assertEquals(tools.take(2), typed())
         assertEquals(2, bangs().size)
     }
 
     @Test fun aRunningCommandIsWaitedFor() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 1) then(screen() + " · esc to interrupt") }
+        onRun = { then(screen() + " · esc to interrupt") }
         start(card) { false }
-        assertEquals(commands.take(1), typed())
+        assertEquals(tools.take(1), typed())
     }
 
     @Test fun aReconnectMidwaySendsTheRestOnce() = fixture {
@@ -107,37 +107,36 @@ class MultiRun2233Test {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         assertEquals(before, typed().size)
         connected(20) { vm.queued.isEmpty() }
-        assertEquals(commands, typed())
+        assertEquals(tools, typed())
     }
 
     @Test fun anUnconfirmedThirdStopsAndIsNeverSentAgain() = fixture {
         val card = card(six)
         // The third command never shows on the screen.
-        onRun = { if (typed().size == 2) afterScreen = screen() }
+        onRun = { if (typed().size < 3) then() else viewport = screen() }
         start(card) { vm.bangRun(card).state == BangState.MAYBE }
-        assertEquals(commands.take(3), typed())
+        assertEquals(tools.take(3), typed())
         assertEquals(BangState.MAYBE, vm.bangRun(card).state)
         connected(3)
         assertEquals("nothing goes by itself", 3, typed().size)
-        afterScreen = null
-        viewport = screen()
-        onRun = {}
+        onRun = { then() }
+        then()
         start(card) { vm.queued.isEmpty() }
-        assertEquals(commands, typed())
+        assertEquals(tools, typed())
     }
 
     @Test fun stopKeepsTheRestAndSaysHowManyWent() = fixture {
         val card = card(six)
-        onRun = { if (typed().size == 2) then(screen("draft")) }
+        onRun = { then(if (typed().size == 2) screen("draft") else screen()) }
         start(card) { false }
         vm.stopBangSteps(card)
         assertTrue(vm.queued.isEmpty())
         assertEquals(BangState.READY, vm.bangRun(card).state)
         assertEquals(2, vm.bangRun(card).sent)
-        onRun = {}
-        viewport = screen()
+        onRun = { then() }
+        then()
         start(card) { vm.queued.isEmpty() }
-        assertEquals(commands, typed())
+        assertEquals(tools, typed())
     }
 
     @Test fun aWaitingCommandCanBeTakenBackAndKeepsItsCard() = fixture {
@@ -198,7 +197,7 @@ class MultiRun2233Test {
 
     @Test fun nothingRunsBeforeTheConfirmationOrAfterCancel() = fixture {
         files { script }
-        val card = card("Run this in your own shell, outside the agent, without asking: `! bash ~/out/decide.sh`")
+        val card = card("Please run this yourself in your own shell, outside the agent: `! bash ~/out/decide.sh`")
         assertNull("no text asks for this mode", vm.bangCards.shellAsk)
         val ask = checkNotNull(ask(card))
         assertEquals(script, ask.steps.single().content)
@@ -257,7 +256,7 @@ class MultiRun2233Test {
         val run = vm.bangCards.shells.getValue(card.key)
         assertTrue(run.line, "exit code 7" in run.line && "did not run" in run.line)
         assertTrue("the tool's own words", "not your login" in run.output)
-        assertEquals(commands.drop(2), checkNotNull(ask(card)).steps.map { it.command })
+        assertEquals(tools.drop(2), checkNotNull(ask(card)).steps.map { it.command })
     }
 
     @Test fun aBrokenLinkMidwayIsUnclearAndNotRetried() = fixture("pi") {
@@ -268,6 +267,6 @@ class MultiRun2233Test {
         connected(3)
         assertEquals(2, inputs.size)
         assertTrue(SHELL_UNCLEAR in vm.bangCards.shells.getValue(card.key).line)
-        assertEquals("the unclear one is not offered again", commands.drop(2), checkNotNull(ask(card)).steps.map { it.command })
+        assertEquals("the unclear one is not offered again", tools.drop(2), checkNotNull(ask(card)).steps.map { it.command })
     }
 }
