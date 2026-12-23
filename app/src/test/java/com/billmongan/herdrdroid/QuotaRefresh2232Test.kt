@@ -216,7 +216,7 @@ class QuotaRefresh2232Test {
         val past = Instant.ofEpochMilli(now - 60_000).toString()
         for ((r, want) in listOf(
             // 2.3.0: a passed reset shows 0% estimated; two days without one is only the last known figure.
-            reading(97.0, now - 30 * 60_000L, past) to "Quota week 0% (estimated)",
+            reading(97.0, now - 30 * 60_000L, past) to "Quota week 0% (estimated) · 30m ago",
             reading(97.0, now - 72 * hour) to "Quota week 97% · 3d ago",
         )) {
             val fake = connected(mapOf("claude" to r))

@@ -10429,7 +10429,9 @@ class AppViewModel internal constructor(
         if (!showQuotas || herdr == null || current?.id == null) return
         val now = System.currentTimeMillis()
         val newest = quotas.values.maxOfOrNull { it.at } ?: 0L
-        if (!force && (newest == 0L || now - newest <= 2 * 60_000L)) return
+        val read = quotaReportReadAt[current?.id] ?: 0L
+        // One saved-report read serves every place for two minutes; after that, a stale shown figure asks again.
+        if (!force && (read > 0 && now - read <= 2 * 60_000L || newest == 0L || now - newest <= 2 * 60_000L)) return
         viewModelScope.launch { runCatching { savedQuotaReport() } }
     }
 
