@@ -472,13 +472,24 @@ class QueueCards2233UiTest {
             rule.onNodeWithTag(tag).assertContentDescriptionContains("$spoken for Claude on fixture-a", substring = true)
     }
 
-    @Test fun aSuggestionIsTheRecommendationInTheSameWordsAsOnThatAnswer() = chat {
+    @Test fun aSuggestionIsTheRecommendationAndThatAnswerSaysByWhom() = chat {
         a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", answer = "no", reason = "It deletes a file.")
         show()
         val words = "Suggested by \u201Chelper\u201D: \u201CIt deletes a file.\u201D"
         rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Deny. $words")
-        rule.onNodeWithTag("ask-suggested").assertTextEquals(words)
+        rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Suggested by \u201Chelper\u201D")
         assertEquals("nothing went out by itself", 0, a.decided.size)
+    }
+
+    @Test fun aRecommendationThatComesOrChangesLaterMovesNoAnswer() = chat {
+        a.ask("Q-1"); show()
+        fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        val before = places()
+        for ((answer, reason) in listOf("no" to "It deletes a file. ".repeat(10), "yes" to "Fine.")) {
+            a.suggest("Q-1", answer = answer, reason = reason); look(); rest()
+            rule.onNodeWithTag("ask-recommend").assertTextContains("Recommended:", substring = true)
+            assertEquals(before, places())
+        }
     }
 
     /** What the file says stands in quotes that it can't close, so it can't go on in the app's voice. */

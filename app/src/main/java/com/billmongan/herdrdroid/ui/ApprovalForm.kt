@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -44,8 +45,10 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -188,7 +191,12 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     val long = item.cut || longCommand(item.command)
     val hidden = waiting.hidden(row)
     val hint = waiting.hintOf(row)
+    val own = hint != null && ownName(hint, item, name)
     val suggested = hint?.let { suggestedText(it, item, name) }
+    /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
+    val atFirst = remember(open, whole) { hint }
+    val height = remember { intArrayOf(0) }
+    val held = if (hint == atFirst || height[0] == 0) Modifier else with(LocalDensity.current) { Modifier.height(height[0].toDp()) }
     /** The tool takes a yes only in a terminal, or the whole command can be read only there. */
     val terminal = hidden || item.cut && whole == null && note == ASK_NO_WHOLE
     var open by remember { mutableStateOf(false) }
@@ -202,11 +210,10 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
     if (below) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
-    Column(Modifier.layoutId(DETAILS).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        Text(hint?.let { "Recommended: ${if (it.approve) "Approve" else "Deny"}. $suggested" } ?: NO_HINT, color = if (hint == null) Palette.Muted else Palette.Blue,
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), own = own)
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
@@ -227,39 +234,51 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, page: Int, of: Int, read
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val mark = hint?.let { recommender(it.by, own = own) }
         val yes = suggested.takeIf { hint?.approve == true }
+        val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes) { waiting.chat.openTerminal(row) }
+        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }) { waiting.chat.openTerminal(row) }
         // The answers no longer follow the command on the page, so any command, short or long, has to have been on the screen.
-        else AskChoice("Approve", "It may run this once", pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes) {
+        else AskChoice("Approve", "It may run this once", pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }) {
             if (!private && read[row.key] != true) { again = true; if (long) show() } else onPick(AskPick.YES)
         }
-        AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", suggested.takeIf { hint?.approve == false }) { onPick(AskPick.NO) }
+        AskChoice("Deny", "It is not run", pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", pick == AskPick.LATER, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
 }
 
+/** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without. */
 @Composable
-private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, onClick: () -> Unit) = OutlinedButton(
+private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null, onClick: () -> Unit) = OutlinedButton(
     onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
-        Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            mark?.let { Text(it, color = Palette.Blue, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).testTag("ask-suggested")) }
+        }
         under?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
-        hint?.let { Text(it, color = Palette.Blue, fontSize = 12.5.sp, modifier = Modifier.testTag("ask-suggested")) }
     }
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
+/** What is recommended for the request on screen, by whom and why. [approve] null: nobody recommends anything. */
+@Composable
+private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
+    if (approve == null) NO_HINT else "Recommended: ${if (approve) "Approve" else "Deny"}. ${recommender(by, coordinator, own)}: ${quoted(reason)}",
+    color = if (approve == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
+
 /**
- * Who suggests an answer, as the file says it, and why. A yes from the one that asks is no second opinion. What the file
- * says stands in quotes, and it can't close them, so it can't pass for the app's own words.
+ * Who suggests an answer. A yes from the one that asks is no second opinion. A name from a file stands in quotes that it
+ * can't close, as its reason does, so neither can pass for the app's own words.
  */
-private fun suggestedText(hint: AskHint, item: AskItem, name: String): String {
-    val own = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
-    return "Suggested by ${if (own) "the agent that asks" else quoted(hint.by)}: ${quoted(hint.reason)}"
-}
+private fun recommender(by: String, coordinator: Boolean = false, own: Boolean = false): String =
+    "Suggested by " + if (coordinator) "the coordinator" else if (own) "the agent that asks" else quoted(by)
+private fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
+private fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
 private const val NO_HINT = "No recommendation. Read the command and decide."
