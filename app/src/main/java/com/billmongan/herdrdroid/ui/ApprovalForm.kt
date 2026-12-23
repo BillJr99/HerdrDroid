@@ -232,7 +232,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
         // A mark alone sends nothing, so the marked answer says how far it is.
-        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null || sure) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Not sent yet. Tap it to send it"
+        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null || sure) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Nothing is sent yet. Tap to send"
         if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }) { waiting.chat.openTerminal(row) }
         // The answers no longer follow the command on the page, so any command, short or long, has to have been on the screen.
         else AskChoice(if (sure) "Approve anyway" else "Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }) {

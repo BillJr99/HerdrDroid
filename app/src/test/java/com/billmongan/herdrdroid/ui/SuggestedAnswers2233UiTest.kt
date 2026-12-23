@@ -109,7 +109,7 @@ class SuggestedAnswers2233UiTest {
         rule.onAllNodesWithTag("ask-command")[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
         assertEquals("all of it, not its first lines", false, lines.single().hasVisualOverflow)
         rule.onAllNodesWithTag("ask-where").assertCountEquals(2)[0].assertTextEquals("Folder /work/demo · Computer builder")
-        rule.onAllNodesWithText("Not sent yet. Tap it to send it", useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("Nothing is sent yet. Tap to send", useUnmergedTree = true).assertCountEquals(2)
         assertEquals("nothing went out by itself", 0, a.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         pictures("suggested-review")
