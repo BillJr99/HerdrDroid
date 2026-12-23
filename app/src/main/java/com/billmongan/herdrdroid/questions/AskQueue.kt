@@ -187,7 +187,7 @@ internal fun inert(text: String): String = buildString {
 /** [inert], on one line. */
 internal fun inertLine(text: String): String = inert(text).replace(Regex("""\s+"""), " ").trim()
 
-private const val MASK = "[masked]"
+internal const val MASK = "[masked]"
 /** Without spaces and without the lines of a box drawn around it. */
 private fun String.packed() = filterNot { it.isWhitespace() || it in '\u2500'..'\u257f' }
 

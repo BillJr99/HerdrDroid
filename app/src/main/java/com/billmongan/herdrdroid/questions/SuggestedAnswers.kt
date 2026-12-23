@@ -1,0 +1,58 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.shq
+import com.billmongan.herdrdroid.ui.longCommand
+import org.json.JSONObject
+
+/*
+ * 2.2.33: what an agent would answer to a request in the approval queue. Any agent leaves it as a small file on the
+ * server, and the app only reads it. It marks a choice on the form and decides nothing: every answer still needs the
+ * user's Send, and a code where the server wants one. Whoever can write the file can write any name into it, so the
+ * name is only what the file says.
+ */
+
+/** One suggestion, for the request with exactly [digest]. [by] and [reason] are drawn as they are here: plain characters, on one line, and cut. */
+internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean)
+
+/** Prints "ID file" for each of [ids] that has a plain file, each on one line. It writes nothing. */
+internal fun hintsCommand(ids: List<String>): String = "sh -c " + shq(
+    """cd "${'$'}HOME/.local/share/user-suggestions" 2>/dev/null || exit 0; for i; do [ -f "${'$'}i.json" ] && [ ! -L "${'$'}i.json" ] || continue; """ +
+        """printf '%s ' "${'$'}i"; head -c $HINT_BYTES "${'$'}i.json" | tr -d '\000\r\n'; echo; done""",
+) + " suggestions " + ids.joinToString(" ", transform = ::shq)
+
+/** The suggestions in what [hintsCommand] printed, by request. A file that is not exactly as described counts for nothing. */
+internal fun parseHints(out: String): Map<String, AskHint> = out.lineSequence().mapNotNull { line ->
+    val id = line.substringBefore(' ')
+    runCatching {
+        val o = JSONObject(line.substringAfter(' '))
+        fun text(name: String) = (o.opt(name) as? String)?.takeIf { it.isNotBlank() }
+        val by = text("by") ?: return@runCatching null
+        val reason = text("reason") ?: return@runCatching null
+        val approve = when (text("answer")) { "yes" -> true; "no" -> false; else -> return@runCatching null }
+        if (o.opt("v") != 1 || text("id") != id) null
+        else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), short(reason, 200), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) })
+    }.getOrNull()?.let { id to it }
+}.toMap()
+
+private fun short(text: String, most: Int): String = inertLine(text).let { if (it.length <= most) it else it.take(most - 1).trimEnd(Char::isHighSurrogate) + "…" }
+
+/** The suggestions for [items], or null when they could not be read. */
+internal suspend fun Herdr.askHints(connection: Any, items: List<AskItem>): Map<String, AskHint>? {
+    if (items.isEmpty()) return emptyMap()
+    val command = hintsCommand(items.take(HINTS_MOST).map { it.id })
+    val r = commands?.immediate(command, HINT_SECONDS, connection) ?: ssh.execNow(command, HINT_SECONDS, connection)
+    return if (r.exit == 0) parseHints(r.out) else null
+}
+
+/**
+ * Whether Approve may be marked for this request before the user chose it: only where the review shows all of a plain
+ * command, and never for one that can't be undone, or that looks risky when the server can't tell.
+ */
+internal fun AskItem.approveCanBeMarked(): Boolean = !cut && !masked && MASK !in command && BangCommands.valid(command) && !longCommand(command) &&
+    (undo == Undo.YES || undo == Undo.UNKNOWN && !highRisk("$command $summary"))
+
+private const val HINT_BYTES = 4_096
+private const val HINTS_MOST = 50
+private const val HINT_SECONDS = 5L
