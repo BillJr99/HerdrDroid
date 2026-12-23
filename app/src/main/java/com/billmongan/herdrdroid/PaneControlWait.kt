@@ -25,6 +25,7 @@ import com.billmongan.herdrdroid.herdr.infoPanelOn
 import com.billmongan.herdrdroid.herdr.inputLineOf
 import com.billmongan.herdrdroid.herdr.inputStatus
 import com.billmongan.herdrdroid.herdr.paneBoxEmpty
+import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.takesInputDuringBackgroundWork
 import com.billmongan.herdrdroid.herdr.takesWhileWorking
 import com.billmongan.herdrdroid.herdr.typedPromptFallback
@@ -490,7 +491,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                         // 2.2.33: never over an approve-all mode while a turn runs; from one, away from it at once.
                         val passes = now && PaneControls.mayPassApproveAll(spec, before ?: begin, target)
                         suspend fun press() = menuWrite(paneId, t, MenuInput.Keys(listOf(key)), now && !passes, begun = pressed) { v ->
-                            if (spec.read(v) != before) MODE_MOVED else null
+                            if (spec.read(stripAnsi(v)) != before) MODE_MOVED else null
                         }
                         var held = press()
                         // Between two modes it doesn't stop for what is over in a moment.

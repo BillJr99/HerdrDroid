@@ -179,7 +179,7 @@ class ControlsReview2233Test {
     }
 
     @Test fun anUnconfirmedModeIsSaidOfItsOwnServer() {
-        lostThenAway("no mode here")
+        lostThenAway(claudeFrame("⏵⏵ accept edits on"))
         assertTrue("${vm.sendNotices}", vm.sendNotices.single { it.serverId == rig.server.id }.text.contains("mode is not confirmed"))
     }
 
