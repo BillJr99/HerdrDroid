@@ -13,6 +13,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BoardSetup2212Test {
+    companion object {
+        init {
+            // Plain JUnit here: no HerdrApp sets the manifest reader, so read the repo's own files.
+            val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+                .first { java.io.File(it, "settings.gradle.kts").isFile }
+            com.billmongan.herdrdroid.plugins.PluginSpecs.read =
+                { key -> java.io.File(repo, "plugins/$key/plugin.toml").takeIf { it.isFile }?.readText() }
+        }
+    }
+
     private val installedRoot = "/home/user/" + BOARD_SETUP_FOLDER.removePrefix("~/")
     private val missing = BoardInventory(false, null)
     private val installed = BoardInventory(true, installedRoot)
