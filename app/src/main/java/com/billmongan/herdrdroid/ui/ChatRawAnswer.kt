@@ -100,13 +100,13 @@ internal object ChatFallback {
         com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen) && !saidInMessage(screen, agent)
 
     /**
-     * 2.2.33 (a pane that was done showed "Answer from the terminal"): over the agent's own empty input box, "Do you want to
+     * 2.2.33 (a pane that was done showed "Answer from the terminal"): over the agent's own input box, "Do you want to
      * allow ..." is a sentence of its message, not a dialog. Claude draws a dialog in the place of its box, so there no hint
-     * counts; other agents may draw one over it, so there a key hint still does.
+     * counts, with a draft in the box or none; other agents may draw one over an empty box, so there a key hint still does.
      */
     private fun saidInMessage(screen: String, agent: String?): Boolean =
-        com.billmongan.herdrdroid.herdr.paneBoxEmpty(screen, agent) &&
-            if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.composerBoxStart(screen, agent) != null else !lastRowsHave(screen, KEY_HINT)
+        if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.composerBoxStart(screen, agent) != null
+        else com.billmongan.herdrdroid.herdr.paneBoxEmpty(screen, agent) && !lastRowsHave(screen, KEY_HINT)
 
     /** Herdr's "waits for you", or a dialog hint on screen: the parsers read a dialog the same either way (2.2.19). */
     fun effectiveBlocked(blocked: Boolean, screen: String, agent: String?): Boolean = blocked || promptLike(screen, agent)
