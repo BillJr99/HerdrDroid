@@ -2176,6 +2176,9 @@ class AppViewModel internal constructor(
 
     /** Open prompt-write permits and panes being closed (2.0.1 findings 2 and 4). */
     internal val writeGate = com.billmongan.herdrdroid.herdr.WriteGate()
+    /** 2.3.0: panes "Show it" is walking Grok's dashboard on, and those it may lead back from (true with two sessions). */
+    internal var grokWalking by mutableStateOf(emptySet<Pair<String, String>>())
+    internal var grokBack by mutableStateOf(emptyMap<Pair<String, String>, Boolean>())
     internal val localPromptSend = LocalPromptSend(paneDispatch, writeGate)
     private val paneClose = PaneClose(paneDispatch, writeGate)
 
