@@ -227,7 +227,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         reads[serverId] = LastRead(connection, clock(), without = r?.exit == NO_ASK_QUEUE, ok = fresh != null && live && !vm.locked)
         if (vm.locked) return chat.alert(serverId, label, fresh.orEmpty())
         // A read that failed says nothing about the requests.
-        if (r == null || r.exit < 0 || !live) return
+        if (r == null || !live || fresh == null && r.exit != NO_ASK_QUEUE) return
         val before = rows[serverId].orEmpty()
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
         for (old in before) {

@@ -51,6 +51,8 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     /** Rows whose whole command was on the screen. */
     private val seen = mutableStateMapOf<String, Boolean>()
     private val held = mutableStateMapOf<String, AskHeld>()
+    /** When the tap that waits was made: sending it and having to wait again starts no new ten minutes. */
+    private val tapped = HashMap<String, Long>()
     private val done = mutableStateMapOf<String, AskDone>()
     private var several by mutableStateOf(false)
     /** The requests each server's notification stands for. */
@@ -78,7 +80,8 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     /** The tap on Approve (after its confirmation) or Deny. Without a connection it waits for one. */
     fun tap(row: AskRow, approve: Boolean) {
-        if (heldFor(row) != null) return
+        if (heldFor(row) != null || waiting.busy(row)) return
+        tapped.remove(row.noteKey)
         vm.viewModelScope.launch { waiting.settle(row, approve, hold = 0) }
     }
 
@@ -87,7 +90,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         if (several) return
         several = true
         vm.viewModelScope.launch {
-            try { picked.filter { seen(it) && heldFor(it) == null && !(approve && waiting.hidden(it)) }.forEach { waiting.settle(it, approve, hold = 0) } } finally { several = false }
+            try { picked.filter { seen(it) && heldFor(it) == null && !(approve && waiting.hidden(it)) }.forEach { tapped.remove(it.noteKey); waiting.settle(it, approve, hold = 0) } } finally { several = false }
         }
     }
     fun allBusy(): Boolean = several
@@ -95,7 +98,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     fun cancelHold(row: AskRow) { held.remove(row.noteKey) }
 
     internal fun hold(row: AskRow, approve: Boolean, tries: Int) {
-        held[row.noteKey] = AskHeld(row, approve, held[row.noteKey]?.at ?: clock(), tries)
+        held[row.noteKey] = AskHeld(row, approve, tapped.getOrPut(row.noteKey, ::clock), tries)
     }
 
     /** [serverId] has just been read: a tap that waited goes out if its request is still the one that was on screen. */

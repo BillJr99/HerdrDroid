@@ -96,13 +96,35 @@ In Chat and Questions, HerdrDroid automatically expands a verified Grok approval
 
 Since 2.2.33 the Questions view is called **Waiting on you**. Besides the cards above, it shows requests from a server's approval queue. They are not dialogs on an agent's screen: the agent filed the request and went on working.
 
-The tool is `ask-queue`, or a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, and about once a minute otherwise. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `ask-queue decide ID approve|deny --digest D`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again after five minutes or on a new connection.
+The tool is `ask-queue`, or a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue`. The app reads the queue with `ask-queue list --json` over the connection it already has. It reads every five seconds while the list is open, about once a minute otherwise, and every five seconds for the server of the open chat. While the app watches in the background it reads every connected server that often. A shortened command is read in full with `ask-queue show ID --digest D --json` when you tap **Show command**. A decision is `ask-queue decide ID approve|deny --digest D --via app`. The digest is the one of the row you tapped, so the server can refuse a request that has changed (exit 3) or was already decided (exit 4). A server without the tool answers 127; the app then shows no rows and asks again only on a new connection.
 
-A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The card shows the text, says so, and has only **Deny**. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
+A reply can carry `masked: true`: a part of the command is hidden even in the whole text. The card shows the text, says so, and has **Deny** and a button for a terminal. Anything but a plain `false` in that field counts as hidden; without the field, nothing is.
 
 The app sends no decision when it is locked, when the server is not connected, when the row it drew is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
+
+### Cards in the chat
+
+A request shows as a card in the chat of the pane that filed it, above the message box, the oldest first. The card is built only from the queue's own list, never from chat or terminal text, so an agent can't fake or change one. Characters that don't show, or that turn text around, are written out, for example `‹U+202E›`.
+
+**Approve** sends at once for a request that can be undone, looks ordinary, and was on the screen to its last line. Any other request opens in full and asks once more. **Approve all** and **Deny all** show after every command in the chat was on the screen.
+
+| What happens | What the card says or does |
+|---|---|
+| The request changed (exit 3) | It shows the new one and says that it changed. Nothing was decided. |
+| Already decided (exit 4) | It says how and where it was decided, then goes. |
+| Not taken for your own login (exit 5) | It says to use your own account in the server's settings. |
+| Needs a terminal (exit 6) | It offers **Approve in a terminal**. |
+| The queue has a problem (exit 1) | It says so, reads again and stays. |
+| No connection | It keeps your tap for up to ten minutes. It sends it when connected again if the digest is still the same. |
+| The connection broke during an answer | It reads the list first. It repeats the answer only while the same request is still open, three times at most. |
+
+The terminal is a program of its own over the app's SSH connection, not the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
+
+### Alerts for requests
+
+A new request raises the same alert as a question when its chat is not in front of you. The alert says who asks and how many commands wait. It never shows a command and has no answer buttons. On the lock screen it says only that an approval is waiting.
 
 ## Waiting notifications
 

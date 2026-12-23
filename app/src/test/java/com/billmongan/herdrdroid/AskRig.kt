@@ -41,6 +41,7 @@ internal class AskSide(id: String) : Herdr.Commands {
     var decideExit: Int? = 0
     var lists = 0
     var listFails = false
+    var listExit = 0
     val decided = mutableListOf<List<String>>()
 
     fun ask(id: String, command: String = "touch $id.txt", undo: String = "yes", age: Long = 60, cut: Boolean = false, digest: String = digestOf(id + command),
@@ -81,7 +82,7 @@ internal class AskSide(id: String) : Herdr.Commands {
         if (args.first() == "list") { lists++; if (listFails) throw java.io.IOException("broken pipe") }
         if (!hasTool) return ExecResult(127, "", "")
         return when (args.first()) {
-            "list" -> ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
+            "list" -> if (listExit != 0) ExecResult(listExit, "", "the queue has a problem") else ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")
             "show" -> {
                 val item = items[args[1]]
                 when {

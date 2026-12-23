@@ -313,6 +313,15 @@ class QueueCards2233Test {
         assertTrue(vm.waiting.fresh(a.server.id))
     }
 
+    @Test fun aQueueInTroubleKeepsTheCardAndTheTap() = rig {
+        a.ask("Q-1"); read()
+        offline(); tap(card())
+        online(); a.listExit = 1; read(); idle()
+        assertEquals(1 to 0, cards().size to a.decided.size)
+        a.listExit = 0; read(); idle()
+        assertEquals(listOf("Q-1" to "approve"), a.sent())
+    }
+
     // ---- the notification ----
 
     private fun shown() = Shadows.shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
