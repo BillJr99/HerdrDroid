@@ -108,7 +108,7 @@ class PluginList2233Test {
     @Test fun theConfirmationNamesTheServerTheFilesAndTheCommands() {
         for (p in AppPlugin.entries) {
             val text = pluginConfirmation(p, PluginAct.INSTALL, PluginState.Absent(), "Desk", "dev", "1.0.0")
-            for (part in p.settings.map { "This also turns on, for Desk: ${it.label}. ${it.does}" } + p.files + listOf("Desk", "as dev", p.folder, if (p.host == PluginHost.HERDR) "herdr plugin link ${p.folder}" else "hermes plugins enable"))
+            for (part in p.switches.map { "This also turns on, for Desk: ${it.label}. ${it.does}" } + p.files + listOf("Desk", "as dev", p.folder, if (p.host == PluginHost.HERDR) "herdr plugin link ${p.folder}" else "hermes plugins enable"))
                 assertTrue("$part in $text", part in text)
         }
         val own = pluginConfirmation(AppPlugin.APPROVALS, PluginAct.UPDATE, PluginState.Installed("0.9.0", true, own = "/work/mine", newer = "1.0.0"), "Desk", "dev", "1.0.0")

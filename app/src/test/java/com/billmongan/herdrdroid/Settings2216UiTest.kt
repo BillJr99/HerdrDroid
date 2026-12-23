@@ -26,16 +26,16 @@ class Settings2216UiTest {
 
     @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
 
-    @Test fun settingsHasNoUsageLimitsSectionAndShowsUpdatedCoordinatorControls() {
+    @Test fun settingsHasNoUsageLimitsSectionAndNoCoordinatorControls() {
         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, false)
         val v = rule.runOnUiThread {
             AppViewModel(app).also { it.holdReconnectForTest() }
         }.also { vm = it }
         rule.setContent { SettingsScreen(v, Screen.Home) }
         rule.onNodeWithText("Usage limits").assertDoesNotExist()
-        rule.onNodeWithText("Pause messages for 15 minutes").performScrollTo().assertExists()
+        rule.onNodeWithText("Pause messages for 15 minutes").assertDoesNotExist()
         rule.onNodeWithText("Hold automatic messages for 15 minutes").assertDoesNotExist()
-        rule.onNodeWithText("Open Coordinator").performScrollTo().assertExists()
+        rule.onNodeWithText("Open Coordinator").assertDoesNotExist()
         rule.onNodeWithText("Quiet while I type").assertDoesNotExist()
         rule.onNodeWithText("Usage alerts").performScrollTo().assertExists()
     }
