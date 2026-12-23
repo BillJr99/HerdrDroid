@@ -3688,7 +3688,7 @@ class AppViewModel internal constructor(
     }
 
     /** Every chat read so far, per server and pane; kept until the app exits, and on the phone (1.2.9). */
-    private val transcriptCache = java.util.concurrent.ConcurrentHashMap<String, CachedChat>()
+    internal val transcriptCache = java.util.concurrent.ConcurrentHashMap<String, CachedChat>()
     internal fun ck(paneId: String) = "${current?.id}|$paneId"
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
