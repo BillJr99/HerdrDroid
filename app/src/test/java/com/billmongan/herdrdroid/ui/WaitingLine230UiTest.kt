@@ -127,7 +127,9 @@ class WaitingLine230UiTest {
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
-        tap("ask-results-close")
+        gone("ask-results-close")
+        pump("the answers that went through clear by themselves") { rule.onAllNodesWithText("Nothing else waits for you").fetchSemanticsNodes().isNotEmpty() }
+        rest()
         rule.onNodeWithText("Nothing else waits for you").assertIsDisplayed()
         tap("waiting-sheet-close")
         gone("waiting-sheet")
