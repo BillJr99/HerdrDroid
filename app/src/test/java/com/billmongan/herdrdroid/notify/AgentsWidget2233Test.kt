@@ -30,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 
 /** 2.2.33: the home-screen widget over every server, in both sizes, locked and unread. */
 @RunWith(AndroidJUnit4::class)
@@ -119,6 +120,8 @@ class AgentsWidget2233Test {
         assertNotEquals("another day is named", clock(now, now), clock(now, now + 48 * 60 * min))
     }
 
+    /** Real font metrics: Robolectric's default ones ignore the text size. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun theTimeLeavesRoomForThreeAgents() {
         val s = WidgetState().seen("a", "Alpha", (1..3).map { pane("$it", Status.NEEDS_YOU) }, now) { false }
         val d = app.resources.displayMetrics.density
