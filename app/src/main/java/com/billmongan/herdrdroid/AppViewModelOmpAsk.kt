@@ -43,15 +43,17 @@ internal fun AppViewModel.autoReadOmpAsk(target: CardTarget?, card: Prompt, stil
     if (target == null || !card.ompPart || answerInFlight(target.server, target.pane.id)) return
     val key = "${target.server}|${target.pane.id}"
     if (key in scanningTallAsk || !stillOpen()) return
-    if (ompAskTries.merge("$key|${card.question.hashCode()}|${card.choices.map { it.label }.hashCode()}", 1, Int::plus)!! > OMP_ASK_TRIES) return
+    val question = "$key|${card.question.hashCode()}|${card.choices.map { it.label }.hashCode()}"
+    if ((ompAskTries[question] ?: 0) >= OMP_ASK_TRIES) return
     viewModelScope.launch {
         // The log often holds the whole question a moment later, and then no key is needed.
         delay(OMP_ASK_LOG_WAIT_MS)
-        readWholeOmpAsk(target, stillOpen)
+        // Only a read that began counts: a pane busy with something else is asked again.
+        readWholeOmpAsk(target, stillOpen) { ompAskTries.merge(question, 1, Int::plus) }
     }
 }
 
-internal suspend fun AppViewModel.readWholeOmpAsk(target: CardTarget, stillOpen: () -> Boolean): Boolean {
+internal suspend fun AppViewModel.readWholeOmpAsk(target: CardTarget, stillOpen: () -> Boolean, began: () -> Unit = {}): Boolean {
     val h = target.client
     val connection = target.connection
     val pane = target.pane
@@ -79,6 +81,7 @@ internal suspend fun AppViewModel.readWholeOmpAsk(target: CardTarget, stillOpen:
             val first = read() ?: return@withContext false
             noteOmpAskLog(target.server, pane.id)
             if (OmpAsk.prompt(first)?.ompPart != true) return@withContext false
+            began()
             val whole = OmpAskScan.read(first, key = send@{ k, _ ->
                 val (now, occupant) = h.cardPaneGuarded(pane.id, connection) ?: return@send false
                 if (occupant == null || !now.sameCardOccupant(pane) || now.scrollOffset != 0 || !allowed()) return@send false
