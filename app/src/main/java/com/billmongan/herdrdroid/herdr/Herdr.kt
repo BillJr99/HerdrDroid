@@ -4046,7 +4046,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = skipsRows || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =

@@ -807,7 +807,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }) else null,
                 // Terminal navigation is explicit and separate from the answer controls.
                 onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
-                onShowOther = shownTarget?.takeIf { p.grokElsewhere && openingPreview == null }?.let { t -> { vm.showGrokQuestion(t) } },
+                onShowOther = shownTarget?.takeIf { p.grokElsewhere }?.let { t -> { vm.showGrokQuestion(t) } },
             ) }
     }
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.

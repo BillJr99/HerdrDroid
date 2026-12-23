@@ -5,7 +5,6 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.forPhone
 import com.billmongan.herdrdroid.herdr.menuKeys
-import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -43,13 +42,12 @@ class GrokBackgroundApproval230Test {
         assertTrue(p.parts!!.blocks.joinToString("\n") { it.text }, p.parts!!.blocks.any { "cut" in it.text && "Ctrl+F" in it.text })
     }
 
-    /** The rows skip 2, so the arrows count drawn rows, and Enter waits for a read that shows the row focused. */
+    /** The rows skip 2, so the arrows count drawn rows, not numbers. */
     @Test fun arrowsCountTheDrawnRows() {
         val p = card()
         val always = p.choices.first { it.keys == "1" }
         assertEquals(listOf("up", "enter"), menuKeys(p, always))
         assertEquals(listOf("down", "enter"), menuKeys(p, p.choices.first { it.keys == "4" }))
         assertEquals(listOf("enter"), menuKeys(p, p.choices.first { it.keys == "3" }))
-        assertTrue(p.movesThenConfirms)
     }
 }
