@@ -27,17 +27,18 @@ class SuggestedAnswers2233Test {
         try { rig.test() } finally { rig.close(); rig.a.home.deleteRecursively(); rig.b.home.deleteRecursively() }
     }
     private val AskRig.form get() = vm.waiting.batch
-    private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
+    private fun AskRig.rows() = vm.waiting.open().sortedBy { it.item.id }
     private fun AskRig.pick(id: String = "Q-1") = form.pickOf(row(id))
     private fun AskRig.hint() = vm.waiting.hintOf(row("Q-1"))
-    private fun AskRig.sendAll() { form.send(place, rows()); idle() }
+    /** A tap on the marked answer of every card. */
+    private fun AskRig.tapMarked() { rows().forEach { r -> form.pickOf(r)?.let { form.choose(place, r, it) } }; idle() }
 
-    @Test fun oneTapOnSendAndThenTheCodeAnswersEverySuggestedRequest() = rig {
+    @Test fun aTapOnEachMarkedAnswerAndThenOneCodeAnswersEverySuggestedRequest() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5
         a.suggest("Q-1"); a.suggest("Q-2", "no", reason = "It is not needed."); read()
         assertEquals(listOf(YES, NO), rows().map(form::pickOf))
-        assertEquals("the review is first", 2, form.page(place, rows()))
-        sendAll()
+        assertEquals("a mark sends nothing", 0, a.decided.size)
+        tapMarked()
         assertEquals(2, form.pending.size)
         form.code("123456"); idle()
         assertEquals(listOf("approved", "denied"), listOf("Q-1", "Q-2").map { a.items.getValue(it).getString("status") })
@@ -49,7 +50,7 @@ class SuggestedAnswers2233Test {
         assertEquals(YES, pick())
         assertEquals(listOf(0, 0, 0, 0), listOf(a.decided.size, a.answers.size, a.stdin.size, form.pending.size))
         form.code("123456"); idle()
-        assertEquals("a code without Send goes nowhere", 0, a.stdin.size)
+        assertEquals("a code without an answer goes nowhere", 0, a.stdin.size)
     }
 
     @Test fun coordinatorAdviceWinsOnlyWhenValidAndCurrent() = rig {
@@ -98,16 +99,17 @@ class SuggestedAnswers2233Test {
     @Test fun aRequestThatChangesAfterSendStopsTheSuggestedAnswerToo() = rig {
         a.ask("Q-1"); a.suggest("Q-1"); read()
         a.ask("Q-1", command = "touch other.txt")
-        sendAll()
+        tapMarked()
         assertEquals(0, a.decided.size)
     }
 
     @Test fun yourOwnChoiceIsNeverOverwritten() = rig {
-        a.ask("Q-1"); a.ask("Q-2"); read()
-        form.pick(row("Q-1"), NO); form.pick(row("Q-2"), LATER)
+        a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
+        form.choose(place, row("Q-1"), NO); form.choose(place, row("Q-2"), LATER); idle()
         a.suggest("Q-1"); a.suggest("Q-2"); read()
-        assertEquals(listOf(NO, LATER), rows().map(form::pickOf))
-        a.suggest("Q-1", "no"); form.pick(row("Q-1"), YES); read()
+        assertEquals(NO to true, pick() to form.putOff(row("Q-2")))
+        assertEquals("the answer that waits for the code", listOf(false), form.pending.map { it.approve })
+        a.suggest("Q-1", "no"); form.choose(place, row("Q-1"), YES); idle(); read()
         assertEquals(YES, pick())
     }
 
@@ -140,7 +142,7 @@ class SuggestedAnswers2233Test {
     }
 
     @Test fun aCommandThatTurnsOutToHaveAHiddenPartLosesItsMark() = rig {
-        a.ask("Q-1"); a.decideExit = 6; a.suggest("Q-1"); read(); sendAll()
+        a.ask("Q-1"); a.decideExit = 6; a.suggest("Q-1"); read(); tapMarked()
         assertNull(pick())
     }
 
@@ -194,12 +196,12 @@ class SuggestedAnswers2233Test {
         assertEquals(YES to null, form.pickOf(row("Q-1", a)) to form.pickOf(row("Q-1", b)))
     }
 
-    @Test fun aRequestWithoutASuggestionComesBeforeTheReview() = rig {
+    @Test fun anAnswerToOneRequestSendsNoSuggestionOfAnother() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); a.suggest("Q-1"); a.suggest("Q-3"); read()
-        assertEquals(1, form.page(place, rows()))
-        form.choose(place, rows(), row("Q-2"), NO)
-        assertEquals("on to the review", 3, form.page(place, rows()))
-        assertEquals(listOf(YES, NO, YES), rows().map(form::pickOf))
+        assertEquals(listOf(YES, null, YES), rows().map(form::pickOf))
+        form.choose(place, row("Q-2"), NO); idle()
+        assertEquals(listOf("Q-2"), a.decided.map { it[0] })
+        assertEquals("still only marked", listOf(YES, YES), rows().map(form::pickOf))
     }
 
     @Test fun theNoticeAndTheReadmeSayHow() {
