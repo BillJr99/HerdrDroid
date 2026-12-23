@@ -58,3 +58,31 @@ Changes are merged one at a time:
 3. If the merge has code conflicts, the change goes back to its author to resolve them, then through the gate and review again.
 
 Nothing merges while the gate is red.
+
+## Contributing a plugin
+
+A plugin is not installed from a URL or from a folder on your own computer. It becomes part of
+this repository first, in a pull request, so the same review and gate cover it as any other
+change. That is what keeps a plugin, which runs a program on your own login, inside the code
+this repository has already looked at.
+
+`plugins/README.md` is the format reference: every key with its allowed values, a complete
+small example, how to compute the checksums, and how to test.
+
+To add one:
+
+1. Add the folder `plugins/<key>/` with `plugin.toml` and the files it lists.
+2. Add the plugin to the `AppPlugin` enum in
+   `app/src/main/java/com/billmongan/herdrdroid/plugins/AppPlugins.kt`, or
+   `PluginList2233Test` fails.
+3. Run the checks in section 1 and open the pull request.
+
+The pull request needs one reviewer and a green gate, the same as any other change. The
+reviewer reads the script with four questions in mind: does it use the network, does it write
+outside its own folders, does it handle a secret, and does it build a command out of text.
+A plugin that needs a network service, writes elsewhere, or passes a value from a message
+into a shell line needs a stronger reason than "it works on my machine".
+
+The gate runs on a pull request from a fork with no secrets: the workflow checks out the
+change read-only and keeps no credentials, so the leak and house-style checks run on the
+contributed code itself.
