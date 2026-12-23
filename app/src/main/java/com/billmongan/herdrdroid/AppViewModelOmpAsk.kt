@@ -43,7 +43,7 @@ internal fun AppViewModel.autoReadOmpAsk(target: CardTarget?, card: Prompt, stil
     if (target == null || !card.ompPart || answerInFlight(target.server, target.pane.id)) return
     val key = "${target.server}|${target.pane.id}"
     if (key in scanningTallAsk || !stillOpen()) return
-    val question = "$key|${card.question.hashCode()}|${card.choices.map { it.label }.hashCode()}"
+    val question = "$key|${card.question.hashCode()}|${card.region.hashCode()}"
     if ((ompAskTries[question] ?: 0) >= OMP_ASK_TRIES) return
     viewModelScope.launch {
         // The log often holds the whole question a moment later, and then no key is needed.

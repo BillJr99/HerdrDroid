@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.OmpTallSim
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -21,6 +22,7 @@ class OmpAskTallVm2233Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     @Before fun fresh() { OmpAskWhole.clear(); PromptMemo.clear() }
+    @After fun after() = fresh()
 
     private val options = (1..9).map { "Option number $it with its own words" }
     private fun sim() = OmpTallSim(listOf("The plan names a slot that is taken."), "Which slot is next?", options, listOf("The first one is free."), height = 7)
@@ -42,7 +44,7 @@ class OmpAskTallVm2233Test {
     private fun SuccessiveCardAnswerTest.Fixture.card(): Prompt? = vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Agent")
     private fun SuccessiveCardAnswerTest.Fixture.whole(): Prompt {
         repeat(3) { readSelectedPane() }
-        drainWithTime { card()?.ompPart == false && !vm.isScanningTallAsk("fixture", "p1") }
+        drainWithTime { !vm.isScanningTallAsk("fixture", "p1") && card().let { it?.ompPart == false && it.choices.isNotEmpty() || it?.ompPart != true && run { readSelectedPane(); false } } }
         return card()!!
     }
 
@@ -50,7 +52,7 @@ class OmpAskTallVm2233Test {
         repeat(3) { readSelectedPane() }
         assertTrue("at once a card, with what shows", card()!!.ompPart)
         val p = whole()
-        assertEquals(options + "Other: type your own" + OmpAsk.CANCEL_LABEL, p.choices.map { it.label })
+        assertEquals(options + "Other: type your own" + OmpAsk.CANCEL_LABEL, p.choices.map { it.label }.filter { it != OmpAsk.SUBMIT_LABEL })
         assertEquals(0, s.cursor)
         assertFalse(s.onSubmit)
         assertNull(s.submitted)
@@ -80,7 +82,7 @@ class OmpAskTallVm2233Test {
         repeat(3) { readSelectedPane() }
         val p = card()!!
         assertTrue(p.ompPart)
-        val other = p.choices.single { it.keys == OmpAsk.OTHER_UNREAD }
+        val other = com.billmongan.herdrdroid.herdr.Choice("Other: type your own", OmpAsk.OTHER_UNREAD, false)
         var said: String? = null
         vm.answerTyped(checkNotNull(vm.cardTarget("p1")), p, other, "slot forty", { said = it }) {}
         drainWithTime { s.submitted != null || said != null }

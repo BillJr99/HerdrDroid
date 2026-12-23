@@ -21,7 +21,7 @@ internal class OmpTallSim(val lead: List<String>, val question: String, val opti
     /** Every key it got, and whether Submit ever had the highlight. */
     val keys = mutableListOf<String>()
     var onSubmit = false
-    private val all get() = options + "Other: " + if (other.isEmpty() && cursor == options.size) " type your own" else if (other.isEmpty()) "type your own" else other
+    private val all get() = options + ("Other: " + if (other.isEmpty()) (if (cursor == options.size) " type your own" else "type your own") else other)
 
     private fun wrap(s: String, first: String, next: String): List<String> {
         val out = mutableListOf<String>(); var line = first; var bare = true
@@ -79,7 +79,7 @@ internal class OmpTallSim(val lead: List<String>, val question: String, val opti
 
 /** 2.2.33 (the user: "says the question list is scrolled and doesn't render"): an Oh My Pi Ask taller than its box. */
 class OmpAskTall2233Test {
-    private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2233-omp-tall/$n")) { n }.readText().replace("\r", "")
+    private fun cap(n: String) = checkNotNull(javaClass.getResource("/captures/hd2233-tall/omp/$n")) { n }.readText().replace("\r", "")
     private val views = listOf("visible", "down1", "down2", "down3").map { cap("$it.txt") }
     private val c1 = "C1 \"Packet\", screen 31. C1/C2/C7/C9/C10/C17 are free; 31 is the first free number after 30."
     private val c3f = "C3f \"Packet\", screen 31. Keeps it in the APRS group after C3e; C3f is the next free suffix."
@@ -98,7 +98,8 @@ class OmpAskTall2233Test {
     private fun call(html: String) = JSONObject().put("i", "Choosing").put("html", html).toString()
 
     private fun card(screen: String, agent: String = "omp") = detectPrompt(screen, blocked = true, agent = agent)?.forCard()
-    private fun Prompt.labels() = choices.map { it.label }
+    /** Without the Submit row's own button, which sends the choice that is marked. */
+    private fun Prompt.labels() = choices.map { it.label }.filter { it != OmpAsk.SUBMIT_LABEL }
     private val whole = listOf(c1, c3f, c21, "Other: type your own", OmpAsk.CANCEL_LABEL)
 
     @Before fun fresh() { OmpAskWhole.clear(); PromptMemo.clear() }
@@ -117,15 +118,14 @@ class OmpAskTall2233Test {
 
     // ---- the captured question ----
 
-    @Test fun beforeTheRestIsReadTheCardHasWhatShowsAndATypedAnswer() {
+    @Test fun beforeTheRestIsReadTheCardShowsTheRowsAndOffersNoChoice() {
         for (screen in listOf(views[0], cap("visible.ansi"))) for (agent in listOf("omp", "pi")) {
             val p = checkNotNull(card(if (screen == views[0]) screen else sanitizeLivePaneText(stripUntrustedAnsi(screen)), agent))
-            assertFalse(p.terminalReview)
             assertTrue(p.ompPart)
             assertEquals("Packet screen id", p.question)
-            assertEquals(listOf(c1, c3f, "Other: type your own", OmpAsk.CANCEL_LABEL), p.labels())
-            assertEquals(OmpAsk.OTHER_UNREAD, p.choices[2].keys)
-            assertEquals("1", p.selected)
+            assertTrue("an incomplete list is never offered", p.choices.isEmpty() && p.terminalReview)
+            val rows = p.region.orEmpty()
+            assertTrue(rows.any { "C1 \"Packet\"" in it } && rows.any { "C3f \"Packet\"" in it } && rows.none { '█' in it || it.endsWith("│") })
         }
     }
 
@@ -167,7 +167,7 @@ class OmpAskTall2233Test {
         val p = checkNotNull(card(cap("down4.txt")))
         assertFalse(p.terminalReview)
         assertEquals("Submit all answers?", p.question)
-        assertEquals(listOf(OmpAsk.SUBMIT_LABEL, OmpAsk.CANCEL_LABEL), p.labels())
+        assertEquals(listOf(OmpAsk.SUBMIT_LABEL, OmpAsk.CANCEL_LABEL), p.choices.map { it.label })
     }
 
     @Test fun theKeysOfEachChoiceStartFromTheLiveRow() {
@@ -230,6 +230,27 @@ class OmpAskTall2233Test {
         OmpAskWhole.clear()
         OmpAskWhole.learn(OmpAskWhole.ofLog(call(html(emptyList(), "Which of these ship?", many, "checkbox")))!!, true)
         assertTrue(checkNotNull(card(sim.frame())).ompPart)
+    }
+
+    /** The older numbered layout, two questions: only the open one is read, and nothing is said of the other's answer. */
+    @Test fun aNumberedQuestionIsReadToo() {
+        val fruit = listOf("Apple - Crisp, sweet-tart flesh with a satisfying crunch.", "Pear - Buttery, juicy texture with delicate floral sweetness, best eaten out of hand.", "Plum - Juicy from skin to stone.")
+        val sim = OmpTallSim(emptyList(), "Q1: Which fruit?", fruit, height = 5, head = "Ask · 0 of 2 answered", inner = 53).apply { picked.clear() }
+        val d = checkNotNull(scan(sim))
+        assertEquals(2, d.questions.size)
+        OmpAskWhole.learn(d, false)
+        val p = checkNotNull(card(sim.frame()))
+        assertEquals("1. Which fruit?", p.question)
+        assertEquals(fruit + "Other: type your own" + OmpAsk.CANCEL_LABEL, p.choices.map { it.label })
+    }
+
+    /** With two questions the log's marks are not the screen's: nothing is offered to submit. */
+    @Test fun theOtherQuestionsAnswersAreNotGuessed() {
+        val fields = listOf("Which bed?" to many, "Which day?" to listOf("Monday", "Tuesday")).joinToString("") { (q, o) -> html(emptyList(), q, o).removePrefix("<form>").removeSuffix("</form>") }
+        OmpAskWhole.learn(OmpAskWhole.ofLog(call("<form>$fields</form>"))!!, true)
+        val p = checkNotNull(card(OmpTallSim(emptyList(), "Which bed?", many, height = 7, head = "Ask · 2 of 2 answered").frame()))
+        assertFalse(p.ompPart)
+        assertEquals(many + "Other: type your own" + OmpAsk.CANCEL_LABEL, p.choices.map { it.label })
     }
 
     @Test fun fromSubmitTheReadGoesBackUpToTheChosenRow() {

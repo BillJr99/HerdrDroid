@@ -124,7 +124,8 @@ class ProseQuestions2233Test {
             "kiro" -> ruleRow(1)
             else -> ruleRow(2)
         }
-        return (rows + "" + live.drop(from)).joinToString("\n")
+        // OpenCode's side panel stands right of the chat; cut off above, it is no longer the one the app knows.
+        return (rows + "" + if (agent == "opencode") plain.drop(from).map { it.take(94).trimEnd() } else live.drop(from)).joinToString("\n")
     }
 
     private fun pane(agent: String = "claude", status: Status = Status.DONE, id: String = "w1:p2", terminal: String = "t2") =

@@ -71,10 +71,11 @@ internal object OmpAskWhole {
         val focus = rows.indexOfFirst { it.focused }
         if (focus < 0 || rows.count { it.focused } != 1) return null
         val above = box.rows.subList(0, rows.first().at)
+        val legend = above.takeLastWhile { it.isNotBlank() }.joinToString(" ")
         fun above(q: OmpAsk.Question, first: Int): Boolean {
             if (first > 0) return above.all { it.isBlank() || it.startsWith("    ") } && flat(q.options[first - 1]).endsWith(flat(above.joinToString(" ")))
-            if (d.total == 1) return (flat(d.lead.joinToString(" ")) + flat(q.text)).endsWith(flat(above.joinToString(" ")))
-            return flat(q.text).endsWith(flat(above.takeLastWhile { it.isNotBlank() }.joinToString(" ")))
+            if (d.total == 1 && !d.numbered) return (flat(d.lead.joinToString(" ")) + flat(q.text)).endsWith(flat(above.joinToString(" ")))
+            return flat(q.text).endsWith(flat(legend)) || flat(q.text).endsWith(flat(legend.replace(NUMBER, "")))
         }
         fun at(q: OmpAsk.Question, first: Int): Boolean = rows.withIndex().all { (i, r) ->
             val whole = q.options.getOrNull(first + i) ?: return@all false
@@ -95,11 +96,13 @@ internal object OmpAskWhole {
         val labels = q.options.mapIndexed { i, o -> rows.getOrNull(i - first)?.text?.takeIf(::isTypedAnswerChoice)?.replace(Regex("""\s{2,}"""), " ") ?: o }
         val open = q.copy(options = labels, cursor = first + focus, picks = picks, chosenAt = picks.firstOrNull(),
             chosen = picks.joinToString("\n") { labels[it] }.ifEmpty { null }, answered = picks.isNotEmpty(), expanded = true)
-        return d.copy(questions = d.questions.mapIndexed { i, o -> if (i == at) open else o.copy(cursor = null) },
+        // The other questions' answers are out of sight: none is said to be chosen, so the card offers no Submit for them.
+        return d.copy(questions = d.questions.mapIndexed { i, o -> if (i == at) open else o.copy(cursor = null, picks = emptyList(), chosenAt = null, chosen = null, answered = false) },
             answered = box.answered ?: open.picks.size.coerceAtMost(1), onSubmit = false)
     }
 
     private const val MIN_WORDS = 20
+    private val NUMBER = Regex("""^(?:[✓○]\s+)?(?:Q\d+:|\d+\.)\s+""")
 
     // ---- The agent's log.
 
@@ -227,8 +230,10 @@ internal object OmpAskScan {
             // Above the first view it can start in the middle of a list row.
             .let { r -> if (views.top) r else r.dropWhile { it.isBlank() || it.startsWith(" ") && !option(it) } }
         val closed = if (all.any { it.trim() == "Submit" }) all else all + listOf("", "  Submit")
-        val d = OmpAsk.parseForm(closed, box.answered ?: -1, box.total) ?: return null
-        return if (views.top) d else d.copy(lead = listOf(MORE_ABOVE) + d.lead)
+        val d = (OmpAsk.parseNumbered(closed, box.answered ?: -1, box.total) ?: OmpAsk.parseForm(closed, box.answered ?: -1, box.total)) ?: return null
+        // The questions that stand further off are only counted.
+        val others = (d.questions.size + 1..d.total).map { OmpAsk.Question(it, "Another question, further down in the terminal", false, emptyList(), null, false, null) }
+        return d.copy(questions = d.questions + others, lead = if (views.top) d.lead else listOf(MORE_ABOVE) + d.lead)
     }
 
     private fun isOther(rows: Map<Int, String>, i: Int) = rows[i]?.let { Regex("""^  [◉○☑☐] Other:.*""").matches(it) } == true

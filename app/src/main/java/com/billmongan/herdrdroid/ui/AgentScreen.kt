@@ -2652,10 +2652,8 @@ internal fun PromptCard(
             if (carried != null && p.choices.count { it.label == carried } == 1)
                 Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
-            // 2.2.33: the pane's box shows only some of the choices ([com.billmongan.herdrdroid.herdr.OmpAskWhole]).
-            if (p.ompPart) Text(if (scanningTallAsk) "Reading the other choices\u2026" else "More choices below, in the terminal. You can also type your own answer.",
-                color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-more-choices"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
+            if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }
             if (p.terminalReview) {
                 Text(when {
                     p.unreadQuestion -> "The app couldn't read this question from the screen."

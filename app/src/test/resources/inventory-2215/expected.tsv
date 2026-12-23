@@ -172,6 +172,11 @@ captures/hd2215/opencode/36-right2	CARD	Permission required	Allow once | Always 
 captures/hd2215/opencode/37-reject-confirm	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-grok-ask/grok-1.0.106-ask2-q1	CARD	Question 1/2: Which database should demo-box use?	SQLite | Postgres | Type your answer…	
 captures/hd2217-grok-ask/grok-1.0.106-ask2-q2	CARD	Question 2/2: Which port should demo-box listen on?	8080 | 9090 | Type your answer…	
+captures/hd2233-tall/omp/down1	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down2	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down3	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down4	CARD	Submit all answers?	Submit all answers | Cancel the questions (Esc)	
+captures/hd2233-tall/omp/visible	REVIEW	Packet screen id		
 captures/omp-19.3-other/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
 captures/omp-19.3-other/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
 captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	

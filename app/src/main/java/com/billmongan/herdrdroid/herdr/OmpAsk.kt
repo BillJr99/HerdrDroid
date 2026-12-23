@@ -162,7 +162,7 @@ object OmpAsk {
     }
 
     /** The dialog whose questions are numbered ("Q1:", "1."), as 2.2.7 and 2.2.8 read it. */
-    private fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+    internal fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
         if (answeredCount < 0) return null
         val lead = mutableListOf<String>()
         var para = StringBuilder()
@@ -489,30 +489,16 @@ object OmpAsk {
     const val OTHER_UNREAD = "omp-ask:other"
 
     /**
-     * 2.2.33: the card of an Ask taller than its box before the rest of it is known ([OmpAskWhole]): the rows that show, to
-     * answer as they stand, and a typed answer.
+     * 2.2.33: an Ask taller than its box before the rest of it is known ([OmpAskWhole]). An incomplete list is never offered:
+     * the rows that show are there to read, with no buttons. A typed answer ([OTHER_UNREAD]) needs none of them.
      */
     private fun partOf(box: OmpAskWhole.Box): Prompt {
         val rows = OmpAskWhole.options(box.rows)
-        val focus = rows.indexOfFirst { it.focused }.takeIf { it >= 0 && rows.count { r -> r.focused } == 1 }
-        val above = box.rows.subList(0, rows.firstOrNull()?.at ?: box.rows.size)
-        val paras = mutableListOf<MutableList<String>>(mutableListOf())
-        above.forEach { if (it.isBlank()) paras += mutableListOf<String>() else paras.last() += it.trim() }
-        val texts = paras.filter { it.isNotEmpty() }.map { clean(it.joinToString(" ")) }.filterNot { SUBMIT_ROW.matches(it) }
-        val heading = texts.lastOrNull() ?: "Oh My Pi is asking a question."
-        // The last row can be cut by the end of the box.
-        fun label(r: OmpAskWhole.Row) = clean(r.text).let { t -> (if (!r.box) t else if (r.picked) "[x] $t" else "[ ] $t") }
-        val choices = buildList {
-            if (focus != null) rows.forEachIndexed { i, r -> add(Choice(label(r), (i + 1).toString(), false)) }
-            if (none { isTypedAnswerChoice(it.label) }) add(Choice("Other: type your own", OTHER_UNREAD, false))
-            add(Choice(CANCEL_LABEL, "esc", false))
-        }
-        val picks = rows.indices.filter { rows[it].picked }
-        val state = State(listOf(heading), box.answered ?: 0, box.total, focus == null && box.rows.any { it.trim() == "❯ Submit" },
-            listOf(picks.joinToString("\n") { clean(rows[it].text) }.ifEmpty { null }), listOf(picks.firstOrNull()), 0.takeIf { focus != null }, listOf(picks), tall = true, part = true)
-        return Prompt(heading, choices, selected = focus?.let { (it + 1).toString() }, multi = rows.firstOrNull()?.box == true,
-            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, heading)) + texts.dropLast(1).map { QBlock(QKind.TEXT, it) }),
-            ompAsk = state)
+        val above = box.rows.subList(0, rows.firstOrNull()?.at ?: box.rows.size).dropLastWhile { it.isBlank() }
+        val heading = clean(above.takeLastWhile { it.isNotBlank() }.joinToString(" ")).takeIf { it.isNotEmpty() && !SUBMIT_ROW.matches(it) }
+            ?: "Oh My Pi is asking a question."
+        return Prompt(heading, emptyList(), region = box.rows.filter(String::isNotBlank), terminalReview = true,
+            ompAsk = State(listOf(heading), box.answered ?: 0, box.total, box.rows.any { it.trim() == "❯ Submit" }, listOf(null), listOf(null), tall = true, part = true))
     }
 
     private fun promptOf(d: Dialog): Prompt {
