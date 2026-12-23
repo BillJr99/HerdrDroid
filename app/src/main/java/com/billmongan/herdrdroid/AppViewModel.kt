@@ -595,7 +595,12 @@ class AppViewModel internal constructor(
      * is shown from that session (its agents), whatever the last separate check found, so a
      * session that works is never listed as "Can't reach it".
      */
-    fun healthFor(serverId: String): ServerHealth? {
+    fun healthFor(serverId: String): ServerHealth? = reachFor(serverId)?.let { h ->
+        val asks = if (h.health == Health.UP) prose.waitingOn(serverId) else 0
+        if (asks > 0) h.copy(health = Health.NEEDS_YOU, line = "$asks waiting on you") else h
+    }
+
+    private fun reachFor(serverId: String): ServerHealth? {
         if (serverId == current?.id && herdr != null) {
             val at = serverHealth[serverId]?.at ?: 0L
             if (link != Link.CONNECTED) return ServerHealth(
@@ -695,6 +700,7 @@ class AppViewModel internal constructor(
 
     private fun noteLastActivity(serverId: String, list: List<Pane>, hashes: Map<String, String>, complete: Boolean = true) {
         if (lastActivity.observeAll(serverId, list, hashes, complete)) lastActivityVersion++
+        prose.listed(serverId, list, complete)
         widgetSeen(serverId, list, complete)
     }
 
@@ -918,6 +924,8 @@ class AppViewModel internal constructor(
     private var drawerShown by mutableStateOf(false)
     /** 2.2.33: approval queues and unsent messages. Before `init`, which starts its reads. */
     internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
+    /** 2.2.33: finished agents whose message ends with a question ([ProseQuestions]). */
+    internal val prose by lazy { ProseQuestions(this) }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
     val inFront: Boolean get() = foreground
 
@@ -1055,6 +1063,7 @@ class AppViewModel internal constructor(
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
         widgetForget(server.id)
+        prose.forget(server.id)
         reloadServers()
         screen = Screen.Servers
     }
@@ -2577,7 +2586,8 @@ class AppViewModel internal constructor(
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
-        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued)
+        val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
+        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
         val hideWhileAway = !foreground && (appLock || Vaults.deviceSecure(app))
@@ -2585,7 +2595,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin, queued = queued,
+            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked,
         )
     }
 
@@ -7631,6 +7641,7 @@ class AppViewModel internal constructor(
                 }
                 if (!stillCurrent()) return null
                 var plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
+                if (agent in OMP_ASK_AGENTS) noteOmpAskLog(src.serverId, pane.id)
                 var parseText = when {
                     claude -> com.billmongan.herdrdroid.herdr.sanitizeStyledLivePaneText(raw)
                     styled -> raw
@@ -7704,6 +7715,7 @@ class AppViewModel internal constructor(
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
                     rememberCard(src.serverId, fresh, parsed, plain)
+                    if (session.current) autoReadOmpAsk(target, parsed) { screen == Screen.Questions }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
             }
@@ -7835,7 +7847,7 @@ class AppViewModel internal constructor(
         else fleet?.herdr(serverId)?.connectionIdentity != null && fleetStates[serverId]?.let { it.error == null } == true
 
     /** A pane read after an answer: the open server's through the chat read, another's through the Questions list. */
-    private suspend fun readAfter(server: String?, paneId: String) {
+    internal suspend fun readAfter(server: String?, paneId: String) {
         if (server == null || server == current?.id) readPane(paneId)
         else { fleet?.pokeServer(server); questionsFeed.reread("$server|$paneId") }
     }
@@ -7905,6 +7917,10 @@ class AppViewModel internal constructor(
     @Volatile internal var tallScanEpoch = 0L
     private val tallScanEpochOfFrame = java.util.Collections.synchronizedMap(java.util.WeakHashMap<TerminalFrame, Long>())
     internal var scanningTallAskKey by mutableStateOf<String?>(null)
+    /** 2.2.33: counts the reads of an Oh My Pi Ask taller than its box, so its card is made again ([readWholeOmpAsk]). */
+    internal var ompAskReads by mutableStateOf(0)
+    internal val ompAskTries = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    internal val ompAskLogged = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal var questionRescanNotes by mutableStateOf<Map<String, String>>(emptyMap())
 
     fun isScanningTallAsk(serverId: String?, paneId: String): Boolean =
@@ -7934,7 +7950,7 @@ class AppViewModel internal constructor(
     }
 
     /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
-    private fun cardItems(serverId: String?, paneId: String): List<Item>? =
+    internal fun cardItems(serverId: String?, paneId: String): List<Item>? =
         if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()
 
     /** The tool call the agent's log has open on [paneId], if the app has read that far. */
@@ -9569,6 +9585,11 @@ class AppViewModel internal constructor(
         }
         // 2.2.12 (omp's form Ask showed as an odd "Ask" card): its one text field, or a reply instead.
         if (prompt.ompForm != null) { answerOmpForm(target, prompt, choice, text, feedback, delivered); return }
+        if (choice?.keys == OmpAsk.OTHER_UNREAD) {
+            if (text.isBlank() || text.any(Char::isISOControl)) { val why = "Not sent. Type one line of text."; flash(why); feedback?.invoke(why) }
+            else answerUnreadOmpOther(target, text, feedback, delivered)
+            return
+        }
         // 2.2.12 (Codex's review): Oh My Pi's Ask takes typed text only in its Other row's empty field.
         // Unbound, the text would go in wherever the highlight is and Enter would submit that row; in a
         // field that already holds text, it would be added to it.
@@ -11538,7 +11559,7 @@ class AppViewModel internal constructor(
                     choice?.let { com.billmongan.herdrdroid.herdr.approvesFromNowOn(it) ||
                         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) != null } == true ||
                     a.keys == com.billmongan.herdrdroid.herdr.OMP_STEER ||
-                    a.keys == OmpAsk.SUBMIT || a.keys.startsWith("grok-privacy:")) {
+                    a.keys == OmpAsk.SUBMIT || a.keys == OmpAsk.OTHER_UNREAD || a.keys.startsWith("grok-privacy:")) {
                     refuse("This option must be answered in the app.")
                     return
                 }
@@ -11667,7 +11688,9 @@ class AppViewModel internal constructor(
 
     /** One agent in the drawer: the server it is on, and the status the drawer shows. */
     data class Session(val server: Server, val pane: Pane, val status: Status, val pinned: Boolean, val current: Boolean,
-                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false, val paneDraft: Boolean = false)
+                       val pending: Boolean = false, val blocked: Boolean = false, val commandPending: Boolean = false, val paneDraft: Boolean = false,
+                       /** 2.2.33: what the finished agent's message asks ([ProseQuestions]), in one line. */
+                       val asks: String? = null)
 
     /** Back to the agent last open on this server, or its tab list when there is none. */
     fun goHome() {
@@ -11746,8 +11769,9 @@ class AppViewModel internal constructor(
         return out.map { session ->
             val serverId = session.server.id
             session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId),
-                commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId))
-        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) }, { !it.pinned },
+                commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId),
+                asks = prose.of(serverId, session.pane.copy(status = session.status))?.line())
+        }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
 

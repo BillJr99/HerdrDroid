@@ -20,7 +20,9 @@ object OmpAsk {
         /** Which question holds the highlight (0-based), when one does. */
         val openAt: Int? = null,
         /** 2.2.32: where every chosen answer of each question sits; a checkbox question can have several, its [answers] one per line. */
-        val picksAt: List<List<Int>> = answerAt.map { listOfNotNull(it) }) {
+        val picksAt: List<List<Int>> = answerAt.map { listOfNotNull(it) },
+        /** 2.2.33: the box is taller than its place on the screen; [part] while only the rows on it are known ([OmpAskWhole]). */
+        val tall: Boolean = false, val part: Boolean = false) {
         val hasAllQuestions: Boolean get() = total > 0 && questions.size == total && answered in 0..total
         val allAnswered: Boolean get() = hasAllQuestions && answered == total
         /**
@@ -160,7 +162,7 @@ object OmpAsk {
     }
 
     /** The dialog whose questions are numbered ("Q1:", "1."), as 2.2.7 and 2.2.8 read it. */
-    private fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+    internal fun parseNumbered(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
         if (answeredCount < 0) return null
         val lead = mutableListOf<String>()
         var para = StringBuilder()
@@ -281,7 +283,7 @@ object OmpAsk {
      * with several answers draws its options "☐"/"☑", a folded question's wrapped text goes on two columns in, and its
      * row of shortened options can wrap too.
      */
-    private fun parseForm(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
+    internal fun parseForm(rows: List<String>, answeredCount: Int, total: Int): Dialog? {
         // A numbered dialog the numbered reading refused is never read again without its numbers.
         if (rows.any { !it.startsWith(" ") && QUESTION.matches(it.trim()) }) return null
         val lead = mutableListOf<String>()
@@ -353,6 +355,12 @@ object OmpAsk {
             }
             if (foldedText != null && row.startsWith("  ") && !row.startsWith("    ")) {
                 if (row.startsWith("   ")) summary += t.split(Regex("""\s{3,}""")) else if (summary.isEmpty()) foldedText!!.append(' ').append(t) else return null
+                continue
+            }
+            // 2.2.33: a list in the text above the question; its wrapped rows go on two columns in.
+            if (questions.isEmpty() && text == null && foldedText == null && (t.startsWith("• ") || row.startsWith(" ") && para.firstOrNull()?.startsWith("• ") == true)) {
+                if (t.startsWith("• ")) flushPara()
+                para += t
                 continue
             }
             if (row.startsWith(" ")) return null
@@ -445,34 +453,55 @@ object OmpAsk {
         return DialogRows((top + 1..bottom).map { cardRegionRow(lines[it]) }, emptyList())
     }
 
-    private fun promptCore(plain: String): Prompt? {
-        val d = parse(plain)
+    /** 2.2.33: the live Ask box on [plain], the bottom-most thing on the screen, or null. */
+    internal fun box(plain: String): OmpAskWhole.Box? {
         val screen = plain.lines()
         val start = screen.indexOfLast { HEADER.matches(it) }
-        if (start >= 0) {
-            val end = (start + 1 until screen.size).firstOrNull { screen[it].trimStart().startsWith("╰") }
-            if (end != null && onlyStatusRows(screen.drop(end + 1))) {
-                val box = screen.subList(start + 1, end)
-                val rail = Regex("""[█│] ?│\s*$""")
-                val thumb = Regex("""█ ?│\s*$""")
-                val scrolled = box.count { rail.containsMatchIn(it) } >= 2 && box.any(thumb::containsMatchIn)
-                val validBox = box.isNotEmpty() && box.all { it.trim().let { r -> r.length >= 2 && r.startsWith("│") && r.endsWith("│") } }
-                val rows = box.map { it.replace(rail, "").trim().removePrefix("│").removeSuffix("│").trim() }
-                    .filter(String::isNotBlank)
-                val focusUnknown = d?.focusVisible == false
-                // A checked answer without visible keyboard focus cannot prove which row gets Enter.
-                // Keep this live 19.4 box in terminal review rather than guessing.
-                if (validBox && (scrolled || focusUnknown || (rows.none(SUBMIT_ROW::matches) && d == null))) {
-                    val title = when {
-                        scrolled -> "This Ask list is scrolled. Open Terminal to see all choices."
-                        focusUnknown -> "This Ask list has no visible focus. Open Terminal to choose safely."
-                        else -> "This Ask list is incomplete. Open Terminal to see all choices."
-                    }
-                    return Prompt(title, emptyList(), region = rows, terminalReview = true)
-                }
-            }
-        }
-        if (d == null) return null
+        if (start < 0) return null
+        val end = (start + 1 until screen.size).firstOrNull { screen[it].trimStart().startsWith("╰") } ?: return null
+        if (!onlyStatusRows(screen.drop(end + 1))) return null
+        val box = screen.subList(start + 1, end).map { it.trim() }
+        if (box.isEmpty() || box.any { it.length < 2 || !it.startsWith("│") || !it.endsWith("│") }) return null
+        val scrolled = box.count { RAIL.containsMatchIn(it) } >= 2 && box.any(THUMB::containsMatchIn)
+        val head = HEADER.matchEntire(screen[start])!!.groupValues
+        return OmpAskWhole.Box(box.map { (if (scrolled) it.replace(RAIL, "") else it.removeSuffix("│")).removePrefix("│").removePrefix(" ").trimEnd() },
+            head[1].toIntOrNull(), head[2].toIntOrNull() ?: 1, scrolled && THUMB.containsMatchIn(box[0]), scrolled)
+    }
+
+    private val RAIL = Regex("""[█│] ?│\s*$""")
+    private val THUMB = Regex("""█ ?│\s*$""")
+
+    private fun promptCore(plain: String): Prompt? {
+        val box = box(plain)
+        if (box?.scrolled == true) return OmpAskWhole.of(box)?.let(::promptOf)?.takeIf { it.selected != null }?.let { it.copy(ompAsk = it.ompAsk!!.copy(tall = true)) } ?: partOf(box)
+        val d = parse(plain)
+        val focusUnknown = d?.focusVisible == false
+        val rows = box?.rows.orEmpty().filter(String::isNotBlank)
+        // A checked answer without visible keyboard focus cannot prove which row gets Enter.
+        // Keep this live 19.4 box in terminal review rather than guessing.
+        if (box != null && (focusUnknown || d == null && rows.none { SUBMIT_ROW.matches(it.trim()) })) return Prompt(
+            if (focusUnknown) "This Ask list has no visible focus. Open Terminal to choose safely."
+            else "This Ask list is incomplete. Open Terminal to see all choices.", emptyList(), region = rows, terminalReview = true)
+        return d?.let(::promptOf)
+    }
+
+    /** 2.2.33: the choice for a typed answer while the rest of the choices are not read yet; the app reads them, then types. */
+    const val OTHER_UNREAD = "omp-ask:other"
+
+    /**
+     * 2.2.33: an Ask taller than its box before the rest of it is known ([OmpAskWhole]). An incomplete list is never offered:
+     * the rows that show are there to read, with no buttons. A typed answer ([OTHER_UNREAD]) needs none of them.
+     */
+    private fun partOf(box: OmpAskWhole.Box): Prompt {
+        val rows = OmpAskWhole.options(box.rows)
+        val above = box.rows.subList(0, rows.firstOrNull()?.at ?: box.rows.size).dropLastWhile { it.isBlank() }
+        val heading = clean(above.takeLastWhile { it.isNotBlank() }.joinToString(" ")).takeIf { it.isNotEmpty() && !SUBMIT_ROW.matches(it) }
+            ?: "Oh My Pi is asking a question."
+        return Prompt(heading, emptyList(), region = box.rows.filter(String::isNotBlank), terminalReview = true,
+            ompAsk = State(listOf(heading), box.answered ?: 0, box.total, box.rows.any { it.trim() == "❯ Submit" }, listOf(null), listOf(null), tall = true, part = true))
+    }
+
+    private fun promptOf(d: Dialog): Prompt {
         // The open question, when the highlight is on one of its options (only then can its keys be worked out).
         val current = d.questions.firstOrNull { it.expanded && it.cursor != null }
         val state = State(d.questions.map { "${it.number}. ${it.text}" }, d.answered, d.total, d.onSubmit,

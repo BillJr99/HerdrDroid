@@ -18,12 +18,15 @@ object WaitingTileState {
     @Volatile var count: Int = 0
     /** 2.2.33: approvals in the servers' queues, which the aggregator does not know. */
     @Volatile var queued: Int = 0
+    /** 2.2.33: finished agents whose message asks you something. */
+    @Volatile var asked: Int = 0
 
     /** Notes the counts and asks Android to draw the tile again. */
-    internal fun show(app: Context, agg: QuestionsAggregator, queued: Int) {
+    internal fun show(app: Context, agg: QuestionsAggregator, queued: Int, asked: Int = 0) {
         aggregator = agg
         this.queued = queued
-        count = agg.openCount() + queued
+        this.asked = asked
+        count = agg.openCount() + queued + asked
         runCatching { TileService.requestListeningState(app, ComponentName(app, WaitingTile::class.java)) }
     }
 }
@@ -33,7 +36,7 @@ class WaitingTile : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
-        val count = WaitingTileState.aggregator?.let { it.openCount() + WaitingTileState.queued } ?: WaitingTileState.count
+        val count = WaitingTileState.aggregator?.let { it.openCount() + WaitingTileState.queued + WaitingTileState.asked } ?: WaitingTileState.count
         val locked = deviceLocked()
         tile.label = tileLabel(count, locked)
         tile.state = if (count > 0 && !locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

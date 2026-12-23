@@ -90,10 +90,12 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  * parser already proved from a verified live read (pi's question).
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
+    // 2.2.33: OpenCode's form with no key hint row runs off the terminal, or is still being drawn: it counts as such.
+    if (p.openCodeQuestionFrame != null && p.shownParts().blocks.any { it.text == OPENCODE_BELOW_SCREEN_NOTE })
+        return QuestionRead(p, topped = true, complete = false)
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
-    @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
-        else claudeDialogText(text)
+    @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text, agent).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
@@ -198,6 +200,8 @@ private const val EDGES_TRIED = 24
 
 /** Reads in a row of the same dialog that confirm it when its top is proven but it draws no footer. */
 internal const val FALLBACK_READS = 4
+/** The same for OpenCode's form that runs off the terminal: its own parser proved its frame and its options. */
+internal const val CUT_FORM_READS = 3
 /** Complete reads that keep differing (a counter in the dialog) before the newest one shows. */
 internal const val GIVE_UP_READS = 6
 /** Reads that never prove a dialog before its card says the app couldn't read the question. */
@@ -351,7 +355,7 @@ internal class QuestionConfirm {
             if (family == s.family) { s.lastId = id; return shown() }
             s.run = if (s.lastId == id) s.run + 1 else 1
             s.lastId = id
-            if (s.run >= (if (read.complete) 2 else FALLBACK_READS)) return shown()
+            if (s.run >= (if (read.complete) 2 else if (p.openCodeQuestionFrame != null) CUT_FORM_READS else FALLBACK_READS)) return shown()
             if (read.complete && ++s.differing >= GIVE_UP_READS) return shown(gaveUp = true)
             if (!read.complete) s.differing = 0
         } else {
@@ -1593,8 +1597,8 @@ internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true
     if (content.size < 3) return null
     val submitRow = content[content.lastIndex - 1]
     val cancelRow = content.last()
-    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value) ?: return null
-    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value) ?: return null
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value.trimEnd()) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value.trimEnd()) ?: return null
     val focused = listOf("1" to submit.groupValues[1], "2" to cancel.groupValues[1])
         .singleOrNull { it.second.isNotEmpty() }?.first ?: return null
     val summary = content.dropLast(2).let {

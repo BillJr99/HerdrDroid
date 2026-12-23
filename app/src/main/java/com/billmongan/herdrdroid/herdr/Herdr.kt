@@ -2350,6 +2350,9 @@ data class Prompt(
      */
     internal val selectedAssumed: Boolean = false,
 ) {
+    /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
+    internal val ompPart: Boolean get() = ompAsk?.part == true
+
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
@@ -4006,7 +4009,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
@@ -4487,7 +4490,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // omp draws a radio before each label ("◉ SQLite", "○ Postgres"): the label is the words (1.4.9).
     val labels = rows.map { (_, r) -> r.split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).replace(Regex("""^[◉○●◯]\s+"""), "") }
     // 2.2.15 (Oh My Pi's /model browser): rows split by a column rule are a two-pane browser, not one menu.
-    if (labels.any { Regex("""\S\s*[│┃┆]\s*\S""").containsMatchIn(it) }) return null
+    if (labels.any { Regex("""(?:^|\S\s*)[│┃┆]\s*\S""").containsMatchIn(it) }) return null
     val nearby = (top - 1 downTo maxOf(0, top - 16))
         .map { idx -> idx to raw[idx].trim().trim { c -> c in border || c.isWhitespace() } }
         .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" && !searchRow.matches(row) }
@@ -4512,7 +4515,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         // 2.2.12 (Kiro V3): "<what> requires approval" over "shell → <command>"; the arrow row is the
         // tool's echo, not the question, so the heading above it is.
         val echo = near.firstOrNull()?.takeIf { (_, r) -> Regex("""^\w+ → \S""").containsMatchIn(r) }
-        val head = near.getOrNull(1)?.second?.takeIf { it.endsWith("requires approval") }
+        // 2.2.33: in a narrow pane that heading wraps over several rows, down from the rule.
+        val head = near.drop(1).takeWhile { (idx, _) -> (idx until (near.first().first)).none { raw[it].trim().let { r -> r.length >= 3 && r.all { c -> c in "─━═" } } } }
+            .asReversed().joinToString(" ") { it.second }.takeIf { it.endsWith("requires approval") }
         if (echo != null && head != null) head
         else near.firstOrNull()?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
     }
@@ -5772,6 +5777,7 @@ private val CODEX_OTHER_APPROVAL = Regex(
     """^(?:Would you like to (?:make the following edits|run the following tool|allow network access|grant these permissions)|Do you want to approve network access to .+|Approve app tool call)\?$""",
     RegexOption.IGNORE_CASE,
 )
+internal fun isCodexApprovalHeading(text: String) = CODEX_COMMAND_HEADING.matches(text) || CODEX_OTHER_APPROVAL.matches(text)
 private val HIDDEN_CODEX_COMMAND = Regex(
     """^(?:…|\.{3})(?:\s|$)|^(?:\[|\()?(?:\d+\s+(?:lines?|characters?)\s+(?:omitted|hidden)|command (?:truncated|hidden))\b|(?:…|\.{3})$""",
     RegexOption.IGNORE_CASE,
@@ -5951,14 +5957,18 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
-    PromptMemo.of(text, blocked, agent, version) { detectPromptNow(text, blocked, agent, version) }
+    // 2.2.33: blank rows padded to the pane's width read as blank, whatever parser takes them ([emptyBlankRows]).
+    emptyBlankRows(text, agent).let { t -> PromptMemo.of(t, blocked, agent, version) { detectPromptNow(t, blocked, agent, version) } }
 
 private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
     // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
     (if (agent.equals("claude", true)) claudeDialogText(text) else text).let { screen ->
-        suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
+        // 2.2.33: whatever parser read it, an option shows whole and a dialog only part drawn is no card ([wholeOptions]).
+        val p = suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version)) ?: return@let null
+        val plain = stripAnsi(screen)
+        if (partDrawn(plain, p, agent)) null else wholeOptions(plain, p, agent)
     }
 
 private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
@@ -6800,6 +6810,9 @@ private fun detectPlainPrompt(
         if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1) run.clear()
         run += o
     }
+    // 2.2.33: a list in the agent's last message is not the menu of the dialog drawn under it (Pi's "Yes" and "No",
+    // Vibe's folder trust): a tap there would have answered the dialog with words that it does not show.
+    if (run.isNotEmpty() && !agent.equals("claude", true) && ownMenuUnder(raw.drop(rawAt[run.last().first] + 1), agent, blocked)) run.clear()
     // An option's label wrapped onto the next line goes on there (1.4.9, from Grok's review: Copilot's
     // "(Manual" over "Approval for this session; …)"): the next line, when it is not an option row, while a
     // "(" is still open or it starts in lower case. A description under it (capitalised, its own sentence) is not.
@@ -7020,6 +7033,8 @@ private fun detectPlainPrompt(
                     else if (isCmd && tl.startsWith("┃")) c.trimEnd().removeSuffix("·").trimEnd() else c
                 if (row.any(Char::isLetterOrDigit) && !row.contains("narrow scope") && !row.contains("widen scope") && !(grokRows && GROK_EXPAND_HINT.matches(row.trim()))) got.add(0, QLine(row.trimStart('›', '❯', ' ').replace(Regex("""^\?\s+"""), ""), isCmd, bar = !isCmd && tl.startsWith("│"), indent = bodyCol))
                 i--
+                // 2.2.33: an approval starts at its own heading; a list or a reply right above it is the chat's.
+                if (approvalHeadAt(agent, got)) break
             }
             walkTop = if (edgeRow >= 0) edgeRow else i + 1
             // A "┆" row goes on the line above only when that row ends in Grok's "·" wrap mark; else

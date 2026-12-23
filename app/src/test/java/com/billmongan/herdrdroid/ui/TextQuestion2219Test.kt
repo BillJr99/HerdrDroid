@@ -39,8 +39,46 @@ class TextQuestion2219Test {
         "Two ways to do it:\n\nA) Keep the branch\nB) Start again\n\nWhich do you prefer?" to listOf("A. Keep the branch", "B. Start again"),
         "Pick one of these options:\n- Merge now\n- Wait for review" to listOf("Merge now", "Wait for review"),
         "It printed hi with no errors. What would you like to work on next?" to emptyList(),
-        "Should I push now or wait for the review?" to emptyList(),
+        "Should I push now or wait for the review?" to listOf("Push now", "Wait for the review"),
     )
+    /** 2.2.33: other ways to end by asking. */
+    private val endsAsking = mapOf(
+        "All set. Is it fine to start the paid run once the gate ends?" to listOf("Yes", "No"),
+        "Once the paint is dry, should the second load come on Friday?" to listOf("Yes", "No"),
+        "Do you approve the plan as it stands?" to listOf("Yes", "No"),
+        "Should I push it? (yes/no)" to listOf("Yes", "No"),
+        "Should I water the back beds, e.g. the roses and the beans?" to listOf("Yes", "No"),
+        "Shall I go on? 🙂" to listOf("Yes", "No"),
+        "Can you send the name of the plant?" to emptyList(),
+        "What should the timer be set to?" to emptyList(),
+        "How long should the pump run?" to emptyList(),
+        "Is the gravel for the path or for the drive?" to emptyList(),
+    )
+
+    @Test fun everyMessageThatEndsByAskingGetsACard() {
+        for ((message, sends) in endsAsking)
+            assertEquals(message, sends, checkNotNull(TextQuestion.of("The plan is drawn.\n\n- One\n- Two\n\n$message")) { message }.choices.map { it.send })
+        for (message in listOf("What went wrong?", "How come it stopped?", "Should I go on? The pump stopped, so I did."))
+            assertNull(message, TextQuestion.of(message))
+    }
+
+    /** The end row of Claude's turn and its notices stand between the message and the box; none of them is its text. */
+    @Test fun claudesOwnRowsUnderAMessageAreNotItsEnd() {
+        val rule = "─".repeat(70)
+        val asked = listOf("● The watering plan is written, and nothing has been tried with the pump", "  yet.", "",
+            "  The bird bath still waits for you. Do you want to allow the", "  helper-that-counts-the-stones-along-the-north-path-of-the-garden to", "  run and tell only the number?", "")
+        val under = listOf(emptyList(), listOf("✻ Baked for 46s"), listOf("✻ Worked for 1m 2s · done 3:05 AM · 4 shells still running"),
+            listOf("✻ Baked for 1h 3m 46s", "                                ✔ Update installed · /restart to apply"), listOf("✻ Baked for 46s", "", "※ recap: the plan is written."))
+        for (rows in under) for (eol in listOf("\n", "\r\n")) {
+            val q = TextQuestion.onScreen((asked + rows + rule + "❯ " + rule + "  ⏵⏵ auto mode on").joinToString(eol), "claude")
+            assertEquals("$rows", listOf("Yes", "No"), q?.choices?.map { it.send })
+            assertTrue(q!!.question, q.question.startsWith("Do you want to allow the helper-that"))
+        }
+        // At work again, or answered: not asked any more.
+        for (rows in listOf(listOf("✻ Ebbing… (43s · ↓ 6.4k tokens)"), listOf("✻ Baked for 46s", "", "❯ yes"), listOf("✻ Baked for 46s", "", "● Then I'll start.")))
+            assertNull("$rows", TextQuestion.onScreen((asked + rows + "" + rule + "❯ " + rule + "  ⏵⏵ auto mode on").joinToString("\n"), "claude"))
+    }
+
     private val silent = listOf(
         "The build is green.",
         "Why did it fail? The cache was stale.",

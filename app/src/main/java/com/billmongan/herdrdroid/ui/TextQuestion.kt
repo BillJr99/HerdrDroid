@@ -35,6 +35,10 @@ import com.billmongan.herdrdroid.herdr.Reflow
 import com.billmongan.herdrdroid.herdr.Seg
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
+import com.billmongan.herdrdroid.herdr.composerBoxStart
+import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
+import com.billmongan.herdrdroid.herdr.withoutInputBox
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.thisSession
@@ -50,47 +54,129 @@ import kotlinx.coroutines.launch
  * in its message, with no dialog on the pane ("Want me to push it?", "Which one?" over a numbered list). [choices]
  * are ordinary messages, never keys: a choice's label and the message it sends. [message] is the whole message.
  */
-internal data class TextQuestion(val message: String, val question: String, val choices: List<Choice>) {
+internal data class TextQuestion(val message: String, val question: String, val choices: List<Choice>,
+    /** 2.2.33: every question at the end of the message; [question] is the last. */
+    val questions: List<String> = listOf(question),
+    /** Asked while it worked for another agent, whose message started the turn. */
+    val forAgent: Boolean = false) {
     data class Choice(val label: String, val send: String)
+
+    /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more. */
+    val waits: Boolean get() = !forAgent && questions.any { !COURTESY.containsMatchIn(it) }
+    /** The first question in one short line, for lists. */
+    val words: String get() = (questions.firstOrNull { !COURTESY.containsMatchIn(it) } ?: question).replace("**", "").replace("`", "").let { if (it.length <= WORDS_MAX) it else it.take(WORDS_MAX).trimEnd() + "…" }
 
     companion object {
         private val NUMBERED = Regex("""^\s{0,3}(?:[-*•]\s+)?\*{0,2}(\d{1,2}|[A-Ha-h])[.)]\*{0,2}\s+(\S.*)$""")
         private val BULLET = Regex("""^\s{0,3}[-*•]\s+(\S.*)$""")
         private val QUOTED = Regex(""""[^"]*"|“[^”]*”|`[^`]*`""")
-        private val SENTENCE_END = Regex("""(?<=[.!?])\s+""")
+        /** Not before a small letter ("e.g. the roses") or a bracket ("(yes/no)"). */
+        private val SENTENCE_END = Regex("""(?<=[.!?])\s+(?![\p{Ll}(])""")
+        private val ASIDE = Regex("""(?<=\?)\s*\([^()]*\)$""")
         /** Asks to pick, so a list next to it holds the answers. */
         private val PICKS = Regex("""\b(?:which|pick|choose|option|options|prefer|would you like|do you want|want me to|should i|shall i|how should)\b""", RegexOption.IGNORE_CASE)
         private val YES_NO = Regex("""^(?:so|then|and|also|or|ok|okay)?,?\s*(?:do you )?(?:want me to|want to|want|should (?:i|we)|shall (?:i|we)|would you like (?:me )?to|ok(?:ay)? (?:to|if)|is (?:that|this|it) ok|can i|may i|ready (?:to|for)|does (?:that|this) (?:look|sound|work)|sounds? good|go ahead|proceed)\b""", RegexOption.IGNORE_CASE)
-        /** Put to the reader, unlike "Why did it fail?" in an explanation. */
+        /** 2.2.33: any other question that opens with its verb ("Is it fine to ..."), also after a clause ("Once it is dry, should ..."). */
+        private val VERB_FIRST = Regex("""^(?:(?!(?:why|what|which|who|whose|when|where|how)\b)[^,:;?]{1,80}[,:;]\s*)?(?!(?:can|could|will|would) you (?!like\b)|do you (?:have|know|remember|recall)\b)""" +
+            """(?:is|are|am|was|were|do|does|did|has|have|should|shall|may|can|will|would|could)\b""", RegexOption.IGNORE_CASE)
+        /** Asked by the message itself, not of the reader ("Why did it fail?"); 2.2.33: every other question that ends a message is yours. */
+        private val EXPLAINS = Regex("""^(?:so |and |but )?(?:why|how come|what (?:changed|happened|went wrong|caused|broke)|who (?:changed|broke))\b""", RegexOption.IGNORE_CASE)
         private val TO_YOU = Regex("""\b(?:you|your|i|me|which)\b""", RegexOption.IGNORE_CASE)
         private val EITHER_OR = Regex("""\bor\b(?!\s+not\b)""", RegexOption.IGNORE_CASE)
 
         private class Block(val options: List<Choice>?, val text: String)
 
-        /** The question [message] ends with, or null: one in a quote or code, or followed by more text, is not one. */
+        /** What may follow a question without answering it: "I'll wait for your word.", "Either is fine." */
+        private val CLOSING = Regex("""^(?:i(?:'ll| will| can| am|'m) (?:wait|hold|stand|leave|start|begin|go|do|ready|waiting|holding|happy|on standby|take)|let me know|just (?:say|tell|let|reply)|tell me|say (?:the word|so|yes|no|which|go)|""" +
+            """either|both (?:are|work|would)|no (?:rush|hurry)|happy to|your call|up to you|otherwise|if (?:not|so|yes|you)\b|once you|when you|thanks|thank you|waiting|standing by|holding|nothing (?:is|was|has|will)|until (?:then|you)|""" +
+            """(?:a|one) (?:yes|no|number|word)|please (?:reply|answer|say|tell|let)|reply|answer|my (?:pick|suggestion|recommendation|vote|advice)|i(?:'d| would) (?:suggest|recommend|go|pick|lean|take)|i (?:recommend|suggest|lean)|the default)""", RegexOption.IGNORE_CASE)
+        private const val CLOSING_MAX = 160
+        /** Says something, asks nothing. */
+        private val RHETORICAL = Regex("""^(?:who knows|why not|right|see|huh|really|so what|and then|how hard can it be)\?$""", RegexOption.IGNORE_CASE)
+        /** Good manners at the end of finished work: it can be answered, but nobody waits for it. */
+        private val COURTESY = Regex("""^(?:(?:so|and|ok|okay),?\s+)?(?:(?:is there |do you (?:need|want) |want me to do |need |want )?any(?:thing| ?thing) else|(?:does|did) (?:that|this|it) (?:help|make sense|answer|work for you)|make sense|sounds? good|any (?:other |more |further )?(?:questions|comments|thoughts)|""" +
+            """what(?:'s| is) next|what next|what (?:would you like|do you want|should i|should we|shall i|can i) (?:me )?(?:to )?(?:do |work on |tackle |look at |help (?:you )?with )?(?:next|today)|(?:how|what) (?:else )?can i (?:help|do for you))\b""", RegexOption.IGNORE_CASE)
+        /** A message from one agent to another, never a question to you. */
+        private val AGENT_MAIL = Regex("""^\s*\[(?:FROM|TO):[^\]]+]""")
+        private val EITHER_LEAD = Regex("""^(?:[^,:;?]{1,80}[,:;]\s*)?(?:(?:so|then|and|ok|okay),?\s+)?(?:should (?:i|we)|shall (?:i|we)|do you want(?: me)?(?: to)?|would you (?:like|prefer|rather)(?: me)?(?: to)?|do you prefer(?: to)?|want me to|which(?: (?:one|do you (?:want|prefer)|should (?:i|we) (?:use|take|pick|keep)))?\s*[:,])\s+(?:either\s+)?""", RegexOption.IGNORE_CASE)
+        /** "one or two of them", "more or less": no choice between two answers. */
+        private val LOOSE_OR = Regex("""\b(?:one|two|three|\d+|more|once|sooner)\s+or\s+(?:more|two|three|four|\d+|less|another|later|twice)\b|\bor\s+(?:so|something|anything|similar|whatever|any other)\b""", RegexOption.IGNORE_CASE)
+        private val ASKS_LIST = Regex("""\b(?:questions?|you|your|answers?|decide|decisions?|need|confirm)\b""", RegexOption.IGNORE_CASE)
+
+        /** The question [message] ends with, or null: one in a quote or code, or one that more text answers, is not one. */
         fun of(message: String): TextQuestion? {
-            val blocks = blocksOf(message)
+            val blocks = blocksOf(message).toMutableList()
+            // 2.2.33: a short closing line may follow, in the question's own paragraph or under it.
+            blocks.lastOrNull()?.takeIf { it.options == null && blocks.size > 1 && closes(sentencesOf(it.text)) }?.let { blocks.removeAt(blocks.lastIndex) }
             val last = blocks.lastOrNull() ?: return null
             if (last.options != null) {
-                val lead = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null } ?: return null
-                val ask = closing(lead.text)
-                if (last.options.size !in 2..9 || !PICKS.containsMatchIn(ask) || !(ask.endsWith("?") || ask.endsWith(":"))) return null
-                return TextQuestion(message, ask, last.options)
+                val lead = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }
+                if (last.options.size in 2..9 && last.options.all { it.label.endsWith("?") }) {
+                    if (lead == null || AGENT_MAIL.containsMatchIn(lead.text) || !ASKS_LIST.containsMatchIn(lead.text)) return null
+                    return TextQuestion(message, last.options.last().label, emptyList(), last.options.map { it.send })
+                }
+                val ask = lead?.let { sentencesOf(it.text).lastOrNull() } ?: return null
+                if (last.options.size !in 2..9 || AGENT_MAIL.containsMatchIn(lead.text) || !PICKS.containsMatchIn(ask.said) || !(ask.said.endsWith("?") || ask.said.endsWith(":"))) return null
+                return TextQuestion(message, ask.text, last.options)
             }
-            val ask = closing(last.text)
-            if (!ask.endsWith("?") || !TO_YOU.containsMatchIn(ask) && !YES_NO.containsMatchIn(ask)) return null
+            if (AGENT_MAIL.containsMatchIn(last.text)) return null
+            val all = sentencesOf(last.text)
+            val end = all.indexOfLast { it.said.endsWith("?") }
+            if (end < 0 || end < all.lastIndex && !closes(all.drop(end + 1))) return null
+            val asked = all.take(end + 1).takeLastWhile { it.said.endsWith("?") && !isTalk(it.said) }
+            val ask = asked.lastOrNull() ?: return null
             val above = blocks.getOrNull(blocks.size - 2)?.options?.takeIf { it.size in 2..9 }
-            val yesNo = YES_NO.containsMatchIn(ask) && !EITHER_OR.containsMatchIn(ask)
+            val yesNo = (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
             val choices = when {
+                // One tap can't answer two questions.
+                asked.size > 1 -> emptyList()
                 yesNo -> listOf(Choice("Yes", "Yes"), Choice("No", "No"))
-                above != null && PICKS.containsMatchIn(ask) -> above
-                else -> emptyList()
+                above != null && PICKS.containsMatchIn(ask.said) -> above
+                else -> eitherOr(ask)
             }
-            return TextQuestion(message, ask, choices)
+            return TextQuestion(message, ask.text, choices, asked.map { it.text })
         }
 
-        private fun closing(paragraph: String): String =
-            paragraph.replace(QUOTED, " ").trim().trimEnd('*', '_', ' ').split(SENTENCE_END).last().trim().trimStart('*', '_', ' ')
+        private fun isTalk(ask: String) = RHETORICAL.matches(ask) || EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask)
+
+        private fun closes(after: List<Sentence>) =
+            after.size in 1..2 && after.sumOf { it.text.length } <= CLOSING_MAX && after.all { CLOSING.containsMatchIn(it.said.replace('’', '\'')) && !it.said.endsWith("?") && !it.said.endsWith(":") }
+
+        /** The two answers of "Should I push now or wait?", or none when the words don't name them clearly. */
+        private fun eitherOr(ask: Sentence): List<Choice> {
+            val lead = EITHER_LEAD.find(ask.said)?.value ?: return emptyList()
+            if (LOOSE_OR.containsMatchIn(ask.said)) return emptyList()
+            val said = ask.said.drop(lead.length).trimEnd('?')
+            val text = ask.text.drop(lead.length).trimEnd('?')
+            val cuts = OR.findAll(said).map { it.range }.toList().let { ors ->
+                when {
+                    ors.size != 1 -> return emptyList()
+                    // "red, green, or blue": every comma parts two answers. Any other comma belongs to one.
+                    said[ors[0].first] == ',' && ',' in said.take(ors[0].first) -> COMMA.findAll(said.take(ors[0].first)).map { it.range }.toList() + ors
+                    else -> ors
+                }
+            }
+            val parts = (listOf(-1) + cuts.map { it.last }).zip(cuts.map { it.first } + said.length) { from, to -> text.substring(from + 1, to).trim().trim('*', '_', '`') }
+            if (parts.size > 4 || parts.any { it.length !in 1..EITHER_MAX || NO_ANSWER.containsMatchIn(it) }) return emptyList()
+            return parts.map { p -> p.replaceFirstChar { it.uppercase() }.let { Choice(it, it) } }
+        }
+        private val OR = Regex("""(?:,\s*|\s+)or\s+""", RegexOption.IGNORE_CASE)
+        private val COMMA = Regex(""",\s+""")
+        private const val EITHER_MAX = 48
+        /** "Do you want it red or blue?": "it red" is no answer. */
+        private val NO_ANSWER = Regex("""^(?:it|them|this|that|me|us|these|those)\b""", RegexOption.IGNORE_CASE)
+
+        /** One sentence as written, and [said], of the same length, with quoted words blanked. */
+        private class Sentence(val text: String, val said: String)
+
+        private fun sentencesOf(paragraph: String): List<Sentence> {
+            val said = QUOTED.replace(paragraph) { "\uE000".repeat(it.value.length) }.trimEnd { it !in "?.!:)" && !it.isLetterOrDigit() }.replace(ASIDE, "")
+            val cuts = SENTENCE_END.findAll(said).map { it.range }.toList()
+            return (listOf(-1) + cuts.map { it.last }).zip(cuts.map { it.first } + said.length) { from, to ->
+                val first = (from + 1 until to).firstOrNull { said[it] !in " *_" } ?: to
+                Sentence(paragraph.substring(first, to), said.substring(first, to))
+            }.filter { it.said.isNotBlank() }
+        }
 
         /** Paragraphs and option lists in order, without fenced code and quoted lines. */
         private fun blocksOf(message: String): List<Block> {
@@ -128,21 +214,65 @@ internal data class TextQuestion(val message: String, val question: String, val 
         fun inLog(items: List<Item>): TextQuestion? =
             items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.takeLastWhile { it is TextItem }
                 .joinToString("\n\n") { (it as TextItem).text }.takeIf(String::isNotBlank)?.let(::of)
+                ?.let { q -> q.copy(forAgent = (items.lastOrNull { it is com.billmongan.herdrdroid.transcript.UserItem } as? com.billmongan.herdrdroid.transcript.UserItem)?.let { AGENT_MAIL.containsMatchIn(it.text) } == true) }
 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
-            val segs = Reflow.parse(screen, agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
+            val segs = Reflow.parse(endedMessage(screen, agent), agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
             val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
-            return own.joinToString("\n") { s ->
+            // From the newest message's own mark on.
+            val last = own.drop(own.indexOfLast { it is Seg.Para && it.indent == 0 && it.mark in MESSAGE_MARKS }.coerceAtLeast(0))
+            return last.joinToString("\n") { s ->
                 when (s) {
                     // At the margin "•" is Codex's mark on a message, not an option's.
-                    is Seg.Para -> if (s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark == "-" || s.mark == "*" || s.mark == "•" && s.indent > 0)
-                        "${s.mark} ${s.text}" else "\n${s.text}\n"
+                    is Seg.Para -> when {
+                        s.mark?.firstOrNull()?.isLetterOrDigit() == true || s.mark == "-" || s.mark == "*" || s.mark == "•" && s.indent > 0 -> "${s.mark} ${s.text}"
+                        s.mark != null -> "\n${s.text}"
+                        // 2.2.33: rows with no blank one between them are one paragraph, as in the log: a long word leaves a short row.
+                        else -> s.text
+                    }
                     is Seg.Gap -> ""
                     else -> "\n```\n```\n"
                 }
-            }.takeIf(String::isNotBlank)?.let(::of)
+            }.trim().takeIf(String::isNotBlank)?.let(::of)?.let { q ->
+                q.copy(forAgent = stripAnsi(screen).lines().lastOrNull { SAID_BY_YOU.containsMatchIn(it) }?.let { MAIL_BY_YOU.containsMatchIn(it) } == true)
+            }
         }
+
+        private val MESSAGE_MARKS = setOf("●", "⏺", "•")
+        /** Claude's row under a turn that ended ("✻ Baked for 46s · done 3:05 AM · 4 shells still running"); a running turn's has "…". */
+        private val TURN_ENDED = Regex("""^\s*[✻✽✶✳✢·*] \p{Lu}\p{L}+ for (?:\d+[dhms]\s?)+(?:· .*)?$""")
+        private val SAID_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\S""")
+        private val MAIL_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\[(?:FROM|TO):""")
+        private const val WORDS_MAX = 90
+        private val SAID_AFTER = Regex("""^\s*[●⏺❯]""")
+
+        /** 2.2.33: [screen] without what Claude draws between a finished message and its box: the turn's end row, a recap, its notices. */
+        private fun endedMessage(screen: String, agent: String?): String {
+            if (agent != "claude") return withoutInputBox(screen, agent)
+            val text = withoutClaudeStatusNotices(screen)
+            val box = composerBoxStart(text, agent) ?: return text
+            val rows = text.lines()
+            val plain = rows.map { stripAnsi(it).trimEnd() }
+            val end = (minOf(box, rows.size) - 1 downTo 0).firstOrNull { TURN_ENDED.matches(plain[it]) } ?: return text
+            if ((end + 1 until box).any { SAID_AFTER.containsMatchIn(plain[it]) }) return text
+            return (rows.take(end) + rows.drop(box)).joinToString("\n")
+        }
+
+        /** Letters and digits only: the log's text has marks and line ends that the screen draws otherwise. */
+        internal fun key(text: String): String = text.filter { it.isLetterOrDigit() }
+
+        /**
+         * 2.2.33: the question on the screen of an agent that is done, when its log ([items]) does not have that message yet
+         * (a slow link, a chat shown from its kept copy). Once the log has the words, the log alone says whether they are open.
+         */
+        fun aheadOfLog(items: List<Item>, screen: String, agent: String?, status: Status?): TextQuestion? {
+            if (status != Status.DONE && status != Status.IDLE) return null
+            val q = onScreen(screen, agent) ?: return null
+            return q.takeUnless { has(items, q) }
+        }
+
+        internal fun has(items: List<Item>, q: TextQuestion): Boolean = key(q.question).takeLast(60).let { ask -> items.any { it is TextItem && ask in key(it.text) } }
 
         /** A dialog on the pane always wins: no reply card next to its card, its raw keys or its rows. */
         fun allowed(card: Prompt?, promptLike: Boolean, rawKeys: Boolean): Boolean = card == null && !promptLike && !rawKeys
@@ -159,14 +289,29 @@ internal data class TextQuestion(val message: String, val question: String, val 
 internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
 
 /**
- * The open pane's [TextQuestion], from its log ([items]) or, with none, its [screen]. Hidden once replied to or while
+ * The open pane's [TextQuestion], from its log ([items]) or, with none or one that lags, its [screen]. Hidden once replied to or while
  * a message is on its way. [readScreen] reads the pane again before a reply goes out.
  */
 @Composable
 internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
-    val q = remember(items, if (items == null) screen else "", agent) {
-        if (items != null) TextQuestion.inLog(items) else TextQuestion.onScreen(screen, agent)
+    val logged = remember(items) { items?.let { TextQuestion.inLog(it) } }
+    val drawn = remember(items, screen, agent, status, logged) {
+        when {
+            items == null -> TextQuestion.onScreen(screen, agent)
+            logged == null && vm.paneReadProblem == null -> TextQuestion.aheadOfLog(items, screen, agent, status)
+            else -> null
+        }
+    }
+    val q = logged ?: drawn
+    val fromLog = logged != null
+    val item = items?.takeIf { fromLog }?.lastOrNull { it is TextItem }?.key
+    val server = vm.current?.id.orEmpty()
+    // The lists take it from here, as the log has the whole message.
+    LaunchedEffect(q?.message, item, status) {
+        val p = vm.pane(paneId)
+        val over = status?.takeIf { it == Status.DONE || it == Status.IDLE }
+        if (p != null && over != null) vm.prose.note(server, p.copy(status = over), q, item)
     }
     var repliedTo by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     var settled by remember(paneId) { mutableStateOf<String?>(null) }
@@ -174,16 +319,17 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         if (status == Status.WORKING && settled != q?.message) delay(TEXT_QUESTION_SETTLE_MS)
         settled = q?.message
     }
-    if (q == null || q.message != settled || q.message == repliedTo || vm.pendingFor(paneId).isNotEmpty()) return
-    var sending by remember(paneId, q.message) { mutableStateOf(false) }
+    if (q == null || q.message != settled || q.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog })) return
+    val asked = TextQuestion.key(q.question) // the same from the screen and then from its log, so a half-typed reply stays
+    var sending by remember(paneId, asked) { mutableStateOf(false) }
     // 2.2.33: keyed, so that a reply kept while Terminal showed never comes back under another question.
-    androidx.compose.runtime.key(q.message) { TextQuestionCard(q, sending, onDismiss = { repliedTo = q.message }, onSend = { text ->
+    androidx.compose.runtime.key(asked) { TextQuestionCard(q, sending, said = q.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, q) }, onDismiss = { vm.prose.dismiss(server, paneId, q, item) }, onSend = { text ->
         val pane = vm.pane(paneId)
         if (pane != null && !sending) {
             sending = true
             // Twice: a stream that applied a newer entry meanwhile fails the first read, and the second sees it.
-            vm.replyToTextQuestion(pane, q, text, log = items != null, refresh = {
-                if (items != null) vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId))
+            vm.replyToTextQuestion(pane, q, text, log = fromLog, refresh = {
+                if (fromLog) vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId))
                 else vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
             }) {
                 sending = false
@@ -191,6 +337,16 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             }
         }
     }) }
+}
+
+/**
+ * A message of yours is on its way to [paneId] that may answer the open question. One sent before the question was asked
+ * (2.2.33) is no answer to it: a row the log never matched hid the card of every question for a quarter of an hour.
+ * [items]: the log the question is in, or null when it was read from the screen.
+ */
+private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Boolean {
+    val asked = items?.lastOrNull { it is TextItem }?.let { transcriptLogTimes[it.key] }?.plus(hostOffsetMs())
+    return pendingFor(paneId).any { (_, at) -> asked == null || at >= asked }
 }
 
 /**
@@ -228,27 +384,52 @@ private suspend fun AppViewModel.readScreenAnew(read: suspend () -> Unit): Boole
 
 internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm that question is still open. Your reply is in the message box."
 
-/** A light card under the message: its choices and a text box, both sent as an ordinary message. */
+/** A light card under the message: its choices and a text box, both sent as an ordinary message. [said]: the message, when the chat lacks it. */
 @Composable
-internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, onSend: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable(q.message) { mutableStateOf("") }
+internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.pressGuarded(q.message, held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
+        modifier = Modifier.pressGuarded(TextQuestion.key(q.question), held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Reply", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("text-question-dismiss")) { Text("Hide") }
+                Column(Modifier.weight(1f).testTag("text-question-title"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    q.questions.forEach { Text(it.replace("**", "").replace("`", ""), color = Palette.Ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("text-question-dismiss")) { Text("Dismiss") }
             }
+            said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
             q.choices.forEachIndexed { i, c ->
                 OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
                     Text(c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Type a reply") },
+                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("text-question-text"))
                 Button(enabled = text.isNotBlank() && !sending, onClick = { val t = text.trim(); text = ""; onSend(t) },
                     modifier = Modifier.testTag("text-question-send")) { Text("Send") }
+            }
+        }
+    }
+}
+
+/** An agent's row in a list: done, and its message asks you something. Orange like a menu question, never red. */
+@Composable
+internal fun ProseLine(line: String) {
+    Text(line, color = Palette.OrangeInk, fontSize = 12.5.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("prose-line"))
+}
+
+/** The question in "Waiting on you". It is answered in its chat, under the whole message. */
+@Composable
+internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).tapsOnlyAtRest(w.key).testTag("prose-card")) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WaitingHead(w.pane.agentName, w.serverLabel, w.since, now, onOpen)
+            w.question.questions.forEach { Text(it.replace("**", "").replace("`", ""), color = Palette.Ink, fontSize = 15.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Answer in chat") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
         }
     }

@@ -22,10 +22,10 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
     fun queue(): List<Pair<WidgetAgent, String>> = servers.values.flatMap { s -> s.waiting.values.map { it to s.label } }.sortedBy { it.first.since }
 
     /** [panes] as they are [now]; [read] is when the server's whole list was last read. */
-    fun seen(id: String, label: String, panes: List<Pane>, now: Long, read: Long = now, held: (Pane) -> Boolean): WidgetState {
+    fun seen(id: String, label: String, panes: List<Pane>, now: Long, read: Long = now, asks: (Pane) -> Boolean = { false }, held: (Pane) -> Boolean): WidgetState {
         val agents = panes.filter { it.agent != null && !it.isProbe }
         val before = servers[id]?.waiting.orEmpty()
-        val waiting = agents.filter { it.status == Status.NEEDS_YOU }.associate { p ->
+        val waiting = agents.filter { it.status == Status.NEEDS_YOU || asks(it) }.associate { p ->
             val who = p.terminalId.orEmpty() + "|" + p.agent
             p.id to WidgetAgent(who, p.agentName, before[p.id]?.takeIf { it.who == who }?.since ?: now)
         }

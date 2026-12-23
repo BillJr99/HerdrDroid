@@ -1,0 +1,28 @@
+
+
+
+
+
+╭─ Ask ─────────────────────────────────────────────────────────────────────────────────────╮
+│ M5 slice 3 (radio BBS terminal screen) is mine next. The plan (PLAN.md section 7, slice   │
+│ 3) says screen 81 and C3e, but on current origin/master those two ids are taken:          │
+│                                                                                           │
+│ • C3e is the APRS schedule readout (M3, nav.rs:267), and C3d is the car radar. The C3     │
+│   group has no free suffix.                                                               │
+│ • The screen-number field has no 81; the highest in use is 38 (20a/27a/28a are the only   │
+│   suffixed ones).                                                                         │
+│                                                                                           │
+│ Slice 3's acceptance is "goldens and key records reviewed" and the sim's jump list is     │
+│ built from nav::ALL, so the id is a reviewed record, not a detail. Which slot should the  │
+│ Packet screen take?                                                                       │
+│                                                                                           │
+│ ✓ Packet screen id                                                                        │
+│    ✓ C1 "Packet", screen…   C3f "Packet", scree…   C21 "Packet", scree…                   │
+│                                                                                           │
+│ ❯ Submit                                                                                  │
+│                                                                                           │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Choosing the Packet screen slot                     📡 SSTV: Brief sstv-more-receive card
+ ❓ 2m > ◑ example__model-2.50 > 📁 ~/work/apps ▶────────────────────50%───┃────────────1M─
+╰─

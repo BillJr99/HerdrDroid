@@ -52,6 +52,7 @@ internal object ScreenVariants {
     }
 
     private fun plain(row: List<Cell>) = String(CharArray(row.size) { row[it].c })
+    private val TWO_COLUMNS = Regex("""^(\s*(?:❯ )?\S+(?: \S+)*)\s{2,}(\S.*)$""")
     private const val RULES = "─━═▔▁╌▀▄"
     private val MARKER = Regex("""^[\s│┃]*(?:[❯›>→▶▸➤●○◉◯•*]\s*)?(?:\(?\d{1,2}[.)]\s+)?(?:\[[ xX✓✔]]\s+|[☐☒✔✓◉○●◯]\s+)?""")
 
@@ -85,10 +86,24 @@ internal object ScreenVariants {
         return width <= had || rows.none { r -> r.length > had * 7 / 10 && r.count { it in RULES } < 12 }
     }
 
+    private val CORNERS = setOf('╭', '╰', '┌', '└')
+
+    /**
+     * 2.2.33: how far a dialog in the middle of its screen (Vibe's) moves to the left when it no longer fits in [width]: its
+     * margins go first, and its own rows stay in the middle of it. Null when there is no such dialog.
+     */
+    private fun centredBox(rows: List<List<Cell>>, width: Int): Int? {
+        val top = rows.firstOrNull { r -> r.firstOrNull { it.c != ' ' }?.c in CORNERS } ?: return null
+        val lead = top.indexOfFirst { it.c != ' ' }
+        return lead.takeIf { it >= 8 && top.size > width }
+    }
+
     /** [raw] in a terminal [width] columns wide: its rules and boxes redrawn, its long rows wrapped under their text. */
-    fun atWidth(raw: String, width: Int): String {
-        val rows = cells(raw).map { it.dropLastWhile { c -> c.c == ' ' } }
-        val had = rows.maxOf { it.size }
+    fun atWidth(raw: String, width: Int, twoColumns: Boolean = false): String {
+        val drawn = cells(raw).map { it.dropLastWhile { c -> c.c == ' ' } }
+        val middle = centredBox(drawn, width)
+        val rows = if (middle == null) drawn else drawn.map { row -> row.drop(row.indexOfFirst { it.c != ' ' }.coerceIn(0, middle)) }
+        val had = if (middle == null) rows.maxOf { it.size } else rows.filter { it.firstOrNull()?.c in CORNERS }.maxOf { it.size }
         val out = mutableListOf<List<Cell>>()
         for (row in rows) {
             val t = plain(row)
@@ -96,7 +111,14 @@ internal object ScreenVariants {
             val lead = t.length - t.trimStart().length
             if (s.isEmpty()) { out += emptyList<Cell>(); continue }
             val ruled = s.count { it in RULES }
-            if (ruled >= 12 && t.length >= had * 6 / 10) {
+            // 2.2.33: a box narrower than its screen, and that still fits, is drawn as it was.
+            val boxRow = s.first() in "╭╰┌└" && ruled >= 12 || s.first() in "│┃║" && s.length > 1 && s.last() == s.first()
+            if (boxRow && t.length <= width && t.length < had) { out += row; continue }
+            // Hermes cuts its status row and its footer at the edge ("⏱..."), it never wraps them.
+            if (t.length > width && (s.startsWith("☤ ") || s.startsWith("── ") && ruled < 12)) { out += row.take(width - 3) + List(3) { Cell('.', "") }; continue }
+            // A box on the left of a wider screen is as wide as the terminal once it no longer fits.
+            val was = if (boxRow && t.length < had || middle != null) t.length else had
+            if (ruled >= 12 && (t.length >= had * 6 / 10 || t.length > width)) {
                 // A rule, or a box's edge with a title in it: its longest run of rule marks takes up the change.
                 var best = 0 to 0
                 var i = 0
@@ -106,7 +128,7 @@ internal object ScreenVariants {
                     if (j - i > best.second - best.first) best = i to j
                     i = maxOf(j, i + 1)
                 }
-                val len = maxOf(3, best.second - best.first + (width - had))
+                val len = maxOf(3, best.second - best.first + (width - was))
                 out += row.take(best.first) + List(len) { row[best.first] } + row.drop(best.second)
                 continue
             }
@@ -115,13 +137,23 @@ internal object ScreenVariants {
             if (edge != null) {
                 val left = row.take(lead + 1)
                 val inner = (if (closed) row.drop(lead + 1).dropLast(1) else row.drop(lead + 1)).dropLastWhile { it.c == ' ' }
-                val room = maxOf(12, width - (if (closed) (had - t.length).coerceAtLeast(0) else 0) - left.size - if (closed) 2 else 0)
+                    .let { if (middle != null) it.dropWhile { c -> c.c == ' ' } else it }
+                val room = maxOf(12, width - (if (closed) (was - t.length).coerceAtLeast(0) else 0) - left.size - if (closed) 2 else 0)
                 val hang = MARKER.find(plain(inner))!!.value.length.coerceAtMost(room / 2)
-                for (r in wrap(inner, room, hang))
+                for (r in wrap(inner, room, if (middle != null) 0 else hang).map { if (middle != null) List((room - it.size) / 2) { Cell(' ', "") } + it else it })
                     out += if (closed) left + r + List((room + 1 - r.size).coerceAtLeast(0)) { Cell(' ', "") } + row.last() else left + r
                 continue
             }
             if (row.size <= width) { out += row; continue }
+            // 2.2.33: a menu with its descriptions in a second column puts them under the option when the pane is narrow
+            // (Freehand, screens/freehand/captured-2.2.20/trust-narrow).
+            val columns = if (twoColumns) TWO_COLUMNS.matchEntire(t) else null
+            if (columns != null) {
+                out += row.take(columns.groups[1]!!.range.last + 1)
+                val from = columns.groups[2]!!.range.first
+                out += wrap(List(4) { Cell(' ', "") } + row.drop(from), width, 4)
+                continue
+            }
             if (lead > had / 3 && s.length < width) { out += row.takeLast(s.length).let { b -> List(width - b.size) { Cell(' ', "") } + b }; continue }
             out += wrap(row, width, MARKER.find(t)!!.value.length.coerceAtMost(width / 2))
         }

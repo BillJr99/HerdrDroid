@@ -844,7 +844,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
-            !backgroundDrawer && vm.paneReadProblem == null && openingPreview == null && !waitingForHermes)
+            !backgroundDrawer && openingPreview == null && !waitingForHermes &&
+            // 2.2.33: a done pane has no dialog, so one failed screen read says nothing against a question in its log.
+            (vm.paneReadProblem == null || structured && (status == Status.DONE || status == Status.IDLE)))
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
         if (rawAnswerWanted)
             ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
@@ -2651,6 +2653,7 @@ internal fun PromptCard(
                 Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
+            if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }
             if (p.terminalReview) {
                 Text(when {
                     p.unreadQuestion -> "The app couldn't read this question from the screen."

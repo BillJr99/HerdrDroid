@@ -1,0 +1,28 @@
+
+
+
+
+
+╭─ Ask ─────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                         │ │
+│ Slice 3's acceptance is "goldens and key records reviewed" and the sim's jump list is   │ │
+│ built from nav::ALL, so the id is a reviewed record, not a detail. Which slot should the│ │
+│ Packet screen take?                                                                     │ │
+│                                                                                         │ │
+│ Packet screen id                                                                        █ │
+│   ◉ C1 "Packet", screen 31. C1/C2/C7/C9/C10/C17 are free; 31 is the first free number   █ │
+│     after 30.                                                                           █ │
+│   ○ C3f "Packet", screen 31. Keeps it in the APRS group after C3e; C3f is the next free █ │
+│     suffix.                                                                             █ │
+│ ❯ ○ C21 "Packet", screen 31. A fresh C number, leaving the C3 group's order as it is.   █ │
+│   ○ Other: type your own                                                                █ │
+│                                                                                         █ │
+│ I recommend C1: the plan's "after Car" was a working-name hint and the C3 group is full,█ │
+│ so the first free C slot keeps the id stable and out of anyone else's path.             █ │
+│                                                                                         █ │
+│   Submit                                                                                █ │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Choosing the Packet screen slot                     📡 SSTV: Brief sstv-more-receive card
+ ❓ 2m > ◑ example__model-2.50 > 📁 ~/work/apps ▶────────────────────50%───┃────────────1M─
+╰─

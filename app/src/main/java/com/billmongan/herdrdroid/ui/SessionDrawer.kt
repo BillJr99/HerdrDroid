@@ -169,7 +169,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending, it.paneDraft) in statuses }
+                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
                 items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
@@ -179,7 +179,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                         lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                         warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
                         chatDraft = s.pending,
-                        commandPending = s.commandPending,
+                        commandPending = s.commandPending || s.asks != null,
                         onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                         onRelay = if (!s.current) ({ relaying = s }) else null,
                         onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
@@ -358,7 +358,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 NameAndBadges({
                     Text(
-                        (if (s.status == Status.NEEDS_YOU) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
+                        (if (s.status == Status.NEEDS_YOU || s.asks != null) "! " else "") + paneName + (if (s.pinned) "  ★" else ""),
                         color = Palette.Ink, fontSize = 14.5.sp, fontWeight = if (open) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
@@ -378,6 +378,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     listOfNotNull(s.server.label, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
                     color = Palette.Muted, fontSize = 12.sp,
                 )
+                s.asks?.let { ProseLine(it) }
                 // 2.2.32: a line of its own, as on the cards, wrapped and never cut.
                 model?.let { Text(it, color = Palette.Blue, fontSize = 12.sp) }
                 // Both lines read the app's usage reading, so the percent and the badge cannot
