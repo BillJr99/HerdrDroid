@@ -123,6 +123,49 @@ class PluginsSettings2233UiTest {
         button(AppPlugin.COGLOAD).assertTextEquals("Install")
     }
 
+    @Test fun eachRowNamesTheBundledVersion() = screen {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
+        settled()
+        button(AppPlugin.APPROVALS).assertTextEquals("Installed")
+        rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version 1.0.0 in this app.")
+    }
+
+    @Test fun savesListsTheManifestPaths() = screen {
+        settled()
+        rule.onNodeWithTag("plugin-saves-approvals").performScrollTo().performClick()
+        for (leaf in AppPlugin.APPROVALS.leaves) rule.onNodeWithText("~/$leaf").assertExists()
+        assertTrue(AppPlugin.APPROVALS.leaves.isNotEmpty())
+    }
+
+    @Test fun aPartialPluginWarnsUntilDismissed() = screen {
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
+        settled(); settled(b.server.id)
+        rule.onNodeWithTag("plugin-partial-approvals").performScrollTo()
+            .assertTextContains("but not on", substring = true)
+        rule.onNodeWithTag("plugin-partial-see-approvals").performClick()
+        rule.onNodeWithText(b.server.label).assertExists()
+        rule.onNodeWithTag("plugin-partial-dismiss-approvals").performClick()
+        rule.onNodeWithTag("plugin-partial-approvals").assertDoesNotExist()
+    }
+
+    @Test fun leftoversAreOfferedAfterARemove() = screen {
+        fun run(act: PluginAct) {
+            rule.runOnUiThread { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act) }
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
+        }
+        run(PluginAct.INSTALL); run(PluginAct.REMOVE)
+        a.plugins.leftoverPresent += "$HOME/.local/share/herdrdroid/plugins/approvals"
+        rule.onNodeWithTag("plugin-leftovers-approvals").performScrollTo().performClick()
+        rule.onNodeWithTag("plugin-confirm-text")
+            .assertTextContains("~/.local/share/herdrdroid/plugins/approvals", substring = true)
+        rule.onNodeWithTag("plugin-confirm").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
+        rule.onNodeWithTag("plugin-work-approvals").assertTextContains("Removed leftovers", substring = true)
+        assertTrue(a.plugins.leftoverPresent.isEmpty())
+    }
+
     @Test @Config(qualifiers = "w320dp-h480dp") fun aSmallScreenWithLargeTextKeepsEveryButtonOnScreen() = screen(font = 2f) {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals", com.billmongan.herdrdroid.plugins.PluginFiles.CHANGED)
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }

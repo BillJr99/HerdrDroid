@@ -191,7 +191,7 @@ class PluginsScreen2233UiTest {
             n.children.forEach(::walk)
         }
         walk(rule.onRoot().fetchSemanticsNode())
-        assertEquals(listOf("Plugins", "On your servers") + AppPlugin.entries.map { it.label } + "Agent messaging", headings)
+        assertEquals(listOf("Plugins", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
         val order = listOf(AppPlugin.APPROVALS.label, "Installed: ${AppPlugin.APPROVALS.label} on ${a.server.label}", "Tell agents how you answer", "On ${a.server.label}", "Agent messaging", "Agent cross-server messaging")
             .map { read.indexOf(it) }
         assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())

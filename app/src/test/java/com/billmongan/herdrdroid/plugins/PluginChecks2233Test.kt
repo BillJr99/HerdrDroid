@@ -247,18 +247,10 @@ class PluginChecks2233Test {
         run(AppPlugin.APPROVALS, PluginAct.ENABLE); assertFalse(told())
     }
 
-    @Test fun aRemoveTurnsItsSettingsOffForThatServerOnly() = rig {
+    @Test fun aRemoveKeepsItsSettingsForThatServerOnly() = rig {
         run(AppPlugin.APPROVALS, PluginAct.INSTALL); vm.changeApprovalNotice(b.server.id, true)
-        assertEquals("Removed. Turned off: Tell agents how you answer.", run(AppPlugin.APPROVALS, PluginAct.REMOVE).text)
-        assertFalse(told()); assertTrue(told(b))
-    }
-
-    // ---- slice B: a remove hides the settings but keeps their values ----
-
-    @Test fun aRemoveKeepsItsSettingsForThatServer() = rig {
-        run(AppPlugin.APPROVALS, PluginAct.INSTALL)
         assertEquals("Removed.", run(AppPlugin.APPROVALS, PluginAct.REMOVE).text)
-        assertTrue("kept", told())
+        assertTrue("kept", told()); assertTrue(told(b))
     }
 
     // ---- slice B: the partial warning ----

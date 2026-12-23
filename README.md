@@ -654,7 +654,13 @@ The app runs a plugin's script only when the file is one of those versions. It c
 
 The settings of a plugin are under it on the same screen, and show only when at least one of your servers has it. A setting for each server has a line only for the servers that have the plugin. When a server is offline or has not been looked at yet, the app goes by what it last knew. While the screen is open, a look at a server does not take settings away or add them, unless the app had never looked at that server. Your own install or removal shows at once. Settings that are hidden keep their values and do nothing. A pause of the Coordinator's messages always shows, so that you can end it.
 
-An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** turns the settings off for that server, and says so first.
+An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** hides the settings but keeps their values, so installing again restores them.
+
+Each row names the version in this app. When a plugin is on some of your servers but not on others, the row says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
+
+After a remove, the row offers **Remove leftovers**, which lists every path from the plugin's manifest. The paths stay unless you confirm; each is deleted as one quoted word, never a glob, a link is left alone and said, and afterwards the app reads back and says what is left.
+
+Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
 The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
 
@@ -669,10 +675,10 @@ These are the steps the app takes. The repository also holds every released APK,
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/BillJr99/HerdrDroid.git
 cd HerdrDroid
-git sparse-checkout set herdr-plugin hermes-plugin
+git sparse-checkout set plugins
 ```
 
-You can also copy just the two folders `herdr-plugin` and `hermes-plugin` to the server. Then paste this into the shell, in the folder that has them:
+You can also copy just the `plugins` folder to the server. Then paste this into the shell, in the folder that has it:
 
 ```sh
 plugins=~/.local/share/herdrdroid/plugins

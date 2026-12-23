@@ -83,6 +83,8 @@ internal enum class AppPlugin(
     val source: String get() = "plugins/$key"
     /** The files that decide which version a copy is: all but the README. */
     val program: List<String> get() = files - "README.md"
+    /** What the app may offer to delete after an uninstall, from the manifest. */
+    val leaves: List<String> get() = spec.leaves
     val manifest: String get() = if (host == PluginHost.HERDR) "herdr-plugin.toml" else "plugin.yaml"
     /** The README's row about what it writes on a server. */
     val savesLink: String get() = "https://github.com/BillJr99/HerdrDroid#saves-$key"
@@ -474,6 +476,47 @@ private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): Stri
 internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? =
     herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
 
+/** Whether [path] from [plugin]'s manifest may be deleted as a leftover: the same rule the manifest check enforces. */
+internal fun leafAllowed(plugin: AppPlugin, path: String): Boolean {
+    if (path.isEmpty() || path == "." || !LEAF_RE.matches(path) || ".." in path.split("/")) return false
+    return path == plugin.home || path == ".local/state/herdr-${plugin.key}" ||
+        path.startsWith(".local/state/herdr/plugins/${plugin.id}/")
+}
+
+/** What removing a plugin's `leaves` left behind: [kept] names every path still there, a link refused says so. */
+internal data class LeftoverResult(val removed: List<String>, val kept: List<String>)
+
+/**
+ * Deletes every `leaves` path of an uninstalled [plugin], one quoted word per command, never a glob, never
+ * following a link (a link is refused and said). Reads each path back and says what is left. Throws when the
+ * connection breaks, so the caller says that instead of a half-done list.
+ */
+internal suspend fun removeLeftovers(
+    plugin: AppPlugin, herdr: Herdr, connection: Any,
+    stillCurrent: () -> Boolean, onProgress: (String) -> Unit,
+): LeftoverResult {
+    val removed = mutableListOf<String>()
+    val kept = mutableListOf<String>()
+    for (path in PluginSpecs.spec(plugin.key).leaves) {
+        if (!leafAllowed(plugin, path)) {
+            kept += "$path (not allowed, left alone)"
+            continue
+        }
+        if (!stillCurrent()) throw java.io.IOException("The server connection changed during removal. Reconnect and retry.")
+        onProgress("Removing $path...")
+        val quoted = "\"\$HOME/$path\""
+        val said = herdr.now(
+            "if [ -L $quoted ]; then echo 'a link, left alone'; exit 3; fi; " +
+                "rm -rf $quoted; test ! -e $quoted && test ! -L $quoted || { echo 'still there'; exit 1; } # leftover $path",
+            connection,
+        )
+        if (said.exit == 0) removed += path
+        else if (said.exit == 3) kept += "$path (a link, left alone)"
+        else kept += path
+    }
+    return LeftoverResult(removed, kept)
+}
+
 /** What an install of [plugin] turns on in the app, or null when it has no switch. */
 private fun turnsOn(plugin: AppPlugin, server: String): String? = plugin.switches.takeIf { it.isNotEmpty() }
     ?.joinToString("\n") { "This also turns on, for $server: ${it.label}. ${it.does}" }
@@ -502,7 +545,6 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             ).joinToString("\n\n") + restart
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart
-        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. Its files stay in ${plugin.folder}, and you can install it again here." +
-            plugin.switches.joinToString("") { "\n\nThis also turns off, for $server: ${it.label}." } + restart
+        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. Its files stay in ${plugin.folder}, and you can install it again here. Its settings stay as they are, and show again if you install it again." + restart
     }
 }
