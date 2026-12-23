@@ -113,7 +113,7 @@ internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this ques
 internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 /** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
-internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Try again, or answer in the terminal."
+internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Send it again, or use the agent's keys in the chat."
 
 /** The question's own answer field was not read yet. */
 internal const val FIELD_UNVERIFIED_NOTE = "The current answer field could not be verified. Wait for the card to refresh and try again."
@@ -125,7 +125,7 @@ internal const val FIELD_UNCHANGED = "Not sent. The previous answer is unchanged
 internal const val FIELD_PUT_BACK = "Not sent. The previous answer was put back unchanged."
 internal const val KEYS_UNCONFIRMED_NOTE = "Keys sent. Claude's answer was not confirmed. Check the current question before trying again."
 
-internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here; answer in the terminal."
+internal const val FREE_TEXT_NO_CHECK = "Not sent. This answer needs a screen check the computer can't do here. Use the agent's keys in the chat."
 
 /** 2.2.8: an answer tapped on a card whose command the agent shows only in part. */
 internal const val CLIPPED_NOTE = "Not sent. The agent shows only part of this command: wait for the full command or open Terminal."

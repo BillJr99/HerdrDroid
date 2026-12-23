@@ -161,10 +161,36 @@ internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
 }
 
 /** What a card needs to show an answer of its pane: the answer, its state in words, and Cancel. */
-internal class HeldCard(val answer: HeldAnswer, val title: String?, val cancel: (HeldAnswer) -> Unit)
+internal class HeldCard(val answer: HeldAnswer, val title: String?, val cancel: (HeldAnswer) -> Unit,
+    /** 2.2.33: gives the same answer to the question on the screen now; null where that is not the same question. */
+    val again: (() -> Unit)? = null)
 
 internal fun AppViewModel.heldCard(server: String?, paneId: String): HeldCard? =
-    heldAnswer(server, paneId)?.let { HeldCard(it, heldTitle(it), ::cancelAnswer) }
+    heldAnswer(server, paneId)?.let { HeldCard(it, heldTitle(it), ::cancelAnswer, answerAgain(it)) }
+
+/**
+ * 2.2.33 ("seamless and non-refusing"): a dropped answer keeps the user's choice, one tap from going to the question that
+ * is on the screen. It is a new answer, given to the card as it is drawn now, with every check and the approve-everything
+ * dialog. Never for one that may have gone, nor for a card that asks or offers anything else.
+ */
+internal fun AppViewModel.answerAgain(a: HeldAnswer): (() -> Unit)? {
+    if (a.phase != AnswerPhase.DROPPED || a.mayHaveGone || !reoffers(a.note) || locked || !serverLive(a.server)) return null
+    val pane = paneOn(a.server, a.pane.id)?.takeIf { it.sameCardOccupant(a.pane) } ?: return null
+    val card = cardCache.get(a.server, a.pane.id, pane)?.prompt?.takeIf { cardAnswerStillFits(a.prompt, it) } ?: return null
+    fun now(c: Choice) = card.choices.singleOrNull { it.keys == c.keys && it.label == c.label }
+    val act = when (val was = a.act) {
+        is AnswerAct.Pick -> AnswerAct.Pick(now(was.choice) ?: return null)
+        is AnswerAct.Typed -> AnswerAct.Typed(was.choice?.let { now(it) ?: return null }, was.text)
+        is AnswerAct.Key -> was
+    }
+    return {
+        giveAnswer(HeldAnswer(a.server, pane, card, act, a.label, a.fromQuestions, a.feedback, delivered = {
+            a.delivered()
+            // The words were kept in the answer box when the first try was dropped.
+            if (act is AnswerAct.Typed && chatAnswerDraft(a.server, pane.id)?.text?.trim() == act.text.trim()) setChatAnswerDraft(a.server, pane.id, null)
+        }))
+    }
+}
 
 /** A tap on the open pane's card, which was drawn from a read of [drawn]. */
 internal fun AppViewModel.giveCardAnswer(paneId: String, drawn: Pane?, prompt: Prompt, act: AnswerAct, label: String) {

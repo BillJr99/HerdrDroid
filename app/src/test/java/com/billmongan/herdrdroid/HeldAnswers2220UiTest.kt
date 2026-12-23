@@ -127,6 +127,42 @@ class HeldAnswers2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
+    /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
+    @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        assertTrue("nothing to send again while it waits", !shown("held-answer-again"))
+        frame = askedAgain
+        afterSend = "● Done.\n\n❯ "
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        settle()
+        assertEquals(emptyList<String>(), sent)
+        readSelectedPane(); readSelectedPane()
+        rule.waitForIdle()
+        rule.onNodeWithTag("held-answer-again").performScrollTo().performClick()
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
+    /** 2.2.33: no such button when the screen asks something else, or the answer may have gone. */
+    @Test fun sendAgainIsNeverOfferedForAnotherQuestionOrASentAnswer() = run {
+        show()
+        val card = shown()
+        val pane = checkNotNull(vm.pane("p1"))
+        fun dropped(prompt: com.billmongan.herdrdroid.herdr.Prompt, why: String = ANSWER_ASK_IS_NEW) =
+            HeldAnswer("fixture", pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Yes").apply { phase = AnswerPhase.DROPPED; note = why }
+        assertNotNull(vm.answerAgain(dropped(card)))
+        assertNull("another question", vm.answerAgain(dropped(card.copy(question = "Remove everything?"))))
+        assertNull("other options", vm.answerAgain(dropped(card.copy(choices = card.choices.reversed()))))
+        assertNull("it may have gone", vm.answerAgain(dropped(card).apply { mayHaveGone = true }))
+        assertNull("another agent in the pane", vm.answerAgain(dropped(card, OCCUPANT_REFUSAL)))
+        offline()
+        assertNull("no link", vm.answerAgain(dropped(card)))
+        assertEquals(emptyList<String>(), sent)
+    }
+
     /** Too few rows above the question to tell this one from the next. */
     @Test fun withNothingToTellThemApartNothingIsSent() = run(bare) {
         show(); offline()
