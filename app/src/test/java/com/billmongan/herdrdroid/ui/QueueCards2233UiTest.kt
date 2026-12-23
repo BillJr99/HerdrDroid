@@ -147,7 +147,7 @@ class QueueCards2233UiTest {
         gone("ask-approve")
         pictures("approved")
         gone("ask-results-close")
-        wait(6_000)
+        later(6_000)
         gone("ask-form")
     }
 
@@ -415,7 +415,7 @@ class QueueCards2233UiTest {
 
     // ---- 2.3.0: the question first, the recommendation, the three answers, and what came of them ----
 
-    private fun wait(ms: Long) {
+    private fun later(ms: Long) {
         rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)) }
         rest()
     }
@@ -513,9 +513,9 @@ class QueueCards2233UiTest {
         choose("approve"); sendAll()
         rule.onNodeWithTag("ask-result").assertExists()
         gone("ask-results-close")
-        wait(4_000)
+        later(4_000)
         rule.onNodeWithTag("ask-result").assertExists()
-        wait(2_000)
+        later(2_000)
         gone("ask-result")
     }
 
@@ -523,16 +523,16 @@ class QueueCards2233UiTest {
         shadowOf(ApplicationProvider.getApplicationContext<Application>().getSystemService(AccessibilityManager::class.java)).setTouchExplorationEnabled(true)
         a.ask("Q-1"); show()
         choose("approve"); sendAll()
-        wait(13_000)
+        later(13_000)
         rule.onNodeWithTag("ask-result").assertExists()
-        wait(2_000)
+        later(2_000)
         gone("ask-result")
     }
 
     @Test fun aFailureStaysUntilItIsClosed() = chat {
         a.ask("Q-1"); a.decideExit = 1; show()
         choose("approve"); sendAll()
-        wait(30_000)
+        later(30_000)
         rule.onNodeWithTag("ask-result").assertExists()
         tap("ask-results-close")
         gone("ask-result")
@@ -542,7 +542,7 @@ class QueueCards2233UiTest {
         a.ask("Q-1", age = 90); a.ask("Q-2"); a.exits["Q-2"] = 1; show()
         choose("approve"); choose("approve"); sendAll()
         rule.onAllNodesWithTag("ask-result").assertCountEquals(2)
-        wait(6_000)
+        later(6_000)
         rule.onAllNodesWithTag("ask-result").assertCountEquals(1)
         rule.onNodeWithTag("ask-results-close").assertExists()
     }
