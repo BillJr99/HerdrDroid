@@ -14,7 +14,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * Suggestions never choose an answer. The files are real, and the
+ * 2.2.33: an agent's suggestion marks a choice on the approval form and does nothing else. The files are real, and the
  * app's own command reads them in a real shell; only the approval tool is made up.
  */
 @RunWith(AndroidJUnit4::class)
@@ -29,21 +29,14 @@ class SuggestedAnswers2233Test {
     private val AskRig.form get() = vm.waiting.batch
     private fun AskRig.rows() = form.asked(vm.waiting.open().sortedBy { it.item.id })
     private fun AskRig.pick(id: String = "Q-1") = form.pickOf(row(id))
-    private fun AskRig.hint(id: String = "Q-1") = vm.waiting.hintOf(row(id))
+    private fun AskRig.hint() = vm.waiting.hintOf(row("Q-1"))
     private fun AskRig.sendAll() { form.send(place, rows()); idle() }
 
-    @Test fun onlyExplicitChoicesGoToReviewAndThenTheCodeStep() = rig {
+    @Test fun oneTapOnSendAndThenTheCodeAnswersEverySuggestedRequest() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5
         a.suggest("Q-1"); a.suggest("Q-2", "no", reason = "It is not needed."); read()
-        assertEquals(listOf(true, false), rows().map { vm.waiting.hintOf(it)?.approve })
-        assertEquals(listOf(null, null), rows().map(form::pickOf))
-        assertEquals(0, form.page(place, rows()))
-        sendAll()
-        assertTrue(a.decided.isEmpty() && a.answers.isEmpty() && form.pending.isEmpty())
-        form.choose(place, rows(), row("Q-1"), YES)
-        assertEquals(1, form.page(place, rows()))
-        form.choose(place, rows(), row("Q-2"), NO)
-        assertEquals(2, form.page(place, rows()))
+        assertEquals(listOf(YES, NO), rows().map(form::pickOf))
+        assertEquals("the review is first", 2, form.page(place, rows()))
         sendAll()
         assertEquals(2, form.pending.size)
         form.code("123456"); idle()
@@ -53,7 +46,7 @@ class SuggestedAnswers2233Test {
     @Test fun aSuggestionSendsNothingAndNeverOpensTheCodeStep() = rig {
         a.ask("Q-1"); a.decideExit = 5; a.suggest("Q-1")
         repeat(4) { read(); idle() }
-        assertNull(pick())
+        assertEquals(YES, pick())
         assertEquals(listOf(0, 0, 0, 0), listOf(a.decided.size, a.answers.size, a.stdin.size, form.pending.size))
         form.code("123456"); idle()
         assertEquals("a code without Send goes nowhere", 0, a.stdin.size)
@@ -71,8 +64,7 @@ class SuggestedAnswers2233Test {
         assertTrue(advice.coordinator)
         assertEquals("claude", advice.by)
         assertEquals(false, advice.approve)
-        assertNull(pick())
-        sendAll()
+        assertEquals(NO, pick())
         assertTrue(a.decided.isEmpty() && a.answers.isEmpty() && form.pending.isEmpty())
 
         val valid = file.readText()
@@ -82,7 +74,7 @@ class SuggestedAnswers2233Test {
             val fallback = requireNotNull(hint())
             assertEquals(false, fallback.coordinator)
             assertTrue(fallback.approve)
-            assertNull(pick())
+            assertEquals(YES, pick())
         }
         File(a.hints, "Q-1.json").delete()
         read()
@@ -90,22 +82,21 @@ class SuggestedAnswers2233Test {
         file.writeText(valid)
         read()
         assertEquals(advice, hint())
-        assertNull(pick())
+        assertEquals(NO, pick())
     }
 
     @Test fun itCountsOnlyForTheRequestAsItIsNow() = rig {
         a.ask("Q-1"); a.suggest("Q-1", digest = AskSide.digestOf("another")); read()
-        assertNull("another text", hint())
-        a.suggest("Q-1"); read(); assertEquals(true, hint()?.approve)
+        assertNull("another text", pick())
+        a.suggest("Q-1"); read(); assertEquals(YES, pick())
         a.ask("Q-1", command = "touch other.txt"); read()
-        assertNull("the request changed", hint())
+        assertNull("the request changed", pick())
         a.suggest("Q-1") { put("id", "Q-2") }; read()
-        assertNull("the file is about another request", hint())
+        assertNull("the file is about another request", pick())
     }
 
-    @Test fun aRequestThatChangesBeforeSendStopsAnExplicitAnswer() = rig {
+    @Test fun aRequestThatChangesAfterSendStopsTheSuggestedAnswerToo() = rig {
         a.ask("Q-1"); a.suggest("Q-1"); read()
-        form.pick(row("Q-1"), YES)
         a.ask("Q-1", command = "touch other.txt")
         sendAll()
         assertEquals(0, a.decided.size)
@@ -120,13 +111,14 @@ class SuggestedAnswers2233Test {
         assertEquals(YES, pick())
     }
 
-    @Test fun aSuggestionThatIsTakenBackDisappears() = rig {
-        a.ask("Q-1"); a.suggest("Q-1"); read(); assertEquals(true, hint()?.approve)
-        a.hintsFail = true; read(); assertEquals("a read that failed says nothing", true, hint()?.approve)
-        a.hintsFail = false; File(a.hints, "Q-1.json").delete(); read(); assertNull(hint())
+    @Test fun aSuggestionThatIsTakenBackMarksNothing() = rig {
+        a.ask("Q-1"); a.suggest("Q-1"); read(); assertEquals(YES, pick())
+        a.hintsFail = true; read(); assertEquals("a read that failed says nothing", YES, pick())
+        a.hintsFail = false; File(a.hints, "Q-1.json").delete(); read(); assertNull(pick())
     }
 
-    @Test fun neitherAnswerIsMarkedForPlainOrUnusualCommands() = rig {
+    /** Deny is safe to mark anywhere; Approve only where the whole plain command is on the page. */
+    @Test fun approveIsNotMarkedWhereTheCommandNeedsReading() = rig {
         val odd = mapOf(
             "Q-cut" to { id: String -> a.ask(id, command = "echo start", cut = true) },
             "Q-long" to { id: String -> a.ask(id, command = (1..40).joinToString("\n") { "echo line $it" }) },
@@ -141,22 +133,21 @@ class SuggestedAnswers2233Test {
         )
         for ((id, ask) in odd) { ask(id); a.suggest(id) }
         a.ask("Q-plain"); a.suggest("Q-plain"); read()
-        assertTrue(a.items.keys.all { pick(it) == null })
+        assertEquals(odd.keys.associateWith { null } + ("Q-plain" to YES), a.items.keys.associateWith { pick(it) })
         for (id in odd.keys) a.suggest(id, "no")
         read()
-        assertTrue(odd.keys.all { hint(it)?.approve == false && pick(it) == null })
+        assertEquals(setOf(NO), odd.keys.map { pick(it) }.toSet())
     }
 
     @Test fun aCommandThatTurnsOutToHaveAHiddenPartLosesItsMark() = rig {
-        a.ask("Q-1"); a.decideExit = 6; a.suggest("Q-1"); read()
-        form.pick(row("Q-1"), YES); sendAll()
+        a.ask("Q-1"); a.decideExit = 6; a.suggest("Q-1"); read(); sendAll()
         assertNull(pick())
     }
 
     @Test fun aFileThatIsNotAsDescribedIsIgnored() = rig {
         a.ask("Q-1")
         val file = File(a.hints, "Q-1.json")
-        fun ignored(what: String) { read(); assertNull(what, hint()); assertNull(what, pick()) }
+        fun ignored(what: String) { read(); assertNull(what, pick()) }
         for (answer in listOf<Any>("maybe", "YES", true, 1)) { a.suggest("Q-1", answer); ignored("$answer") }
         for (name in listOf("v", "id", "digest", "answer", "reason", "by")) { a.suggest("Q-1") { remove(name) }; ignored("without $name") }
         a.suggest("Q-1", reason = " \n "); ignored("no reason")
@@ -177,7 +168,7 @@ class SuggestedAnswers2233Test {
         ProcessBuilder("mkfifo", File(a.hints, "Q-3.json").path).start().waitFor()
         val before = a.hints.walk().map { it.name to it.lastModified() }.toList()
         read()
-        assertTrue(rows().all { vm.waiting.hintOf(it) == null && form.pickOf(it) == null })
+        assertEquals(listOf(null, null, null), rows().map(form::pickOf))
         assertEquals("the app changes nothing there", before, a.hints.walk().map { it.name to it.lastModified() }.toList())
     }
 
@@ -186,8 +177,7 @@ class SuggestedAnswers2233Test {
         a.ask("Q-1"); a.suggest("Q-1"); state("locked", true)
         read(); assertEquals(0, a.hintReads)
         state("locked", false); read()
-        assertEquals(1 to true, a.hintReads to hint()?.approve)
-        assertNull(pick())
+        assertEquals(1 to YES, a.hintReads to pick())
     }
 
     /** A decision made while the files were read: the list from before it must not bring the request back. */
@@ -201,18 +191,13 @@ class SuggestedAnswers2233Test {
 
     @Test fun eachServerHasItsOwnSuggestions() = rig {
         a.ask("Q-1", digest = "ab".repeat(32)); b.ask("Q-1", digest = "ab".repeat(32)); a.suggest("Q-1"); read()
-        assertEquals(true, vm.waiting.hintOf(row("Q-1", a))?.approve)
-        assertNull(vm.waiting.hintOf(row("Q-1", b)))
+        assertEquals(YES to null, form.pickOf(row("Q-1", a)) to form.pickOf(row("Q-1", b)))
     }
 
-    @Test fun suggestionsNeverSkipQuestionsBeforeReview() = rig {
+    @Test fun aRequestWithoutASuggestionComesBeforeTheReview() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); a.suggest("Q-1"); a.suggest("Q-3"); read()
-        assertEquals(0, form.page(place, rows()))
-        form.choose(place, rows(), row("Q-1"), YES)
         assertEquals(1, form.page(place, rows()))
         form.choose(place, rows(), row("Q-2"), NO)
-        assertEquals(2, form.page(place, rows()))
-        form.choose(place, rows(), row("Q-3"), YES)
         assertEquals("on to the review", 3, form.page(place, rows()))
         assertEquals(listOf(YES, NO, YES), rows().map(form::pickOf))
     }

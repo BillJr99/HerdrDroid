@@ -35,6 +35,23 @@ class AnswerRecommendedQueue230Test {
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
     }
 
+    @Test fun coordinatorYesCountsButWaitsForTheWholeCommand() = rig {
+        a.suggest("Q-1", by = "lead")
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        a.suggest("Q-1", "no")
+        read()
+        val drawn = vm.recommendations().picks
+        assertEquals(listOf("Approve", "Deny"), drawn.map { it.answer })
+        assertEquals("lead", drawn.first().by)
+        assertEquals(row("Q-1").key, drawn.first().mustRead)
+        vm.answerRecommended(drawn); idle()
+        assertEquals(0, a.decided.size)
+        assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
+        tap(vm.recommendations().picks)
+        assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
+    }
+
     @Test fun theSuggestedAnswersGoTogether() = rig {
         val drawn = vm.recommendations()
         assertEquals(listOf("Approve", "Deny"), drawn.picks.map { it.answer })

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -481,7 +482,7 @@ class QueueCards2233UiTest {
         }
     }
 
-    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingOrChoosingAnAnswer() = chat {
+    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingButtonsOrSending() = chat {
         a.ask("Q-1"); a.suggest("Q-1", by = "worker")
         show()
         fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
@@ -491,11 +492,15 @@ class QueueCards2233UiTest {
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
         a.suggest("Q-1", by = "worker")
         look(); rest()
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended by the coordinator (Codex): Deny. “It deletes a file.”")
-        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Recommended by the coordinator (Codex)", substring = true)
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Deny. Suggested by the coordinator “codex”: “It deletes a file.”")
+        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Suggested by the coordinator “codex”", substring = true)
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
-        rule.onNodeWithTag("ask-deny").assertIsNotSelected()
+        rule.onNodeWithTag("ask-deny").assertIsSelected()
         assertEquals(before, places())
+        a.suggest("Q-1", by = "worker")
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)
+        look(); rest()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
         assertEquals(0, a.decided.size)
     }
 
