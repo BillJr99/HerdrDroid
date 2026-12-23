@@ -11,12 +11,14 @@ import com.billmongan.herdrdroid.questions.AskRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** 2.2.33: the steps of the approval form, without its drawing: which page is next, what goes out, and when a code is asked for. */
 @RunWith(AndroidJUnit4::class)
 class ApprovalForm2233Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
     private val place = "list"
 
     private fun rig(test: AskRig.() -> Unit) {
