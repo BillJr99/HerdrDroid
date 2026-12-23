@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.ANSWER_MARKED
 import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
@@ -44,11 +45,11 @@ internal fun HeldAnswerLine(held: HeldCard) {
             // It stays until it is read: he may have been with another agent when it was dropped.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // The button names no choice, so the row does.
-                Text(if (held.again != null) "${a.note} Your answer: ${a.label}" else a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("held-answer-note"))
+                Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("held-answer-note"))
                 held.again?.let { again -> TextButton(onClick = again, modifier = Modifier.testTag("held-answer-again")) { Text("Send again") } }
                 TextButton(onClick = { held.cancel(a) }) { Text("OK") }
             }
-            ReportButton(a.note, known = true)
+            if (a.note != ANSWER_MARKED) ReportButton(a.note, known = true)
         }
     }
 }

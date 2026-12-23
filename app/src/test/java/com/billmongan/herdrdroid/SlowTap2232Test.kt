@@ -138,6 +138,20 @@ class SlowTap2232Test {
         assertEquals("${note()}", listOf("enter"), sent)
     }
 
+    @Test fun collapsedToolOutputChangesTheRowsButNotTheRequest() = run(asks()) {
+        val card = card()
+        val collapsed = res("chat-robust-2219/claude-single-flash-fix-bg.ansi").lineSequence()
+            .first { "ctrl+o to expand" in it }
+        slow()
+        frame = asks(above = work.dropLast(3) + collapsed)
+        val before = com.billmongan.herdrdroid.herdr.rowsAboveAsk(asks(), card)
+        val after = com.billmongan.herdrdroid.herdr.rowsAboveAsk(frame, card)
+        assertEquals(false, com.billmongan.herdrdroid.herdr.sameAskInstance(before, after))
+        afterSend = "● Done.\n\n❯ "
+        tap(card, "Yes"); settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
     @Test fun changingOnlyTheCommandSendsNothing() = run(asks()) {
         val card = card()
         slow()
@@ -180,6 +194,9 @@ class SlowTap2232Test {
             checkTap(false, live = p.copy(topOffScreen = true))
             checkTap(false, p.copy(parts = null))
             checkTap(false, live = p.copy(parts = null))
+            val parts = checkNotNull(p.parts)
+            checkTap(false, live = p.copy(parts = parts.copy(blocks = parts.blocks.map { it.copy(text = it.text + " ") })))
+            checkTap(false, p.copy(parts = parts.copy(blocks = emptyList())))
             checkTap(false, act = AnswerAct.Typed(p.choices.last(), "words"))
             for (label in listOf("Always", "Yes, don't ask again", "Approve everything", "Yes for this session")) {
                 checkTap(false, p.copy(choices = listOf(p.choices.first().copy(label = label))))
