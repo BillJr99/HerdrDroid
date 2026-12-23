@@ -356,7 +356,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("code-field").performTextInput("123")
         tap("code-back"); rest()
         gone("code-field")
-        rule.onNodeWithText("Not sent yet. Tap it to send it", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Nothing is sent yet. Tap to send", useUnmergedTree = true).assertExists()
         choose("approve")
         gone("code-field")
         rule.onNodeWithTag("ask-why").assertExists()
