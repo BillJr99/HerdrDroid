@@ -82,14 +82,14 @@ internal fun AskTerminalHost(vm: AppViewModel) {
 }
 
 /** The newest text in [pane]'s chat: the end of its log, or what its terminal shows for one without a log. */
-private fun AppViewModel.newestText(pane: Pane): String =
+internal fun AppViewModel.newestText(pane: Pane): String =
     if (transcriptPaneId == pane.id && liveItems.isNotEmpty()) liveItems.mapNotNull { (it as? TextItem)?.text ?: (it as? UserItem)?.text }.takeLast(NEWEST_ITEMS).joinToString("\n")
     else if (paneTextPane == pane.id) stripAnsi(paneText) else ""
 
 private const val NEWEST_ITEMS = 8
 
-/** "2 more requests wait in other chats". */
-internal fun othersText(n: Int): String = if (n == 1) "1 more request waits in another chat" else "$n more requests wait in other chats"
+/** "3 more wait on you". */
+internal fun othersText(n: Int): String = if (n == 1) "1 more waits on you" else "$n more wait on you"
 
 /**
  * The open chat's requests, over the message box. While a question is open, one that is new shows as a line, so that the
@@ -98,7 +98,8 @@ internal fun othersText(n: Int): String = if (n == 1) "1 more request waits in a
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questionOpen: Boolean) {
-    AskTerminalHost(vm)
+    // Under the sheet, the sheet has it.
+    if (!vm.waitingSheet) AskTerminalHost(vm)
     val server = vm.current?.id ?: return
     if (pane == null) return
     val waiting = vm.waiting
@@ -132,14 +133,15 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     if (behind > 0) AskLine(if (behind == 1) "1 request waits for your approval. Answer the question first, or open the list." else "$behind requests wait for your approval. Answer the question first, or open the list.", "queue-behind", openList)
 }
 
-/** 2.3.0: the requests of other chats, one line under the open chat's title bar, where it does not scroll away. */
+/**
+ * 2.3.0: everything that waits on you besides what this chat shows itself, one line under its title bar, where it does not
+ * scroll away. A tap opens the [WaitingSheet].
+ */
 @Composable
-internal fun OthersLine(vm: AppViewModel, pane: Pane?) {
-    val server = vm.current?.id ?: return
-    if (pane == null) return
-    val chat = vm.waiting.chat
-    val others = chat.others(server, chat.rows(server, pane, vm.newestText(pane)))
-    if (others > 0) AskLine(othersText(others), "queue-others") { vm.screen = Screen.Questions }
+internal fun OthersLine(vm: AppViewModel, pane: Pane?, liveSession: String?) {
+    val own = vm.chatOwn(pane ?: return, liveSession) ?: return
+    val others = vm.waitingCount(own)
+    if (others > 0) AskLine(othersText(others), "queue-others") { vm.waitingSheet = true }
 }
 
 /** A minute after your yes the agent has not gone on: one button tells it, and nothing is run by the app. */

@@ -443,6 +443,19 @@ class AppViewModel internal constructor(
      */
     private var serversOrigin by mutableStateOf<Screen?>(null)
     private var currentScreen by mutableStateOf<Screen>(Screen.Servers)
+    private var sheetOpen by mutableStateOf(false)
+    /** 2.3.0: the waiting list is open as a sheet over a chat ([com.billmongan.herdrdroid.ui.WaitingSheet]). */
+    internal var waitingSheet: Boolean
+        get() = sheetOpen
+        set(value) {
+            if (sheetOpen == value) return
+            sheetOpen = value
+            // As for the page: its card targets go stale on the way in and out.
+            questionsVisit++
+            if (approveAllPending?.inQuestions == true) cancelApproveAll()
+        }
+    /** The waiting list is what you look at, as a page or as that sheet. */
+    internal val listOnScreen: Boolean get() = screen == Screen.Questions || waitingSheet
     var screen: Screen
         get() = currentScreen
         set(value) {
@@ -451,6 +464,7 @@ class AppViewModel internal constructor(
                 crossServerPermit?.revoke()
                 openingPanePreview = null
                 carriedAnswer = null
+                waitingSheet = false
             }
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)
@@ -5262,7 +5276,7 @@ class AppViewModel internal constructor(
         val pane = hermesPaneId()
         fun inPane(card: HermesPromptCard) = card.native != null && pane != null && paneOnScreen(card.serverId, pane)
         val plan = hermesPromptAlerts(hermesPromptAlerted.keys, hermesPromptCards) { card ->
-            watching && !inPane(card) && !(foreground && screen == Screen.Questions)
+            watching && !inPane(card) && !(foreground && listOnScreen)
         }
         // 2.2.20: a prompt whose pane is open now needs no alert beside it; leaving the pane posts it again.
         (plan.gone + hermesPromptCards.filter(::inPane).map { it.id }).forEach { cardId ->
@@ -7618,7 +7632,7 @@ class AppViewModel internal constructor(
      * Leaving the view (or opening a pane) changes the visit, and a target made here goes stale.
      */
     internal fun questionsCardTarget(paneId: String, serverId: String? = current?.id): CardTarget? {
-        if (screen != Screen.Questions || locked) return null
+        if (!listOnScreen || locked) return null
         val id = serverId ?: return null
         if (!serverLive(id)) return null
         val client = clientFor(id) ?: return null
@@ -7723,7 +7737,7 @@ class AppViewModel internal constructor(
                         blocked = blocked,
                         version = version,
                         allowArrowScan = questionsArrowScanAllowed(target, session.current, blocked),
-                        stillCurrent = { stillCurrent() && screen == Screen.Questions },
+                        stillCurrent = { stillCurrent() && listOnScreen },
                         navStillCurrent = { stillCurrent() },
                     )
                     if (!stillCurrent()) return null
@@ -7771,7 +7785,7 @@ class AppViewModel internal constructor(
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
                     rememberCard(src.serverId, fresh, parsed, plain)
-                    if (session.current) autoReadOmpAsk(target, parsed) { screen == Screen.Questions }
+                    if (session.current) autoReadOmpAsk(target, parsed) { listOnScreen }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
             }
@@ -7827,9 +7841,18 @@ class AppViewModel internal constructor(
      * view lists, when more (approvals it found on panes herdr calls working). The view's list is
      * forgotten when it is hidden.
      */
-    fun openQuestionCount(): Int = maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU },
-        visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED }) +
-        hermesPromptCards.size + additionalGatewayPrompts.size + bangCardsWaiting() + waiting.count()
+    fun openQuestionCount(): Int = waitingCount(null)
+
+    /** [openQuestionCount] without what [own]'s chat shows itself. */
+    internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
+        fun mine(server: String, pane: String) = own?.pane(server, pane) == true
+        return maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU && !mine(it.server.id, it.pane.id) },
+            visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }) +
+            hermesPromptCards.count { own?.draws(it.key.sessionId, it.key.promptId) != true } +
+            additionalGatewayPrompts.count { own?.draws(it.sessionId, it.promptId) != true } +
+            bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
+            waiting.count(own)
+    }
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 

@@ -310,8 +310,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         return (queued + failed).distinctBy { Triple(it.serverId, it.paneId, it.text) }
     }
 
-    /** What the badge counts besides the questions. */
-    fun count(): Int = open().size + messages().size + vm.prose.open().size
+    /** What the badge counts besides the questions, without what [own]'s chat shows itself. */
+    fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int = open().count { own == null || it.noteKey !in own.asks } +
+        messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
 
     /** When the app first saw a Hermes gateway prompt, which has no time of its own. */
     fun gatewaySince(p: com.billmongan.herdrdroid.hermes.GatewayPrompt): Long =

@@ -371,7 +371,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
     // 2.2.8: only the pane open now is read (its result would be dropped anyway); from the Questions
     // view, an answer's follow-up read is the view's own next round instead.
     if ((screen as? Screen.Agent)?.paneId != paneId) {
-        if (screen == Screen.Questions) questionsFeed.poke()
+        if (listOnScreen) questionsFeed.poke()
         return
     }
     val terminalWatch = terminalAnswerWatch(paneId) ?: resumeTerminalAnswerWatch(paneId)
