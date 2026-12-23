@@ -83,12 +83,14 @@ internal fun waitingOrder(rows: List<Waiting>): List<Waiting> =
 /** A card that stands on a pane's own screen. */
 internal data class ShownCard(val serverId: String, val pane: Pane, val prompt: Prompt)
 
+/** The request names [pane]'s own id, or its tab, or else its label. */
+internal fun AskItem.namesPane(pane: Pane): Boolean =
+    if (tab.isNotBlank()) tab == pane.tabId || tab == pane.id else this.pane.isNotBlank() && this.pane.equals(pane.tabLabel, ignoreCase = true)
+
 /** [this] request is the one [card] asks on the pane's screen, so the list has it once: as the card, which the agent waits on. */
 internal fun AskRow.shownAs(card: ShownCard): Boolean {
     if (card.serverId != serverId) return false
-    val samePane = if (item.tab.isNotBlank()) item.tab == card.pane.tabId || item.tab == card.pane.id
-        else item.pane.isNotBlank() && item.pane.equals(card.pane.tabLabel, ignoreCase = true)
-    if (!samePane) return false
+    if (!item.namesPane(card.pane)) return false
     val command = card.prompt.parts?.command?.takeIf { it.isNotBlank() }
     return if (command != null) item.sameCommand(command)
         else item.commandIn(card.prompt.approvalIdentity.orEmpty() + "\n" + card.prompt.question)
@@ -113,6 +115,7 @@ internal const val ASK_CHANGED = "It changed. Nothing was decided. Read it again
 internal const val ASK_GONE = "It is no longer waiting. Nothing was decided."
 internal const val ASK_CUT = "Nothing was decided. Open the whole command first."
 internal const val ASK_OFFLINE = "Nothing was decided. The computer isn't connected."
+internal const val ASK_STALE = "Nothing was decided. The app is connected again and reads the list first."
 internal const val ASK_ALREADY = "It was already decided somewhere else."
 internal const val ASK_UNSURE = "The app couldn't tell whether the decision arrived. The list is read again."
 internal const val ASK_NO_WHOLE = "The computer didn't give the whole command, so it can't be approved from here. You can deny it, or decide on the computer."
@@ -149,7 +152,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /** Each server's last read: on which connection, when, and whether it turned out to have no such tool. */
     private class LastRead(val connection: Any, val at: Long, val without: Boolean)
-    private val reads = HashMap<String, LastRead>()
+    private val reads = mutableStateMapOf<String, LastRead>()
     /** Counts decisions per server: a list read that began before one is out of date. */
     private val decisions = HashMap<String, Int>()
     private val gatewaySeen = HashMap<String, Long>()
@@ -180,14 +183,14 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** One look at every connected server. A server that is offline, or has no such tool, simply has no rows. */
     suspend fun round(all: Boolean = true) {
         val servers = vm.servers
-        val before = open().size
         rows = rows.filterKeys { id -> servers.any { it.id == id } && vm.serverLive(id) }
         coroutineScope { servers.map { s -> async { read(s.id, s.label, all) } }.awaitAll() }
         val keys = rows.values.flatten().map { it.key }.toSet()
         whole.keys.filter { it !in keys }.forEach { whole.remove(it); masked.remove(it) }
         val ids = rows.values.flatten().map { it.noteKey }.toSet()
         notes.keys.filter { it !in ids }.forEach(notes::remove)
-        if (open().size != before) vm.refreshWaitingSummaryAndTile()
+        // Against what was last told: a request can also run out between two reads.
+        if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }
 
     private suspend fun read(serverId: String, label: String, now: Boolean) {
@@ -213,13 +216,19 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         vm.visibleQuestions().mapNotNull { e -> e.prompt?.takeIf { e.state == EntryState.READY }?.let { ShownCard(e.source.serverId, e.source.pane, it) } } +
             vm.sessions().mapNotNull { s -> vm.cardCache.get(s.server.id, s.pane.id, s.pane)?.let { ShownCard(s.server.id, s.pane, it.prompt) } }
 
-    /** The requests to decide, without those a card on a pane's screen already asks. */
+    /** The rows of [serverId] came over the connection it has now. */
+    private fun fresh(serverId: String): Boolean =
+        vm.serverLive(serverId) && reads[serverId]?.let { it.connection === vm.clientFor(serverId)?.connectionIdentity } == true
+
+    /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> {
         val all = rows.values.flatten()
         if (vm.locked || all.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
         val cards = cards()
-        return all.filter { r -> vm.serverLive(r.serverId) && !r.expired(now) && cards.none(r::shownAs) }
+        val sessions = vm.sessions()
+        fun surely(r: AskRow, card: ShownCard) = r.item.tab == card.pane.id || sessions.count { it.server.id == r.serverId && r.item.namesPane(it.pane) } <= 1
+        return all.filter { r -> fresh(r.serverId) && !r.expired(now) && cards.none { r.shownAs(it) && surely(r, it) } }
     }
 
     /** Messages nothing sends without you, on every server. */
@@ -278,6 +287,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         return when {
             vm.locked -> ASK_LOCKED
             !vm.serverLive(row.serverId) -> ASK_OFFLINE
+            !fresh(row.serverId) -> ASK_STALE
             now == null || now.expired(System.currentTimeMillis()) -> ASK_GONE
             now.item.digest != row.item.digest -> ASK_CHANGED
             approve && (hidden(row) || now.item.masked) -> ASK_MASKED

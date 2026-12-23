@@ -11,7 +11,7 @@ A clear request gets a card, in Chat above the message box and in the Questions 
 
 Examples, quoted text, reports of what already ran, command output and the contents of files get no card.
 
-A command the agent only offers for some other time gets no card either (2.2.33). The app goes by the sentence that introduces the command: "To undo it, run this:", "Optional:", "If you want more detail, run", "Only if the install fails:" or "For example:". Other commands in the same message keep their cards, and a long press still offers all of them. When the wording leaves doubt, the card shows.
+A command the agent only offers for some other time gets no card either (2.2.33). The app goes by the sentence that introduces the command: "To undo it, run this:", "Optional:", "If you want more detail, run", "Only if the install fails:" or "For example:". Other commands in the same message keep their cards, and a long press still offers all of them. When the wording leaves doubt, the card shows. A code block that is a `! command` gets a card whatever else the sentence above it says, unless that sentence offers it for some other time, forbids it, or shows it as output or as something that ran.
 
 An agent often writes down what it is about to run ("then run `make image` on the export") and runs it itself. Such a note gets no card (2.2.33). A card needs a finished turn whose last message asks for the command: none opens while the agent still works, and none stays when a tool call follows the text. A plan the agent makes for itself ("Let me", "Let's", with no word to you) opens none either, unless it holds a `! command`. If an agent asks and then goes on working, it has to ask again at the end. A long press runs any command meanwhile.
 
@@ -39,7 +39,7 @@ Claude Code, OpenCode, Codex, Grok, Antigravity and Muse run a single line in th
 
 Claude Code can take a command while its background agents or shells run, so there it goes at once. During a turn it waits; **Send immediately** types it anyway, and Claude Code runs it after its current step.
 
-For other agents, such as Pi and Oh My Pi, and for scripts that need line breaks, **Run** opens a new **Command** tab in the pane's folder. Nothing is typed into the agent's pane, so this also works while the agent is busy. The tab runs the script with `/bin/sh`. Shell aliases and settings from an interactive session might differ. Tap **View command tab** under the chat to read the output, and **Refresh** to read it again. The app waits until the new tab's shell has read its startup files. If the shell never gets ready, the app closes the empty tab again (2.2.33). **Run now in a new tab** on a card runs any command this way.
+For other agents, such as Pi and Oh My Pi, and for scripts that need line breaks, **Run** opens a new **Command** tab in the pane's folder. Nothing is typed into the agent's pane, so this also works while the agent is busy. The tab runs the script with `/bin/sh`. Shell aliases and settings from an interactive session might differ. Tap **View command tab** under the chat to read the output, and **Refresh** to read it again. The app waits until the new tab's shell has read its startup files. If the shell never gets ready, the command does not run and the new tab stays open, for you may be using it by then (2.2.33). **Run now in a new tab** on a card runs any command this way.
 
 ## After you tap Run
 

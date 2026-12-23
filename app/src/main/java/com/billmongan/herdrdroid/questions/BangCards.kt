@@ -274,7 +274,9 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
             else -> BangState.QUEUED
         })
     }
-    return if (now.state == BangState.QUEUED && linkDown) now.copy(note = "It runs by itself once the app is connected again.") else now
+    if (now.state != BangState.QUEUED || !linkDown) return now
+    // A queue row outlives the app; a tap that waits for a new tab does not.
+    return now.copy(note = "It runs by itself once the app is connected again." + if (now.rowId == null) " If the app closes first, the card asks again." else "")
 }
 
 private const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."

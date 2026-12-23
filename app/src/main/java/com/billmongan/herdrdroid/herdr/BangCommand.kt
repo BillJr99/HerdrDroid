@@ -189,6 +189,15 @@ internal object BangCommands {
     private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
     /** An example, a report of what ran, someone's output or a file's content: never a request. */
     private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bme to (?:run|execute)\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without|if you (?:ever|want(?! me to)|like|prefer|would))\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
+    /** "I already ran", "we have run", and what may stand between that and the colon: "this command", "it earlier". */
+    private const val HAS_RUN = """\b(?:(?:I|we|you|it|this|that|they|command)(?:['\u2019](?:ve|d)| have| had| has| was| already| just)* (?:ran|executed)|(?:I|we)(?:['\u2019]ve| have)(?: already| just)* run)"""
+    private const val WHAT_RAN = """(?: (?:this|that|it|these|those|the))?(?: (?:following|same|exact|shell))?(?: (?:command|one|line|script)s?)?(?: (?:already|earlier|before|successfully|for you|myself))*"""
+    /**
+     * 2.2.33: the words right above a block or a line that is one "! command", when they show it as output or as something
+     * that ran, or forbid it. No other words about it keep its card away.
+     */
+    private val REPORTED = Regex("""(?i)(?:\b(?:contains?|reads|prints?|printed|shows?|showed|says|said|returns?|returned)|$HAS_RUN)$WHAT_RAN\s*:\W*$|^\W*(?:the )?(?:\w+ )?(?:output|log|result|error)s?\s*:\W*$|^\W*(?:please )?(?:do not|don['\u2019]t|never) (?:run|execute|type|paste|use)\b""")
+    private fun reported(before: String) = REPORTED.containsMatchIn(lastSentence(before))
     private val YOU_RUN = Regex("""(?i)\b(?:can|could|would|will) you (?:please )?(?:run|execute)\b|\byou (?:can|could|will|'ll) (?:now |then )?(?:run|execute)\b|\byou(?:'ll| will)? (?:need|have) to (?:run|execute|type|paste)\b""")
     private val ASKED_AFTER = Regex("""(?i)^\W*(?:please )?run (?:it|that|this|them|these)\b(?! (?:to|will|would))""")
     private val FIRST_WORD = Regex("""^\s*(?:#|[A-Za-z_][A-Za-z0-9_]*=|\(?\s*(?:[./~]\S*|[a-z][A-Za-z0-9_.+-]*)(?:\s+\S|\s*$))""")
@@ -434,7 +443,7 @@ internal object BangCommands {
                 }
                 val bang = fromBlock(body)
                 val after = lines.drop(j + 1).firstOrNull { it.isNotBlank() }.orEmpty()
-                if (bang != null) { if (!notOrder(lastSentence(before)) && !optional) out += bang }
+                if (bang != null) { if (!reported(before) && !optional) out += bang }
                 else if (j < lines.size && open.groupValues[2].trim().lowercase() in SHELL && !own && !optional && (followsAsk || asksFor(before, after, body))) {
                     val command = body.joinToString("\n")
                     if (command.isNotBlank() && !placeholder(command.trim())) out += plain(command, fenced = true)
@@ -447,7 +456,7 @@ internal object BangCommands {
             // A line that starts with "! " is a command on its own (only that line; prose has "!" elsewhere).
             val bare = if (line.length - line.trimStart(' ').length <= 3) fromBlock(listOf(line)) else null
             if (bare != null) {
-                if (anyBare || !optional && (!PROSE.containsMatchIn(bare.command) || '"' in bare.command || '\'' in bare.command)) out += bare.copy(fenced = false, alone = item == null && !notOrder(lastSentence(before)))
+                if (anyBare || !optional && (!PROSE.containsMatchIn(bare.command) || '"' in bare.command || '\'' in bare.command)) out += bare.copy(fenced = false, alone = item == null && !reported(before))
                 before = ""
                 afterCommand = true
                 i++
@@ -458,7 +467,7 @@ internal object BangCommands {
             if (asked != null) out += asked
             else {
                 if (line.length - line.trimStart(' ').length <= 3 && !own) out += ordered(line)
-                val alone = item == null && SPAN.matchEntire(line.trim()) != null && !notOrder(lastSentence(before))
+                val alone = item == null && SPAN.matchEntire(line.trim()) != null && !reported(before)
                 for (m in SPAN.findAll(line)) fromSpan(m.groupValues[2])?.takeIf {
                     val lead = leadIn(line, m.range.first)
                     !notOrder(lead) && (anyBare || !offeredOnly(lead) && !(optional && line.substring(0, m.range.first).isBlank()))
@@ -611,10 +620,10 @@ internal fun bangCommandShown(screen: String, command: String, agent: String?): 
         return rest.isEmpty()
     }
     // 2.2.33: Claude Code draws a command as its own "! " row, over its result or "Queued". The first word may stand further
-    // down as well ("permissions" in the footer holds "rm"), so the newest such row is judged first.
+    // down as well ("permissions" in the footer holds "rm"), so the newest such row alone decides.
     if (agent?.let(::canonicalAgent) == "claude") {
         val own = rows.indexOfLast { it.startsWith("! ") }
-        if (own >= 0 && sameBang(bangRow(rows, own), "! $wanted")) return true
+        if (own >= 0) return sameBang(bangRow(rows, own).drop(2).trimStart(), command)
     }
     val flat = rows.map { it.replace(" ", "") }
     // The command's first word, as drawn: "python3" from "python3 -I ...", so a wrap that splits the path still finds
@@ -638,13 +647,22 @@ private inline fun <T> List<T>.takeWhileIndexed(predicate: (Int) -> Boolean): Li
     return out
 }
 
-/** The command whose "! " row is [at], with the rows it wraps onto (indented by two), on one line. */
+/** The command whose "! " row is [at], with the rows it wraps onto (indented by two), a line break where each row ends. */
 private fun bangRow(rows: List<String>, at: Int): String = (listOf(rows[at]) + rows.drop(at + 1).takeWhile {
     it.startsWith("  ") && it.isNotBlank() && !it.trimStart().startsWith("\u23bf")
-}).joinToString(" ") { it.trim() }
+}.map { it.drop(2) }).joinToString("\n").trimEnd()
 
-/** [a] and [b] are one command, wherever a narrow pane broke it. */
-internal fun sameBang(a: String, b: String) = a.filterNot(Char::isWhitespace) == b.filterNot(Char::isWhitespace)
+/**
+ * [shown], a command as [bangRow] read it, is [command], every space of it. Only where a row ends can the screen have lost
+ * one: a row that ends in a space broke there, any other may have broken inside a word or at a space.
+ */
+internal fun sameBang(shown: String, command: String): Boolean {
+    val rows = shown.split('\n')
+    return Regex(rows.withIndex().joinToString("") { (i, row) ->
+        val text = row.trimEnd()
+        Regex.escape(text) + when { i == rows.lastIndex -> ""; text.length < row.length -> "\\s+"; else -> "\\s*" }
+    }).matches(command.trim())
+}
 
 private val CLAUDE_HOLDS = Regex("""^\s*\u23bf\s+Queued · \S.* to send now\s*$""")
 
@@ -655,7 +673,7 @@ private val CLAUDE_HOLDS = Regex("""^\s*\u23bf\s+Queued · \S.* to send now\s*$"
  */
 internal fun claudeWaitingBangs(screen: String): List<String> {
     if ("Queued · " !in screen) return emptyList()
-    val rows = stripAnsi(screen).lines().map { it.replace("\r", "").trimEnd() }
+    val rows = stripAnsi(screen).lines().map { it.replace("\r", "") }
     val end = rows.indexOfLast { CLAUDE_HOLDS.matches(it) }
     val out = ArrayDeque<String>()
     var i = end - 1

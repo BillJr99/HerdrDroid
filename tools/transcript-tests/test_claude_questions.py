@@ -63,6 +63,14 @@ class ClaudeQuestions(unittest.TestCase):
             'Background command (ID b1) finished.', 'Background command (ID b2) failed with exit code 143.',
             'Background command (ID b3) was stopped.', 'Background command (ID b4) failed.', records[-1]['message']['content']])
 
+    def test_a_move_and_its_end_are_read_from_text_blocks_too(self):
+        block = lambda text: {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}}
+        queued = lambda text: {'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': [{'type': 'text', 'text': text}]}}
+        for move, end in ((block, block), (block, self.user), (self.user, block), (self.user, queued)):
+            items = self.read([move(self.MOVED % 'b1'), end(self.ended('b1'))])
+            self.assertEqual([i['text'] for i in items], [
+                'Moved to the background (ID b1) and still running.', 'Background command (ID b1) finished.'])
+
     def test_the_end_is_told_when_the_move_was_read_long_before(self):
         # The app reads only what is new; an app restart starts again from the end of the log.
         with tempfile.TemporaryDirectory() as home:

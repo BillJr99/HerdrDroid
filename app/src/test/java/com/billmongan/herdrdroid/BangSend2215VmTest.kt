@@ -1017,6 +1017,16 @@ class BangSend2215VmTest {
         assertEquals(2, writes().size)
     }
 
+    @Test fun anotherCommandThatClaudeHoldsNeverClosesAnUncertainOne() = fixture("claude", claudeScreen()) {
+        read(TextItem("a1", "Please run `! echo 'a b'`."))
+        val card = vm.bangCards.cards.single()
+        runExit = -2
+        assertEquals(BangState.MAYBE, run(card))
+        read(TextItem("a1", "Please run `! echo 'a b'`."), waiting = claudeWaitingBangs(holding("! echo 'ab'")))
+        assertEquals("still offered", listOf(card), vm.bangCardsShown())
+        assertEquals(1, vm.queued.size)
+    }
+
     @Test fun theSameCommandAskedForAgainIsANewRequest() = fixture("claude", claudeScreen()) {
         uncertain()
         val ran = UserItem("u1", "! make install")
@@ -1096,11 +1106,13 @@ class BangSend2215VmTest {
         for (agent in tabAgents) for (busy in listOf(false, true)) forgetful(agent, "idle") {
             if (busy) { agentStatus = "working"; setPaneStatus(Status.WORKING) }
             val card = card(askTest)
+            val opens = kotlinx.coroutines.CompletableDeferred<Unit>().also { inputHeld = it }
             vm.runBangCommand(card)
             assertEquals("$agent $busy: Running at once", BangState.SENDING, vm.bangRun(card).state)
             assertEquals("$agent $busy: and shown", listOf(card), vm.bangCardsShown())
             assertFalse("$agent $busy", vm.waitingBangCard("bang", pane))
             vm.runBangCommand(card)
+            opens.complete(Unit)
             assertEquals("$agent $busy", BangState.RAN, settled(card))
             vm.runBangCommand(card)
             connected(2)
@@ -1134,7 +1146,8 @@ class BangSend2215VmTest {
             val card = card(askTest)
             link(Link.OFFLINE)
             assertEquals(agent, BangState.QUEUED, run(card))
-            assertEquals(agent, "It runs by itself once the app is connected again.", vm.bangRun(card).note)
+            // It is not kept when the app closes, and says so.
+            assertEquals(agent, "It runs by itself once the app is connected again. If the app closes first, the card asks again.", vm.bangRun(card).note)
             assertEquals("$agent: the card says so", listOf(card), vm.bangCardsShown())
             vm.runBangCommand(card)
             assertTrue(agent, inputs.isEmpty())
@@ -1173,11 +1186,13 @@ class BangSend2215VmTest {
         for (answer in listOf("""{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", """{"ok":false,"phase":"refused"}""", """{"ok":false,"phase":"command"}""")) forgetful("omp", "idle") {
             val card = card(askTest)
             inputResult = { ExecResult(0, answer, "") }
+            val opens = kotlinx.coroutines.CompletableDeferred<Unit>().also { inputHeld = it }
             vm.runBangCommand(card)
             assertEquals(BangState.SENDING, vm.bangRun(card).state)
             vm.dismissBangCard(card)
             assertTrue(answer, vm.bangCards.cards.isEmpty())
             assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("already on its way"))
+            opens.complete(Unit)
             connected(3)
             vm.bangCards.seen("bang", pane, BangCommands.find(askTest), 2)
             assertTrue("$answer: it stays closed", vm.bangCards.cards.isEmpty())
@@ -1307,10 +1322,13 @@ class BangSend2215VmTest {
         fun rowNote(): String { assertNull(vm.notice); return vm.queued.single().note.orEmpty() }
 
         val inputs = mutableListOf<Pair<String, String>>()
+        /** The computer answers a new Command tab only once this is done, however fast the simulation is. */
+        var inputHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var inputExit: Int? = null
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             assertTrue(connection === expectedConnection)
             inputs += command to input.decodeToString()
+            inputHeld?.await()
             inputExit?.let { return ExecResult(it, "", "the computer is busy") }
             return inputResult()
         }
@@ -1394,7 +1412,7 @@ class BangSend2215VmTest {
         assertFalse(bangCommandShown(viewport, older.removePrefix("!").trim(), "claude"))
     }
 
-    /** [text] as a pane of [columns] shows it: hard wrapped, the way an agent's box draws a long command. */
+    /** [text] as a pane of [columns] shows it: hard wrapped, the rows after the first indented by two, as Claude Code draws a long command. */
     private fun wrap(text: String, columns: Int): String =
-        text.chunked(columns).joinToString("\n")
+        text.chunked(columns).joinToString("\n  ")
 }
