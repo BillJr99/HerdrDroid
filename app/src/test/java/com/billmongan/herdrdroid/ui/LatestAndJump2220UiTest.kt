@@ -73,7 +73,8 @@ class LatestAndJump2220UiTest {
     private fun neverOverAnAnswer(height: Int) {
         chat(height)
         var seen = 0
-        repeat(14) { step ->
+        // The chat starts at the end of the card (2.3.0), so all of the card has to go by first.
+        repeat(30) { step ->
             drag(36f)
             val latest = rule.onAllNodes(hasText("Latest", substring = true), useUnmergedTree = true)
             if (latest.fetchSemanticsNodes().isEmpty()) return@repeat

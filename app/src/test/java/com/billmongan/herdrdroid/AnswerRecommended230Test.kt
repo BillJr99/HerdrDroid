@@ -187,14 +187,14 @@ class AnswerRecommended230Test {
 
     @Test fun theBarCountsAQuestionOnceItsEndWasReached() = rig {
         rule.setContent {
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.width(360.dp).height(300.dp).testTag("list")) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.width(360.dp).height(110.dp).testTag("list")) {
                 item { com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list") }
             }
         }
         rule.waitForIdle()
         val drawn = vm.recommendations().picks
         assertEquals("the second is below the screen", 0, drawn.takeLast(1).count { vm.readyToSend(it) })
-        repeat(40) { rule.onNodeWithTag("list").performTouchInput { swipe(Offset(centerX, bottom - 20f), Offset(centerX, bottom - 120f), 400) }; rule.waitForIdle() }
+        repeat(40) { rule.onNodeWithTag("list").performTouchInput { swipe(Offset(centerX, bottom - 5f), Offset(centerX, top + 5f), 400) }; rule.waitForIdle() }
         assertTrue(drawn.all { vm.readyToSend(it) })
         rule.onNodeWithTag("answer-recommended").assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("Answer 2 as recommended").assertExists()
