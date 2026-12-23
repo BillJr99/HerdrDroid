@@ -62,6 +62,40 @@ class AwayLog2233Test {
         assertTrue(left(pane("a", Status.WORKING)).then(1_050, pane("a", Status.IDLE, terminal = "new")).events.isEmpty())
     }
 
+    @Test fun aLaterAgentInThePaneGetsNoneOfTheOldOnesLines() {
+        val done = left(pane("a", Status.WORKING)).then(1_001, pane("a", Status.DONE))
+        assertEquals("t-a|claude", done.only().who)
+        val next = done.then(1_002, pane("a", Status.NEEDS_YOU, agent = "pi", terminal = "new"))
+        assertEquals(listOf(AwayKind.FINISHED to true, AwayKind.NEEDS_YOU to false), next.events.map { it.kind to it.closed })
+        val asked = left(pane("a", Status.WORKING)).then(1_001, pane("a", Status.NEEDS_YOU))
+        assertTrue("its question went with it", asked.then(1_002, pane("a", Status.IDLE, terminal = "new")).events.isEmpty())
+    }
+
+    /** The card stays up while panes come and go. */
+    @Test fun aLineIsCheckedAgainstThePaneAsItIsNow() {
+        val card = AwaySummary(1, 2, listOf(event(AwayKind.NEEDS_YOU, "s", "a").copy(who = "t-a|claude"), event(AwayKind.FINISHED, "s", "b").copy(who = "t-b|claude")), emptyList())
+        assertEquals(card, card.against { pane(it.paneId, Status.NEEDS_YOU) })
+        assertEquals("not read yet", card, card.against { null })
+        val later = card.against { pane(it.paneId, Status.NEEDS_YOU, terminal = "new") }
+        assertEquals(listOf(AwayKind.FINISHED to true), later.events.map { it.kind to it.closed })
+    }
+
+    @Test fun aFailedMessageAndAFinishAreTwoLines() {
+        val failed = event(AwayKind.SEND_FAILED, "s", "a").copy(who = "t-a|claude")
+        val log = left(pane("a", Status.WORKING)).add(failed).then(1_001, pane("a", Status.DONE))
+        assertEquals(listOf(AwayKind.SEND_FAILED, AwayKind.FINISHED), log.events.map { it.kind })
+        assertEquals("a pause takes back only the finish", listOf(AwayKind.SEND_FAILED), log.then(1_002, pane("a", Status.WORKING)).events.map { it.kind })
+    }
+
+    @Test fun anAgentsOwnWordsAreNotWrittenDown() {
+        val e = event(AwayKind.FAILED, "s", "a").copy(text = "private words", who = "t-a|claude")
+        val log = left(pane("a", Status.WORKING)).add(e)
+        val card = AwaySummary(1, 2, listOf(e), emptyList())
+        for (saved in listOf(log.save(), card.save())) assertTrue(saved, "private words" !in saved)
+        assertEquals(e.copy(text = ""), AwayLog.read(log.save()).only())
+        assertEquals(e.copy(text = ""), checkNotNull(readAwaySummary(card.save())).events.single())
+    }
+
     @Test fun shellsAndProbesAreLeftOut() {
         val log = left(pane("a", Status.WORKING, agent = null), pane("b", Status.WORKING, tab = "probe-x"))
         assertTrue(log.then(1_001, pane("a", Status.DONE, agent = null), pane("b", Status.NEEDS_YOU, tab = "probe-x")).events.isEmpty())

@@ -222,8 +222,8 @@ fun TabsScreen(vm: AppViewModel) {
         ) {
             vm.away.card?.let { away ->
                 item(key = "_away") {
-                    AwayCard(away, needs = { e -> vm.sessions().any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
-                        onOpen = { e -> vm.switchTo(e.serverId, e.paneId) }, onDismiss = vm.away::dismiss)
+                    AwayCard(away.against { e -> vm.sessions(includeShells = true).firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }, needs = { e -> vm.sessions().any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU } },
+                        onOpen = { e -> vm.away.open(e) }, onDismiss = vm.away::dismiss)
                 }
             }
             if (quietNote) item(key = "_quiet-note") {
