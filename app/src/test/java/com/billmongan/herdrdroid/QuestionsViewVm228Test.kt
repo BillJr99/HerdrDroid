@@ -470,6 +470,14 @@ class QuestionsViewVm228Test {
         assertNotNull("timed default countdown stays active alongside policy proposer wiring", vm.timedDefaultRemainingMs(e))
     }
 
+    private fun claudeExit(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-exit-dialog/screen.txt"
+    )).readText()
+
+    private fun claudePicker(): String = checkNotNull(javaClass.getResource(
+        "/screens/claude/captured-2.1.332-model-picker/screen.ansi"
+    )).readText()
+
     private fun longRecommended(): String = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt"
     )).readText()

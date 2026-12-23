@@ -132,6 +132,12 @@ private class RecRig(val agent: String, frame: String, secondFrame: String = fra
         fail("Answer handler did not finish on ${side.id}")
     }
 
+    fun close() {
+        vm.questionsFeed.hide()
+        vm.viewModelScope.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     fun settleBoth() { settle(a); settle(b) }
 }
 
