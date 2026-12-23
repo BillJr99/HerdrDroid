@@ -40,7 +40,7 @@ private val AGENT_LIST_ROW = Regex("""(?i)^[\s│┃|/]*(?:(?:select|choose|swit
 private val AGENT_LIST_TOP = Regex("""(?i)^[\s│┃|─━═╭╮╰╯├┤]*$|^[\s│┃|]*(?:/\s+)?search(?:\s+models?)?\s*[:…]?[\s│┃|]*$|^\s*model\s{2,}credit usage\b.*$""")
 /** What pi draws between its rows and the "Model Name" under them: the count. */
 private val AGENT_LIST_COUNT = Regex("""^\s*\(\d+/\d+\)\s*$""")
-/** A row's marker and number, which its label leaves out. */
+/** A row's marker and number, which its label can leave out. */
 private val ROW_MARK = Regex("""^[\s│┃|]*(?:[❯›▶➤⟩→>]\s+)?(?:✓\s+)?(?:\d+[.)]\s+)?""")
 private val COLUMN = Regex("""\s{2,}| · """)
 /** An answer to a question, never a model, level or session. */
@@ -54,17 +54,19 @@ private val ANSWER = Regex("""(?i)^(?:yes|no|allow|deny|approve|reject|accept|de
 internal fun agentListOn(text: String, agent: String?): List<String>? {
     val menu = detectPrompt(text, blocked = true, agent = agent)?.takeIf { it.choices.size >= 2 } ?: detectUnnumberedMenu(text) ?: return null
     val labels = menu.choices.map { it.label }
-    if (labels.any(ANSWER::matches)) return null
+    if (labels.any { ANSWER.matches(it.replace(ROW_MARK, "")) }) return null
     // Claude's own reader checks the whole frame, heading and key hints included.
     if (menu.claudeModelControl) return listOf(menu.question) + labels
     val rows = text.lines().filter { it.isNotBlank() }
     // A row is one of the menu's when its first column is a label's.
-    fun name(l: String) = l.trim().split(COLUMN, 2).first().trim(' ', '│', '┃', '|')
+    fun name(l: String) = l.replace(ROW_MARK, "").trim().split(COLUMN, 2).first().trim(' ', '│', '┃', '|')
     val names = labels.map(::name).filter { it.isNotEmpty() }.toSet()
-    val drawn = rows.indices.filter { name(rows[it].replace(ROW_MARK, "")) in names }
-    val last = drawn.lastOrNull() ?: return null
-    var first = last
-    for (i in drawn.reversed()) if (first - i <= 3) first = i
+    val drawn = rows.indices.filter { name(rows[it]) in names }
+    // The lowest rows that stand together: a footer can name the chosen model again.
+    val groups = drawn.fold(mutableListOf<MutableList<Int>>()) { g, i -> if (g.isNotEmpty() && i - g.last().last() <= 3) g.last() += i else g += mutableListOf(i); g }
+    val group = groups.lastOrNull { g -> g.map { name(rows[it]) }.toSet().size >= 2 } ?: return null
+    val first = group.first()
+    val last = group.last()
     val above = (first - 1 downTo 0).firstOrNull { !AGENT_LIST_TOP.matches(rows[it]) }
     val below = (last + 1..rows.lastIndex).firstOrNull { !AGENT_LIST_COUNT.matches(rows[it]) }
     val heading = listOfNotNull(above, below).map { rows[it].trim().trimEnd(' ', '│', '┃', '|') }.firstOrNull(AGENT_LIST_ROW::containsMatchIn) ?: return null
