@@ -194,13 +194,14 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     /** The tool takes a yes only in a terminal, or the whole command can be read only there. */
     val terminal = hidden || item.cut && whole == null && note == ASK_NO_WHOLE
     var again by remember { mutableStateOf(false) }
-    var below by remember { mutableStateOf(false) }
+    /** Whether the answers go on under the edge; null until they were placed. */
+    var below by remember { mutableStateOf<Boolean?>(null) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
     WaitingHead(row.agentName, row.serverLabel, row.since, System.currentTimeMillis())
     // An agent's name can come from the request itself, so it is kept short here.
     Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
-    if (below) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
+    if (below == true) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
     failed?.let { ResultText(it) } ?: note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
@@ -226,7 +227,12 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     if (again && read[row.key] != true) Text("Read the command to its end, then tap Approve.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-read-first"))
     if (sure) askConfirmWhy(item)?.let { Text("$it Nothing is sent yet.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-why")) }
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
-    Column(Modifier.fillMaxWidth().onGloballyPositioned { below = it.boundsInWindow().height < it.size.height - 1f }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Only their lower edge counts, and nothing changes while none of them is in view: that line moves them down, so if it also
+    // came when their upper edge is cut off, it would come and go with every frame.
+    Column(Modifier.fillMaxWidth().onGloballyPositioned {
+        val seen = it.boundsInWindow()
+        below = if (seen.isEmpty) below ?: true else seen.bottom < it.positionInWindow().y + it.size.height - 1f
+    }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val mark = hint?.let { recommender(it.by, it.coordinator, own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }

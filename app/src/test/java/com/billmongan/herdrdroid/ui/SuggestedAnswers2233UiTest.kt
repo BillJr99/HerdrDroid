@@ -67,7 +67,8 @@ class SuggestedAnswers2233UiTest {
     }
     private fun AskRig.look() { rule.runOnUiThread { read(); idle() }; rest() }
     private fun AskRig.show() {
-        look()
+        // Not look(): waiting for Compose before there is anything on the screen only spins for two seconds.
+        rule.runOnUiThread { read(); idle() }
         rule.setContent {
             HerdrTheme(dark = dark) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {

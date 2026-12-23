@@ -38,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -82,8 +83,10 @@ class QueueCards2233UiTest {
         try { rig.vm.screen = Screen.Agent("p1"); rig.test() } finally { height = 720.dp; scale = 1f; question = false; rule.runOnUiThread { rig.close() } }
     }
     private fun AskRig.look() { rule.runOnUiThread { read(); idle() }; rule.waitForIdle() }
+    /** Before there is anything on the screen: waiting for Compose then only spins for two seconds. */
+    private fun AskRig.first() = rule.runOnUiThread { read(); idle() }
     private fun AskRig.show() {
-        look()
+        first()
         rule.setContent {
             HerdrTheme(dark = dark) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
@@ -431,7 +434,7 @@ class QueueCards2233UiTest {
         height = 640.dp
         if (inList) {
             vm.screen = Screen.Questions
-            look()
+            first()
             rule.setContent { Box(Modifier.width(360.dp).height(640.dp).testTag("phone")) { QuestionsScreen(vm) } }
             rest()
         } else show()
@@ -505,6 +508,26 @@ class QueueCards2233UiTest {
         look(); rest()
         rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
         assertEquals(0, a.decided.size)
+    }
+
+    /** The line "3 answers below" moves the answers, so wherever the list is scrolled to it must not come and go for ever. */
+    @Test fun whereverItIsScrolledTheCardsComeToRest() = chat {
+        for (n in 1..3) a.ask("Q-$n", age = 100L - n)
+        height = 500.dp
+        show()
+        rule.mainClock.autoAdvance = false
+        val form = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("ask-form")))[0]
+        fun lines() = rule.onAllNodesWithTag("ask-answers-below").fetchSemanticsNodes().map { it.boundsInRoot }
+        val step = with(rule.density) { 12.dp.toPx() }
+        form.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        rule.mainClock.advanceTimeBy(2_000)
+        repeat(90) { at ->
+            form.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, step) }
+            rule.mainClock.advanceTimeBy(1_000)
+            val seen = (1..6).map { rule.mainClock.advanceTimeByFrame(); lines() }
+            assertEquals("after ${(at + 1) * 12} dp", 1, seen.distinct().size)
+        }
+        rule.mainClock.autoAdvance = true
     }
 
     /** What the file says stands in quotes that it can't close, so it can't go on in the app's voice. */
