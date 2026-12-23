@@ -124,7 +124,9 @@ internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
         "junie" -> detectJunieDialog(plain) != null
         "hermes" -> hermesLiveApprovalBox(plain) != null || hermesClassicClarify(plain) != null || hermesClarifyFrame(plain) != null ||
             plain.lines().any { HERMES_INPUT_FRAME.matches(it.trimEnd()) }
-        else -> isOpenCode(agent) && (detectOpenCodeQuestion(plain, screen) != null || detectOpenCodePermission(screen, plain) != null)
+        // 2.3.0: a dialog takes the input box's place, so with the box on screen these words are only the transcript's.
+        else -> isOpenCode(agent) && openCodeComposerMode(plain.lines().takeLast(20)) < 0 &&
+            (detectOpenCodeQuestion(plain, screen) != null || detectOpenCodePermission(screen, plain) != null)
     }
 }
 

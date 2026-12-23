@@ -1246,7 +1246,7 @@ class Herdr internal constructor(
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
     internal enum class BangSend {
-        SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
+        SENT, DRAFT, NOT_IDLE, ASKING, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
         /** Herdr accepted the command and Codex left shell mode. Output may have scrolled away. */
         SUBMITTED,
         /** 2.2.20: the "!" is (or may be) in the box, but the link or the screen went before the command could follow. */
@@ -1321,7 +1321,7 @@ class Herdr internal constructor(
         }
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.ASKING
         val working = if (takesInputDuringBackgroundWork(agent)) claudeBusy(viewport) && !force
             else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
         if (working) return BangSend.NOT_IDLE

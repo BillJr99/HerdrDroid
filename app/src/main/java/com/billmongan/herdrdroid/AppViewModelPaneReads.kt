@@ -756,7 +756,9 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     if (!eligible) {
         if (stillShown()) {
             val previous = paneDraft
-            val waitingQuestion = question != null || (now?.status == Status.NEEDS_YOU && !stuckDraftOnScreen)
+            // 2.3.0: an empty box under a stale blocked status is not a question, so a draft that has left it goes.
+            val waitingQuestion = question != null || (now?.status == Status.NEEDS_YOU && !stuckDraftOnScreen &&
+                !com.billmongan.herdrdroid.herdr.isStaleBlockedStatus(agent, now.status, text))
             // A question can cover a draft already verified in this same visit. Keep its
             // existence for the disabled chat card only until we can read the composer again.
             val heldByQuestion = waitingQuestion && owner != null && previous != null &&
@@ -802,9 +804,9 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
         }
     }
     paneDraft = draft?.let {
-        val liveVibeOverride = com.billmongan.herdrdroid.herdr.isVibeStuckDraftStatusOverride(agent, now.status, live)
-        val statusAllowsAction = now.status != Status.NEEDS_YOU || liveVibeOverride
-        val effectiveDraftStatus = if (liveVibeOverride) Status.IDLE else now.status
+        val staleBlocked = com.billmongan.herdrdroid.herdr.isStaleBlockedStatus(agent, now.status, live)
+        val statusAllowsAction = now.status != Status.NEEDS_YOU || staleBlocked
+        val effectiveDraftStatus = if (staleBlocked) Status.IDLE else now.status
         val shown = PaneDraftShown(o, it.text, statusAllowsAction && it.bounded && com.billmongan.herdrdroid.herdr.hasStableOccupant(o.pane),
             // A suggestion list may be in the box's buffer: no Clear either.
             // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
