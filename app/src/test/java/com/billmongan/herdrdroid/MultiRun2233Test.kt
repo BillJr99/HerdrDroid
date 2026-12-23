@@ -10,6 +10,7 @@ import com.billmongan.herdrdroid.questions.SHELL_CHANGED
 import com.billmongan.herdrdroid.questions.SHELL_UNCLEAR
 import com.billmongan.herdrdroid.questions.askShellRun
 import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
