@@ -108,4 +108,10 @@ class LongMessage230UiTest {
         rule.runOnIdle { on = "b" }
         rule.onNodeWithText("entry 60 of the message", substring = true).assertExists()
     }
+
+    /** Question cards, command cards, export and the phone's copy read the whole message: only the chat's drawing may cut one. */
+    @Test fun onlyTheDrawingUsesTheShortText() {
+        val users = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" && "longMessage(" in it.readText() }.map { it.name }.toSet()
+        assertEquals(setOf("LongMessage.kt", "ChatTranscript.kt"), users)
+    }
 }
