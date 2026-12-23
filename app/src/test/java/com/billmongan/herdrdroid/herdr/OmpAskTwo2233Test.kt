@@ -121,7 +121,7 @@ class OmpAskTwo2233Test {
 
     @Test fun anAnswerOutOfSightIsNotGuessedAndNotSubmitted() {
         learn()
-        val p = card(sim(0, 0, height = 6).frame())
+        val p = card(sim(0, 0, height = 5).frame())
         assertTrue(p.choices.none { it.label == OmpAsk.SUBMIT_LABEL })
         assertNull(p.ompAsk!!.answers[0])
         assertTrue(p.parts!!.blocks.any { "out of sight" in it.text })
