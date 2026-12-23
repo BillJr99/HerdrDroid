@@ -38,6 +38,7 @@ import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.composerBoxStart
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
+import com.billmongan.herdrdroid.herdr.withoutInputBox
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.thisSession
@@ -248,7 +249,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** 2.2.33: [screen] without what Claude draws between a finished message and its box: the turn's end row, a recap, its notices. */
         private fun endedMessage(screen: String, agent: String?): String {
-            if (agent != "claude") return screen
+            if (agent != "claude") return withoutInputBox(screen, agent)
             val text = withoutClaudeStatusNotices(screen)
             val box = composerBoxStart(text, agent) ?: return text
             val rows = text.lines()

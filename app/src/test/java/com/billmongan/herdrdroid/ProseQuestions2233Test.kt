@@ -106,22 +106,25 @@ class ProseQuestions2233Test {
         out + row
     }
 
-    /** [message] as [agent] leaves it on its screen. Codex's and OpenCode's boxes are recorded ones, the rest is simulated. */
+    /** [message] as [agent] leaves it on its screen (simulated), over the agent's recorded input box. */
     private fun screen(agent: String, message: String, width: Int, before: String = ""): String {
-        val mark = when (agent) { "claude" -> "● "; "codex" -> "• "; else -> "  " }
+        val mark = when (agent) { "claude" -> "● "; "codex" -> "• "; "muse" -> "◆ "; else -> "  " }
         val rows = (if (before.isEmpty()) emptyList() else listOf("❯ $before", "")) + drawn(message, width).mapIndexed { i, r -> if (r.isEmpty()) "" else (if (i == 0) mark else "  ") + r }
         val rule = "─".repeat(width)
-        val box = when (agent) {
-            "claude" -> listOf("", "✻ Baked for 41s", "", rule, "❯ ", rule, "  ⏵⏵ auto mode on")
-            "codex", "opencode" -> {
-                val live = checkNotNull(javaClass.getResource("/screens/$agent/live-2026-11-20-composer/empty.ansi")).readText().replace("\r", "").lines()
-                val bar = if (agent == "codex") "›" else "┃"
-                val last = live.indexOfLast { bar in stripAnsi(it) }
-                listOf("") + live.drop((last downTo 0).takeWhile { bar in stripAnsi(live[it]) }.last())
-            }
-            else -> emptyList()
+        if (agent == "claude") return (rows + listOf("", "✻ Baked for 41s", "", rule, "❯ ", rule, "  ⏵⏵ auto mode on")).joinToString("\n")
+        val live = checkNotNull(javaClass.getResource("/screens/$agent/live-2026-11-20-composer/empty.ansi")).readText().replace("\r", "").trimEnd().lines()
+        val plain = live.map { stripAnsi(it).trimEnd() }
+        fun ruleRow(n: Int) = plain.indices.filter { plain[it].startsWith("─".repeat(20)) }.let { it[it.size - n] }
+        val from = when (agent) {
+            "codex" -> plain.indexOfLast { it.startsWith("›") }
+            "opencode" -> plain.indexOfLast { it.contains("377.3 tok/s") }
+            "grok" -> plain.indexOfLast { it.trimStart().startsWith("╭──") }
+            "omp" -> plain.indexOfLast { it.startsWith(" π ") }
+            "copilot" -> plain.indexOfLast { it.startsWith("╻") }
+            "kiro" -> ruleRow(1)
+            else -> ruleRow(2)
         }
-        return (rows + box).joinToString("\n")
+        return (rows + "" + live.drop(from)).joinToString("\n")
     }
 
     private fun pane(agent: String = "claude", status: Status = Status.DONE, id: String = "w1:p2", terminal: String = "t2") =
@@ -135,6 +138,12 @@ class ProseQuestions2233Test {
             for ((where, q) in seen) if (q?.waits != true || q.choices.map { it.send } != sends) failures += "$agent $where \"${message.take(60)}\": ${q?.waits} ${q?.questions} ${q?.choices?.map { it.send }}"
         }
         assertTrue("${failures.size} missed\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun theOtherAgentsInputBoxesAreNoPartOfTheMessage() {
+        val message = "The beds are dug.\n\nShould I plant the beans now?"
+        val missed = listOf("copilot", "hermes", "kiro", "muse", "vibe").filter { ProseQuestions.questionOf(null, screen(it, message, 100), pane(it)).first?.question != "Should I plant the beans now?" }
+        assertEquals(emptyList<String>(), missed)
     }
 
     @Test fun noAgentIsSaidToWaitForAnythingElse() {
@@ -234,13 +243,13 @@ class ProseQuestions2233Test {
         val idle = { ms: Long -> repeat(4) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); Thread.sleep(50) } }
         far.run.clear()
         repeat(3) { list(listOf(pane())); idle(10_000) }
-        assertEquals(far.run.toString(), 1, far.run.size)
+        assertEquals(far.run.toString(), 1, far.run.count { "'pane' 'read'" in it })
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
         // One that still asks is looked at again, seldom.
         idle(ProseQuestions.AGAIN_MS)
         far.screen = screen("claude", "The beans are in.", 80)
         list(listOf(pane())); idle(10_000)
-        assertEquals(2, far.run.size)
+        assertEquals(2, far.run.count { "'pane' 'read'" in it })
         assertNull(vm.sessions().single().asks)
     }
 
@@ -299,7 +308,8 @@ class ProseQuestions2233Test {
             val text = c.screen.readText()
             val q = ProseQuestions.questionOf(null, text, pane(c.agent)).first ?: continue
             waits += "${c.id}: ${q.waits} ${q.words}"
-            if (QuestionCaptures.card(c) != null) both += waits.last()
+            // "neg-" are recorded screens without a dialog; one of them ends with a real question in a message.
+            if ("neg-" !in c.id && QuestionCaptures.card(c) != null) both += waits.last()
         }
         println("2.2.33 prose on recorded screens: $screens screens, ${waits.size} questions\n" + waits.joinToString("\n") { "PROSE $it" })
         assertTrue("${both.size} of $screens\n" + both.joinToString("\n"), both.isEmpty())
