@@ -180,7 +180,7 @@ class QuestionCardRespond2218Test {
         afterGuardedVisibleRead = { frame = "Some earlier output\n\nDone." }
         answer(card, target)
         assertTrue(sent.toString(), sent.isEmpty())
-        val note = checkNotNull(vm.notice)
+        val note = checkNotNull(vm.toast)
         assertTrue(note, note.startsWith("Not sent."))
         assertEquals(QUESTION_GONE_NOTE, note)
     }
@@ -287,7 +287,7 @@ class QuestionCardRespond2218Test {
         liveAgent = "codex"
         answer(card, target)
         assertTrue(sent.toString(), sent.isEmpty())
-        assertEquals(OCCUPANT_REFUSAL, vm.notice)
+        assertEquals(OCCUPANT_REFUSAL, vm.toast)
     }
 
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

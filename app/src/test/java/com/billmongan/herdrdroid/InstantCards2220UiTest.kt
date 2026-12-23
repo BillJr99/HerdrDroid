@@ -182,7 +182,8 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("no longer on the screen", substring = true)).assertIsDisplayed()
+        drainWithTime { rule.waitForIdle(); vm.toast != null }
+        assertTrue("${vm.toast}", "no longer on the screen" in vm.toast.orEmpty())
     }
 
     @Test fun aLinkLostAfterTheKeysIsNeverSentAgain() = run {

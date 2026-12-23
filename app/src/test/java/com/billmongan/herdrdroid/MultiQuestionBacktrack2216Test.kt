@@ -304,6 +304,24 @@ class MultiQuestionBacktrack2216Test {
         assertEquals(2, q1Sel)
     }
 
+    /** 2.3.0: one tap for each question, and the last one submits: the review step is not a tap of its own. */
+    @Test fun answeringTheLastQuestionSubmitsWithNoTapOfItsOwn() = fixture {
+        var tab = 1
+        var q2Done = false
+        fun syncScreens() {
+            frame = twoQuestionScreen(tab, true, q2Done)
+            recent = frame
+        }
+        syncScreens()
+        onSendKeys = { if (sent.size == 1) { tab = 2; q2Done = true; syncScreens() } }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        val prompt = checkNotNull(entry.prompt)
+        vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Staged", fromQuestions = true))
+        repeat(20) { settle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)) }
+        assertEquals(listOf("enter", "enter"), sent)
+    }
+
     @Test fun questionsViewMoveToQuestionBacktracksAndRefreshesEntry() = fixture {
         var tab = 2
         val q1Done = true

@@ -164,7 +164,8 @@ class AnswerAuto2232Test {
         status(Status.NEEDS_YOU)
         vm.giveCardAnswer("p1", pane, p, AnswerAct.Pick(p.choices.first()), "answer")
         ends()
-        assertEquals(OCCUPANT_REFUSAL, held()?.note)
+        assertNull(held())
+        assertEquals(OCCUPANT_REFUSAL, vm.toast)
         assertEquals(emptyList<String>(), sent)
     }
 
