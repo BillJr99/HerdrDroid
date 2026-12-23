@@ -102,6 +102,21 @@ class ApprovalForm2233Test {
         code("123456"); assertEquals("a code without an answer goes nowhere", 1, a.stdin.size)
     }
 
+    /** A turn of the phone builds the screen anew; that is not leaving it. */
+    @Test fun aScreenThatIsBuiltAnewKeepsTheWaitForACodeAndAnotherPlaceEndsIt() = rig {
+        fun later(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+        a.ask("Q-1"); a.decideExit = 5; read()
+        form.enter(place); choose(NO); sendAll()
+        form.exit(place); later(500); form.enter(place); later(5_000)
+        assertEquals("the same place again", 1, form.pending.size)
+        form.exit(place); form.enter("another")
+        assertEquals("another place", 0, form.pending.size)
+        form.exit("another"); form.enter(place); sendAll(); assertEquals(1, form.pending.size)
+        form.exit(place); later(2_100)
+        assertEquals("nowhere", 0, form.pending.size)
+        assertEquals(NO, form.pickOf(row("Q-1")))
+    }
+
     @Test fun aRequestThatChangesWhileTheCodeIsTypedStopsAllOfThem() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
         choose(YES, YES); sendAll()

@@ -111,7 +111,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val others = chat.others(server, all)
     val batch = waiting.batch
     val place = "$server|$paneId"
-    DisposableEffect(place) { onDispose { batch.leave(place) } }
+    DisposableEffect(place) { batch.enter(place); onDispose { batch.exit(place) } }
     chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
     val rows = all.filter { !questionOpen || it.noteKey in placed }
     rows.forEach { placed += it.noteKey }
