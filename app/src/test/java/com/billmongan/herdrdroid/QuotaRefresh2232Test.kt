@@ -215,7 +215,8 @@ class QuotaRefresh2232Test {
         val now = System.currentTimeMillis()
         val past = Instant.ofEpochMilli(now - 60_000).toString()
         for ((r, want) in listOf(
-            reading(97.0, now - 30 * 60_000L, past) to "Quota week 97% · 30m ago",
+            // 2.3.0: a passed reset shows 0% estimated; two days without one is only the last known figure.
+            reading(97.0, now - 30 * 60_000L, past) to "Quota week 0% (estimated) · 30m ago",
             reading(97.0, now - 72 * hour) to "Quota week 97% · 3d ago",
         )) {
             val fake = connected(mapOf("claude" to r))
@@ -223,7 +224,11 @@ class QuotaRefresh2232Test {
             tick()
             assertEquals(want, label())
             val shown = vm.quotaFor(claude)
-            assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
+            if (r.items.single().resets != null) {
+                assertEquals("Was below limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
+            } else {
+                assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
+            }
             assertNull("an old window holds nothing", quotaHeldLabel(shown, ZonedDateTime.now()))
             assertFalse("and skips nothing", CrossServerNotice.quotaSkips(shown, 95))
             assertEquals("Usage has the same figure", 97.0, vm.usageOverview().first { it.first == "claude" }.second.plan!!.usedPercent, 0.0)

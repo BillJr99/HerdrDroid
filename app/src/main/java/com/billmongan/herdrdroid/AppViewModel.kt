@@ -992,6 +992,12 @@ class AppViewModel internal constructor(
     /** The latest usage reading for each kind of agent on the open server. */
     var quotas by mutableStateOf<Map<String, QuotaReading>>(emptyMap())
         internal set
+    /** 2.3.0: each server's reading just before the last one, for an estimate between two real readings. */
+    internal val quotaPrevious = mutableMapOf<String, MutableMap<String, QuotaReading>>()
+    /** 2.3.0: when the open server's saved quota report was last read, and which servers are reading it now. */
+    private val quotaReportReadAt = mutableMapOf<String, Long>()
+    private val quotaReportInFlight = mutableMapOf<String, kotlinx.coroutines.CompletableDeferred<com.billmongan.herdrdroid.quota.QuotaReport>>()
+    private var quotaReportTicker: Job? = null
 
     private var ssh: HerdrSsh? = null
     @Volatile internal var herdr: Herdr? = null
@@ -1958,6 +1964,15 @@ class AppViewModel internal constructor(
         if (!handsFreeActive) refreshAppLock()
         if (backgroundAt > 0 && !locked) refreshWaitingSummaryAndTile()
         if (backgroundAt > 0 && !(locked && keepsCurrent)) refreshQuotasOnReturn()
+        // 2.3.0: while the app is in front, re-read the server's saved quota report every five minutes.
+        if (quotaReportTicker == null) {
+            quotaReportTicker = viewModelScope.launch {
+                while (isActive) {
+                    delay(REPORT_READ_EVERY_MS)
+                    if (foreground && screenOn()) refreshQuotaReportIfStale(force = true)
+                }
+            }
+        }
         if (watchOthers && herdr != null) fleet?.watch(watchable())
         if (herdr != null && backgroundAt > 0) {
             if (current?.overWebSocket == true) {
@@ -10457,11 +10472,26 @@ class AppViewModel internal constructor(
     }
 
     /**
+     * 2.3.0: opening the app, a pane or the agent menu reads the server's saved quota report again when the
+     * figure on screen is over two minutes old; the screen shows what it has and never waits for this.
+     */
+    internal fun refreshQuotaReportIfStale(force: Boolean = false) {
+        if (!showQuotas || herdr == null || current?.id == null) return
+        val now = System.currentTimeMillis()
+        val newest = quotas.values.maxOfOrNull { it.at } ?: 0L
+        val read = quotaReportReadAt[current?.id] ?: 0L
+        // One saved-report read serves every place for two minutes; after that, a stale shown figure asks again.
+        if (!force && (read > 0 && now - read <= 2 * 60_000L || newest == 0L || now - newest <= 2 * 60_000L)) return
+        viewModelScope.launch { runCatching { savedQuotaReport() } }
+    }
+
+    /**
      * The agent in [paneId] was opened, or with null the app came back to the front: usage last asked for over two
      * minutes ago is due again. The screen shows what is in memory and never waits for this: it starts once the open
      * chat's first read is done, asks only for the opened agent, and gives up when that read takes too long.
      */
     internal fun refreshQuotasOnReturn(paneId: String? = null) {
+        refreshQuotaReportIfStale()
         quotaReturnJob?.cancel()
         quotaReturnJob = viewModelScope.launch {
             repeat(40) {
@@ -10482,15 +10512,35 @@ class AppViewModel internal constructor(
     internal suspend fun savedQuotaReport(): com.billmongan.herdrdroid.quota.QuotaReport {
         val client = herdr ?: return com.billmongan.herdrdroid.quota.QuotaReport()
         val serverId = current?.id
-        val report = client.readQuotaReport()
-        if (serverId != null && herdr === client && current?.id == serverId) takeQuotas(serverId, report.readings)
-        return report
+        if (serverId == null) return client.readQuotaReport()
+        // One read at a time per server: everyone asking while it runs gets its result, never an empty report.
+        quotaReportInFlight[serverId]?.let { return it.await() }
+        val deferred = kotlinx.coroutines.CompletableDeferred<com.billmongan.herdrdroid.quota.QuotaReport>()
+        quotaReportInFlight[serverId] = deferred
+        quotaReportReadAt[serverId] = System.currentTimeMillis()
+        return try {
+            val report = client.readQuotaReport()
+            if (herdr === client && current?.id == serverId) takeQuotas(serverId, report.readings)
+            deferred.complete(report)
+            report
+        } catch (c: CancellationException) {
+            // A cancelled caller must not poison the shared read for the ticker or screens waiting on it.
+            deferred.complete(com.billmongan.herdrdroid.quota.QuotaReport())
+            throw c
+        } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
+            throw t
+        } finally {
+            if (quotaReportInFlight[serverId] === deferred) quotaReportInFlight.remove(serverId)
+        }
     }
 
     /** Keeps each of [new] that was read later than the one shown now. */
     private fun takeQuotas(serverId: String, read: Map<String, QuotaReading>) {
         val new = read.mapValues { (_, r) -> r.resetsInZone(hostTzs[serverId]) }
         val before = quotas
+        // 2.3.0: the previous reading is what an estimate extrapolates from, kept through close repeats.
+        for ((key, r) in new) rememberQuotaPrevious(serverId, key, before[key], r)
         val next = before.withNewest(new, System.currentTimeMillis())
         if (next == before) return
         quotas = next
@@ -10539,7 +10589,8 @@ class AppViewModel internal constructor(
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
-        if (ask.only == null && canPoll && reportDue(serverId, now, quotas)) {
+        val reportEvery = now - (quotaReportReadAt[serverId] ?: 0L) >= REPORT_READ_EVERY_MS
+        if (ask.only == null && canPoll && (reportEvery || reportDue(serverId, now, quotas))) {
             savedQuotaReport()
             if (herdr !== client || current?.id != serverId) return
         }
@@ -10727,6 +10778,28 @@ class AppViewModel internal constructor(
     fun usageOverview(): List<Triple<String, QuotaReading, List<QuotaPoint>>> {
         val id = current?.id ?: return emptyList()
         return buildUsageOverview(effectiveReadings(id, quotas, System.currentTimeMillis()), prefs.quotaHistory)
+    }
+
+    /** 2.3.0: one entry per agent across every saved server, one per account when they differ. */
+    internal fun usageAccounts(): List<UsageAccount> {
+        if (!showQuotas) return emptyList()
+        val now = System.currentTimeMillis()
+        val ids = servers.map { it.id }.ifEmpty { listOfNotNull(current?.id) }
+        val perServer = ids.map { sid ->
+            val own = if (sid == current?.id) quotas else serverQuotas[sid].orEmpty()
+            sid to effectiveReadings(sid, own, now)
+        }
+        return buildUsageAccounts(perServer, prefs.quotaHistory, quotaPrevious, now)
+    }
+
+    /** 2.3.0: the Usage screen reads every connected server at once; a slow or dead one never holds up the rest. */
+    fun refreshUsageServers() {
+        if (!showQuotas || herdr == null) return
+        viewModelScope.launch {
+            servers.filter { s -> s.id != current?.id }.map { s ->
+                launch { runCatching { fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }?.let { h -> readServerQuotas(s, h, serverPanes[s.id].orEmpty()) } } }
+            }.joinAll()
+        }
     }
 
     // -- Shared from other apps ----------------------------------------------------------------------
@@ -11842,6 +11915,7 @@ class AppViewModel internal constructor(
             val opened = v && !drawerShown
             drawerShown = v
             tuneFleet()
+            if (opened) refreshQuotaReportIfStale()
             if (opened && foreground) {
                 fleet?.poke()
                 if (herdr != null) viewModelScope.launch { runCatching { refreshPanes() } }

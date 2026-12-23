@@ -3,7 +3,10 @@ package com.billmongan.herdrdroid.herdr
 /** One usage limit, normalized to the percent used. */
 data class QuotaItem(val label: String, val usedPercent: Double, val resets: String?,
     /** The model group whose allowance this window belongs to (Antigravity: "gemini-shared", "claude-gpt-shared"), or null. */
-    val group: String? = null)
+    val group: String? = null,
+    /** 2.3.0: this window was estimated between two readings; [realPercent] keeps the last real figure for holds. */
+    val estimated: Boolean = false,
+    val realPercent: Double? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -37,7 +40,9 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     /** The server it was read on when that isn't the pane's own (2.2.32): shown with that name, never as the pane's own figure. */
     val from: String? = null,
     /** The server it was read on can't be reached now, so it shows its age however new it is (2.2.32). */
-    val offline: Boolean = false) {
+    val offline: Boolean = false,
+    /** 2.3.0: this figure was estimated between two real readings; shown italic and never used to hold a pane. */
+    val estimated: Boolean = false) {
     /** It says what this pane's account has used now, so it can hold the pane or skip it. */
     internal val own: Boolean get() = !past && from == null
 
@@ -79,6 +84,27 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     internal fun lastKnown(nowMs: Long): QuotaReading? =
         current(nowMs) ?: copy(past = true).takeIf { plan != null && nowMs - at <= LAST_KNOWN_MAX_AGE_MS }
 }
+
+/** The last real percent behind an estimate, for every hold, alert and notice comparison (2.3.0). */
+internal fun QuotaItem.realUsedPercent(): Double = if (estimated) realPercent ?: usedPercent else usedPercent
+
+/** This reading with every estimated window put back to its last real percent, for holds and notices (2.3.0). */
+internal fun QuotaReading.real(): QuotaReading = copy(
+    items = items.map { i -> if (i.estimated) i.copy(usedPercent = i.realPercent ?: i.usedPercent, estimated = false, realPercent = null) else i },
+    estimated = false,
+)
+
+/** Whether two reset texts name the same window: parsed times within ten minutes (the wording can differ by seconds, 2.3.0). */
+internal fun sameResetTime(left: String?, atLeft: Long, right: String?, atRight: Long): Boolean {
+    if (left == null || right == null) return left == right
+    val a = resetMillis(left, atLeft) ?: return left == right
+    val b = resetMillis(right, atRight) ?: return left == right
+    return kotlin.math.abs(a - b) <= 10 * 60_000L
+}
+
+internal fun resetMillis(reset: String, at: Long): Long? =
+    runCatching { java.time.Instant.parse(reset).toEpochMilli() }.getOrNull()
+        ?: resetTime(reset, java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()))?.toInstant()?.toEpochMilli()
 
 /** Some providers are read once a day, so one missed reading still shows (with its age) and a second does not. */
 private const val READING_MAX_AGE_MS = 48 * 3_600_000L
@@ -153,6 +179,9 @@ private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" 
 private fun isFiveHourLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().equals("current session", true)
 
 private fun QuotaItem.isSessionSpend() = isSessionLabel(label) && !(isFiveHourLabel(label) && resets != null)
+
+/** A real plan window that can be estimated between two readings; a context gauge or session spend never is (2.3.0). */
+internal fun QuotaItem.isEstimableWindow() = !isContextGauge() && !isSessionSpend()
 
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 
@@ -1020,7 +1049,8 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
     }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
-    val tightest = reading?.takeIf { it.own }?.let { it.planForModel(model) ?: it.plan } ?: return null
+    // Holds compare the real figure: an estimate between two readings never holds or releases a pane.
+    val tightest = reading?.real()?.takeIf { it.own }?.let { it.planForModel(model) ?: it.plan } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
     // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
     val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }

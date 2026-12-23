@@ -4,6 +4,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
@@ -14,8 +18,11 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun PaneQuotaText(reading: PaneQuotaReading) {
+    val text = paneQuotaText(reading)
     Text(
-        paneQuotaText(reading), color = Palette.Muted, fontSize = 12.sp,
+        text, color = Palette.Muted, fontSize = 12.sp,
+        fontStyle = if (reading.estimated) FontStyle.Italic else FontStyle.Normal,
+        modifier = Modifier.semantics { contentDescription = if (reading.estimated) "$text, estimated" else text },
         maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -37,7 +44,8 @@ internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
 
 /** "week 55%", or "55%" for a window without a name; "week 55% from Studio" for a figure read on another server. */
 internal fun quotaFigure(reading: PaneQuotaReading): String =
-    reading.window?.let { "$it " }.orEmpty() + quotaShort(reading)
+    reading.window?.let { "$it " }.orEmpty() + quotaShort(reading) +
+        if (reading.estimated) " (estimated)" else ""
 
 /** The percent and where it was read, for a place with no room for more. */
 internal fun quotaShort(reading: PaneQuotaReading): String =

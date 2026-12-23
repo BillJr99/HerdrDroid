@@ -13,7 +13,10 @@ import org.json.JSONTokener
  * [offline]: see [QuotaReading.offline].
  */
 data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, val window: String? = null, val past: Boolean = false,
-    val from: String? = null, val offline: Boolean = false)
+    val from: String? = null, val offline: Boolean = false, /** 2.3.0: an estimated figure (between two real readings); shown italic. */
+    val estimated: Boolean = false,
+    /** 2.3.0: the last real percent behind this figure, for hold and notice comparisons. */
+    val realPercent: Double? = null)
 
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
@@ -138,7 +141,7 @@ internal fun shownPaneQuota(usage: QuotaReading?, pane: Pane, model: String? = n
     usage != null -> {
         val item = usage.planForModel(model)
             ?: if (QuotaProfiles.forAgent(pane.agent)?.groupedModels == true) null else usage.plan
-        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from, usage.offline) }
+        item?.let { PaneQuotaReading(it.usedPercent, Instant.ofEpochMilli(usage.at), quotaWindowName(it.label), usage.past, usage.from, usage.offline, it.estimated || usage.estimated, it.realUsedPercent()) }
     }
     QuotaProfiles.noPlan(pane.agent) -> null
     QuotaProfiles.forAgent(pane.agent)?.reportOnly == true -> null
