@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UsageChange
+import com.billmongan.herdrdroid.herdr.resetTime
 import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.usageChange
 import com.billmongan.herdrdroid.notify.Notify
@@ -79,6 +80,59 @@ private fun postUsageAlerts(
             null -> {}
         }
     }
+}
+
+/** One agent's usage across every saved server: one group per account, with a merged chart history (2.3.0). */
+internal data class UsageAccount(val agent: String, val readings: List<SourcedQuota>, val history: List<AppViewModel.QuotaPoint>)
+
+/**
+ * 2.3.0: merges every server's saved readings into one entry per agent and one per account. Two readings of the
+ * same window stay one entry, taking the newest; a different plan name, or the same window with reset times more than
+ * ten minutes apart that are both still ahead, is a different account and gets its own named entry. History points from
+ * every server are merged and identical points are kept once.
+ */
+internal fun buildUsageAccounts(
+    servers: List<Pair<String, Map<String, SourcedQuota>>>,
+    quotaHistory: String,
+    nowMs: Long,
+): List<UsageAccount> {
+    val byAgent = servers.flatMap { (sid, quotas) -> quotas.map { (agent, source) -> Triple(agent, sid, source) } }
+        .groupBy({ it.first }, { Triple(it.second, it.third.reading, it.third) })
+    return byAgent.entries.sortedBy { it.key }.map { (agent, found) ->
+        val accounts = mutableListOf<MutableList<Triple<String, QuotaReading, SourcedQuota>>>()
+        for (item in found.sortedBy { it.second.at }) {
+            val same = accounts.firstOrNull { g -> g.any { sameAccount(it.second, item.second, nowMs) } }
+            if (same == null) accounts += mutableListOf(item) else same += item
+        }
+        UsageAccount(agent, accounts.map { g -> g.maxByOrNull { it.second.at }!!.third }, mergeHistory(agent, servers, quotaHistory))
+    }
+}
+
+/** Same account when the plan name matches and the window reset does not clearly disagree (2.3.0). */
+private fun sameAccount(a: QuotaReading, b: QuotaReading, nowMs: Long): Boolean {
+    val left = a.plan ?: return true
+    val right = b.plan ?: return true
+    if (left.label != right.label) return false
+    val ra = left.resets?.let { resetMillis(it, a.at) } ?: return true
+    val rb = right.resets?.let { resetMillis(it, b.at) } ?: return true
+    return Math.abs(ra - rb) <= 10 * 60_000L || ra <= nowMs || rb <= nowMs
+}
+
+private fun resetMillis(reset: String, at: Long): Long? = runCatching { java.time.Instant.parse(reset).toEpochMilli() }
+    .getOrNull() ?: resetTime(reset, java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()))?.toInstant()?.toEpochMilli()
+
+private fun mergeHistory(agent: String, servers: List<Pair<String, Map<String, SourcedQuota>>>, quotaHistory: String): List<AppViewModel.QuotaPoint> {
+    val root = runCatching { JSONObject(quotaHistory) }.getOrNull() ?: return emptyList()
+    val out = mutableListOf<AppViewModel.QuotaPoint>()
+    for ((sid, _) in servers) {
+        val arr = root.optJSONArray("$sid|$agent") ?: continue
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val u = o.getJSONObject("used")
+            out += AppViewModel.QuotaPoint(o.optLong("at"), u.keys().asSequence().associateWith { u.optDouble(it) })
+        }
+    }
+    return out.distinctBy { it.at to it.used.entries.sortedWith(compareBy({ it.key }, { it.value })) }.sortedBy { it.at }
 }
 
 /** Every agent with readings on the open server: its latest reading and its history. */

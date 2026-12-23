@@ -9,10 +9,14 @@ import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.withNewest
+import com.billmongan.herdrdroid.quota.estimateQuota
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+
+/** 2.3.0: the server's saved quota report is re-read at least this often while the app is in front. */
+internal const val REPORT_READ_EVERY_MS = 5 * 60_000L
 
 /**
  * Whether to read [serverId]'s saved quota report on this round (2.2.32): every minute (the client keeps one read that
@@ -77,11 +81,18 @@ internal fun listedHold(pane: Pane): PaneQuotaHold? =
  * Which account a pane is signed in to is not known, so such a figure never counts as the pane's own ([QuotaReading.own]).
  */
 internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaReading?): QuotaReading? {
+    val key = QuotaProfiles.key(pane?.agent)
+    val base = shownQuotaBase(serverId, pane, own, key)
+    return estimateQuota(quotaPrevious[serverId]?.get(key), base, System.currentTimeMillis())
+}
+
+/** The real figure before any estimate: [shownQuota]'s old choice, plus the fallback to another saved server. */
+private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: QuotaReading?, key: String?): QuotaReading? {
     if (!showQuotas || own?.plan != null) return own
-    val key = QuotaProfiles.key(pane?.agent)?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
+    val agentKey = key?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
     val now = System.currentTimeMillis()
     return servers.filter { it.id != serverId }.mapNotNull { s ->
-        val there = quotas[key]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(key)
+        val there = quotas[agentKey]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(agentKey)
         there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label, offline = quotaOffline(s.id))
     }.maxByOrNull { it.at } ?: own
 }

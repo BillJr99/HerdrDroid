@@ -37,7 +37,9 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
     /** The server it was read on when that isn't the pane's own (2.2.32): shown with that name, never as the pane's own figure. */
     val from: String? = null,
     /** The server it was read on can't be reached now, so it shows its age however new it is (2.2.32). */
-    val offline: Boolean = false) {
+    val offline: Boolean = false,
+    /** 2.3.0: this figure was estimated between two real readings; shown italic and never used to hold a pane. */
+    val estimated: Boolean = false) {
     /** It says what this pane's account has used now, so it can hold the pane or skip it. */
     internal val own: Boolean get() = !past && from == null
 

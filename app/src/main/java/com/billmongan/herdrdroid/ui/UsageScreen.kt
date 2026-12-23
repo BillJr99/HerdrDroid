@@ -23,17 +23,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.UsageAccount
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.shortReset
@@ -44,50 +46,68 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Every agent's usage on the open server: each limit's latest percent, when it resets, and a chart
+ * Every agent's usage across all saved servers: each account's latest percent, when it resets, and a chart
  * of the last week with lines at 80% and 95%.
  */
 @Composable
 fun UsageScreen(vm: AppViewModel) {
-    val all = vm.usageOverview()
+    val all = vm.usageAccounts()
+    LaunchedEffect(Unit) { vm.refreshUsageServers() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.goHome() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
-            Text("Usage · ${vm.current?.label ?: ""}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+            Text("Usage", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
         if (all.isEmpty()) {
-            Text("No usage read on this server yet. Readings appear here as the app checks each agent.",
+            Text("No usage read yet. Readings appear here as the app checks each agent.",
                 color = Palette.Muted, modifier = Modifier.padding(16.dp))
             return
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Spacer(Modifier.height(6.dp)) }
-            items(all, key = { it.first }) { (agent, r, hist) ->
+            items(all, key = { it.agent }) { entry ->
                 Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(Pane("", "", "", agent, Status.UNKNOWN, "", "").agentName + " · read " + ago(r.at),
+                        Text(Pane("", "", "", entry.agent, Status.UNKNOWN, "", "").agentName,
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        val server = vm.current?.id.orEmpty()
-                        val panes = vm.panes.filter { com.billmongan.herdrdroid.herdr.QuotaProfiles.key(it.agent) == agent }
-                        if (agent == "agy" && panes.isNotEmpty()) {
-                            // Each open tab can use a different allowance.
-                            for (pane in panes) {
-                                Text(pane.tabLabel.ifBlank { pane.id }, color = Palette.Muted, fontSize = 12.sp)
-                                QuotaHeldBadge(r, vm.modelFor(server, pane.id), vm.holdFor(server, pane))
-                            }
-                        } else {
-                            QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
+                        val heldLabels = entry.readings.filter { s -> panesOn(vm, s.serverId, entry.agent).any { p -> vm.holdFor(s.serverId, p)?.active(java.time.Instant.now()) == true } }
+                            .mapNotNull { s -> vm.servers.firstOrNull { it.id == s.serverId }?.label }
+                        if (heldLabels.size in 1 until entry.readings.size) {
+                            Text("Held on ${heldLabels.joinToString(", ")}", color = Palette.OrangeInk, fontSize = 12.sp)
                         }
-                        r.items.forEach { i ->
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row {
-                                    Text(i.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    Text("${quotaPercent(i.usedPercent)} used", color = if (i.usedPercent >= 80) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp)
+                        for (source in entry.readings) {
+                            val r = source.reading
+                            val server = source.serverId
+                            val panes = panesOn(vm, server, entry.agent)
+                            val old = r.past || r.offline || System.currentTimeMillis() - r.at > com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
+                            if (entry.readings.size > 1 || old) {
+                                val label = vm.servers.firstOrNull { it.id == server }?.label ?: server
+                                Text(label + if (old) " · read ${ago(r.at)}" else "", color = Palette.Muted, fontSize = 12.sp)
+                            }
+                            if (entry.agent == "agy" && panes.isNotEmpty()) {
+                                // Each open tab can use a different allowance.
+                                for (pane in panes) {
+                                    Text(pane.tabLabel.ifBlank { pane.id }, color = Palette.Muted, fontSize = 12.sp)
+                                    QuotaHeldBadge(r, vm.modelFor(server, pane.id), vm.holdFor(server, pane))
                                 }
-                                i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
-                                val points = hist.mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
-                                if (points.size >= 2) WeekChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
+                            } else {
+                                QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
+                            }
+                            r.items.forEach { i ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row {
+                                        Text(i.label, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        val shownEstimated = r.estimated && i.label == r.tightest?.label
+                                        Text("${quotaPercent(i.usedPercent)} used" + if (shownEstimated) " (estimated)" else "",
+                                            color = if (i.usedPercent >= 80) Palette.OrangeInk else Palette.Muted,
+                                            fontStyle = if (shownEstimated) FontStyle.Italic else FontStyle.Normal,
+                                            fontSize = 13.sp)
+                                    }
+                                    i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
+                                    val points = entry.history.mapNotNull { pt -> pt.used[i.label]?.let { pt.at to it } }
+                                    if (points.size >= 2) WeekChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -97,6 +117,11 @@ fun UsageScreen(vm: AppViewModel) {
         }
     }
 }
+
+private fun panesOn(vm: AppViewModel, serverId: String, agent: String) = run {
+    val stored = vm.serverPanes[serverId].orEmpty()
+    if (stored.isEmpty() && serverId == vm.current?.id) vm.panes else stored
+}.filter { com.billmongan.herdrdroid.herdr.QuotaProfiles.key(it.agent) == agent }
 
 /** Percent used over the last week: day marks below, dashed lines at 80% and 95%. */
 @Composable
