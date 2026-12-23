@@ -220,5 +220,6 @@ internal class HerdrDraftStashPort(
     }
 
     override suspend fun pause(ms: Long) = delay(ms)
-    override fun save(text: String): String? = save(text)
+    // `save.invoke`, not `save(text)`: that resolves to this very function and never returns (2.2.33).
+    override fun save(text: String): String? = save.invoke(text)
 }
