@@ -2651,7 +2651,7 @@ internal fun PromptCard(
                 Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-update-note"))
             if (carried != null && p.choices.count { it.label == carried } == 1)
-                Text("The question changed before your answer went. Tap \"${carried.take(60)}\" again to send it to this one.",
+                Text(com.billmongan.herdrdroid.ANSWER_MARKED,
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }
@@ -2810,7 +2810,12 @@ internal fun PromptCard(
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
                     val what = when {
                         held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
-                            if (held.answer.phase != com.billmongan.herdrdroid.AnswerPhase.DROPPED) "your answer" else if (held.answer.mayHaveGone) "may have been sent" else "not sent"
+                            when {
+                                held.answer.mayHaveGone -> "may have been sent"
+                                held.answer.note == com.billmongan.herdrdroid.ANSWER_MARKED -> "your choice"
+                                held.answer.phase == com.billmongan.herdrdroid.AnswerPhase.DROPPED -> "not sent"
+                                else -> "your answer"
+                            }
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"

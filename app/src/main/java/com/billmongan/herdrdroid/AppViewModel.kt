@@ -1948,6 +1948,7 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock) {
             writeGate.revokeAll()
             locked = true
+            heldAnswers.values.forEach { it.crossedLock = true }
             summaryOrigins.clear()
             cardCache.clear()
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
@@ -8155,8 +8156,7 @@ class AppViewModel internal constructor(
                 cardScreenDigest(raw, currentPane.agent)
             else com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, live, currentPane.agent)) }
         return live?.takeIf { !it.terminalReview && !it.historyReviewOnly && fits(shown, it) }?.let {
-            // 2.2.20: an answer that waited goes only to the question it was given to, not to a later one with the same words.
-            // And never to one the agent asks for another tool call.
+            // A changed request must qualify for this tap before the guarded send.
             answerAttempt.get()?.let { t -> proveAsk(t, it) { h.readCardHistory(pane.id, 200, connection) ?: raw } }
             onViewport(raw)
             it to guard
@@ -8876,7 +8876,7 @@ class AppViewModel internal constructor(
                 }
             } catch (e: AskIsNew) {
                 DiagLog.log("answer", "$paneId: an answer that waited has no proof of its question; nothing typed", server)
-                say(ANSWER_ASK_IS_NEW)
+                say(ANSWER_MARKED)
                 if (same()) readAfter(server, paneId)
             } catch (e: HermesSessionUnconfirmed) {
                 // The chat and the pane disagree: sendCheckedCardInput already said so; not "could not confirm delivery".
