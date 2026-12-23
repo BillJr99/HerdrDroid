@@ -180,14 +180,16 @@ class PluginList2233Test {
         }
     }
 
-    @Test fun aFileThatArrivesCutIsNotKept() {
+    @Test fun aFileThatArrivesCutFailsAndTheNextUploadReplacesIt() {
         val dir = java.nio.file.Files.createTempDirectory("upload").toFile()
         try {
             val file = File(dir, ".a.tmp")
             assertEquals(0, run("sh", "-c", uploadCommand(file.path, sha256("whole".toByteArray())), input = "whole").first)
             assertEquals("whole", file.readText())
             val (exit, said) = run("sh", "-c", uploadCommand(file.path, sha256("whole".toByteArray())), input = "who")
-            assertTrue(said, exit == 1 && "did not arrive whole" in said && !file.exists())
+            assertTrue(said, exit == 1 && "did not arrive whole" in said)
+            assertEquals(0, run("sh", "-c", uploadCommand(file.path, sha256("whole".toByteArray())), input = "whole").first)
+            assertEquals("whole", file.readText())
         } finally { dir.deleteRecursively() }
     }
 }
