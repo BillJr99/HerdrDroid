@@ -16,7 +16,7 @@ class DiagLogWords2233Test {
     private val forbidden = listOf(
         Regex("""\.(title|label|tabLabel|sourceLabel|question|summary|message|body|text|selected)\b(?!\.length)"""),
         Regex("""\$\{?(title|label|question|summary|message|answer|draft|text|sent|last)\b(?!\.(?:length|id)\b)"""),
-        Regex("""\$next\b"""),
+        Regex("""\${'$'}next\b"""),
         Regex("""\bchoice\.keys\b"""),
         Regex("""\.take\("""),
         Regex("""\bdescribe\("""),
