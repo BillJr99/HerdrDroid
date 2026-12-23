@@ -740,9 +740,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
     val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
-    val bodyRead = rememberBodyRead(paneId, prompt)
     // The question and its answers.
     val questionCardBody: @Composable (Prompt) -> Unit = { p ->
+            // In here, not in AgentScreen, which has no register left for it (tools/dex-register-check.sh).
+            val bodyRead = rememberBodyRead(paneId, p)
 
             // The transcript already shows prose and attachments. The parsed question has no
             // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
@@ -792,7 +793,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     pane?.agent.equals("grok", true) && p.clipped,
                 onChoice = { c ->
                     if (bodyRead.allows(c)) vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
-                    else { chatFollow.stick.value = false; termFollow = false } // Nothing brings the chat back down meanwhile.
+                    // Nothing brings the chat back down meanwhile.
+                    else vm.viewPlaces.of(vm.current?.id, paneId, pane).let { it.chatFollow.stick.value = false; it.terminalFollow.following = false }
                 },
                 onKey = { k ->
                     val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
