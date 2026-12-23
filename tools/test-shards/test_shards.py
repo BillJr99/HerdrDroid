@@ -88,10 +88,18 @@ class Split(unittest.TestCase):
         self.assertIn("5 classes in 4 files; shard sizes 3 2", out.getvalue())
 
     def test_real_tree_check(self):
-        """The repository's own test sources split cleanly into four shards."""
-        found, parts, problems = shards.check(shards.ROOT, 4)
+        """The repository's own test sources split cleanly into eight shards, and seconds.txt names only real classes."""
+        found, parts, problems = shards.check(shards.ROOT, 8)
         self.assertEqual(problems, [])
         self.assertGreater(len(found), 0)
+        slow = shards.seconds()
+        self.assertEqual(sorted(set(slow) - set(found)), [], "remove or rename these in seconds.txt")
+        load = [sum(slow.get(c, 1) for c in p) for p in parts]
+        self.assertLessEqual(max(load) - min(load), 30)
+
+    def test_split_shares_out_the_time(self):
+        names = ["Big", "Mid", "a", "b", "c", "d"]
+        self.assertEqual(shards.split(names, 2, {"Big": 10, "Mid": 6}), [["Big"], ["Mid", "a", "b", "c", "d"]])
 
 
 class Aggregate(unittest.TestCase):

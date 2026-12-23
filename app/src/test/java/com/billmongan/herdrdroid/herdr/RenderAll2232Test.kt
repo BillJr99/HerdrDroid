@@ -178,7 +178,7 @@ class RenderAll2232Test {
      * Counted for each scene: a card of another question, a card or keys late (over [LATE] reads of a quarter second) or
      * never, and a card that stays or comes once the question is over.
      */
-    @Test fun aQuestionStaysRightWhileTheScreenMoves() {
+    internal fun aQuestionStaysRightWhileTheScreenMoves() {
         val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
         val counts = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, java.util.concurrent.atomic.AtomicInteger>()
         val all = templates()
@@ -257,4 +257,9 @@ class RenderAll2232Test {
         val MOST = mapOf("agy" to 0, "claude" to 395, "codex" to 10, "copilot" to 0, "freehand" to 11, "grok" to 9, "hermes" to 0,
             "junie" to 11, "kiro" to 9, "muse" to 3, "omp" to 0, "opencode" to 9, "pi" to 15, "vibe" to 40)
     }
+}
+
+/** The slower half of the sweep, in a class of its own so that CI can run the two halves in different shards. */
+class RenderAllScenes2232Test {
+    @Test fun aQuestionStaysRightWhileTheScreenMoves() = RenderAll2232Test().aQuestionStaysRightWhileTheScreenMoves()
 }

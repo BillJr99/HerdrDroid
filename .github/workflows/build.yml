@@ -1,5 +1,5 @@
 # Tests HerdrDroid: the unit tests, the Compose UI tests under Robolectric and the SSH-over-WebSocket
-# end-to-end test in four test shards that run at once, a summary job that adds the shards up, and the
+# end-to-end test in eight test shards that run at once, a summary job that adds the shards up, and the
 # same Compose UI tests on an Android emulator. A separate job builds the APK at the same time. With the
 # signing secrets set it is signed with the sideload key, so it installs over the app; without them it is
 # built unsigned, with a warning. A v* tag attaches it to a release once the build and the tests pass.
@@ -208,9 +208,9 @@ jobs:
         run: |
           rm -rf keystore/herdrdroid-sideload.jks keystore/signing.properties
 
-  # The unit tests and the Compose UI tests (src/sharedTest) under Robolectric, split into four shards
-  # that run at once. tools/test-shards/shards.py sorts the test classes by name and deals them out in
-  # turn, so every class runs in exactly one shard; each shard passes its classes to Gradle as --tests
+  # The unit tests and the Compose UI tests (src/sharedTest) under Robolectric, split into eight shards
+  # that run at once. tools/test-shards/shards.py deals the test classes out by the seconds they
+  # take (seconds.txt), so every class runs in exactly one shard; each shard passes its classes to Gradle as --tests
   # filters and uploads its JUnit XML. The unit tests summary job below adds the shards up. To change
   # the shard count, change the matrix and SHARDS in both jobs.
   unit-tests:
@@ -222,9 +222,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
-      SHARDS: 4
+      SHARDS: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -412,7 +412,7 @@ jobs:
     permissions:
       contents: read
     env:
-      SHARDS: 4
+      SHARDS: 8
     steps:
       - uses: actions/checkout@v4
         with:
