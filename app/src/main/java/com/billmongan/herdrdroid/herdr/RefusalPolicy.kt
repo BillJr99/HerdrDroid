@@ -75,9 +75,9 @@ internal data class SendAnywayAsk(
     /** What was seen, one line each (the two readings for an A guard). */
     val readings: List<String>,
     val confirmLabel: String = "Send anyway",
-    val dismissLabel: String = "Cancel",
     /** The action without the check that held it, or null when only Show terminal is offered. */
     val onConfirm: (() -> Unit)?,
+    val dismissLabel: String = "Cancel",
     /**
      * Still the same server, unlocked (review of 2.2.15): read by the dialog (it hides when false) and again at
      * the tap, so a choice made for one computer never acts on another after a server switch or the app lock.
