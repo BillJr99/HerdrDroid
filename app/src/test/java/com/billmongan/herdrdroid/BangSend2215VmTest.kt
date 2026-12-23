@@ -1343,12 +1343,38 @@ class BangSend2215VmTest {
         var inputExit: Int? = null
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             assertTrue(connection === expectedConnection)
+            if (" approval-code " in command) return codeTool.answer(command, input.decodeToString())
             inputs += command to input.decodeToString()
             inputHeld?.await()
             inputExit?.let { return ExecResult(it, "", "the computer is busy") }
             return inputResult()
         }
         var inputResult = { ExecResult(0, """{"ok":true,"tab":"w1:t2","pane":"w1:p2"}""", "") }
+
+        /** 2.3.0: the server's code tool, and its side of Run as me: the command lines and the requests that came. */
+        val codeTool = FakeCodeTool().apply { active = "s1" }
+        val asMeLines = mutableListOf<String>()
+        val asMe = mutableListOf<org.json.JSONObject>()
+        /** How command [Int] of a request ends. */
+        var asMeReply: (Int) -> ExecResult = { ExecResult(0, "", "") }
+        /** Runs the app's own command line for real instead. */
+        var asMeForReal: (suspend (String, kotlinx.coroutines.channels.ReceiveChannel<String>, (String) -> Unit) -> Int)? = null
+        override suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int {
+            assertTrue(connection === expectedConnection)
+            asMeLines += command
+            asMeForReal?.let { return it(command, typed, onText) }
+            typed.receive()
+            val ask = org.json.JSONObject(typed.receive()).also { asMe += it }
+            if (ask.getString("code") != codeTool.codeOf("s1")) { onText("{\"no\":\"code\",\"exit\":7}\n"); return 0 }
+            onText("\n{\"ok\":true}\n")
+            for (i in 0 until ask.getJSONArray("steps").length()) {
+                if (i > 0 && typed.receive() != "go") return 0
+                val r = asMeReply(i)
+                onText(org.json.JSONObject().put("out", r.out).toString() + "\n" + org.json.JSONObject().put("exit", r.exit) + "\n")
+                if (r.exit != 0) return 0
+            }
+            return 0
+        }
 
         fun link(l: Link) = state("link", l)
 
@@ -1377,6 +1403,7 @@ class BangSend2215VmTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
             intercept(command)?.let { return it }
+            if (" find-tool " in command) return codeTool.find(command, true)
             val data = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":{"pane_id":"${pane.id}","workspace_id":"w1",
                     "tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
