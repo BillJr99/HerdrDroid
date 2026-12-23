@@ -33,7 +33,7 @@ class OmpAskTallVm2233Test {
             f.foreground(true)
             f.status(Status.NEEDS_YOU)
             f.afterKeys = { sim.key(it) }
-            f.afterTextFn = { sim.other += it; sim.frame() }
+            f.afterTextFn = { sim.type(it) }
             f.body()
         } finally {
             f.vm.clearForTest()

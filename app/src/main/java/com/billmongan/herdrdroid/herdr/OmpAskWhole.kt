@@ -206,10 +206,13 @@ internal object OmpAskScan {
         val onSubmit = focus() == null && box.rows.any { it.trim() == "❯ Submit" }
         val start = focus() ?: if (onSubmit) null else return null
         var steps = 0
+        // A key that changed nothing: the list has ended there. The screen is still the one that was read.
+        var stuck = false
         suspend fun step(k: String): Boolean {
             if (steps++ >= MAX_STEPS || !key(k, text)) return false
             val was = focus()
             val next = screen() ?: return false
+            if (next == text) { stuck = true; return false }
             val b = OmpAsk.box(next)?.takeIf { it.scrolled && it.total == box.total } ?: return false
             text = next; box = b
             at = views.add(b) ?: return false
@@ -222,10 +225,15 @@ internal object OmpAskScan {
         /** The first row of the open question's options, or null while it is above what was read. */
         fun head(): Int? { var i = focus() ?: return null; while (part(views.rows[i - 1])) i--; return i.takeIf { views.rows.containsKey(i - 1) } }
         fun last(): Int? { var i = focus() ?: return null; while (part(views.rows[i + 1])) i++; return i.takeIf { views.rows.containsKey(i + 1) || isOther(views.rows, i) } }
-        while (head() == null) if (!step("up")) return null
-        while (last() == null) if (!step("down")) return null
+        suspend fun goBack(row: Int): Boolean {
+            while (focus() != row) if (!step(if (focus()!! > row) "up" else "down")) return false
+            return true
+        }
+        suspend fun gaveUp(): OmpAsk.Dialog? { if (stuck && start != null) goBack(start); return null }
+        while (head() == null) if (!step("up")) return gaveUp()
+        while (last() == null) if (!step("down")) return gaveUp()
         val back = start ?: (head()!!..last()!!).firstOrNull { views.rows[it]!!.startsWith("  ◉") } ?: head()!!
-        while (focus() != back) if (!step(if (focus()!! > back) "up" else "down")) return null
+        if (!goBack(back)) return null
         val all = (views.rows.firstKey()..views.rows.lastKey()).map { views.rows[it] ?: return null }
             // Above the first view it can start in the middle of a list row.
             .let { r -> if (views.top) r else r.dropWhile { it.isBlank() || it.startsWith(" ") && !option(it) } }

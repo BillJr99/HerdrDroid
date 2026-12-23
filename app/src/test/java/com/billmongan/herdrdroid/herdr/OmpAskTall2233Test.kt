@@ -12,7 +12,9 @@ import org.junit.Test
  * a scroll bar at the right, the highlight always in view, Submit after the notes, and the question folded while Submit has it.
  */
 internal class OmpTallSim(val lead: List<String>, val question: String, val options: List<String>, val notes: List<String> = emptyList(),
-    val height: Int = 12, val head: String = "Ask", val boxes: Boolean = false, val inner: Int = 86) {
+    val height: Int = 12, val head: String = "Ask", val boxes: Boolean = false, val inner: Int = 86,
+    /** The first choice brings the question over it into view, as captured; false: only the choice itself. */
+    val showsQuestion: Boolean = true) {
     var cursor = 0
     val picked = mutableSetOf(0)
     var other = ""
@@ -40,7 +42,7 @@ internal class OmpTallSim(val lead: List<String>, val question: String, val opti
         all.forEachIndexed { i, o ->
             val dot = if (boxes) (if (i in picked) "☑" else "☐") else if (i in picked) "◉" else "○"
             val r = wrap(o, (if (i == cursor) "❯ " else "  ") + "$dot ", "    ")
-            if (i == cursor) focus = out.size until out.size + r.size
+            if (i == cursor) focus = (if (i == 0 && showsQuestion) out.size - wrap(question, "", "").size else out.size) until out.size + r.size
             out += r
         }
         out += ""
@@ -59,6 +61,12 @@ internal class OmpTallSim(val lead: List<String>, val question: String, val opti
         val body = view.mapIndexed { i, r -> "│ " + r.padEnd(inner + 1) + (if (!scrolls) "  " else if (i in thumb) "█ " else "│ ") + "│" }
         return ("\n╭─ $head " + "─".repeat(inner - head.length) + "──╮\n" + body.joinToString("\n") + "\n╰" + "─".repeat(inner + 4) + "╯\n\n" +
             "  ⎋ Choosing the slot\n ❓ 2m > ◑ example__model > 📁 ~/work/apps ▶──────50%───┃────1M─\n╰─\n")
+    }
+
+    /** Text goes into the highlighted Other row and marks it (captured in Oh My Pi 19.3). */
+    fun type(text: String): String {
+        if (cursor == options.size) { other += text; picked.clear(); picked += cursor }
+        return frame()
     }
 
     fun key(k: String): String {
@@ -258,6 +266,14 @@ class OmpAskTall2233Test {
         assertNotNull(scan(sim))
         assertEquals(3, sim.cursor)
         assertFalse("enter" in sim.keys)
+    }
+
+    /** The question never comes into view: nothing is guessed, and the highlight still goes back. */
+    @Test fun aReadThatCannotReachTheQuestionPutsTheHighlightBack() {
+        val sim = OmpTallSim(emptyList(), "Which one is next?", many, height = 6, showsQuestion = false).apply { cursor = 9 }
+        assertNull(scan(sim))
+        assertEquals(9, sim.cursor)
+        assertFalse("enter" in sim.keys || sim.onSubmit)
     }
 
     @Test fun theReadStopsWhenTheScreenIsNotItsOwn() {
