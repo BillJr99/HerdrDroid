@@ -497,8 +497,8 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
                         h.cardPane(paneId, owner.connection)?.sameCardOccupant(owner.pane) != true || !canUpgrade())) return@quietly null
                 // 2.3.0: the screen and its pane record in one round trip, screen first. A pane reused between the
                 // two fails sameCardOccupant and the caller falls back to the two separate reads of before.
-                val combined = h.readScreenThenPane(paneId, owner.connection)
-                if (combined != null && combined.second.sameCardOccupant(owner.pane)) {
+                val combined = h.readScreenThenPane(paneId, owner.connection, owner.pane)
+                if (combined != null) {
                     livePane = combined.second
                     combined.first
                 } else {

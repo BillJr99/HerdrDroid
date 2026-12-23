@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.sameCardOccupant
+
 import com.billmongan.herdrdroid.plugins.pluginCommand
 import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
@@ -503,7 +505,7 @@ class Herdr internal constructor(
      * the caller falls back to the two separate reads. A fake [commands] seam runs the same command, so a test sees
      * the one round trip too. herdr-core has one view and no TUI read, so it falls back.
      */
-    internal suspend fun readScreenThenPane(id: String, connection: Any, timeoutSeconds: Long = 3): Pair<String, Pane>? {
+    internal suspend fun readScreenThenPane(id: String, connection: Any, expected: Pane? = null, timeoutSeconds: Long = 3): Pair<String, Pane>? {
         if (core) return null
         // A fresh mark: a screen that happens to hold the constant mark or a forged record cannot be mistaken for the split.
         val mark = "$CARD_READ_MARK-${java.util.UUID.randomUUID()}"
@@ -512,6 +514,8 @@ class Herdr internal constructor(
         }.getOrElse { return null }
         val at = out.indexOf("$mark\n").takeIf { it >= 0 } ?: return null
         val pane = runCatching { guardedPane(id, out.substring(at + mark.length + 1)) }.getOrNull()?.first ?: return null
+        // The record is read after the screen, so a pane reused between the two is the record's, not the screen's.
+        if (expected != null && !pane.sameCardOccupant(expected)) return null
         val screen = out.substring(0, at)
         screen.takeIf { it.isNotBlank() }?.let { return it to pane }
         return null

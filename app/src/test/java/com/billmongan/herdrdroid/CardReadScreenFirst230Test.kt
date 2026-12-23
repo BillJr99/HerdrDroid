@@ -60,6 +60,13 @@ class CardReadScreenFirst230Test {
         assertFalse("a reused pane must not match the card's occupant", r!!.second!!.sameCardOccupant(original))
     }
 
+    @Test fun aPaneReusedBetweenScreenAndRecordGivesNoCard() = runBlocking {
+        val fake = Fake()
+        fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record(terminal = "t2")}", "") }
+        val original = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
+        assertNull(herdr(fake).readScreenThenPane("p1", Any(), original))
+   }
+
     @Test fun aScrolledPaneFallsBack() = runBlocking {
         val fake = Fake()
         fake.reply = { cmd -> ExecResult(0, "SCREEN\n${markOf(cmd)}\n${record(offset = 1)}", "") }
