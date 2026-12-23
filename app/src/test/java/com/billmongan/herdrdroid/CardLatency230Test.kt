@@ -90,6 +90,7 @@ class CardLatency230Test {
                         val t = r.run()
                         byRtt.getOrPut(rtt) { mutableListOf() } += t
                         line("CARD-LATENCY $agent $rtt | $t | ${t.kinds()}")
+                        if (t.tapDiag.isNotBlank()) line("CARD-LATENCY diag $agent $rtt | ${t.tapDiag}")
                     } finally {
                         r.close()
                     }
@@ -121,7 +122,7 @@ class CardLatency230Test {
         val screenParses: Int, val screenEmissions: Int, val tapRealMs: Long, val tapRoundTrips: Int,
         val switchRealMs: Long, val switchRoundTrips: Int, val switchParses: Int,
         val screenKinds: Map<String, Int> = emptyMap(), val tapKinds: Map<String, Int> = emptyMap(),
-        val switchKinds: Map<String, Int> = emptyMap()) {
+        val switchKinds: Map<String, Int> = emptyMap(), val tapDiag: String = "") {
         override fun toString() =
             "screen ${screenRealMs} ms, ${screenRoundTrips} rt, ${screenParses} parses, ${screenEmissions} emit | " +
                 "tap ${tapRealMs} ms, ${tapRoundTrips} rt | switch ${switchRealMs} ms, ${switchRoundTrips} rt, ${switchParses} parses"
@@ -213,12 +214,15 @@ class CardLatency230Test {
             val mark = commands.size
             val vmark = virtualMs
             val start = System.nanoTime()
+            com.billmongan.herdrdroid.diag.DiagLog.clear()
             val parses = countParses {
                 vm.answerChoice(id, card, choice, target = target)
                 drainUntil { !vm.answerInFlight(id) }
             }.first
             val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
-            return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0, kindsSince(mark))
+            val diag = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
+                .filter { "answer" in it || "prompt" in it }.takeLast(12).joinToString(" / ")
+            return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0, kindsSince(mark)).also { tapDiag = diag }
         }
 
         /** The switch: open p2, replay its dialog until its card is ready. */
@@ -236,13 +240,17 @@ class CardLatency230Test {
             return Row(parses.second, System.nanoTime() - start, commandsSince(mark), virtualSince(vmark), parses.first, emissions("p2"), kindsSince(mark))
         }
 
+        /** The app's own answer-log lines for the last tap, as evidence for the round trips. */
+        var tapDiag = ""
+            private set
+
         fun run(): Trial {
             val a = screenToCard()
             val b = tap()
             val c = switch()
             return Trial(agent, rttMs, a.realNs / 1_000_000, a.roundTrips, a.parses, a.emissions,
                 b.realNs, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses,
-                a.kinds, b.kinds, c.kinds)
+                a.kinds, b.kinds, c.kinds, tapDiag)
         }
 
         fun close() {
