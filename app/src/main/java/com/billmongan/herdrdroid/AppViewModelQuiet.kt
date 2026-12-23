@@ -71,7 +71,8 @@ internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: P
         if (paneOnScreen(serverId, p.id)) return@launch
         when {
             error != null -> if (!errorAcknowledged(serverId, p, error)) Notify.agentError(app, serverId, serverLabel, p.id, p.agentName, error.summary)
-            followed -> Notify.done(app, serverId, serverLabel, p.id, p.agentName, lastLine(text, p.agent))
+            followed -> Notify.done(app, serverId, serverLabel, p.id, p.agentName,
+                prose.of(serverId, p)?.let { com.billmongan.herdrdroid.herdr.redactCommandText(it.line()) } ?: lastLine(text, p.agent))
             !foreground -> QuietSummary.add(app, "done|$serverId|${p.id}",
                 listOf(p.agentName + if (asks) " is waiting on you: question" else " finished", p.folder, serverLabel).filter { it.isNotBlank() }.joinToString(" · "))
         }

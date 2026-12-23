@@ -47,13 +47,86 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private val looked = HashMap<String, Long>()
     private val jobs = HashMap<String, Job>()
 
+    /** Messages already answered, until the pane works again; and answers on their way. */
+    private val answeredMarks = HashMap<String, String>()
+    private val sending = mutableStateMapOf<String, Boolean>()
+    private val failures = mutableStateMapOf<String, String>()
+    /** Sends one answer: null when it went, else why not. [later] takes a refusal that comes afterwards. */
+    internal var deliver: suspend (ProseWait, String, later: (String) -> Unit) -> String? = ::send
+
+    fun failed(w: ProseWait): String? = failures[w.key]
+
+    /** The chat or the list answered what [paneId] asked. */
+    fun answered(serverId: String, paneId: String) {
+        val key = key(serverId, paneId)
+        val w = held.remove(key) ?: return
+        answeredMarks[key] = w.mark
+        failures.remove(key)
+        vm.refreshWaitingSummaryAndTile()
+    }
+
+    /** One answer from the Waiting on you list: the card goes at once, and comes back with the reason if nothing went. */
+    fun answer(w: ProseWait, text: String) {
+        if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return
+        sending[w.key] = true
+        failures.remove(w.key)
+        fun back(why: String) {
+            answeredMarks.remove(w.key)
+            held[w.key] = w
+            failures[w.key] = "Not sent: $why. Your answer: $text"
+            looked.remove(Follows.key(w.serverId, w.pane))
+            vm.refreshWaitingSummaryAndTile()
+        }
+        vm.viewModelScope.launch {
+            val why = try { deliver(w, text, ::back) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
+            sending.remove(w.key)
+            if (why == null) answered(w.serverId, w.pane.id) else back(why)
+        }
+        vm.refreshWaitingSummaryAndTile()
+    }
+
+    /** Whether [screen] still ends with [w]'s question, with no dialog over it. */
+    internal fun stillAsks(w: ProseWait, screen: String): Boolean {
+        val text = sanitizeLivePaneText(screen)
+        if (detectPrompt(text, blocked = false, agent = w.pane.agent) != null) return false
+        val drawn = TextQuestion.onScreen(text, canonicalAgent(w.pane.agent.orEmpty())) ?: return false
+        return TextQuestion.key(drawn.question).takeLast(40) == TextQuestion.key(w.question.question).takeLast(40)
+    }
+
+    /**
+     * On the open server this is an ordinary message, under the ordinary send rules, bound to the session that asked.
+     * On another server it goes as a relayed prompt does: same session, idle, no dialog and nothing typed in its box.
+     */
+    private suspend fun send(w: ProseWait, text: String, later: (String) -> Unit): String? {
+        if (w.serverId == vm.current?.id) {
+            val h = vm.clientFor(w.serverId) ?: return "that server is not connected"
+            val connection = h.connectionIdentity ?: return "that server is not connected"
+            val pane = vm.paneOn(w.serverId, w.pane.id) ?: return "that agent is gone"
+            val screen = h.read(pane.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection)
+            if (!pane.status.over || !stillAsks(w, screen)) return CHANGED
+            var refused: String? = null
+            vm.sendMessage(pane, text, failed = { why, _ -> refused = why; later(why) },
+                bound = AppViewModel.BoundSend(w.pane, text, admitted = { !vm.locked && vm.current?.id == w.serverId }, refusedNote = CHANGED))
+            return refused
+        }
+        val route = vm.promptRelay.bind(w.serverId, w.pane) ?: return "that agent is not reachable, or another session is in its pane"
+        if (!stillAsks(w, route.port.viewport(route.pane.id, route.connection))) return CHANGED
+        var why: String? = null
+        return when (vm.promptRelay.send(route, text, refused = { why = it.why }) { !vm.locked }) {
+            com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null
+            com.billmongan.herdrdroid.herdr.RelayResult.UNCERTAIN -> "it may have arrived, so check the chat before you send it again"
+            else -> why ?: "it was refused"
+        }
+    }
+
     private fun key(serverId: String, paneId: String) = "$serverId|$paneId"
     private fun clock() = android.os.SystemClock.elapsedRealtime()
 
     /** The question [p] waits with, or null once it works, was answered or was dismissed. */
     fun of(serverId: String, p: Pane): ProseWait? {
         val w = held[key(serverId, p.id)] ?: return null
-        if (vm.locked || !p.status.over || p.isProbe || Follows.key(serverId, p) != Follows.key(serverId, w.pane) || dismissed(w.key, w.mark)) return null
+        if (vm.locked || w.key in sending || !p.status.over || p.isProbe || Follows.key(serverId, p) != Follows.key(serverId, w.pane) || dismissed(w.key, w.mark)) return null
         return w.takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
     }
 
@@ -90,6 +163,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val key = key(serverId, p.id)
         looked[Follows.key(serverId, p)] = clock()
         val was = held[key]
+        if (q != null && answeredMarks[key] == markOf(q, item)) return
         if (q == null || !q.waits || p.agent == null) {
             if (held.remove(key) != null) vm.refreshWaitingSummaryAndTile()
             return
@@ -118,7 +192,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val now = live[w.pane.id]
             if (if (now == null) complete else !now.status.over || Follows.key(serverId, now) != Follows.key(serverId, w.pane)) { held.remove(key); gone = true }
         }
-        panes.filter { !it.status.over }.forEach { looked.remove(Follows.key(serverId, it)) }
+        panes.filter { !it.status.over }.forEach {
+            looked.remove(Follows.key(serverId, it))
+            answeredMarks.remove(key(serverId, it.id))
+            failures.remove(key(serverId, it.id))
+        }
         if (gone) vm.refreshWaitingSummaryAndTile()
         if (vm.locked || !vm.inFront || jobs[serverId]?.isActive == true) return
         if (serverId == vm.current?.id && vm.paneReader.live(clock())) return
@@ -153,6 +231,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     companion object {
+        const val CHANGED = "that question changed or was answered"
         const val AGAIN_MS = 120_000L
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 

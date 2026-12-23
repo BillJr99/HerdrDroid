@@ -2,6 +2,11 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,7 +96,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** What may follow a question without answering it: "I'll wait for your word.", "Either is fine." */
         private val CLOSING = Regex("""^(?:i(?:'ll| will| can| am|'m) (?:wait|hold|stand|leave|start|begin|go|do|ready|waiting|holding|happy|on standby|take)|let me know|just (?:say|tell|let|reply)|tell me|say (?:the word|so|yes|no|which|go)|""" +
             """either|both (?:are|work|would)|no (?:rush|hurry)|happy to|your call|up to you|otherwise|if (?:not|so|yes|you)\b|once you|when you|thanks|thank you|waiting|standing by|holding|nothing (?:is|was|has|will)|until (?:then|you)|""" +
-            """(?:a|one) (?:yes|no|number|word)|please (?:reply|answer|say|tell|let)|reply|answer|my (?:pick|suggestion|recommendation|vote|advice)|i(?:'d| would) (?:suggest|recommend|go|pick|lean|take)|i (?:recommend|suggest|lean)|the default)""", RegexOption.IGNORE_CASE)
+            """(?:a|one) (?:yes|no|number|word)|that (?:means|would|takes|costs)|it would|this would|please (?:reply|answer|say|tell|let)|reply|answer|my (?:pick|suggestion|recommendation|vote|advice)|i(?:'d| would) (?:suggest|recommend|go|pick|lean|take)|i (?:recommend|suggest|lean)|the default)""", RegexOption.IGNORE_CASE)
         private const val CLOSING_MAX = 160
         /** Says something, asks nothing. */
         private val RHETORICAL = Regex("""^(?:who knows|why not|right|see|huh|really|so what|and then|how hard can it be)\?$""", RegexOption.IGNORE_CASE)
@@ -107,35 +114,97 @@ internal data class TextQuestion(val message: String, val question: String, val 
         fun of(message: String): TextQuestion? {
             val blocks = blocksOf(message).toMutableList()
             // 2.2.33: a short closing line may follow, in the question's own paragraph or under it.
-            blocks.lastOrNull()?.takeIf { it.options == null && blocks.size > 1 && closes(sentencesOf(it.text)) }?.let { blocks.removeAt(blocks.lastIndex) }
+            blocks.lastOrNull()?.takeIf { it.options == null && blocks.size > 1 && closes(sentencesOf(it.text)) }?.let { closing ->
+                // "Reply yes to push it." under a report with no question is itself the ask.
+                val above = blocks[blocks.size - 2]
+                if (above.options != null || '?' in above.text || sentencesOf(closing.text).none { REPLY_WORD.containsMatchIn(it.text) }) blocks.removeAt(blocks.lastIndex)
+            }
             val last = blocks.lastOrNull() ?: return null
             if (last.options != null) {
                 val lead = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }
-                if (last.options.size in 2..9 && last.options.all { it.label.endsWith("?") }) {
+                // 2.2.33: a numbered list of decisions, each a question, with or without words after it.
+                if (last.options.size in 2..9 && last.options.all { o -> sentencesOf(o.label).any { it.said.endsWith("?") } }) {
                     if (lead == null || AGENT_MAIL.containsMatchIn(lead.text) || !ASKS_LIST.containsMatchIn(lead.text)) return null
                     return TextQuestion(message, last.options.last().label, emptyList(), last.options.map { it.send })
                 }
                 val ask = lead?.let { sentencesOf(it.text).lastOrNull() } ?: return null
-                if (last.options.size !in 2..9 || AGENT_MAIL.containsMatchIn(lead.text) || !PICKS.containsMatchIn(ask.said) || !(ask.said.endsWith("?") || ask.said.endsWith(":"))) return null
-                return TextQuestion(message, ask.text, last.options)
+                // 2.2.33: "Ways forward:" over "A: ...", "B: ..."; a bullet after them without a letter is no answer.
+                val ways = OPTIONS_HEAD.matches(ask.said)
+                val options = last.options.filter { LETTERED.containsMatchIn(it.label) }.takeIf { ways && it.size >= 2 } ?: last.options
+                if (options.size !in 2..9 || AGENT_MAIL.containsMatchIn(lead.text) || GIVEN_AWAY.containsMatchIn(ask.said) ||
+                    !(ways || PICKS.containsMatchIn(ask.said)) || !(ask.said.endsWith("?") || ask.said.endsWith(":") || ways)) return null
+                return TextQuestion(message, ask.text, options)
             }
             if (AGENT_MAIL.containsMatchIn(last.text)) return null
             val all = sentencesOf(last.text)
             val end = all.indexOfLast { it.said.endsWith("?") }
-            if (end < 0 || end < all.lastIndex && !closes(all.drop(end + 1))) return null
+            if (end < 0 || end < all.lastIndex && !closes(all.drop(end + 1))) return replyWord(message, all)
             val asked = all.take(end + 1).takeLastWhile { it.said.endsWith("?") && !isTalk(it.said) }
             val ask = asked.lastOrNull() ?: return null
             val above = blocks.getOrNull(blocks.size - 2)?.options?.takeIf { it.size in 2..9 }
             val yesNo = (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
+            val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
+            // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
+            val listed = above != null && PICKS.containsMatchIn(ask.said) &&
+                (REFERS.containsMatchIn(ask.said) || above.first().send != above.first().label && !EITHER_OR.containsMatchIn(ask.said))
             val choices = when {
                 // One tap can't answer two questions.
-                asked.size > 1 -> emptyList()
-                yesNo -> listOf(Choice("Yes", "Yes"), Choice("No", "No"))
-                above != null && PICKS.containsMatchIn(ask.said) -> above
+                questions.size > 1 -> emptyList()
+                yesNo -> YES_OR_NO
+                listed -> above!!
                 else -> eitherOr(ask)
             }
-            return TextQuestion(message, ask.text, choices, asked.map { it.text })
+            return TextQuestion(message, ask.text, choices, questions)
         }
+
+        /** 2.2.33: questions in their own paragraphs right before the last one, oldest first. */
+        private fun earlier(before: List<Block>): List<String> {
+            val found = ArrayDeque<String>()
+            for (block in before.asReversed()) {
+                if (block.options != null || AGENT_MAIL.containsMatchIn(block.text)) break
+                val all = sentencesOf(block.text)
+                if (all.size == 1 && STILL_OPEN.containsMatchIn(all[0].said)) continue
+                val asked = all.takeWhile { it.said.endsWith("?") && !isTalk(it.said) }
+                val rest = all.drop(asked.size)
+                if (asked.isEmpty() || !(VERB_FIRST.containsMatchIn(asked[0].said) || YES_NO.containsMatchIn(asked[0].said)) ||
+                    rest.size > 2 || !rest.all { CONSEQUENCE.containsMatchIn(it.said) }) break
+                found.addAll(0, asked.map { it.text })
+            }
+            return found
+        }
+
+        /** 2.2.33: "Reply yes to push it.": no question mark, but it waits for that word. */
+        private fun replyWord(message: String, all: List<Sentence>): TextQuestion? {
+            val at = all.indexOfLast { REPLY_WORD.containsMatchIn(it.text) }
+            if (at < 0 || at < all.lastIndex && !closes(all.drop(at + 1))) return null
+            val word = REPLY_WORD.find(all[at].text)!!.groupValues[1]
+            return TextQuestion(message, all[at].text, listOf(Choice(word, word)))
+        }
+
+        /** 2.2.33: the Yes and No of one question among several, or none. */
+        fun choicesFor(question: String): List<Choice> {
+            val said = sentencesOf(question.replace("**", "").replace(MARK, "")).firstOrNull { it.said.endsWith("?") }?.said ?: return emptyList()
+            return if ((YES_NO.containsMatchIn(said) || VERB_FIRST.containsMatchIn(said)) && !EITHER_OR.containsMatchIn(said)) YES_OR_NO else emptyList()
+        }
+
+        /** 2.2.33: one message for several answers; each names its question, and an unanswered one is left out. */
+        fun reply(questions: List<String>, answers: List<String>): String = questions.indices.filter { answers.getOrNull(it)?.isNotBlank() == true }.joinToString("\n") { i ->
+            val q = questions[i].replace("**", "").replace("`", "").replace(MARK, "")
+            "${i + 1}. ${if (q.length <= QUOTE_MAX) q else q.take(QUOTE_MAX).trimEnd() + "…"} ${answers[i].trim()}"
+        }
+
+        private val YES_OR_NO = listOf(Choice("Yes", "Yes"), Choice("No", "No"))
+        private val MARK = Regex("""^(?:\d{1,2}|[A-Ha-h])[.)]\s+""")
+        private const val QUOTE_MAX = 80
+        private val LETTERED = Regex("""^[A-H]:""")
+        private val OPTIONS_HEAD = Regex("""^\**(?:your |the )?(?:options|choices|ways forward)\**:?\**$""", RegexOption.IGNORE_CASE)
+        /** "I've given the gardener two options:" tells you what someone else is to pick. */
+        private val GIVEN_AWAY = Regex("""^i(?:'ve| have|’ve)? (?:given|gave|offered|sent)\b(?! you\b)""", RegexOption.IGNORE_CASE)
+        /** Words that point at a list: "which", "one of these". */
+        private val REFERS = Regex("""\b(?:which|pick|choose|options?|these|those|prefer)\b""", RegexOption.IGNORE_CASE)
+        private val STILL_OPEN = Regex("""\b(?:still|also) (?:open|waiting)\b|\bis open\b""", RegexOption.IGNORE_CASE)
+        private val CONSEQUENCE = Regex("""^(?:that (?:means|would|takes|costs)|this (?:means|would)|it (?:would|costs|takes)|i(?:'d| would)|i recommend|if (?:yes|so|not)\b)""", RegexOption.IGNORE_CASE)
+        private val REPLY_WORD = Regex("""^(?:[^.?!]{0,80}, then |(?:once|when) [^,]{1,60}, )?(?:just )?(?:reply|write|say|type|send|answer)(?: with)? ["“'*]{0,2}(yes|go|ok|approved?|resume|continue)["”'*]{0,2}(?=$|[\s.,!])""", RegexOption.IGNORE_CASE)
 
         private fun isTalk(ask: String) = RHETORICAL.matches(ask) || EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask)
 
@@ -334,6 +403,8 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             }) {
                 sending = false
                 repliedTo = q.message
+                // The list's row and the waiting mark go with the card.
+                if (it) vm.prose.answered(server, paneId)
             }
         }
     }) }
@@ -361,7 +432,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
     fun open(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id && when {
         log -> transcriptPane == pane.id && TextQuestion.inLog(transcriptItems)?.message == q.message
         else -> paneTextPane == pane.id && paneReadProblem == null &&
-            TextQuestion.onScreen(paneText, agent)?.let { it.question == q.question && it.choices == q.choices } == true
+            TextQuestion.onScreen(paneText, agent)?.let { it.questions == q.questions && it.choices == q.choices } == true
     }
     viewModelScope.launch {
         val bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED)
@@ -384,20 +455,63 @@ private suspend fun AppViewModel.readScreenAnew(read: suspend () -> Unit): Boole
 
 internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm that question is still open. Your reply is in the message box."
 
-/** A light card under the message: its choices and a text box, both sent as an ordinary message. [said]: the message, when the chat lacks it. */
+/** 2.2.33: the question card under the message, looking like the other question cards. [said]: the message, when the chat lacks it. */
 @Composable
 internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, onSend: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
-    Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
+    Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.pressGuarded(TextQuestion.key(q.question), held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).testTag("text-question-title"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    q.questions.forEach { Text(it.replace("**", "").replace("`", ""), color = Palette.Ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) }
-                }
+                Box(Modifier.weight(1f)) { AnswerTitle() }
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("text-question-dismiss")) { Text("Dismiss") }
             }
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
+            ProseAnswer(q, sending, onSend)
+        }
+    }
+}
+
+/** The title of an ordinary question card. */
+@Composable
+private fun AnswerTitle() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
+        Text("Your answer", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. */
+@Composable
+private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit) {
+    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
+    // Several questions have an answer each, sent as one reply.
+    val several = q.questions.size > 1
+    var answers by rememberSaveable(TextQuestion.key(q.questions.joinToString(""))) { mutableStateOf(List(q.questions.size) { "" }.toTypedArray()) }
+    fun answer(i: Int, a: String) { answers = answers.copyOf().also { it[i] = a } }
+    @Composable
+    fun asked(question: String) = Text(question.replace("**", "").replace("`", ""), color = Palette.Ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (several) {
+            Column(Modifier.testTag("text-question-title"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                q.questions.forEachIndexed { i, question ->
+                    asked(question)
+                    TextQuestion.choicesFor(question).takeIf { it.isNotEmpty() }?.let { choices ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            choices.forEach { c ->
+                                val tag = Modifier.testTag("text-question-$i-${c.label.lowercase()}").semantics { selected = answers[i] == c.send }
+                                if (answers[i] == c.send) Button(enabled = !sending, onClick = { answer(i, "") }, modifier = tag) { Text(c.label) }
+                                else OutlinedButton(enabled = !sending, onClick = { answer(i, c.send) }, modifier = tag) { Text(c.label, color = Palette.Ink) }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = answers[i], onValueChange = { answer(i, it) }, placeholder = { Text("Answer ${i + 1}") },
+                        modifier = Modifier.fillMaxWidth().testTag("text-question-answer-$i"))
+                }
+            }
+            Button(enabled = answers.any { it.isNotBlank() } && !sending, onClick = { onSend(TextQuestion.reply(q.questions, answers.toList())) },
+                modifier = Modifier.testTag("text-question-send")) { Text("Send answers") }
+        } else {
+            Box(Modifier.testTag("text-question-title")) { asked(q.question) }
             q.choices.forEachIndexed { i, c ->
                 OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
                     Text(c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
@@ -419,16 +533,19 @@ internal fun ProseLine(line: String) {
     Text(line, color = Palette.OrangeInk, fontSize = 12.5.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("prose-line"))
 }
 
-/** The question in "Waiting on you". It is answered in its chat, under the whole message. */
+/** The question in "Waiting on you", answered in place. [failed]: why the last answer did not go. */
 @Composable
-internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
+internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen: () -> Unit, onDismiss: () -> Unit,
+    onSend: (String) -> Unit, failed: String? = null) {
+    Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).tapsOnlyAtRest(w.key).testTag("prose-card")) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WaitingHead(w.pane.agentName, w.serverLabel, w.since, now, onOpen)
-            w.question.questions.forEach { Text(it.replace("**", "").replace("`", ""), color = Palette.Ink, fontSize = 15.sp) }
+            AnswerTitle()
+            failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
+            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Answer in chat") }
+                OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
         }

@@ -268,6 +268,7 @@ fun QuestionsScreen(vm: AppViewModel) {
             onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
             prose = vm.prose.open(),
             onProseOpen = { w -> vm.openFromWaiting(w.serverId, w.pane.id) }, onProseDismiss = vm.prose::dismiss,
+            onProseSend = vm.prose::answer, proseFailed = { vm.prose.failed(it) },
             place = vm.waiting.place,
         ) }
     }
@@ -418,6 +419,8 @@ internal fun QuestionsList(
     prose: List<com.billmongan.herdrdroid.ProseWait> = emptyList(),
     onProseOpen: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
     onProseDismiss: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
+    onProseSend: (com.billmongan.herdrdroid.ProseWait, String) -> Unit = { _, _ -> },
+    proseFailed: (com.billmongan.herdrdroid.ProseWait) -> String? = { null },
     place: WaitingPlace = remember { WaitingPlace() },
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && askForm == null && messages.isEmpty() && prose.isEmpty()
@@ -475,7 +478,8 @@ internal fun QuestionsList(
                     HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
-                is Waiting.Prose -> ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) })
+                is Waiting.Prose -> ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
+                    onSend = { onProseSend(w.wait, it) }, failed = proseFailed(w.wait))
                 is Waiting.Approval -> askForm?.invoke()
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
