@@ -144,8 +144,6 @@ class WaitingLine230UiTest {
         assertEquals(Screen.Questions, vm.screen)
     }
 
-    // Tall enough that the list composes both cards.
-    @Config(qualifiers = "w411dp-h1600dp")
     @Test fun aQuestionOfAnotherAgentAndOfAnotherServerAreInTheSheetAndAnsweredThere() {
         val rig = QuestionsAllServers2215Test.Rig("claude",
             "Bash command\n\n  touch a.txt\n\nDo you want to proceed?\n\u276F 1. Yes\n  2. No\n\nEsc to cancel")
@@ -158,8 +156,9 @@ class WaitingLine230UiTest {
             rest()
             rule.onNodeWithTag("queue-others").assertTextEquals("2 more wait on you")
             tap("queue-others")
-            rule.waitUntil(10_000) { rule.onAllNodesWithText("Yes").fetchSemanticsNodes().size == 2 }
-            rest()
+            // One round of the list here, as the page's tests do: the made-up computers answer at once.
+            rig.read(); rest()
+            rule.onAllNodesWithText("Yes").assertCountEquals(2)
             // The open server's comes first: both have waited the same, and the list's order is fixed.
             rule.onAllNodesWithText("Yes")[0].performScrollTo(); rest()
             rule.onAllNodesWithText("Yes")[0].performClick(); rest()
