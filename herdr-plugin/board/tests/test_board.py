@@ -419,10 +419,12 @@ class BoardTest(unittest.TestCase):
         self.assertEqual({card["id"]: card["rev"] for card in result["cards"] if card["id"] in
                           {"sample", "second", "archive"}},
                          {"sample": base["rev"], "second": dependent["rev"], "archive": archived["rev"]})
-        self.assertEqual(commands, ["rev-parse", "ls-tree", "log", "cat-file"])
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "merge-base", "log", "cat-file"])
+        _, commands = self.local_call("list", include_removed=True)
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "cat-file"], "nothing new to scan")
         detail, commands = self.local_call("get", id="sample")
         self.assertEqual([card["id"] for card in detail["dependents"]], ["second"])
-        self.assertEqual(commands, ["rev-parse", "ls-tree", "log", "cat-file", "log"])
+        self.assertEqual(commands, ["rev-parse", "ls-tree", "cat-file", "log"])
         changes, commands = self.local_call("changes", since_rev=base["rev"])
         self.assertEqual(len(changes["cards"]), 4)
         self.assertEqual(commands, ["rev-parse", "merge-base", "diff", "log", "cat-file"])
