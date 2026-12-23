@@ -266,6 +266,7 @@ class QueueCards2233UiTest {
 
     private fun ask(n: Int, partial: Boolean = false, masked: Boolean = false) = com.billmongan.herdrdroid.questions.PrintedAsk(n, "Q-a$n", "helper", "4 min",
         "Deletes local tag $n.", "The rules ask first.", if (masked) "login --token=[masked]" else "git tag -d v0.0.$n", "/work/demo", partial, masked)
+    private var wide by mutableStateOf(360)
     private var printed by mutableStateOf(com.billmongan.herdrdroid.questions.PrintedQueue("k", "demo-ask-queue", listOf(ask(1), ask(2, partial = true), ask(3, masked = true))))
 
     @Test fun aPrintedListIsAnsweredWithOneCode() {
@@ -274,7 +275,7 @@ class QueueCards2233UiTest {
         rule.setContent {
             HerdrTheme(dark = dark) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                    Box(Modifier.width(360.dp).height(720.dp).background(Palette.Ground).testTag("phone")) {
+                    Box(Modifier.width(wide.dp).height(720.dp).background(Palette.Ground).testTag("phone")) {
                         PrintedQueueCard(printed, androidx.compose.runtime.remember { com.billmongan.herdrdroid.questions.PrintedSend() }, { read += it.number }, { sent += it }, {}, {})
                     }
                 }
@@ -282,6 +283,9 @@ class QueueCards2233UiTest {
         }
         rule.onNodeWithTag("printed-send").assertIsNotEnabled()
         pictures("printed")
+        rule.runOnIdle { wide = 280 }
+        pictures("printed-narrow")
+        rule.runOnIdle { wide = 360 }
         rule.onNodeWithTag("printed-yes-1").performScrollTo().performClick()
         gone("printed-yes-2"); gone("printed-yes-3")
         rule.onNodeWithTag("printed-read-2").performScrollTo().performClick()
@@ -296,13 +300,18 @@ class QueueCards2233UiTest {
         assertEquals(listOf("! demo-ask-queue answer 123456 yes 1 no 3"), sent)
         rule.onNodeWithTag("printed-send").assertIsNotEnabled()
         rule.onNodeWithText("123456", substring = true).assertDoesNotExist()
-        rule.runOnIdle { printed = printed.copy(outcomes = mapOf(1 to "Approved.", 3 to "Denied."), said = mapOf(2 to "2 was printed only in part."), answers = 1) }
+        rule.runOnIdle { printed = printed.copy(outcomes = mapOf(1 to "Approved: Q-a1, helper. Deletes local tag 1.", 3 to "Denied: Q-a3, helper. Deletes local tag 3."), said = mapOf(2 to "2 was printed only in part."), answers = 1) }
         rule.onAllNodesWithTag("printed-outcome").assertCountEquals(2)
         rule.onNodeWithTag("printed-said").assertExists()
         pictures("printed-answered")
         rule.runOnIdle { printed = printed.copy(refusal = "the code was not accepted: it is wrong, too old or already used. Nothing changed.", answers = 2) }
         rule.onNodeWithTag("printed-refusal").assertIsDisplayed()
         assertEquals("nothing goes again by itself", 1, sent.size)
+        rule.runOnIdle { printed = printed.copy(rows = emptyList(), outcomes = emptyMap(), said = emptyMap(), refusal = null, own = false) }
+        rule.onNodeWithTag("printed-not-own").assertIsDisplayed()
+        gone("printed-yes-1"); gone("printed-send"); gone("code-field")
+        rule.onNodeWithTag("printed-again").assertIsDisplayed()
+        pictures("printed-not-own")
     }
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun largeTextOnANarrowPhoneKeepsTheButtonsInReach() = chat {

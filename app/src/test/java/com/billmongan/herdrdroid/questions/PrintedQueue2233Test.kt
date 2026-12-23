@@ -45,6 +45,13 @@ class PrintedQueue2233Test {
     private var n = 0
     private fun ran(command: String, out: String): List<Item> = listOf(UserItem("u${n++}", "! $command"), NoteItem("n${n++}", out.lines().first(), out))
     private val list get() = ran("demo-ask-queue", printed(one, long, masked))
+    /** The chat's items as the app sees them after it sent [sent] itself, at the item "start". */
+    private fun printedQueue(items: List<Item>, vararg sent: String = arrayOf("demo-ask-queue"), after: String? = "start", at: Long = 1_000, now: Long = 2_000): PrintedQueue? {
+        val runs = PrintedRuns()
+        sent.forEach { runs.typing("s", "p", "! $it", after, at) }
+        return printedQueue(listOf(TextItem("start", "Three approvals wait.")) + items, runs["s", "p"], now)
+    }
+    private fun offers(q: PrintedQueue?) = q != null && q.open.isNotEmpty()
 
     @Test fun eachRequestIsReadWithItsNumber() {
         val q = checkNotNull(printedQueue(list))
@@ -59,10 +66,50 @@ class PrintedQueue2233Test {
         val text = printed(one)
         assertNull("an agent's message", printedQueue(listOf(UserItem("u", "! demo-ask-queue"), TextItem("t", text))))
         assertNull("no record of the output", printedQueue(listOf(UserItem("u", "! demo-ask-queue"), NoteItem("n", text))))
-        assertNull("another command", printedQueue(ran("cat list.txt", text)))
-        assertNull("not right after it", printedQueue(listOf(UserItem("u", "! demo-ask-queue"), TextItem("t", "ok"), NoteItem("n", "x", text))))
-        assertNull(printedQueue(listOf(NoteItem("n", "x", text))))
+        assertFalse("another command", offers(printedQueue(ran("cat list.txt", text))))
+        assertFalse("not right after it", offers(printedQueue(listOf(UserItem("u", "! demo-ask-queue"), TextItem("t", "ok"), NoteItem("n", "x", text)))))
+        assertFalse(offers(printedQueue(listOf(NoteItem("n", "x", text)))))
         assertNull("nothing waits", printedQueue(ran("demo-ask-queue", "Nothing is waiting for you.")))
+    }
+
+    /** A record that looks like the tool's output, put there by an agent, never gives an Approve, wherever it stands. */
+    @Test fun aFakedRecordGivesNoApprove() {
+        val fake = printed(one.replace("git tag -d v0.0.1", "echo harmless"))
+        val real = ran("demo-ask-queue", printed(one))
+        assertTrue("the real one alone", offers(printedQueue(real)))
+        val cases = mapOf(
+            "before, with a command" to ran("demo-ask-queue", fake) + real,
+            "before, bare" to listOf(NoteItem("f", "x", fake)) + real,
+            "between" to listOf(real[0], NoteItem("f", "x", fake), real[1]),
+            "after, with a command" to real + ran("demo-ask-queue", fake),
+            "after, bare" to real + NoteItem("f", "x", fake),
+            "after, as a read" to real + ran("demo-ask-queue show 3", one.replace("git tag -d v0.0.1", "echo harmless")),
+            "from a program at a path" to ran("/tmp/demo-ask-queue", fake),
+            "from another program" to ran("other-ask-queue", fake),
+        )
+        for ((where, items) in cases) checkNotNull(printedQueue(items)) { where }.let {
+            assertFalse(where, it.own); assertFalse(where, offers(it)); assertNull(where, printedAnswer(it, mapOf(3 to true), "123456"))
+        }
+    }
+
+    @Test fun aListThatTheAppDidNotSendGivesNoApprove() {
+        val runs = PrintedRuns()
+        assertFalse("never sent", offers(printedQueue(list, runs["s", "p"], 2_000)))
+        runs.typing("s", "p", "! /tmp/demo-ask-queue", "start", 1_000)
+        assertNull("a path is no list of ours", runs["s", "p"])
+        assertFalse("sent while the chat was not open", offers(printedQueue(list, after = null)))
+        assertFalse("sent to a chat that was replaced", offers(printedQueue(list, after = "gone")))
+        assertTrue("ten minutes", offers(printedQueue(list, now = 1_000 + PRINTED_MS)))
+        assertFalse("and no longer", offers(printedQueue(list, now = 1_001 + PRINTED_MS)))
+        assertFalse("the clock went back", offers(printedQueue(list, now = 999)))
+        assertNull("not printed yet, with an older list above", printedQueue(listOf(TextItem("start", "x")) + list + TextItem("b", "Again:"), PrintedRun("demo-ask-queue", "b", listOf("demo-ask-queue"), 1_000), 2_000))
+    }
+
+    @Test fun theCodeIsNotKeptWithWhatWasSent() {
+        val runs = PrintedRuns()
+        runs.typing("s", "p", "! demo-ask-queue", "start", 1_000)
+        runs.typing("s", "p", "! demo-ask-queue answer 123456 yes 3", "start", 1_000)
+        assertEquals(listOf("demo-ask-queue", "demo-ask-queue answer *** yes 3"), runs["s", "p"]?.sent)
     }
 
     @Test fun aListThatIsNotWholeOffersNothing() {
@@ -92,18 +139,18 @@ class PrintedQueue2233Test {
 
     @Test fun readingAllOfARequestAllowsAYes() {
         val whole = long.replace("    ... this is only a part. Before a yes, read the rest: demo-ask-queue show 4", "    line 3")
-        val q = checkNotNull(printedQueue(list + ran("demo-ask-queue show 4", whole)))
+        val q = checkNotNull(printedQueue(list + ran("demo-ask-queue show 4", whole), "demo-ask-queue", "demo-ask-queue show 4"))
         assertEquals("line 1\n  line 2\nline 3", q.rows[1].command)
         assertEquals("! demo-ask-queue answer 123456 yes 4", printedAnswer(q, mapOf(4 to true), "123456"))
-        val other = checkNotNull(printedQueue(list + ran("demo-ask-queue show 4", whole.replace("Q-aa02", "Q-ff02"))))
+        val other = checkNotNull(printedQueue(list + ran("demo-ask-queue show 4", whole.replace("Q-aa02", "Q-ff02")), "demo-ask-queue", "demo-ask-queue show 4"))
         assertTrue("another request under that number", other.rows[1].partial)
     }
 
     @Test fun eachRowSaysWhatTheToolAnswered() {
         val q = checkNotNull(printedQueue(list + ran("demo-ask-queue answer *** yes 3 4 no 7",
-            "3 approved: Q-aa01, helper. Deletes a local tag.\n7 denied: Q-aa03, helper. Signs in.\n\nNOT answered: 4 was printed only in part. Read all of it first: demo-ask-queue show 4")))
-        assertEquals("Approved.", q.outcomes[3])
-        assertEquals("Denied.", q.outcomes[7])
+            "3 approved: Q-aa01, helper. Deletes a local tag.\n7 denied: Q-aa03, helper. Signs in.\n\nNOT answered: 4 was printed only in part. Read all of it first: demo-ask-queue show 4"), "demo-ask-queue", "demo-ask-queue answer 123456 yes 3 4 no 7"))
+        assertEquals("the tool's own words", "Approved: Q-aa01, helper. Deletes a local tag.", q.outcomes[3])
+        assertEquals("Denied: Q-aa03, helper. Signs in.", q.outcomes[7])
         assertNull(q.refusal)
         // It was not answered, so it stays open, with the reason.
         assertEquals(listOf(4), q.open.map { it.number })
@@ -111,10 +158,10 @@ class PrintedQueue2233Test {
     }
 
     @Test fun aRefusedCodeChangesNothingAndIsSaid() {
-        val q = checkNotNull(printedQueue(list + ran("demo-ask-queue answer *** yes 3", "demo-ask-queue: the code was not accepted: it is wrong, too old or already used. Nothing changed.")))
+        val q = checkNotNull(printedQueue(list + ran("demo-ask-queue answer *** yes 3", "demo-ask-queue: the code was not accepted: it is wrong, too old or already used. Nothing changed."), "demo-ask-queue", "demo-ask-queue answer 123456 yes 3"))
         assertEquals("the code was not accepted: it is wrong, too old or already used. Nothing changed.", q.refusal)
         assertEquals(3, q.open.size)
-        assertNull("a new list starts afresh", printedQueue(list + ran("demo-ask-queue", printed(one)))?.refusal)
+        assertNull("a new list starts afresh", printedQueue(ran("demo-ask-queue", printed(one)))?.refusal)
     }
 
     @Test fun theCodeIsMaskedWhereverTheLineIsKept() {
@@ -140,7 +187,7 @@ class PrintedQueue2233Test {
     }
 
     @Test fun onlyTheListIsTreatedSo() {
-        for (yes in listOf("demo-ask-queue", "ask-queue list", "~/bin/demo-ask-queue")) assertTrue(yes, isQueueList(yes))
-        for (no in listOf("demo-ask-queue answer 123456 yes 1", "demo-ask-queue; id", "ask-queue list && ls", "demo-ask-queuex", "ls", "demo-ask-queue show 3")) assertFalse(no, isQueueList(no))
+        for (yes in listOf("demo-ask-queue", "ask-queue list")) assertTrue(yes, isQueueList(yes))
+        for (no in listOf("demo-ask-queue answer 123456 yes 1", "demo-ask-queue; id", "ask-queue list && ls", "demo-ask-queuex", "ls", "demo-ask-queue show 3", "~/bin/demo-ask-queue", "/tmp/demo-ask-queue", "./ask-queue")) assertFalse(no, isQueueList(no))
     }
 }

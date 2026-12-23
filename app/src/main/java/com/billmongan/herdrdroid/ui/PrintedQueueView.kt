@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.liveItems
+import com.billmongan.herdrdroid.questions.PRINTED_MS
 import com.billmongan.herdrdroid.questions.PrintedAsk
 import com.billmongan.herdrdroid.questions.PrintedQueue
 import com.billmongan.herdrdroid.questions.PrintedSend
@@ -46,6 +47,7 @@ import com.billmongan.herdrdroid.questions.printedQueue
 import com.billmongan.herdrdroid.questions.sendPrintedAnswer
 
 internal const val PRINTED_MASKED = "A key or password is hidden in this command, so it can't be approved from a chat. You can deny it, and the agent can send it again without the key in it."
+internal const val PRINTED_NOT_OWN = "A list of requests is in this chat, but the app can't tell that it is the one you ran here in the last 10 minutes. It can't be answered from a card."
 internal const val PRINTED_BROKEN = "The list didn't come through whole, so nothing in it can be answered. Run it again."
 
 /**
@@ -64,7 +66,8 @@ internal fun PrintedQueueCard(q: PrintedQueue, send: PrintedSend, onRead: (Print
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("printed-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (q.open.isEmpty()) "Approvals" else "Answer these requests", color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            Text(if (q.open.isEmpty() || !q.own) "Approvals" else "Answer these requests", color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            if (!q.own) Text(PRINTED_NOT_OWN, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("printed-not-own"))
             if (q.broken) Text(PRINTED_BROKEN, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("printed-broken"))
             Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 q.rows.forEach { r -> key(r.number) {
@@ -88,7 +91,8 @@ internal fun PrintedQueueCard(q: PrintedQueue, send: PrintedSend, onRead: (Print
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrintedRow(r: PrintedAsk, outcome: String?, said: String?, choice: Boolean?, enabled: Boolean, onChoose: (Boolean?) -> Unit, onRead: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text("${r.number}. ${inertLine(r.summary)}", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("printed-summary"))
+    // Once answered, only the tool's own words say what was.
+    Text(if (outcome != null) "${r.number}." else "${r.number}. ${inertLine(r.summary)}", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("printed-summary"))
     if (outcome != null) Text(inertLine(outcome), color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("printed-outcome"))
     else {
         said?.let { Text("The tool didn't take your answer: ${inertLine(it)}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("printed-said")) }
@@ -114,16 +118,23 @@ private fun PrintedMark(label: String, tag: String, number: Int, selected: Boole
     FilterChip(selected = selected, onClick = onClick, enabled = enabled, label = { Text(label) },
         modifier = Modifier.testTag("$tag-$number").semantics { contentDescription = "$label request $number" })
 
-/** The card in the open chat, where the app can't read this server's queue itself. A list older than an hour is not offered. */
+/** The card in the open chat, where the app can't read this server's queue itself. A list goes from the chat's foot after an hour. */
 @Composable
 internal fun PanePrintedQueue(vm: AppViewModel, server: String, pane: Pane) {
     if (vm.locked || vm.transcriptPaneId != pane.id || !vm.waiting.unreadable(server)) return
     val items = vm.liveItems
-    val q = remember(items) { printedQueue(items) } ?: return
+    val run = vm.waiting.printed[server, pane.id]
+    var old by remember(run?.at) { mutableStateOf(false) }
+    LaunchedEffect(run?.at) { run?.let { kotlinx.coroutines.delay((it.at + PRINTED_MS + 1 - System.currentTimeMillis()).coerceAtLeast(0)); old = true } }
+    val q = remember(items, run, old) { printedQueue(items, run) } ?: return
     val send = remember(server, pane.id, q.key) { PrintedSend() }
     var closed by remember(server, pane.id, q.key) { mutableStateOf(false) }
     val at = vm.transcriptLogTimes[q.key]
     if (closed || at != null && System.currentTimeMillis() - at > 3_600_000L) return
-    PrintedQueueCard(q, send, onRead = { vm.executeCommand(pane, "! ${q.program} show ${it.number}") }, onSend = { vm.sendPrintedAnswer(pane, it, send) },
+    PrintedQueueCard(q, send, onRead = { vm.executeCommand(pane, "! ${q.program} show ${it.number}") }, onSend = {
+        // What the log holds now, at the tap, still has to be the list on the card.
+        if (printedQueue(vm.liveItems, vm.waiting.printed[server, pane.id]) == q) vm.sendPrintedAnswer(pane, it, send)
+        else send.note = "Nothing was sent: the list changed. Run it again."
+    },
         onAgain = { vm.executeCommand(pane, "! ${q.program}") }, onClose = { closed = true })
 }

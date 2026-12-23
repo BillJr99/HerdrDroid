@@ -146,6 +146,8 @@ internal class WaitingPlace {
 internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The same requests as cards in the chats. */
     val chat = QueueCards(vm, this)
+    /** The lists this app ran in chats, where it can't read the queue itself. */
+    val printed = PrintedRuns()
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
     /** Whole commands by row key, read by "Show command" on a shortened one. */
     private val whole = mutableStateMapOf<String, String>()
