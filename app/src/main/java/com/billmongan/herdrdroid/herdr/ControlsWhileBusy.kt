@@ -46,14 +46,16 @@ internal fun agentListOn(text: String, agent: String?): List<String>? {
     val labels = menu.choices.map { it.label }
     // Claude's own reader checks the whole frame, heading and key hints included.
     if (menu.claudeModelControl) return listOf(menu.question) + labels
-    val rows = text.lines().filter { it.isNotBlank() }.map { it.replace(Regex("""\s+"""), " ") }
+    fun squeezed(l: String) = l.trim().replace(Regex("""\s+"""), " ")
+    val rows = text.lines().filter { it.isNotBlank() }.map(::squeezed)
+    val names = labels.map { squeezed(it).take(24) }.filter { it.length > 2 }
     // Not every choice is drawn as it reads, so any of them marks a row of the menu.
-    val drawn = rows.indices.filter { i -> labels.any { l -> l.length > 2 && (l.trim() in rows[i] || l.length > 24 && l.trim().take(24) in rows[i]) } }
+    val drawn = rows.indices.filter { i -> names.any { it in rows[i] } }
     val last = drawn.lastOrNull() ?: return null
     var first = last
     for (i in drawn.reversed()) if (first - i <= 3) first = i
     val above = (first - 1 downTo maxOf(0, first - 5)).takeWhile { !rows[it].trimEnd(' ', '│', '┃', '|').endsWith("?") }
         .firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) }
     val heading = above ?: (last + 1..minOf(rows.lastIndex, last + 3)).firstOrNull { AGENT_LIST_ROW.containsMatchIn(rows[it]) } ?: return null
-    return listOf(rows[heading].trim()) + labels
+    return listOf(rows[heading]) + labels
 }
