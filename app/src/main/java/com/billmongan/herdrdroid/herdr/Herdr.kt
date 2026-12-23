@@ -513,7 +513,7 @@ class Herdr internal constructor(
             runNow(visibleSnapshot(id, ansi = true) + " && echo $mark && " + cmd("pane", "get", id), timeoutSeconds, connection)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return null
         }
         val at = out.indexOf("$mark\n").takeIf { it >= 0 } ?: return null
