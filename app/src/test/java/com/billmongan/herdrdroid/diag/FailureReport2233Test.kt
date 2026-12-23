@@ -137,6 +137,54 @@ class FailureReport2233Test {
         assertNotNull(FailureReports(dir).get(new.id))
     }
 
+    /** The store as it is after a start, with [early] done before the stored reports are in. */
+    private fun startedLate(early: (FailureReports) -> Unit): FailureReports {
+        val waiting = ArrayDeque<Runnable>()
+        val store = FailureReports(dir) { waiting += it }
+        early(store)
+        while (waiting.isNotEmpty()) waiting.removeFirst().run()
+        return store
+    }
+
+    @Test fun anEarlyFailureJoinsTheStoredReportAndKeepsItsText() {
+        val before = FailureReports(dir)
+        val old = before.record(failure(0))
+        before.keep(old.id, listOf("mine"), "my note")
+        var early = ""
+        val store = startedLate { early = it.record(failure(minute)).id }
+        assertNotEquals(old.id, early)
+        val r = checkNotNull(store.find("srv", "p1", "claude", "Not sent: the pane is busy."))
+        assertEquals(old.id, r.id)
+        assertEquals(listOf("mine") to "my note", r.lines to r.note)
+        assertEquals(2, r.count)
+        assertTrue(r.kept)
+        // A review that was opened with the early id shows the stored report.
+        assertEquals(r, store.get(early))
+        assertEquals(3, store.record(failure(2 * minute)).count)
+        assertEquals(1, dir.listFiles().orEmpty().size)
+        assertEquals(old.id, FailureReports(dir).kept().single().id)
+    }
+
+    @Test fun anEarlyFailureNobodyKeptReplacesTheOldMomentUnderItsId() {
+        val old = FailureReports(dir).record(failure(0))
+        val store = startedLate { it.record(failure(minute, screen = listOf("private row"), leftOut = "Private.")) }
+        val r = checkNotNull(store.get(old.id))
+        assertEquals(2, r.count)
+        assertEquals("Private.", r.leftOut)
+        assertTrue("private row" in store.leftOutScreen(old.id).orEmpty())
+        assertEquals(1, dir.listFiles().orEmpty().size)
+    }
+
+    @Test fun textKeptBeforeTheReportsWereInIsNeverLost() {
+        val before = FailureReports(dir)
+        val old = before.record(failure(0))
+        val store = startedLate { s -> s.record(failure(minute)).let { s.keep(it.id, listOf("early"), "") } }
+        assertEquals(listOf("early"), store.get(old.id)?.lines)
+        // The stored one is kept now, so a second kept one stays beside it.
+        val both = startedLate { s -> s.record(failure(2 * minute)).let { s.keep(it.id, listOf("later"), "") } }
+        assertEquals(setOf(listOf("early"), listOf("later")), both.kept().map { it.lines }.toSet())
+    }
+
     @Test fun oldMomentsGoAndKeptReportsStay() {
         val store = FailureReports(dir)
         val r = store.record(failure(0))
