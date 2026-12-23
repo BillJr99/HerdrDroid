@@ -36,7 +36,7 @@ class CardBreakCommands2233Test {
     @Test fun aBareCommandThatStartsLikeAWordHasACard() = card(
         "Please run this:\n\n! tests/run.sh --all" to "tests/run.sh --all",
         "Please run this:\n\n! test -f config.yml && make" to "test -f config.yml && make",
-        "Please run this:\n\n! aws s3 cp build to/ --recursive" to "aws s3 cp build to/ --recursive",
+        "Please run this:\n\n! gcloud storage cp build to/ --recursive" to "gcloud storage cp build to/ --recursive",
     )
 
     /** Why the agent can't do it itself says nothing against the request. */
