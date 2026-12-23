@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.cardPrimaryChoice
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -77,6 +78,8 @@ class CardLatency230Test {
         line("agent rtt | screen-to-card reads, real ms, round trips, parses, emissions | tap-to-keys real ms, round trips | switch-to-card reads, real ms, round trips, parses")
         val errors = mutableListOf<String>()
         val byRtt = linkedMapOf<Long, MutableList<Trial>>()
+        // One discarded run: the first agent pays the class loading and JIT, which is not a card cost.
+        LatencyRig("claude", res(captures.getValue("claude")), 40).use { it.run() }
         for (agent in captures.keys) {
             val frame = res(captures.getValue(agent))
             for (rtt in listOf(40L, 150L, 400L)) {
@@ -171,7 +174,7 @@ class CardLatency230Test {
 
         // ---- the three transitions -------------------------------------------------------------------
 
-        /** Replays the dialog until the card is ready. Returns the reads, real ns, round trips, parses, emissions. */
+        /** Replays the dialog until the card is ready, then reads the same frame once more. */
         fun screenToCard(id: String = "p1", reads: Int = 4): Row {
             frames[id] = frame
             val start = System.nanoTime()
@@ -180,24 +183,30 @@ class CardLatency230Test {
             val parses = countParses {
                 var n = 0
                 while (n < reads && !cardReady(id)) { read(id); n++ }
-                n
+                val ready = n
+                // An unchanged frame: the card is up, and the next read of the same screen must not emit again.
+                decisionChanges["${server.id}|$id"] = 0
+                read(id)
+                ready
             }
             return Row(reads = parses.second, realNs = System.nanoTime() - start, roundTrips = commandsSince(mark),
                 virtualMs = virtualSince(vmark), parses = parses.first, emissions = emissions(id))
         }
 
-        /** The tap: the card's first choice, through the guarded answer path. */
+        /** The tap: the card's primary choice, through the guarded answer path. Real time is to the keys. */
         fun tap(id: String = "p1"): Row {
             val card = checkNotNull(vm.questionCardFor(id, vm.cardParse(id, vm.paneText), agent)) { "no card for $id" }
             val target = checkNotNull(vm.cardTarget(id)) { "no card target for $id" }
+            val choice = cardPrimaryChoice(card) ?: card.choices.first()
             val mark = commands.size
             val vmark = virtualMs
             val start = System.nanoTime()
             val parses = countParses {
-                vm.answerChoice(id, card, card.choices.first(), target = target)
+                vm.answerChoice(id, card, choice, target = target)
                 drainUntil { !vm.answerInFlight(id) }
             }.first
-            return Row(1, System.nanoTime() - start, commandsSince(mark), virtualSince(vmark), parses, 0)
+            val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
+            return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0)
         }
 
         /** The switch: open p2, replay its dialog until its card is ready. */
@@ -220,7 +229,7 @@ class CardLatency230Test {
             val b = tap()
             val c = switch()
             return Trial(agent, rttMs, a.realNs / 1_000_000, a.roundTrips, a.parses, a.emissions,
-                b.realNs / 1_000_000, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses)
+                b.realNs, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses)
         }
 
         fun close() {
@@ -228,6 +237,8 @@ class CardLatency230Test {
             vm.viewModelScope.cancel()
             shadowOf(Looper.getMainLooper()).idle()
         }
+
+        fun use(block: (LatencyRig) -> Unit) { try { block(this) } finally { close() } }
 
         // ---- observation ----------------------------------------------------------------------------
 
@@ -242,6 +253,8 @@ class CardLatency230Test {
         private val decisionChanges = HashMap<String, Int>()
 
         private fun <T> countParses(block: () -> T): Pair<Int, T> {
+            // The memo is process-wide; clear it so each transition's parses are its own.
+            PromptMemo.clear()
             val held = memoHeld() as Map<*, *>
             val before = synchronized(held) { held.keys.toSet() }
             decisionChanges.keys.toList().forEach { decisionChanges[it] = 0 }
@@ -274,6 +287,10 @@ class CardLatency230Test {
         }
 
         // ---- the made-up server ---------------------------------------------------------------------
+
+        /** When the last key or text was handed to the made-up server, for the tap's real time. */
+        var lastSendAt = 0L
+            private set
 
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun paneIdOf(command: String) = Regex("""'(p\d+)'""").find(command)?.groupValues?.get(1) ?: "p1"
@@ -341,9 +358,9 @@ class CardLatency230Test {
                 command.contains("'pane' 'read' '$id' '--source' 'recent-unwrapped'") -> { charge("recent"); ok(frameOf(id)) }
                 command.contains("'pane' 'read' '$id' '--source' 'recent'") -> { charge("recent"); ok(frameOf(id)) }
                 command.contains("'pane' 'read' '$id' '--source' 'visible'") -> { charge("visible"); ok(frameOf(id)) }
-                command.contains("'pane' 'send-keys' '$id' ") -> { charge("send-keys"); ok("") }
-                command.contains("'pane' 'run' '$id' ") -> { charge("run"); ok("") }
-                command.contains("'pane' 'send-text' '$id' ") -> { charge("send-text"); ok("") }
+                command.contains("'pane' 'send-keys' '$id' ") -> { charge("send-keys"); lastSendAt = System.nanoTime(); ok("") }
+                command.contains("'pane' 'run' '$id' ") -> { charge("run"); lastSendAt = System.nanoTime(); ok("") }
+                command.contains("'pane' 'send-text' '$id' ") -> { charge("send-text"); lastSendAt = System.nanoTime(); ok("") }
                 command.contains("'agent' 'prompt' '$id' ") -> { charge("prompt"); ok("") }
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
