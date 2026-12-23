@@ -56,6 +56,9 @@ import com.billmongan.herdrdroid.questions.heldBangs
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.settleTakenBangs
 import com.billmongan.herdrdroid.questions.stopBangSteps
+import com.billmongan.herdrdroid.questions.ShellRun
+import com.billmongan.herdrdroid.questions.askShellRun
+import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.turnOver
 import com.billmongan.herdrdroid.questions.runBangCommand
 import kotlin.math.abs
@@ -162,9 +165,12 @@ internal fun BangCommandCard(
     onNewTab: () -> Unit = {},
     onMissed: () -> Unit = {},
     onStop: () -> Unit = {},
+    shell: ShellRun? = null,
+    onShell: () -> Unit = {},
+    onCopyText: (String) -> Unit = {},
     onEdit: () -> Unit = {},
 ) {
-    if (run.state == BangState.RAN) return
+    if (run.state == BangState.RAN && shell == null) return
     // 2.2.33: after a command that may have run, another run is asked for twice.
     val mayHaveRun = !card.several && (run.state == BangState.MAYBE || run.state == BangState.READY && run.note == MAY_HAVE_RUN)
     var again by remember(card.key) { mutableStateOf<(() -> Unit)?>(null) }
@@ -180,7 +186,7 @@ internal fun BangCommandCard(
     /** Lines below the edge of the box; null until it is laid out. */
     var more by remember(card.displayed) { mutableStateOf<Int?>(null) }
     val seen = opened || more == 0
-    val offersRun = run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE
+    val offersRun = shell?.running != true && (run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
         modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)) { if (offersRun) onMissed() }.testTag("bang-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,6 +210,7 @@ internal fun BangCommandCard(
             BangCommands.warning(card.request.command)?.let {
                 Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bang-warning"))
             }
+            shell?.let { ShellResult(it, onCopyText) }
             if (copyOnly != null) Text(copyOnly, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("bang-copy-why"))
             else Text(bangStateText(card, run), fontSize = 13.sp, minLines = 2,
                 color = if (run.note != null && offersRun) Palette.OrangeInk else Palette.Muted, modifier = Modifier.testTag("bang-state"))
@@ -219,6 +226,10 @@ internal fun BangCommandCard(
                             BangState.SENDING, BangState.RAN -> "Running"
                         }, maxLines = 1)
                     }
+                }
+                // The user's own choice, never the first button and never taken for them.
+                if (copyOnly == null) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) {
+                    Text("Run in my shell")
                 }
                 if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
@@ -260,7 +271,13 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onNewTab = { vm.runBangCommand(card, newTab = true) },
         onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") },
         onStop = { vm.stopBangSteps(card) },
+        shell = vm.bangCards.shells[card.key],
+        onShell = { vm.askShellRun(card) },
+        onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
         onEdit = { vm.editBangCard(card) })
+    vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
+        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask) }, onCancel = { vm.bangCards.shellAsk = null })
+    }
 }
 
 /** 2.2.33: the commands [agentName] has taken and runs by itself once its turn ends. The chat shows each one when it starts. */

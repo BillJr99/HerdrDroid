@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.herdr.shellFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -51,5 +53,12 @@ class BangSplit2233Test {
     @Test fun whatCannotBeCutWithCertaintyStaysWhole() {
         for (script in listOf("echo 'a\nls\npwd", "echo (\nls", "cat <<EOF\nls\npwd", "ls &&", "fi\nls", "if true; then\nls\npwd"))
             assertEquals(script, listOf(script), steps(script))
+    }
+
+    @Test fun onlyPlainScriptRunsNameAFile() {
+        for (yes in listOf("bash ~/x/y.sh", "sh run", "./go.sh a b=1", "bash /tmp/a.sh --dry-run", "~/bin/x.sh"))
+            assertNotNull(yes, shellFile(yes))
+        for (no in listOf("bash -c 'ls'", "bash a.sh; ls", "bash a.sh \$X", "make", "/usr/bin/git status", "bash a.sh > f"))
+            assertNull(no, shellFile(no))
     }
 }

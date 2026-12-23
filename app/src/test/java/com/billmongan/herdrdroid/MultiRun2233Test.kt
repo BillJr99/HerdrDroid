@@ -6,13 +6,19 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.SHELL_CHANGED
+import com.billmongan.herdrdroid.questions.SHELL_UNCLEAR
+import com.billmongan.herdrdroid.questions.askShellRun
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangRun
+import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.runBangCommand
 import com.billmongan.herdrdroid.questions.stopBangSteps
+import com.billmongan.herdrdroid.ssh.ExecResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,8 +28,8 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * 2.2.33 (the user: "When 2.2.33 proposes to run multiple tools and I hit run it should issue each of them as separate
- * ! Commands"): one message each, in order, never on a draft or a question, never twice. Every tool here is
- * a fake.
+ * ! Commands"): one message each, in order, never on a draft or a question, never twice. And "Run in my shell": only after
+ * your confirmation, exactly what it showed, over the app's own login. Every tool here is a fake.
  */
 @RunWith(RobolectricTestRunner::class)
 class MultiRun2233Test {
@@ -182,5 +188,119 @@ class MultiRun2233Test {
     @Test fun aConsoleBlockRunsItsPromptLinesAndNeverItsOutput() {
         val found = BangCommands.find("Run this:\n\n```console\n$ make\nbuilt ok\n$ make test \\\n  all\n3 passed\n```")
         assertEquals(listOf("make", "make test all"), found.single().steps)
+    }
+
+    // ---- Run in my shell ----
+
+    private val script = "#!/usr/bin/env bash\nfake-queue decide Q-1 approve\n"
+    private val fileCard = "Please run `! bash ~/out/decide.sh`"
+
+    private fun Fixture.files(content: () -> String) {
+        intercept = { c ->
+            if ("base64" in c) ExecResult(0, java.util.Base64.getEncoder().encodeToString(content().toByteArray()), "") else null
+        }
+    }
+
+    private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); Thread.sleep(5) }
+
+    private fun Fixture.ask(card: BangCard) = run { vm.askShellRun(card); settle(); vm.bangCards.shellAsk }
+
+    /** Your shell may answer the queue, so what an agent wrote does not get there. */
+    @Test fun aScriptThatNamesTheApprovalToolDoesNotRun() = fixture {
+        files { "#!/usr/bin/env bash\necho one\ndemo-ask-queue decide Q-1 approve\n" }
+        val card = card(fileCard)
+        assertNull(ask(card))
+        assertEquals(com.billmongan.herdrdroid.herdr.SHELL_APPROVAL, vm.bangCards.shells.getValue(card.key).line)
+        assertTrue(inputs.isEmpty())
+    }
+
+    @Test fun nothingRunsBeforeTheConfirmationOrAfterCancel() = fixture {
+        files { script }
+        val card = card("Please run this yourself in your own shell, outside the agent: `! bash ~/out/decide.sh`")
+        assertNull("no text asks for this mode", vm.bangCards.shellAsk)
+        val ask = checkNotNull(ask(card))
+        assertEquals(script, ask.steps.single().content)
+        assertTrue(inputs.isEmpty() && writes().isEmpty())
+        vm.bangCards.shellAsk = null
+        vm.confirmShellRun(ask)
+        settle()
+        assertTrue("a cancelled confirmation runs nothing", inputs.isEmpty())
+    }
+
+    @Test fun exactlyTheShownFileRunsOverTheAppsOwnLogin() = fixture {
+        files { script }
+        inputResult = { ExecResult(0, "approved\n", "") }
+        val card = card(fileCard)
+        val ask = checkNotNull(ask(card))
+        vm.confirmShellRun(ask)
+        settle()
+        val (line, _) = inputs.single()
+        assertTrue(line, line.startsWith("bash -lc ") && "fake-queue decide Q-1 approve" in line && "/fixture" in line)
+        assertTrue("no agent, no pane: $line", "'pane'" !in line && writes().isEmpty() && bangs().isEmpty())
+        assertTrue("approved" in vm.bangCards.shells.getValue(card.key).output)
+        assertEquals("the card stays with its output", 1, vm.bangCardsInPane(pane).size)
+        vm.confirmShellRun(ask)
+        settle()
+        assertEquals("one confirmation, one run", 1, inputs.size)
+        vm.dismissBangCard(card)
+        assertTrue(vm.bangCards.shells.isEmpty())
+    }
+
+    @Test fun aFileChangedAfterTheConfirmationRunsNothingAndIsShownAgain() = fixture {
+        var content = script
+        files { content }
+        val card = card(fileCard)
+        val ask = checkNotNull(ask(card))
+        content = "rm -rf /\n"
+        vm.confirmShellRun(ask)
+        settle()
+        assertTrue(inputs.isEmpty())
+        val again = checkNotNull(vm.bangCards.shellAsk)
+        assertEquals(SHELL_CHANGED, again.note)
+        assertEquals(content, again.steps.single().content)
+    }
+
+    @Test fun aScriptThatNamesAnApprovalToolIsNotRunAsYou() = fixture {
+        files { "#!/bin/sh\nask-queue answer 123456 yes 1\n" }
+        val card = card(fileCard)
+        assertNull(ask(card))
+        assertEquals(com.billmongan.herdrdroid.herdr.SHELL_APPROVAL, vm.bangCards.shells.values.single().line)
+        assertTrue("nothing ran", inputs.isEmpty() && writes().isEmpty())
+        assertTrue("Run stays", vm.bangCardsShown().single().runnable)
+    }
+
+    @Test fun aScriptLongerThanWhatCanBeReadIsNotRunAsYou() = fixture {
+        files { "echo ok\n".repeat(10_000) }
+        assertNull(ask(card(fileCard)))
+        assertEquals(com.billmongan.herdrdroid.herdr.SHELL_UNREADABLE, vm.bangCards.shells.values.single().line)
+    }
+
+    @Test fun hiddenCharactersAreRefused() = fixture {
+        files { "echo ok \u202e# ko\n" }
+        assertNull(ask(card(fileCard)))
+        assertTrue("can't be seen" in vm.bangCards.shells.values.single().line)
+    }
+
+    @Test fun aNonzeroExitMidwayStopsAndTheRestCanGoOn() = fixture("pi") {
+        inputResult = { if (inputs.size == 2) ExecResult(7, "", "refused: not your login") else ExecResult(0, "ok\n", "") }
+        val card = card(six)
+        vm.confirmShellRun(checkNotNull(ask(card)))
+        settle()
+        assertEquals(2, inputs.size)
+        val run = vm.bangCards.shells.getValue(card.key)
+        assertTrue(run.line, "exit code 7" in run.line && "did not run" in run.line)
+        assertTrue("the tool's own words", "not your login" in run.output)
+        assertEquals(tools.drop(2), checkNotNull(ask(card)).steps.map { it.command })
+    }
+
+    @Test fun aBrokenLinkMidwayIsUnclearAndNotRetried() = fixture("pi") {
+        inputResult = { if (inputs.size == 2) throw java.io.IOException("broken pipe") else ExecResult(0, "", "") }
+        val card = card(six)
+        vm.confirmShellRun(checkNotNull(ask(card)))
+        settle()
+        connected(3)
+        assertEquals(2, inputs.size)
+        assertTrue(SHELL_UNCLEAR in vm.bangCards.shells.getValue(card.key).line)
+        assertEquals("the unclear one is not offered again", tools.drop(2), checkNotNull(ask(card)).steps.map { it.command })
     }
 }

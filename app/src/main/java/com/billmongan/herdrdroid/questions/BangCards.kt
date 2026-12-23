@@ -100,6 +100,9 @@ internal data class BangRun(val state: BangState, val rowId: Long? = null, val n
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
 internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
+    /** 2.2.33: the "Run in my shell" confirmation that is up, and the runs and their output, by card key; neither is stored. */
+    var shellAsk by mutableStateOf<ShellAsk?>(null)
+    var shells by mutableStateOf<Map<String, ShellRun>>(emptyMap())
     /** The Command tab whose output is offered. */
     var output by mutableStateOf<CommandTab?>(null)
     /** Opens the Command tabs that wait, while any does (2.2.33). */
@@ -185,7 +188,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         val fresh = found.map { BangCard(serverId, pane, it, now) }.filterNot(::isSettled)
             .map { c -> before[c.key]?.let { c.copy(seenAt = it.seenAt) } ?: c }
         val keys = fresh.map { it.key }.toSet()
-        val kept = before.values.filter { it.key !in keys && (it.key in runs || loaded != null && it.request.item != null && it.request.item !in loaded) }
+        val kept = before.values.filter { it.key !in keys && (it.key in runs || it.key in shells || loaded != null && it.request.item != null && it.request.item !in loaded) }
         val all = (kept + fresh).associateBy { it.key }
         val next = all.values.filter { it.key !in before } + mine.mapNotNull { m -> all[m.key]?.takeIf { m.key in before } }
         if (next == mine) return
@@ -201,6 +204,8 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
         mark(card, Kind.SETTLED)
         cards = cards.filterNot { it.key == card.key }
         runs = runs - card.key
+        shells = shells - card.key
+        if (shellAsk?.card?.key == card.key) shellAsk = null
     }
 
     fun isSettled(card: BangCard): Boolean = Kind.SETTLED in kinds(card)
@@ -322,7 +327,7 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
  * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say),
  * or for a command of an approval queue that the app reads itself: the requests are there as cards, with nothing to run.
  */
-internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN ||
+internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN && card.key !in bangCards.shells ||
     card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true ||
     isQueueCommand(card.request.command, approvalTool(card.serverId)) && waiting.fresh(card.serverId)
 
@@ -582,6 +587,7 @@ private fun AppViewModel.unsent(card: BangCard) =
 
 /** Dismiss always closes the card (2.2.33). A command that still waits goes with it; one on its way can't be called back, and the app says so. */
 internal fun AppViewModel.dismissBangCard(card: BangCard) {
+    if (bangCards.shells[card.key]?.running == true) flashNote("The command in your shell goes on running.")
     val run = bangRun(card)
     val rows = queued.filter { it.id == run.rowId || it.id in run.rows }
     var late = rows.isEmpty() && run.state == BangState.SENDING
