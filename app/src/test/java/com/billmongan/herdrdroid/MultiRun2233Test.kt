@@ -110,6 +110,9 @@ class MultiRun2233Test {
         then()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         assertEquals(tools.take(2), typed())
+        link(Link.CONNECTED)
+        // The queue sleeps until the connection's state is announced. In the app its screen does that; a test has none.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         connected(20) { vm.queued.isEmpty() }
         assertEquals(tools, typed())
     }
