@@ -21,21 +21,29 @@ class PluginList2233Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
-    private fun manifest(p: AppPlugin) = File(repo, "${p.source}/${p.manifest}").readText()
 
     @Test fun everyPluginFolderIsInTheList() {
-        val folders = listOf("herdr-plugin" to "herdr-plugin.toml", "hermes-plugin" to "plugin.yaml").flatMap { (parent, manifest) ->
-            File(repo, parent).listFiles().orEmpty().filter { File(it, manifest).isFile }.map { "$parent/${it.name}" }
-        }
+        val folders = File(repo, "plugins").listFiles().orEmpty()
+            .filter { File(it, "plugin.toml").isFile }.map { "plugins/${it.name}" }
         assertEquals(folders.sorted(), AppPlugin.entries.map { it.source }.sorted())
     }
 
     @Test fun eachHasTheIdOfItsManifestAndNamesEveryFileThatItRuns() {
         for (p in AppPlugin.entries) {
-            assertTrue(p.key, Regex("""^(id = "|name: )${Regex.escape(p.id)}"?$""", RegexOption.MULTILINE).containsMatchIn(manifest(p)))
-            assertNotNull(p.key, manifestVersion(manifest(p)))
-            val code = File(repo, p.source).listFiles().orEmpty().filter { it.isFile && it.extension in setOf("py", "toml", "yaml", "md") }.map { it.name }
+            val toml = File(repo, "${p.source}/plugin.toml").readText()
+            assertTrue(p.key, Regex("""^id = "${Regex.escape(p.id)}"$""", RegexOption.MULTILINE).containsMatchIn(toml))
+            // The manifest herdr reads carries the same version as the one the app reads.
+            assertEquals(p.key, manifestVersion(File(repo, "${p.source}/${p.manifest}").readText()), manifestVersion(toml))
+            assertNotNull(p.key, manifestVersion(toml))
+            val code = File(repo, p.source).listFiles().orEmpty().filter { it.isFile && it.extension in setOf("py", "toml", "yaml", "md") }.map { it.name } - "plugin.toml"
             assertEquals(p.key, code.sorted(), p.files.sorted())
+            // The switches are the manifest's, with the manifest's words and scope.
+            assertEquals(p.key, PluginSpecs.spec(p.key).settings.map { it.key }, p.settings.map { it.key })
+            for ((row, setting) in PluginSpecs.spec(p.key).settings.zip(p.settings)) {
+                assertEquals(p.key, row.label, setting.label)
+                assertEquals(p.key, row.text, setting.does)
+                assertEquals(p.key, row.scope == "per-server", setting.perServer)
+            }
         }
     }
 

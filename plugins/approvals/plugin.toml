@@ -2,10 +2,11 @@ id = "herdrdroid.approvals"
 name = "Approvals"
 version = "1.0.0"
 runs = "herdr"
-description = "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself."
+description = "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you."
 min_herdr_version = "0.9.5"
-needs = ["python3", "queue"]
-shows = "the Questions screen"
+needs = ["python3"]
+better = "queue"
+shows = "the Waiting on you list"
 answers = "approvals.py"
 home = ".local/share/herdrdroid/plugins/approvals"
 
@@ -30,7 +31,7 @@ sha256 = "30ca679ec9220923721175db902b89ad00a5500bb8242c56732010e4d8268fd2"
 [[settings]]
 key = "approval-notice"
 label = "Tell agents how you answer"
-text = "The app sends each agent there one short notice, when the agent is idle."
+text = "The app sends each agent there a short notice, when the agent is idle."
 scope = "per-server"
 
 [[leaves]]
