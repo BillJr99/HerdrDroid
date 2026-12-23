@@ -125,11 +125,12 @@ class PluginsSettings2233UiTest {
     }
 
     @Test fun eachRowNamesTheBundledVersion() = screen {
-        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
+        val shipped = Regex("""^version = "([^"]+)"""", RegexOption.MULTILINE).find(java.io.File("../plugins/approvals/plugin.toml").readText())!!.groupValues[1]
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry(shipped, true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
         button(AppPlugin.APPROVALS).assertTextEquals("Installed")
-        rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version 1.0.0 in this app.")
+        rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version $shipped in this app.")
     }
 
     @Test fun aPauseCanBeStartedFromTheRow() = screen {
