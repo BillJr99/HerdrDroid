@@ -272,7 +272,7 @@ def blank_spans(line, spans):
 
 PLUGIN_RE = re.compile(r"^plugins/[^/]+/plugin\.toml$")
 PLUGIN_TOP_KEYS = ("id", "name", "version", "runs", "description", "min_herdr_version",
-                   "needs", "shows", "answers", "home")
+                   "needs", "better", "shows", "answers", "home")
 PLUGIN_TOP_REQUIRED = ("id", "name", "version", "runs", "description", "needs", "shows", "home")
 PLUGIN_RUNS = ("herdr", "hermes")
 PLUGIN_NEEDS = ("python3", "git", "hermes", "queue")
@@ -365,6 +365,8 @@ def check_plugin_manifest(path, text, sibling_bytes, out):
     for need in top.get("needs", []):
         if need not in PLUGIN_NEEDS:
             add(0, "unknown-need", need)
+    if "better" in top and top["better"] not in PLUGIN_NEEDS:
+        add(0, "unknown-need", top["better"])
     if "min_herdr_version" in top and not PLUGIN_VERSION_RE.match(top["min_herdr_version"]):
         add(0, "bad-version", "min_herdr_version=" + top["min_herdr_version"])
     life = tables["lifecycle"]

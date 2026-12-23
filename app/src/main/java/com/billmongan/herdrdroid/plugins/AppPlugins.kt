@@ -34,48 +34,53 @@ internal enum class PluginNeed(val key: String, val why: String) {
  * What in the app belongs to a plugin, and shows under it on the Plugins screen once a server has it. [does] is said before
  * an install turns it on, which only happens to a [perServer] one.
  */
-internal enum class PluginSetting(val label: String, val does: String, val perServer: Boolean = true) {
-    APPROVAL_NOTICE("Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
-    MESSAGE_PAUSE("Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
+internal enum class PluginSetting(val key: String, val label: String, val does: String, val perServer: Boolean = true) {
+    APPROVAL_NOTICE("approval-notice", "Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
+    MESSAGE_PAUSE("message-pause", "Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
+    ;
+
+    companion object {
+        /** The switch a manifest names. A manifest never names anything else: the parser already refused it. */
+        fun forKey(key: String): PluginSetting = entries.firstOrNull { it.key == key }
+            ?: throw PluginTomlException("plugins", "unknown setting $key")
+    }
 }
 
-/** Every plugin folder of this repository. A test fails when one is missing here or in the README. */
+/**
+ * Every plugin folder of this repository, and the code that joins it to its manifest.
+ * The list data lives in each plugin's plugin.toml and is read at startup ([PluginSpecs]):
+ * [files], [does], [needs], [shows], [settings], [answersInfo], [better] and [home]
+ * all come from there, so a test fails when the manifest and the code below disagree.
+ */
 internal enum class AppPlugin(
-    val key: String, val id: String, val label: String, val host: PluginHost, val files: List<String>,
-    val does: String, val needsText: String, val needs: List<PluginNeed>,
-    /** Where the app shows it, which needs no switch. */
-    val shows: String,
-    /** The switches that an install turns on for that server. */
-    val settings: List<PluginSetting> = emptyList(),
-    /** The file that answers `info`, which proves that the plugin runs. */
-    val answersInfo: String? = null,
-    /** What it can do without, but then does less: the row says so. */
-    val better: PluginNeed? = null,
+    val key: String, val id: String, val label: String, val host: PluginHost,
+    val needsText: String,
 ) {
-    BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, listOf("board.py", "herdr-plugin.toml", "README.md"),
-        "Keeps this server's task board, with its history, and lets the app show and edit it.",
-        "herdr, Python 3 and Git", listOf(PluginNeed.PYTHON, PluginNeed.GIT), "the Board page"),
-    COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, listOf("cogload.py", "herdr-plugin.toml", "README.md"),
-        "Gives the Coordinator screen the health of your agents, the message queue and recent decisions.",
-        "herdr and Python 3", listOf(PluginNeed.PYTHON), "the Coordinator screen",
-        settings = listOf(PluginSetting.MESSAGE_PAUSE), answersInfo = "cogload.py"),
+    BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3 and Git"),
+    COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, "herdr and Python 3"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
-        listOf("hermes_telegram.py", "wsclient.py", "herdr-plugin.toml", "README.md"),
-        "Adds a herdr tab where you read and answer Hermes's Telegram conversations.",
-        "herdr, Python 3 and Hermes", listOf(PluginNeed.PYTHON, PluginNeed.HERMES), "the Hermes Telegram tab"),
-    APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, listOf("approvals.py", "herdr-plugin.toml", "README.md"),
-        "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you.",
-        "herdr and Python 3", listOf(PluginNeed.PYTHON), "the Waiting on you list",
-        settings = listOf(PluginSetting.APPROVAL_NOTICE), answersInfo = "approvals.py", better = PluginNeed.QUEUE),
-    HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES,
-        listOf("__init__.py", "bridge.py", "plugin.yaml", "README.md"),
-        "Lets herdr and this app answer the approvals and questions that Hermes asks in Telegram.",
-        "Hermes", listOf(PluginNeed.HERMES), "buttons on what Hermes asks in Telegram");
+        "herdr, Python 3 and Hermes"),
+    APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, "herdr and Python 3"),
+    HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES, "Hermes");
 
+    /** The manifest, as read at startup. */
+    private val spec: PluginSpec get() = PluginSpecs.spec(key)
+    /** Every file the plugin ships, as the manifest pins it. */
+    val files: List<String> get() = spec.files.map { it.path }
+    val does: String get() = spec.description
+    val needs: List<PluginNeed> get() = spec.needs
+    /** Where the app shows it, which needs no switch. */
+    val shows: String get() = spec.shows
+    /** The switches that an install turns on for that server. */
+    val settings: List<PluginSetting> get() = spec.settings.map { PluginSetting.forKey(it.key) }
+    /** The file that answers `info`, which proves that the plugin runs. */
+    val answersInfo: String? get() = spec.answers
+    /** What it can do without, but then does less: the row says so. */
+    val better: PluginNeed? get() = spec.better
     /** Those of [settings] that an install turns on and a removal turns off. */
     val switches: List<PluginSetting> get() = settings.filter { it.perServer }
     /** The folder in this repository. */
-    val source: String get() = (if (host == PluginHost.HERDR) "herdr-plugin/" else "hermes-plugin/") + key
+    val source: String get() = "plugins/$key"
     /** The files that decide which version a copy is: all but the README. */
     val program: List<String> get() = files - "README.md"
     val manifest: String get() = if (host == PluginHost.HERDR) "herdr-plugin.toml" else "plugin.yaml"
@@ -83,7 +88,7 @@ internal enum class AppPlugin(
     val savesLink: String get() = "https://github.com/BillJr99/HerdrDroid#saves-$key"
     val asset: String get() = "$key-plugin"
     /** The only folder on a server that the app writes to, under the home folder. */
-    val home: String get() = if (host == PluginHost.HERDR) ".local/share/herdrdroid/plugins/$key" else ".hermes/plugins/$key"
+    val home: String get() = spec.home
     val folder: String get() = "~/$home"
     val shellFolder: String get() = "\"\$HOME/$home\""
 }
@@ -161,6 +166,20 @@ private suspend fun Herdr.pluginList(connection: Any): JSONObject? {
 internal suspend fun Herdr.pluginInfo(id: String, connection: Any): PluginInfo? = pluginList(connection)?.let { parsePluginInfo(it, id) }
 
 /** The checksum of every version of the plugins' files that this repository ever had, as shipped with the app. Set when the app starts. */
+/**
+ * Each plugin's plugin.toml, read once at startup from the APK's assets (HerdrApp sets
+ * [read]) and parsed strictly: a bad manifest throws instead of installing anything.
+ * Tests run under HerdrApp too, so they read the same files the APK carries.
+ */
+internal object PluginSpecs {
+    @Volatile var read: (String) -> String? = { null }
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, PluginSpec>()
+    fun spec(key: String): PluginSpec = cache.getOrPut(key) {
+        parsePluginToml("plugins/$key/plugin.toml",
+            checkNotNull(read(key)) { "no plugin.toml for $key: HerdrApp sets PluginSpecs.read at startup" })
+    }
+}
+
 internal object ShippedPlugins {
     @Volatile var read: () -> String = { "" }
     private val lines by lazy { read().lines() }
