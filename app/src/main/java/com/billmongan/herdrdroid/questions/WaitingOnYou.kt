@@ -202,6 +202,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
         coroutineScope { servers.map { s -> async { read(s.id, s.label, all) } }.awaitAll() }
         val keys = rows.values.flatten().map { it.key }.toSet()
+        chosen.keys.filter { it !in keys }.forEach(chosen::remove)
         whole.keys.filter { it !in keys }.forEach { whole.remove(it); masked.remove(it) }
         val ids = rows.values.flatten().map { it.noteKey }.toSet()
         notes.keys.filter { it !in ids }.forEach(notes::remove)
@@ -324,6 +325,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val codeNotes = mutableStateMapOf<String, String>()
 
     fun needsCode(serverId: String): Boolean = wantsCode[serverId]?.let { it === vm.clientFor(serverId)?.connectionIdentity } == true
+    /** The answers that found out that a code is needed, by row key: the card has them chosen already. */
+    private val chosen = mutableStateMapOf<String, Boolean>()
+    fun chosen(row: AskRow): Boolean? = chosen[row.key]
     fun codeBusy(serverId: String): Boolean = coding[serverId] == true
     fun codeNote(serverId: String): String? = codeNotes[serverId]
 
@@ -349,7 +353,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             val ends = picks.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
             return when {
-                ends.any { it != null } -> picks.zip(ends).associate { (pick, exit) -> pick.first.key to outcome(pick.first, pick.second, exit, client, connection) }
+                ends.any { it != null } -> picks.zip(ends).associate { (pick, exit) ->
+                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = r?.let { answeredText(it, pick.first.item.id) }) }
                 r == null || r.exit < 0 -> all("The app couldn't tell whether your answers arrived. The list is read again. Use a new code for what is still here.")
                 r.exit == CODE_EXIT -> all("The code was not accepted" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
                     .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed. Enter a new one.")
@@ -424,18 +429,18 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
     }
 
-    /** What the tool's answer to a decision means for [row]. [again]: an earlier try may have arrived. */
-    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false): String {
+    /** What the tool's answer to a decision means for [row]. [again]: an earlier try may have arrived. [words]: the tool's own. */
+    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false, words: String? = null): String {
         // A list read that began before this may still have the row.
         decided(row.serverId)
         val by = if (exit != ALREADY_EXIT) null else
             try { parseAskList(client.askQueueList(connection).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
         val text = when {
-            mine -> if (approve) APPROVED else DENIED
+            mine -> words ?: if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> ASK_CHANGED
             exit == ALREADY_EXIT -> by?.let(::alreadyText) ?: ASK_ALREADY
-            exit == NOT_YOU_EXIT -> ASK_CODE.also { wantsCode[row.serverId] = connection }
+            exit == NOT_YOU_EXIT -> ASK_CODE.also { wantsCode[row.serverId] = connection; chosen[row.key] = approve }
             exit == MASKED_EXIT -> ASK_MASKED
             exit == null || exit < 0 -> ASK_UNSURE
             else -> ASK_TROUBLE
@@ -444,7 +449,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (exit == 0 || exit == ALREADY_EXIT) {
             rows = rows + (row.serverId to rows[row.serverId].orEmpty().filterNot { it.key == row.key })
             notes.remove(row.noteKey)
-            chat.finish(row, if (mine) null else text, approve)
+            chat.finish(row, if (mine) words else text, approve)
             vm.refreshWaitingSummaryAndTile()
         } else note(row, text)
         return text

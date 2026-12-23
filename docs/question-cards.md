@@ -124,13 +124,13 @@ The terminal is a program of its own over the app's SSH connection, not the agen
 
 ### Answers with a code
 
-If the tool refuses the app's login (exit 5), the chat shows one card for all of its requests, with a choice for each and a field for the six digits from your authenticator. **Send** runs `ask-queue answer - yes ID:DIGEST ... no ID:DIGEST ...` over the app's SSH connection and gives the code on standard input, so it is in no command line. Nothing is typed into a pane. An approval of something that can't be undone, or that was not on the screen to its last line, is asked once more first.
+If the tool refuses the app's login (exit 5), the chat shows one card for all of its requests, with a choice for each and a field for the six digits from your authenticator. Your first tap stays chosen, so only the code is missing. **Send** runs `ask-queue answer - yes ID:DIGEST ... no ID:DIGEST ...` over the app's SSH connection and gives the code on standard input, so it is in no command line. Nothing is typed into a pane. An approval of something that can't be undone, or that was not on the screen to its last line, is asked once more first.
 
 The app sends a code once, clears the field, and keeps no copy. If the tool refuses the code (exit 7), the card says why and nothing has changed. If the connection breaks, the app reads the list again and asks for a new code. A request with a hidden part can only be denied. If a row changed before you tapped **Send**, nothing goes out.
 
 ### Which chats show a request
 
-The cards come from the queue, not from the pane, so they work for every agent and for a plain shell, busy or not. A request shows in the chat of the pane that filed it. It also shows in a chat whose newest text names it, such as `Q-1a2b`, and the queue's list command on a line of its own or in backticks shows all of that server's requests. The text only chooses which requests to show; what a card says always comes from the queue. **Run** on an agent's `! ask-queue` line opens all requests in that chat instead of typing the command. On a server whose queue the app can't read, **Run** sends the command as usual.
+The cards come from the queue, not from the pane, so they work for every agent and for a plain shell, busy or not. A request shows in the chat of the pane that filed it. It also shows in a chat whose newest text names it, such as `Q-1a2b`, and the queue's own command on a line of its own or in backticks shows all of that server's requests. The text only chooses which requests to show; what a card says always comes from the queue. The command itself then has no **Run** card. It has one only while the app can't read the queue.
 
 ### Alerts for requests
 

@@ -16,11 +16,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -278,6 +280,7 @@ class QueueCards2233UiTest {
         pictures("code")
         gone("code-yes-Q-2")
         rule.onNodeWithTag("code-masked-Q-2").assertExists()
+        assertEquals("the tap that asked for the code", false, vm.waiting.chosen(row("Q-1")))
         rule.onNodeWithTag("code-yes-Q-1").performScrollTo(); tap("code-yes-Q-1")
         rule.onNodeWithTag("code-no-Q-2").performScrollTo(); tap("code-no-Q-2")
         rule.onNodeWithTag("code-send").assertIsNotEnabled()
@@ -314,11 +317,74 @@ class QueueCards2233UiTest {
         assertEquals(listOf("123456\n"), a.stdin)
     }
 
-    @Test fun runOnTheListWithNothingOpenSaysSo() = chat {
-        show()
-        rule.runOnUiThread { vm.waiting.chat.openList(a.server.id, a.pane()) }; rest()
+    /** The chat's log ends with an agent's message, whatever kind of pane it is; you typed nothing. */
+    private fun AskRig.says(text: String) {
+        state("transcriptPane", "p1")
+        state("transcriptItems", listOf(com.billmongan.herdrdroid.transcript.UserItem("u", "go on"), com.billmongan.herdrdroid.transcript.TextItem("t", text)))
+    }
+    private fun nothingToTypeOrFillIn() {
+        for (text in listOf("ask-queue", "CODE", "!")) rule.onAllNodesWithText(text, substring = true).assertCountEquals(0)
+    }
+
+    /** From an agent's message to "Approved" with taps and six digits only. */
+    @Test fun aNamedRequestIsApprovedWithTapsAndSixDigitsAlone() {
+        for (text in listOf("Please approve Q-1 for me.", "It waits:\n```\n! demo-ask-queue\n```", "Send `! demo-ask-queue answer CODE yes 1`.")) named = named + text
+        chat {
+            a.ask("Q-1", tab = "elsewhere", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", agent = "codex")
+            a.decideExit = 5
+            says(named.first()); show()
+            for (text in named) {
+                rule.runOnUiThread { says(text) }; rest()
+                rule.onNodeWithTag("queue-command").assertTextEquals("git tag -d v0.0.1")
+                rule.onNodeWithTag("queue-deny").assertExists()
+                gone("code-field"); nothingToTypeOrFillIn()
+            }
+            pictures("named")
+            tap("queue-approve"); look(); rest()
+            assertEquals(1, a.decided.size)
+            // The same tap still counts: only the code is missing.
+            rule.onNodeWithTag("code-field").assertIsDisplayed().assertIsFocused()
+            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
+            rule.onNodeWithTag("code-send").assertIsNotEnabled()
+            nothingToTypeOrFillIn()
+            pictures("named-code")
+            // He waited too long.
+            rule.onNodeWithTag("code-field").performTextInput("111111")
+            tap("code-send"); look(); rest()
+            rule.onNodeWithTag("code-note").assertTextEquals("The code was not accepted: it is wrong, too old or already used. Nothing changed. Enter a new one.")
+            rule.onNodeWithText("111111", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("git tag -d v0.0.1").assertExists()
+            rule.onNodeWithTag("code-send").assertIsNotEnabled()
+            // The answer is still chosen, so a new code is all it takes.
+            rule.onNodeWithTag("code-field").performTextInput("123456")
+            tap("code-send"); look(); rest()
+            assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+            rule.onNodeWithTag("queue-done").assertTextEquals("Approved: Q-1, worker. Made up.")
+            gone("code-card"); nothingToTypeOrFillIn()
+            pictures("named-done")
+            assertEquals("nothing was typed into a pane", emptyList<String>(), a.others.filter { "send-text" in it || "send-keys" in it || "'run'" in it })
+        }
+    }
+    private var named = emptyList<String>()
+
+    @Test fun aRequestAnsweredElsewhereWhileTheCodeIsTypedSaysSo() = chat {
+        a.ask("Q-1", tab = "elsewhere"); a.decideExit = 5; says("Please approve Q-1."); show()
+        tap("queue-approve"); look(); rest()
+        rule.onNodeWithTag("code-field").performTextInput("123456")
+        a.end("Q-1", "denied", "telegram")
+        tap("code-send"); look(); rest()
+        rule.onNodeWithTag("queue-done").assertTextEquals("Already denied from Telegram. Nothing was sent.")
+        gone("code-card")
+        a.ask("Q-2", tab = "elsewhere"); rule.runOnUiThread { says("Now Q-2.") }; look(); rest()
+        rule.onNodeWithTag("code-card").assertExists()
+        a.end("Q-2", "approved", "shell"); look(); rest()
+        gone("code-card")
+        rule.onAllNodesWithTag("queue-done").onFirst().assertExists()
+    }
+
+    @Test fun theListWithNothingOpenSaysSo() = chat {
+        says("Look: `! demo-ask-queue`"); show()
         rule.onNodeWithTag("queue-none").assertIsDisplayed()
-        tap("queue-none"); gone("queue-none")
     }
 
     @Test @Config(qualifiers = "w320dp-h700dp-xhdpi") fun theCodeCardFitsANarrowPhoneWithLargeText() = chat {

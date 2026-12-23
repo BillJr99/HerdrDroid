@@ -68,7 +68,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
      * them for the list itself. While the server is away these are the last known ones.
      */
     fun rows(serverId: String, pane: Pane, text: String = ""): List<AskRow> {
-        val all = listOpen(serverId, pane) || namesQueueList(text)
+        val all = namesQueueList(text)
         return waiting.listed().filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
             .sortedWith(compareBy({ it.item.created }, { it.item.id }))
     }
@@ -77,12 +77,6 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     /** What came of [pane]'s requests, and of those in [shown] (note keys), which its chat had too. */
     fun done(serverId: String, pane: Pane, shown: Set<String> = emptySet()): List<AskDone> =
         if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && (it.row.item.namesPane(pane) || it.row.noteKey in shown) }.sortedBy { it.row.item.id }
-
-    /** Chats where the list was asked for with Run: they show every request, whatever kind of pane it is, and nothing is typed there. */
-    private val lists = mutableStateMapOf<String, Boolean>()
-    fun listOpen(serverId: String, pane: Pane): Boolean = "$serverId|${pane.id}" in lists
-    fun openList(serverId: String, pane: Pane) { lists["$serverId|${pane.id}"] = true; waiting.poke() }
-    fun closeList(serverId: String, pane: Pane) { lists.remove("$serverId|${pane.id}") }
 
     fun heldFor(row: AskRow): AskHeld? = held[row.noteKey]?.takeIf { it.row.key == row.key }
     fun seen(row: AskRow): Boolean = row.key in seen

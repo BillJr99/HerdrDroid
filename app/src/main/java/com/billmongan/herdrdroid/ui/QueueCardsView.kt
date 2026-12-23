@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -57,6 +59,7 @@ import com.billmongan.herdrdroid.questions.Undo
 import com.billmongan.herdrdroid.questions.askConfirmWhy
 import com.billmongan.herdrdroid.questions.inert
 import com.billmongan.herdrdroid.questions.inertLine
+import com.billmongan.herdrdroid.questions.namesQueueList
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.delay
@@ -248,29 +251,32 @@ internal fun AskTerminalHost(vm: AppViewModel) {
 
 /** Six digits from the user's authenticator. The caller holds [code] in plain memory and clears it as it sends. */
 @Composable
-internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean = true) = OutlinedTextField(
+internal fun CodeField(code: String, onCode: (String) -> Unit, enabled: Boolean = true, focus: FocusRequester = remember { FocusRequester() }) = OutlinedTextField(
     code, { onCode(it.filter { c -> c in '0'..'9' }.take(6)) }, enabled = enabled, singleLine = true,
     label = { Text("Code from your authenticator") }, supportingText = { Text("6 digits. It works once, for about a minute.") },
     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-    modifier = Modifier.fillMaxWidth().testTag("code-field"),
+    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("code-field"),
 )
 
 /** The newest text in [pane]'s chat: the end of its log, or what its terminal shows for one without a log. */
 private fun AppViewModel.newestText(pane: Pane): String =
-    if (transcriptPaneId == pane.id && liveItems.isNotEmpty()) liveItems.takeLast(NEWEST_ITEMS).mapNotNull { (it as? TextItem)?.text ?: (it as? UserItem)?.text }.joinToString("\n")
+    if (transcriptPaneId == pane.id && liveItems.isNotEmpty()) liveItems.mapNotNull { (it as? TextItem)?.text ?: (it as? UserItem)?.text }.takeLast(NEWEST_ITEMS).joinToString("\n")
     else if (paneTextPane == pane.id) stripAnsi(paneText) else ""
 
 /**
  * Requests on a server that takes answers only with a code: a choice for each, one field for the code and one Send, since
- * a code works for one line. The code is in no saved state and is gone from the field once it is sent.
+ * a code works for one line. The code is in no saved state and is gone from the field once it is sent. [chosen]: the answer
+ * that was tapped before the code was asked for, which needs no second tap.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (AskRow) -> AskCardState, busy: Boolean, note: String?,
+internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (AskRow) -> AskCardState, busy: Boolean, note: String?, chosen: (AskRow) -> Boolean?,
                          onSend: (List<Pair<AskRow, Boolean>>, String) -> Unit) {
     // By the whole request: one that changed has no choice any more.
-    val choices = remember { mutableStateMapOf<String, Boolean>() }
+    val choices = remember { mutableStateMapOf<String, Boolean>().apply { rows.forEach { r -> chosen(r)?.let { put(r.key, it) } } } }
     val seen = remember { mutableStateMapOf<String, Boolean>() }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (choices.isNotEmpty()) field.requestFocus() }
     var code by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf<List<Pair<AskRow, Boolean>>?>(null) }
     val picks = rows.mapNotNull { r -> choices[r.key]?.let { r to it } }.filter { (r, yes) -> !yes || state(r).let { !it.masked && (it.whole != null || r.item.command.isBlank()) } }
@@ -306,10 +312,10 @@ internal fun AskCodeCard(rows: List<AskRow>, name: (AskRow) -> String, state: (A
                 } }
             }
             note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("code-note")) }
-            CodeField(code, { code = it }, enabled = !busy)
+            CodeField(code, { code = it }, enabled = !busy, focus = field)
             Button(onClick = {
                 // One that can't be undone, or was not read to its end, gets a second look.
-                if (picks.any { (r, yes) -> yes && (askConfirmWhy(r.item) != null || r.key !in seen && r.item.command.isNotBlank()) }) asked = picks else send(picks)
+                if (picks.any { (r, yes) -> yes && chosen(r) != true && (askConfirmWhy(r.item) != null || r.key !in seen && r.item.command.isNotBlank()) }) asked = picks else send(picks)
             }, enabled = !busy && code.length == 6 && picks.isNotEmpty(), modifier = Modifier.testTag("code-send")) {
                 Text(if (busy) "Sending…" else if (picks.isEmpty()) "Send" else "Send ${picks.size} ${if (picks.size == 1) "answer" else "answers"}")
             }
@@ -330,7 +336,7 @@ private const val NEWEST_ITEMS = 8
 internal fun AskCodeCardFor(vm: AppViewModel, server: String, rows: List<AskRow>) {
     val waiting = vm.waiting
     AskCodeCard(rows, waiting.chat::nameOf, { r -> AskCardState(waiting.wholeOf(r), waiting.noteOf(r), waiting.busy(r), waiting.hidden(r)) },
-        waiting.codeBusy(server), waiting.codeNote(server)) { picks, code -> waiting.sendWithCode(server, picks, code) }
+        waiting.codeBusy(server), waiting.codeNote(server), waiting::chosen) { picks, code -> waiting.sendWithCode(server, picks, code) }
 }
 
 /** "2 more requests wait in other chats". */
@@ -350,11 +356,16 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val chat = waiting.chat
     /** The cards that were on screen, which a question does not send away. */
     val placed = remember(server, paneId) { HashSet<String>() }
-    val all = chat.rows(server, pane, vm.newestText(pane))
+    val text = vm.newestText(pane)
+    val all = chat.rows(server, pane, text)
     val done = chat.done(server, pane, placed)
     val others = chat.others(server, all)
-    val asked = chat.listOpen(server, pane)
-    if (all.isEmpty() && done.isEmpty() && others == 0 && !asked) return
+    if (all.isEmpty() && done.isEmpty() && others == 0) {
+        // The queue's command has no Run card here, so its place says why there is nothing.
+        if (waiting.fresh(server) && namesQueueList(text)) Text("Nothing waits for your approval.", color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
+        return
+    }
     val rows = all.filter { !questionOpen || it.noteKey in placed }
     rows.forEach { placed += it.noteKey }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -369,9 +380,9 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     fun approve(r: AskRow) { if (askConfirmWhy(r.item) == null && chat.seen(r)) chat.tap(r, true) else page = r to true }
 
     val openList = { vm.screen = Screen.Questions }
-    if (asked && all.isEmpty() && live) AskLine("Nothing waits for your approval. Tap to close.", "queue-none") { chat.closeList(server, pane) }
     val withCode = waiting.needsCode(server)
-    if (withCode) { if (rows.isNotEmpty()) AskCodeCardFor(vm, server, rows) }
+    // With the keyboard open there is less room: the field with the focus is scrolled to.
+    if (withCode) { if (rows.isNotEmpty()) Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) { AskCodeCardFor(vm, server, rows) } }
     else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
         rows.forEach { r -> key(r.key) {
             ChatAskCard(r, chat.nameOf(r), state(r), now, compact = rows.size > 1, onSeen = { if (!chat.seen(r)) chat.markSeen(r) },

@@ -302,10 +302,12 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
 
 /**
  * 2.2.33: a card closes once its agent or its new Command tab has the command. Until then it says that the command runs or
- * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say).
+ * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say),
+ * or for a command of an approval queue that the app reads itself: the requests are there as cards, with nothing to run.
  */
 internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN && card.key !in bangCards.shells ||
-    card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true
+    card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true ||
+    isQueueCommand(card.request.command) && waiting.fresh(card.serverId)
 
 /**
  * The cards the Questions view shows: on the open server, for a pane that is still there with the same agent session,
@@ -392,11 +394,6 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
         ?.takeIf { it.serverId == current?.id } ?: return flashNote("Not run: this request was answered or has changed.")
     val live = pane(card.paneId)?.takeIf { card.sameOccupant(it) && !it.isProbe }
         ?: return flashNote("Not run: that pane is gone or holds another session now.")
-    if (isQueueList(shown.displayed.trim().removePrefix("!")) && waiting.fresh(shown.serverId)) {
-        // The app has the list itself: nothing is typed, so it works in every kind of pane, busy or with a draft.
-        waiting.chat.openList(shown.serverId, live)
-        return dismissBangCard(shown)
-    }
     val now = bangRun(shown)
     if (shown.several && !newTab) return runSteps(shown, live, now)
     when (now.state) {

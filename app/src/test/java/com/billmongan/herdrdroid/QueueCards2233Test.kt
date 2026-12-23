@@ -17,7 +17,8 @@ import com.billmongan.herdrdroid.questions.ASK_NOT_YOU
 import com.billmongan.herdrdroid.questions.ASK_TROUBLE
 import com.billmongan.herdrdroid.questions.ASK_UNSURE
 import com.billmongan.herdrdroid.questions.AskRow
-import com.billmongan.herdrdroid.questions.runBangCommand
+import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.herdr.BangCommands
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -358,14 +359,9 @@ class QueueCards2233Test {
             assertEquals(agent, listOf(listOf("answer", "-", "yes", "Q-1:${one.item.digest}", "no", "Q-2:${two.item.digest}")), a.answers)
             assertEquals(agent, listOf("123456\n"), a.stdin)
             assertEquals(agent, 2, chat.done(a.server.id, pane).size)
-            // The list line in this pane shows the others' requests too, and Run on it types nothing.
+            // The list line in this pane shows the others' requests too.
             assertEquals(agent, listOf("Q-3"), chat.rows(a.server.id, pane, "Two wait.\n! demo-ask-queue").map { it.item.id })
-            vm.bangCards.seen(a.server.id, pane, BangCommands.find("Look:\n```\n! demo-ask-queue\n```"), 1)
-            vm.runBangCommand(vm.bangCards.cards.single()); idle()
-            assertTrue(agent, vm.bangCards.cards.isEmpty() && vm.queued.isEmpty())
-            assertEquals(agent, listOf("Q-3"), cards(pane).map { it.item.id })
-            chat.closeList(a.server.id, pane)
-            assertEquals(agent, 0, cards(pane).size)
+            assertTrue(agent, vm.queued.isEmpty())
             assertEquals(agent, emptyList<String>(), typed())
         }
     }
@@ -375,8 +371,19 @@ class QueueCards2233Test {
         fun ids(text: String) = chat.rows(a.server.id, a.pane(), text).map { it.item.id }
         assertEquals(emptyList<String>(), ids(""))
         assertEquals(listOf("Q-1"), ids("It waits as Q-1."))
-        for (all in listOf("! demo-ask-queue", "Send `! demo-ask-queue` when you can", "me@host:~$ ask-queue list", "demo-ask-queue")) assertEquals(all, 2, ids(all).size)
-        for (none in listOf("The demo-ask-queue tool is new", "! demo-ask-queue answer CODE yes 1", "xQ-1", "! my-task-queue")) assertEquals(none, 0, ids(none).size)
+        for (all in listOf("! demo-ask-queue", "Send `! demo-ask-queue` when you can", "me@host:~$ ask-queue list", "! demo-ask-queue answer CODE yes 1", "demo-ask-queue")) assertEquals(all, 2, ids(all).size)
+        for (none in listOf("The demo-ask-queue tool is new", "xQ-1", "! my-task-queue")) assertEquals(none, 0, ids(none).size)
+    }
+
+    /** An agent that names the queue's command gives you nothing to run or to fill in: the requests are cards already. */
+    @Test fun theQueuesOwnCommandsHaveNoRunCardWhereTheAppReadsTheQueue() = rig {
+        fun named(vararg lines: String) = vm.bangCards.seen(a.server.id, a.pane(), lines.flatMap { BangCommands.find("Look:\n```\n! $it\n```") }, 1)
+        a.ask("Q-1"); read()
+        named("demo-ask-queue", "demo-ask-queue answer CODE yes 1", "demo-ask-queue show 1", "make test")
+        assertEquals(listOf("make test"), vm.bangCardsInPane(a.pane()).map { it.request.command })
+        assertEquals(listOf("make test"), vm.bangCardsShown().map { it.request.command })
+        a.listFails = true; read()
+        assertTrue("without the app's own list the command is offered again", "demo-ask-queue" in vm.bangCardsInPane(a.pane()).map { it.request.command })
     }
 
     @Test fun aPaneThatClosesMeanwhileLosesNothing() = rig {
@@ -401,7 +408,7 @@ class QueueCards2233Test {
         assertTrue(vm.waiting.needsCode(a.server.id))
         answer(row to true)
         assertNull(vm.waiting.codeNote(a.server.id))
-        assertEquals(listOf("Approved. Claude runs it now."), done())
+        assertEquals(listOf("Approved: Q-1, worker. Made up."), done())
     }
 
     @Test fun eachRowSaysWhatBecameOfIt() = rig {
@@ -409,7 +416,7 @@ class QueueCards2233Test {
         val rows = cards()
         a.items.remove("Q-2"); a.end("Q-3", "denied", "telegram"); a.items.getValue("Q-4").put("masked", true)
         val said = checkNotNull(answer(*rows.map { it to true }.toTypedArray()))
-        assertEquals(listOf(com.billmongan.herdrdroid.questions.WaitingOnYou.APPROVED, ASK_CHANGED, "Already denied from Telegram. Nothing was sent.", ASK_MASKED), rows.map { said[it.key] })
+        assertEquals(listOf("Approved: Q-1, worker. Made up.", ASK_CHANGED, "Already denied from Telegram. Nothing was sent.", ASK_MASKED), rows.map { said[it.key] })
     }
 
     @Test fun anAnswerThatMayHaveArrivedIsNeverRepeated() = rig {
