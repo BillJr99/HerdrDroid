@@ -222,7 +222,10 @@ internal fun AppViewModel.confirmControlNow() {
         val fresh = quietly { if (it === h) it.panes().singleOrNull { p -> p.id == ask.pane.id } else null }
         when {
             // Another server or connection came up during the read: its pane of the same id is not the one you confirmed.
-            current?.id != ask.server || herdr !== h || h.connectionIdentity !== connection || fresh == null -> flash("Not stopped: the pane couldn't be read just then. The change still waits.")
+            current?.id != ask.server || herdr !== h || h.connectionIdentity !== connection || fresh == null ->
+                "Not stopped: the pane couldn't be read just then. The change still waits.".let {
+                    if (current?.id == ask.server) flash(it) else noteSendProblem(ask.server, ask.pane.id, it)
+                }
             !fresh.sameCardOccupant(ask.pane) || controls.waits[ask.key]?.isActive != true -> {}
             // The turn ended meanwhile: the change goes by itself, and nothing is lost.
             inputStatus(fresh) != Status.WORKING -> {}
@@ -371,8 +374,13 @@ private fun AppViewModel.menuWriteBlock(fresh: Pane, viewport: String, now: Bool
 /** A menu write that didn't go. A check that can clear holds the action (2.2.15); the few that can't are said, nothing sent. */
 internal fun AppViewModel.menuRefused(t: MenuTarget, what: String, why: String, control: PaneControl = PaneControl.SESSION, now: Boolean = false, retry: () -> Unit) {
     if (waitsOut(why)) return waitThenRun(t.server, t.pane, what, why, control, now, retry)
-    error = "$what: not sent, because $why."
+    sayOn(t.server, t.pane.id, "$what: not sent, because $why.")
     DiagLog.log("menu", "${t.pane.id}: $what refused: $why")
+}
+
+/** Says what went wrong with a pane of [server]: here when that server is open now, otherwise with the pane, for when it is. */
+private fun AppViewModel.sayOn(server: String, paneId: String, text: String) {
+    if (current?.id == server) error = text else noteSendProblem(server, paneId, text)
 }
 
 /** The guarded identity a menu action keeps: this server, this client and connection, this occupant. */
@@ -540,10 +548,12 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
         }
         controlling(paneId, "Changing the ${title.lowercase()} to $label…") {
             val end = change()
+            val gone = end?.waits != true && replaced(t)
+            // After the last read: another server can be opened during any of them.
             val away = !stillOn(t)
             when {
                 end?.waits == true -> menuRefused(t, what, end.why, control, now && end.why != MODE_PASSES, again)
-                replaced(t) -> if (!away) error = "$what: not confirmed, because $MENU_OTHER_SESSION."
+                gone -> if (!away) error = "$what: not confirmed, because $MENU_OTHER_SESSION."
                 end == null -> if (!away) notice = "$title: ${spec.options.firstOrNull { it.name == target }?.label ?: target} (confirmed on screen)"
                 PaneControls.unconfirmedApproveAll(spec, last, target) && last != start ->
                     modeAlarm(t, spec.options.firstOrNull { it.name == last }?.label ?: last.orEmpty(), end.why)
@@ -652,7 +662,8 @@ internal fun AppViewModel.closeAgentMenu(paneId: String) {
 /** 2.2.33: a Hermes session picked while Hermes is busy: the switch waits like any other, then checks the list again. */
 internal fun AppViewModel.resumeHermesWhenReady(paneId: String, s: com.billmongan.herdrdroid.herdr.PastSession) {
     paneIdle(paneId, "Switch sessions") { resumeHermesWhenReady(paneId, s) } ?: return
-    viewModelScope.launch { resumeHermesSession(paneId, s).onFailure { error = it.message } }
+    val server = current?.id ?: return
+    viewModelScope.launch { resumeHermesSession(paneId, s).onFailure { e -> e.message?.let { sayOn(server, paneId, it) } } }
 }
 
 // ---- Thinking and model ---------------------------------------------------------------------------------
@@ -685,8 +696,11 @@ internal fun AppViewModel.setThinking(paneId: String, level: String) {
             if (took) {
                 notice = "Thinking: $level (confirmed on screen)"
                 efforts = efforts + (paneId to level)
-            } else error = "Sent $cmd, but the screen didn't confirm it. " +
-                (closeOpenedPicker(paneId, t, p.agentName)?.let { "$it." } ?: "Check the pane: the model may not offer $level.")
+            } else {
+                val closed = closeOpenedPicker(paneId, t, p.agentName)
+                if (stillOn(t)) error = "Sent $cmd, but the screen didn't confirm it. " +
+                    (closed?.let { "$it." } ?: "Check the pane: the model may not offer $level.")
+            }
         }
         readPane(paneId)
     }
