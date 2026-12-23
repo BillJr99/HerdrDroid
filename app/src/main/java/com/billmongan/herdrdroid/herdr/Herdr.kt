@@ -6833,9 +6833,12 @@ private fun detectPlainPrompt(
                         wrapWidth = claudeWrapWidth,
                     )) break
             } else {
-                if (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
+                // 2.2.33: Claude's "Yes, and …" has no description, so a row in its label's column is what it allows
+                // ("Skill(name)", "/folder", "(auto-approve file edits and"); cut off, the option did not say it.
+                val grants = agent.equals("claude", true) && labelCol >= 0 && nextCol == labelCol && full.startsWith("Yes, and ")
+                if (KEY_HINT_LINE.containsMatchIn(next) || !grants && (parenRow && (labelCol < 0 || nextCol != labelCol) ||
                     !(full.count { it == '(' } > full.count { it == ')' } || next.first().isLowerCase() ||
-                        (parenRow && next.endsWith(")")) || keyTail)) break
+                        (parenRow && next.endsWith(")")) || keyTail))) break
             }
             full = "$full $next"
             prevLabelRowLen = lines[j].trimEnd().length

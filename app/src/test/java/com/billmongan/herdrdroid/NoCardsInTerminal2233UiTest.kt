@@ -1,8 +1,9 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -137,11 +138,40 @@ class NoCardsInTerminal2233UiTest {
         rule.waitForIdle()
         noCards()
         back()
-        // Half an answer is never taken away; the card takes its place once the field is empty.
+        // The menu is another one now: what was typed for the first is still there, but does not go to this one.
         rule.onNodeWithTag("raw-answer-text").assertTextContains("half an ans")
-        rule.onNodeWithTag("raw-answer-text").performTextClearance()
+        rule.onNodeWithTag("raw-answer-other-menu").assertExists()
+        rule.onNodeWithTag("raw-answer-send").assertIsNotEnabled()
+        assertEquals("nothing was sent", emptyList<String>(), sent)
+        rule.onNodeWithTag("raw-answer-clear").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals("the card replaced the raw keys", 1 to 0, count("card-title") to count("raw-answer"))
+    }
+
+    /** A reply begun under one question is still there under the next, but goes there only when that is asked for. */
+    @Test fun aReplyToOneQuestionNeverGoesToTheNext() {
+        val terminal = androidx.compose.runtime.mutableStateOf(false)
+        val menu = androidx.compose.runtime.mutableStateOf("Red or green?\n 1. Red\n 2. Green")
+        val texts = mutableListOf<String>()
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.CardsInChat(terminal.value, "p1", androidx.compose.runtime.saveable.rememberSaveableStateHolder()) {
+                com.billmongan.herdrdroid.ui.RawAnswerPanel(menu.value, "why", onKey = {}, onText = { texts += it }, onShowTerminal = null)
+            }
+        }
+        fun look(next: String) {
+            rule.runOnIdle { terminal.value = true }
+            rule.runOnIdle { menu.value = next; terminal.value = false }
+            rule.waitForIdle()
+        }
+        rule.onNodeWithTag("raw-answer-text").performTextInput("half an ans")
+        look(menu.value)
+        rule.onNodeWithTag("raw-answer-text").assertTextContains("half an ans")
+        rule.onNodeWithTag("raw-answer-send").assertIsEnabled()
+        look("Keep the files?\n 1. Keep\n 2. Delete")
+        rule.onNodeWithTag("raw-answer-text").assertTextContains("half an ans")
+        rule.onNodeWithTag("raw-answer-other-menu").assertExists()
+        rule.onNodeWithTag("raw-answer-send").assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(emptyList<String>(), texts) }
     }
 
     /** A typed answer that was begun in Chat is still there after a look at the terminal. */

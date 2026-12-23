@@ -145,7 +145,7 @@ class RenderAll2232Test {
         const val READS = 48
         /** Screens that are no open question: messages queued under a turn, background agents, old menus and the model list. */
         val NOT_ASKED = Regex("""neg-|queued|send-?now|background-agent|stale-under-output|model-picker""")
-        val MOST = mapOf("agy" to 57, "claude" to 1103, "codex" to 142, "copilot" to 94, "freehand" to 64, "grok" to 139, "hermes" to 1081,
+        val MOST = mapOf("agy" to 57, "claude" to 455, "codex" to 142, "copilot" to 94, "freehand" to 64, "grok" to 139, "hermes" to 1081,
             "junie" to 55, "kiro" to 21, "muse" to 115, "omp" to 59, "opencode" to 128, "pi" to 90, "vibe" to 129)
     }
 }

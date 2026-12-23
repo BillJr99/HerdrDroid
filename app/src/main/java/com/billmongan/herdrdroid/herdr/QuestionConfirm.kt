@@ -176,6 +176,20 @@ private val NUMBERED_ECHO_ROW = Regex("""^[❯›]\s+\d{1,2}[.)]\s""")
 
 private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
 
+internal val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
+
+/**
+ * 2.2.33: a Claude question without its whole footer, one of whose options would not be Claude's. A preview's border stands in
+ * a label; or a label is on no row alone, so a description may be part of it; or no row is for a typed answer, as every
+ * question has, so what was typed stands as an option. Then the keys, not a card. The review step has no such row either.
+ */
+private fun halfDrawnAsk(rows: List<String>, first: Int, p: Prompt): Boolean {
+    val labels = p.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
+    if (labels.any { l -> l.any { it in "┌┐└┘│├┤" } }) return true
+    if (rows.take(first).none(::claudeAskTab) || "Submit answers" in labels) return false
+    return labels.none(::isClaudeTypeSomethingLabel) || labels.any { l -> rows.none { letters(l) in letters(it) } }
+}
+
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
 /** How far above its first option a dialog's top edge may be, and how many edges are tried. */
@@ -228,6 +242,7 @@ internal fun dialogRead(
         .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
+    if (agent.equals("claude", true) && (last + 1..rows.lastIndex).none { claudeAskFooterAt(rows, it) } && halfDrawnAsk(rows, first, p)) return unproven
     val width = widthOf(rows)
     val edges = (first - 1 downTo maxOf(0, first - TOP_WITHIN)).filter { topEdge(rows[it], width) }.take(EDGES_TRIED)
         // The title row over an edge (Kiro's tool), but not over a header row, which may be the chat's own prose.
@@ -435,6 +450,8 @@ private val CLAUDE_ASK_FOOTER_OPEN = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val CLAUDE_EDIT_FOOTER_OPEN = Regex("""^enter to (?:submit|confirm) · ctrl\+g to edit[^·]*$""", RegexOption.IGNORE_CASE)
+
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (it.length > 180 || !CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(it)) return false
     val lower = it.lowercase()
@@ -449,14 +466,16 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
 
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
     if (index !in rows.indices) return 0
-    val first = rows[index].trim()
-    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first)) return 0
+    // 2.2.33: at about 40 columns the row ends inside "ctrl+g to edit in Vim" or at the dot behind it, whose space was
+    // trimmed. The joined rows are still checked whole.
+    val first = rows[index].trim().let { if (it.endsWith("·")) "$it " else it }
+    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first) && !CLAUDE_EDIT_FOOTER_OPEN.containsMatchIn(first)) return 0
     if (claudeAskFooter(first)) return 1
     var joined = first
     for (span in 2..3) {
         val next = rows.getOrNull(index + span - 1)?.trim() ?: break
         if (next.isEmpty()) break
-        joined = "$joined $next"
+        joined = "${joined.trimEnd()} $next"
         if (claudeAskFooter(joined)) return span
     }
     return 0
