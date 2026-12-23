@@ -39,7 +39,7 @@ internal object CodexQueuedQuestion {
     private const val TITLE = "• Queued follow-up inputs"
     private val COUNT = Regex("""^ {2}\? ([1-9]\d*) questions?(?: · .+)?$""")
     private val HINT = Regex("""^\s+shift\+← to answer$""")
-    private val PICKER_FOOTER = Regex("""^\s+enter submit\s+\^] skip\s+shift\+→ main prompt\s*$""")
+    private val PICKER_FOOTER = Regex("""^\s+enter\s+submit\s+\^]\s+skip\s+shift\+→\s+main\s+prompt\s*$""")
     private val PICKER_OPTION = Regex("""^ {2}([› ]) ?(\d{1,2})\. (\S.*)$""")
 
     data class Picker(val question: String, val options: List<String>, val cursor: Int)

@@ -95,7 +95,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
         return QuestionRead(p, topped = true, complete = false)
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
-    @Suppress("NAME_SHADOWING") val text = trimRowEnds(text).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
+    @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
@@ -200,6 +200,8 @@ private const val EDGES_TRIED = 24
 
 /** Reads in a row of the same dialog that confirm it when its top is proven but it draws no footer. */
 internal const val FALLBACK_READS = 4
+/** The same for OpenCode's form that runs off the terminal: its own parser proved its frame and its options. */
+internal const val CUT_FORM_READS = 3
 /** Complete reads that keep differing (a counter in the dialog) before the newest one shows. */
 internal const val GIVE_UP_READS = 6
 /** Reads that never prove a dialog before its card says the app couldn't read the question. */
@@ -353,7 +355,7 @@ internal class QuestionConfirm {
             if (family == s.family) { s.lastId = id; return shown() }
             s.run = if (s.lastId == id) s.run + 1 else 1
             s.lastId = id
-            if (s.run >= (if (read.complete) 2 else FALLBACK_READS)) return shown()
+            if (s.run >= (if (read.complete) 2 else if (p.openCodeQuestionFrame != null) CUT_FORM_READS else FALLBACK_READS)) return shown()
             if (read.complete && ++s.differing >= GIVE_UP_READS) return shown(gaveUp = true)
             if (!read.complete) s.differing = 0
         } else {

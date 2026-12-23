@@ -61,7 +61,9 @@ class RenderAll2232Test {
         val sized = if (ScreenVariants.sideBySide(t.raw)) emptyList() else widths.filter { ScreenVariants.canBe(t.raw, it) }.map { it to ScreenVariants.atWidth(t.raw, it, twoColumns = t.agent == "freehand") }
         sized.forEach { (w, s) -> out += Variant("width $w", s) }
         val under = if (t.agent == "claude") mapOf("notice under" to underAny, "agent list under" to underClaude) else mapOf("notice under" to underAny)
-        for ((n, rows) in under) {
+        // 2.2.33: nothing can stand under a form that already runs off the bottom of the terminal.
+        val offScreen = t.base.shownParts().blocks.any { it.text == OPENCODE_BELOW_SCREEN_NOTE }
+        if (!offScreen) for ((n, rows) in under) {
             out += Variant(n, t.raw + "\n" + rows.joinToString("\n"))
             sized.filter { it.first in listOf(40, 60) }.forEach { (w, s) ->
                 out += Variant("$n at $w", s + "\n" + rows.joinToString("\n") { it.take(w) })
@@ -102,7 +104,14 @@ class RenderAll2232Test {
                 // 2.2.33: a label captured already wrapped and wrapped again breaks where no terminal breaks it, and its end is read
                 // as the start of the description: every word and the key are there.
                 val shownChoices = card.choices.filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }
-                val split = got.size == want.size && shownChoices.withIndex().all { (i, c) ->
+                // Hermes's rows with a line under them are read by the general reader, which puts the description behind the label.
+                val drawn = t.base.choices.filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }.map { letters(it.description.orEmpty()) }
+                fun bare(s: String) = s.replace("recommended", "")
+                val longer = got.size == want.size && got.indices.all { i ->
+                    val label = bare(want[i])
+                    bare(got[i]).startsWith(label) && (label + bare(drawn[i])).startsWith(bare(got[i]))
+                }
+                val split = longer || got.size == want.size && shownChoices.withIndex().all { (i, c) ->
                     got[i] == want[i] || got[i].isNotEmpty() && want[i].startsWith(got[i]) && (got[i] + letters(c.description.orEmpty())).startsWith(want[i])
                 }
                 when {

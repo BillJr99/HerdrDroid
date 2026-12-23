@@ -11,23 +11,15 @@ package com.billmongan.herdrdroid.herdr
 
 private val SGR_END = Regex("""\u001B\[[0-9;]*m""")
 
-/** [text] without the spaces that rows end in; the style codes among them stay. */
-internal fun trimRowEnds(text: String): String {
-    if (text.isEmpty()) return text
+/**
+ * [text] with its blank rows empty: one filled with spaces up to the pane's width stood for text, and the rows above it were
+ * lost. Only blank rows: the end of any other is what the agent drew, and an approval is checked against all of it.
+ */
+internal fun emptyBlankRows(text: String): String {
     var any = false
     val rows = text.split('\n').map { row ->
-        var end = row.length
-        var codes = ""
-        var cut = false
-        while (end > 0) {
-            val c = row[end - 1]
-            if (c == ' ' || c == '\t') { end--; cut = true; continue }
-            val esc = if (c == 'm') row.lastIndexOf('\u001B', end - 1) else -1
-            if (esc < 0 || !SGR_END.matches(row.substring(esc, end))) break
-            codes = row.substring(esc, end) + codes
-            end = esc
-        }
-        if (cut) { any = true; row.substring(0, end) + codes } else row
+        if (row.isEmpty() || !row.replace(SGR_END, "").isBlank()) return@map row
+        SGR_END.findAll(row).joinToString("") { it.value }.also { if (it != row) any = true }
     }
     return if (any) rows.joinToString("\n") else text
 }
@@ -62,12 +54,13 @@ private val KEY_NOTE = Regex("""^(?:(?:shift|ctrl|alt)\+\S+|tab|esc|enter|space)
 private fun unframed(row: String): String {
     val t = row.trimEnd()
     val at = t.indexOfFirst { !it.isWhitespace() }
-    if (at < 0 || t[at] !in "│┃║|") return t
+    // A "|" at the start of a wrapped row alone is a pipe in a command, not a border.
+    if (at < 0 || t[at] !in "│┃║|" || t[at] == '|' && !t.endsWith('|')) return t
     return t.substring(0, at) + " " + t.substring(at + 1).trimEnd().removeSuffix(t[at].toString()).trimEnd()
 }
 
 /** [p] with the wrapped rows of its options that [plain] shows and its parser left out, as their description. */
-internal fun wholeOptions(plain: String, p: Prompt): Prompt {
+internal fun wholeOptions(plain: String, p: Prompt, agent: String? = null): Prompt {
     // Claude's own parsers read descriptions, previews and tabs row by row; the frame-proven ones took every row.
     if (p.terminalReview || p.claudeAsk || p.horizontal || p.compactAsk != null || p.ompAsk != null || p.openCodeQuestionFrame != null) return p
     val rows = plain.replace("\r", "").lines().map(::unframed)
@@ -92,6 +85,7 @@ internal fun wholeOptions(plain: String, p: Prompt): Prompt {
         val numbered = head.groupValues[2].isNotEmpty()
         val have = letters(c.label + c.description.orEmpty())
         val left = mutableListOf<String>()
+        var above = letters(head.groupValues[3])
         var r = at[i] + 1
         while (r < (at.getOrNull(i + 1) ?: rows.size)) {
             val row = rows[r]
@@ -100,9 +94,12 @@ internal fun wholeOptions(plain: String, p: Prompt): Prompt {
             // A blank row, a rule, a hint, another marked row, a second column, or text further left ends the option.
             if (letters(text).isEmpty() || h.groupValues[1].isNotEmpty() || h.groupValues[2].isNotEmpty() || SIDE_COLUMN.containsMatchIn(row)) break
             val start = row.indexOfFirst { !it.isWhitespace() }
-            if (if (numbered) start < col else start <= col) break
+            // Antigravity wraps a long option to the left edge of the screen.
+            if (if (numbered) start < col && !agent.equals("agy", true) else start <= col) break
             if (isDialogFooterRow(row) || KEY_NOTE.containsMatchIn(text)) break
-            if (letters(text) !in have) left += text.trim()
+            // With the end of the row above it: a short row ("'for'") can also stand elsewhere in the label.
+            if (above.takeLast(12) + letters(text) !in have && (letters(text).length < 12 || letters(text) !in have)) left += text.trim()
+            above = letters(text)
             r++
         }
         if (left.isEmpty()) c else { changed = true; c.copy(description = (listOfNotNull(c.description) + left).joinToString(" ")) }

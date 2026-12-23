@@ -51,23 +51,28 @@ internal fun showsOpenMenu(screen: String, agent: String?): Boolean {
 
 /**
  * 2.2.33: dialogs with no pointer and no list of numbers, or whose key hints are one row of their own words: that row, as
- * the agent draws it, among the last rows and with no input row under it.
+ * the agent draws it or wrapped in a narrow pane, among the last rows and with no input row under it.
  */
 private val OWN_ROWS = mapOf(
     "agy" to Regex("""^ctrl\+k approve · alt\+j manage$"""),
     "codex" to Regex("""^option \d+/\d+ \|.*"""),
-    "grok" to Regex("""^a:approve\s+│\s+s:request changes\b.*"""),
-    "junie" to Regex("""^>\s+Or (?:type your own|reject with a reason).*"""),
+    "grok" to Regex("""^a:approve s:request changes\b.*"""),
+    "hermes" to Regex(""".*\bto select, Enter to lock\b.*"""),
+    "junie" to Regex("""^> Or (?:type your own|reject with a reason).*"""),
     "opencode" to Regex("""^\d{1,2}\. Type your own answer$"""),
-    "vibe" to Regex("""^(?:.* )?←→ navigate\s+Enter select$"""),
+    "vibe" to Regex("""^(?:.* )?←→ navigate Enter select$|^1\. Trust folder 2\. Don't trust$"""),
 )
+private val FRAME = Regex("""[│┃║╭╮╰╯┌┐└┘├┤─━═▔▁▌▐█\s]+""")
+private const val QUOTA_FAST = "You're using your quota fast"
 private fun ownDialogRow(rows: List<String>, agent: String?): Boolean {
     val key = agent?.lowercase()
-    val tail = rows.takeLast(10).map { row -> row.trim { it.isWhitespace() || it in "│┃║|" } }
+    val tail = rows.map { it.replace(FRAME, " ").trim() }.filter { it.isNotEmpty() }.takeLast(28)
     // Muse's quota menu highlights no row at first.
-    if (key == "muse") return rows.takeLast(16).any { it.trim() == "You're using your quota fast" } && tail.takeLast(5).any { it == "Keep going" }
-    val at = tail.indexOfLast { OWN_ROWS[key]?.matches(it) == true }
-    return at >= 0 && tail.drop(at + 1).none { INPUT_ONLY.matches(it) || Regex("""^[❯›>⟩]\s.*""").matches(it) }
+    if (key == "muse") return tail.any { it == QUOTA_FAST } && tail.takeLast(8).any { it == "Keep going" }
+    val own = OWN_ROWS[key] ?: return false
+    val last = tail.takeLast(14)
+    val end = last.indices.lastOrNull { e -> (0..2).any { n -> e >= n && own.matches(last.subList(e - n, e + 1).joinToString(" ")) } } ?: return false
+    return last.drop(end + 1).none { Regex("""^[❯›>⟩](?:\s.*)?$""").matches(it) }
 }
 
 /** An input box or prompt row at the bottom: the agent takes a message, so rows above it are its chat. */
