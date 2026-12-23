@@ -95,14 +95,16 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("plugin-state-approvals").assertTextContains("It was there at the last look.", substring = true)
     }
 
-    @Test fun nothingLeavesOrJoinsBecauseOfALookWhileThePageIsOpen() = rig {
+    @Test fun aLookThatConfirmsAGonePluginHidesItsSettings() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         open(); settled()
+        rule.onNodeWithTag(setting).assertExists()
         a.plugins.herdr.clear()
         a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         look()
         rule.onNodeWithTag("plugin-button-approvals").assertTextContains("Install")
-        rule.onNodeWithTag(setting).assertExists()
+        // A fresh answer that the plugin is gone hides its settings, though their values stay.
+        rule.onNodeWithTag(setting).assertDoesNotExist()
         rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
     }
 

@@ -149,13 +149,10 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
     var seePartial by remember { mutableStateOf(false) }
     var showSaves by remember { mutableStateOf(false) }
-    var offerLeftovers by remember { mutableStateOf(false) }
-    // After this page's own remove finishes, offer the leftover paths once.
-    LaunchedEffect(work?.running) {
-        if (work != null && !work.running && !work.failed && work.text.startsWith("Removed.") &&
-            !work.text.startsWith("Removed leftovers") && state is PluginState.Absent
-        ) offerLeftovers = true
-    }
+    // After this page's own remove finishes, offer the leftover paths once. Read straight
+    // off the work so no effect can miss it: any other work replaces it and hides the offer.
+    val justRemoved = work != null && !work.running && !work.failed && work.text.startsWith("Removed.") &&
+        !work.text.startsWith("Removed leftovers")
     val warning = checks.partialWarning(plugin)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("plugin-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
@@ -193,7 +190,7 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             if (state is PluginState.Installed && state.own == null && plugin != AppPlugin.BOARD && work?.running != true && !(plugin.host == PluginHost.HERMES && !state.enabled))
                 TextButton(onClick = { asking = PluginAct.REMOVE }, modifier = Modifier.testTag("plugin-remove-${plugin.key}")
                     .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove") }
-            if (offerLeftovers && state is PluginState.Absent && plugin.leaves.isNotEmpty() && work?.running != true)
+            if (justRemoved && state is PluginState.Absent && plugin.leaves.isNotEmpty() && work?.running != true)
                 TextButton(onClick = { askingLeftovers = true }, modifier = Modifier.testTag("plugin-leftovers-${plugin.key}")
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
@@ -201,13 +198,19 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             "Kept by default. This deletes, on ${server.label}, only these paths from the manifest, each quoted, never a glob:\n" +
                 plugin.leaves.joinToString("\n") { "~/${it}" } +
                 "\nA link is left alone and said. Afterwards the app reads back and says what is left.",
-            onConfirm = { askingLeftovers = false; offerLeftovers = false; checks.leftovers(server.id, plugin) },
+            onConfirm = { askingLeftovers = false; checks.leftovers(server.id, plugin) },
             onDismiss = { askingLeftovers = false })
-        if (having.isNotEmpty()) plugin.settings.forEach { s -> key(s) {
+        if (having.isNotEmpty()) plugin.settings.filter { it.perServer }.forEach { s -> key(s) {
             Column(Modifier.testTag("plugin-setting-${s.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (s) { PluginSetting.APPROVAL_NOTICE -> ApprovalNoticeSettings(vm, having); PluginSetting.MESSAGE_PAUSE -> MessagePauseSettings(vm) }
             }
         } }
+        // The message pause is global: it shows whenever it is on, even with the plugin nowhere.
+        if (plugin.settings.any { !it.perServer && checks.on(server.id, it) }) {
+            Column(Modifier.testTag("plugin-setting-MESSAGE_PAUSE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessagePauseSettings(vm)
+            }
+        }
     }
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),

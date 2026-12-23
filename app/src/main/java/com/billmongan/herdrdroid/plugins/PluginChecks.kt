@@ -75,7 +75,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
     fun dismissPartial(plugin: AppPlugin) {
         val ids = vm.servers.filter { vm.serverLive(it.id) }
             .filter { states[it.id]?.get(plugin) is PluginState.Installed }.map { it.id }.sorted()
-        dismissedPartials[plugin.key] = ids
+        // Reassigned, not mutated in place, so the screen recomposes.
+        dismissedPartials = (dismissedPartials + (plugin.key to ids)).toMutableMap()
         prefs.edit().putString("partial_dismissed", JSONObject(dismissedPartials as Map<*, *>).toString()).apply()
     }
 
@@ -205,9 +206,14 @@ internal class PluginChecks(private val vm: AppViewModel) {
                 result.kept.isNotEmpty() && result.removed.isEmpty() ->
                     PluginWork("Nothing removed. Still there: ${result.kept.joinToString(", ")}.", failed = true)
                 result.kept.isNotEmpty() ->
-                    PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}. Still there: ${result.kept.joinToString(", ")}.")
-                result.removed.isEmpty() -> PluginWork("Nothing to remove: the manifest lists no leftover paths.")
-                else -> PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}.")
+                    PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}. Still there: ${result.kept.joinToString(", ")}." +
+                        if (result.leftAlone.isEmpty()) "" else " Left alone: ${result.leftAlone.joinToString(", ")}.")
+                result.removed.isEmpty() && result.leftAlone.isEmpty() ->
+                    PluginWork("Nothing to remove: the manifest lists no leftover paths.")
+                result.removed.isEmpty() ->
+                    PluginWork("Left alone: ${result.leftAlone.joinToString(", ")} (a link, left alone).")
+                result.leftAlone.isEmpty() -> PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}.")
+                else -> PluginWork("Removed leftovers: ${result.removed.joinToString(", ")}. Left alone: ${result.leftAlone.joinToString(", ")}.")
             }
         }
     }

@@ -483,8 +483,11 @@ internal fun leafAllowed(plugin: AppPlugin, path: String): Boolean {
         path.startsWith(".local/state/herdr/plugins/${plugin.id}/")
 }
 
-/** What removing a plugin's `leaves` left behind: [kept] names every path still there, a link refused says so. */
-internal data class LeftoverResult(val removed: List<String>, val kept: List<String>)
+/**
+ * What removing a plugin's `leaves` left behind: [kept] names every path still there and counts as a failure;
+ * [leftAlone] names links that were deliberately left alone and said, which does not.
+ */
+internal data class LeftoverResult(val removed: List<String>, val kept: List<String>, val leftAlone: List<String> = emptyList())
 
 /**
  * Deletes every `leaves` path of an uninstalled [plugin], one quoted word per command, never a glob, never
@@ -497,6 +500,7 @@ internal suspend fun removeLeftovers(
 ): LeftoverResult {
     val removed = mutableListOf<String>()
     val kept = mutableListOf<String>()
+    val leftAlone = mutableListOf<String>()
     for (path in PluginSpecs.spec(plugin.key).leaves) {
         if (!leafAllowed(plugin, path)) {
             kept += "$path (not allowed, left alone)"
@@ -511,10 +515,10 @@ internal suspend fun removeLeftovers(
             connection,
         )
         if (said.exit == 0) removed += path
-        else if (said.exit == 3) kept += "$path (a link, left alone)"
+        else if (said.exit == 3) leftAlone += "$path (a link, left alone)"
         else kept += path
     }
-    return LeftoverResult(removed, kept)
+    return LeftoverResult(removed, kept, leftAlone)
 }
 
 /** What an install of [plugin] turns on in the app, or null when it has no switch. */
