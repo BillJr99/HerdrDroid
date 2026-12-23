@@ -65,6 +65,8 @@ internal fun <T> PaneDraftCard(
     blockedNote: String? = null,
     lastVerified: Boolean = false,
     literalLabel: Boolean = false,
+    /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+    automaticNotice: Boolean = false,
     /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
     sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
@@ -91,6 +93,9 @@ internal fun <T> PaneDraftCard(
             Text(
                 when {
                     text == null -> "There may be unsent text in $agent's input box at the computer."
+                    // 2.3.0: the app typed this itself; it is on its way, not something the user wrote.
+                    automaticNotice -> "${com.billmongan.herdrdroid.herdr.AUTOMATIC_NOTICE_STILL}. It was typed in $agent's input box at the computer and hasn't been sent. " +
+                        "Messages from the app wait until it is sent or cleared."
                     lastVerified -> "Last verified draft. The open question covers the input box."
                     else -> "Unsent text in the input box. This is typed in $agent's input box at the computer and hasn't been sent. " +
                         "Messages from the app wait until it is sent or cleared."

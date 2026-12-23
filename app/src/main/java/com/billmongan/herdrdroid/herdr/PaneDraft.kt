@@ -40,12 +40,59 @@ internal fun clearableDraft(agent: String?, draft: ComposerDraft): Boolean {
 }
 
 /**
+ * 2.3.0: an automatic message the app typed itself, recognized by its whole text starting with one
+ * "[FROM:" tag, then "]" and a space. It is on its way, not the user's draft, so for the first
+ * [AUTOMATIC_NOTICE_MS] after the app first saw that exact text it is not reported at all; after that
+ * it is, with [ComposerDraft.automaticNotice] set so the card says an automatic message is still in
+ * the box. Any other text, or such a tag in the middle of a text, is an ordinary draft.
+ */
+private val AUTOMATIC_NOTICE = Regex("""^\[FROM:[^\]]+\] """)
+internal const val AUTOMATIC_NOTICE_MS = 20_000L
+internal const val AUTOMATIC_NOTICE_STILL = "An automatic message is still in this box"
+
+/** The clock behind the notice window, so a test can move it without sleeping. */
+internal var automaticNoticeClock: () -> Long = { System.currentTimeMillis() }
+
+/** When the app first saw each exact notice text, so its first [AUTOMATIC_NOTICE_MS] can be told. */
+private val automaticNoticeAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** True when the whole of [text] is an automatic message on its way (one tag, then "]" and a space). */
+internal fun isAutomaticNotice(text: String?): Boolean = text != null && AUTOMATIC_NOTICE.containsMatchIn(text)
+
+/**
+ * True while [text], an automatic message, is inside its first [AUTOMATIC_NOTICE_MS] since the app
+ * first saw it. A first sighting is recorded here, so the window starts at the first report.
+ */
+internal fun automaticNoticeWaiting(text: String?, now: Long = automaticNoticeClock()): Boolean {
+    if (text == null || !isAutomaticNotice(text)) return false
+    val at = automaticNoticeAt[text] ?: now.also { automaticNoticeAt[text] = it }
+    return now - at < AUTOMATIC_NOTICE_MS
+}
+
+/** The automatic message [screen] holds in [agent]'s box, if any, without judging its window. */
+internal fun automaticNoticeIn(screen: String, agent: String?): String? =
+    paneDraftRead(screen, agent)?.text?.takeIf(::isAutomaticNotice)
+
+/** True when [screen] holds an automatic message in [agent]'s box that is still inside its window. */
+internal fun automaticNoticeOnItsWay(screen: String, agent: String?): Boolean =
+    automaticNoticeWaiting(automaticNoticeIn(screen, agent))
+
+/** Test seam: forget every recorded sighting. */
+internal fun automaticNoticeReset() = automaticNoticeAt.clear()
+
+/**
  * 2.2.8: the draft in [agent]'s input box on [screen], for every agent the app reads: the glyph
  * composers ([composerDraftOf]), the boxes found by shape ([AgentComposers]: pi, Oh My Pi, Copilot)
  * and OpenCode's ([openCodeComposerDraft]). Null when the box is empty, shows only a placeholder, or
- * isn't found.
+ * isn't found. 2.3.0: an automatic message on its way is left out for its first [AUTOMATIC_NOTICE_MS].
  */
-internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when {
+internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? {
+    val draft = paneDraftRead(screen, agent) ?: return null
+    if (!isAutomaticNotice(draft.text)) return draft
+    return if (automaticNoticeWaiting(draft.text)) null else draft.copy(automaticNotice = true)
+}
+
+private fun paneDraftRead(screen: String, agent: String?): ComposerDraft? = when {
     // The chat's draft card is display only: Oh My Pi's muted suggestion is left out of it (2.2.13). Every send, hold
     // and clear decision reads the box with [inputLineOf] or [paneBoxEmpty], which count that suggestion as typed.
     AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display = true)

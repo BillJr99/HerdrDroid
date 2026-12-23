@@ -812,6 +812,8 @@ class AppViewModel internal constructor(
         val heldByQuestion: Boolean = false,
         /** 2.2.20: a Muse draft that is a paste label typed as plain text. */
         val literalLabel: Boolean = false,
+        /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+        val automaticNotice: Boolean = false,
     )
     internal var paneDraftShown by mutableStateOf<PaneDraftShown?>(null)
 
@@ -5514,6 +5516,8 @@ class AppViewModel internal constructor(
     internal fun holdReasonFor(paneId: String, screen: String, menuWrite: Boolean): String? {
         // The agent's own hint in an empty line ("Press up to edit queued messages") is not typing (1.4.4).
         val agent = pane(paneId)?.agent
+        // 2.3.0: the app's own automatic message on its way is not a draft, so nothing is held for it.
+        if (com.billmongan.herdrdroid.herdr.automaticNoticeOnItsWay(screen, agent)) return null
         // A draft of several lines can hide the one-row input line (2.1.0): it is still typing.
         val now = inputLineOf(screen, agent, menuWrite)
             ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { DRAFT_HOLD }

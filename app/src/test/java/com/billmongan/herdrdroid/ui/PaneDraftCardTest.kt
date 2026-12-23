@@ -31,10 +31,11 @@ class PaneDraftCardTest {
 
     private fun show(canAct: Boolean = true, canClear: Boolean = true, sendNote: String? = null,
                      verified: Boolean = true, holdNote: String? = null, blockedNote: String? = null,
-                     lastVerified: Boolean = false, literalLabel: Boolean = false) = rule.setContent {
+                     lastVerified: Boolean = false, literalLabel: Boolean = false, automaticNotice: Boolean = false) = rule.setContent {
         val t = text.value.takeIf { verified }
         PaneDraftCard("Hermes", draft = t, text = text.value.takeIf { verified || lastVerified }, canAct = canAct, canClear = canClear, busy = null, sendNote = sendNote,
-            onSend = { sends++ }, onClear = { clears++; cleared += it }, onShowTerminal = {}, holdNote = holdNote, blockedNote = blockedNote, lastVerified = lastVerified, literalLabel = literalLabel)
+            onSend = { sends++ }, onClear = { clears++; cleared += it }, onShowTerminal = {}, holdNote = holdNote, blockedNote = blockedNote, lastVerified = lastVerified, literalLabel = literalLabel,
+            automaticNotice = automaticNotice)
     }
 
     @Test fun confirmClearsTheCapturedDraftAndADraftChangeDismissesIt() {
@@ -111,6 +112,13 @@ class PaneDraftCardTest {
         rule.waitForIdle()
         rule.onAllNodesWithText("Send the draft?").assertCountEquals(0)
         assertEquals(0, sent)
+    }
+
+    /** 2.3.0: an automatic message the app typed itself says so, instead of calling it the user's draft. */
+    @Test fun anAutomaticMessageStillInTheBoxSaysSo() {
+        text.value = "[FROM:inbox] inbox: 1. Run bill-inbox read, act on it, then continue your task."
+        show(automaticNotice = true)
+        rule.onNodeWithText("An automatic message is still in this box", substring = true).assertIsDisplayed()
     }
 
     @Test fun aSendNoteDisablesSendDraft() {
