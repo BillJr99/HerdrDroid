@@ -11,6 +11,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.notify.Notify
+import com.billmongan.herdrdroid.sameCardOccupant
+import com.billmongan.herdrdroid.ui.openFromWaiting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
