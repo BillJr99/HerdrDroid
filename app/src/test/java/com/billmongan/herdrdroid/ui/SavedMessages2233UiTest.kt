@@ -198,6 +198,23 @@ class SavedMessages2233UiTest {
         rule.onNodeWithText("Insert").assertDoesNotExist()
     }
 
+    @Test fun aPressThatBeganForAnotherAgentIsDropped() {
+        add("Go on")
+        var now by mutableStateOf("A")
+        rule.setContent {
+            SavedMessagesList(store, emptyList(), "claude", "srv", "", {}, drawnFor = now, target = { now }) { t, send -> used += t to send }
+        }
+        rule.onNodeWithTag("saved-Go on").performTouchInput { down(center) }
+        rule.runOnIdle { now = "B" }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.runOnIdle { assertTrue("$used", used.isEmpty()) }
+        rule.onNodeWithTag("saved-Go on").performTouchInput { up() }
+        rule.runOnIdle { assertTrue("$used", used.isEmpty()) }
+        rule.onNodeWithTag("saved-Go on").performClick()
+        rule.runOnIdle { assertEquals(listOf("Go on" to false), used) }
+    }
+
     @Test fun anOldLongNameStaysUnlessItIsChanged() {
         val long = "n".repeat(SavedMessages.MAX_NAME + 50)
         store.save(SavedMessage("Go on", long, id = "m"))
