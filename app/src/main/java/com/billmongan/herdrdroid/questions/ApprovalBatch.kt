@@ -68,7 +68,14 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun pendingAt(place: String): List<AskAnswer> = if (vm.locked || from != place) emptyList() else pending
     fun closeResults() = results.clear()
 
-    fun pickOf(row: AskRow): AskPick? = picks[row.key]
+    /** The user's own choice, or else what an agent suggests, where that may be marked. */
+    fun pickOf(row: AskRow): AskPick? = picks[row.key] ?: suggested(row)
+    /** The mark is only a suggestion: the user has not touched this request. */
+    fun onlySuggested(row: AskRow): Boolean = row.key !in picks && suggested(row) != null
+    private fun suggested(row: AskRow): AskPick? {
+        val hint = waiting.hintOf(row) ?: return null
+        return if (!hint.approve) AskPick.NO else if (!hint.odd && row.item.approveCanBeMarked() && !waiting.hidden(row)) AskPick.YES else null
+    }
     fun pick(row: AskRow, pick: AskPick) {
         if (busy || pick == AskPick.YES && waiting.hidden(row)) return
         stopCode()
@@ -76,7 +83,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     /** The answers chosen in [rows], which are the ones on screen. */
-    fun picked(rows: List<AskRow>): List<AskAnswer> = rows.mapNotNull { r -> picks[r.key]?.takeIf { it != AskPick.LATER }?.let { AskAnswer(r, it == AskPick.YES) } }
+    fun picked(rows: List<AskRow>): List<AskAnswer> = rows.mapNotNull { r -> pickOf(r)?.takeIf { it != AskPick.LATER }?.let { AskAnswer(r, it == AskPick.YES) } }
 
     /** [rows] without those that were put off or whose answer waits for the connection. */
     fun asked(rows: List<AskRow>): List<AskRow> = rows.filter { it.key !in folded && waiting.chat.heldFor(it) == null }
@@ -84,12 +91,13 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** [pick], and on to the next request without one, or to the review. */
     fun choose(place: String, rows: List<AskRow>, row: AskRow, pick: AskPick) {
         pick(row, pick)
-        val open = rows.indices.filter { rows[it].key !in picks }
+        val open = rows.indices.filter { pickOf(rows[it]) == null }
         turn(place, rows, open.firstOrNull { it > rows.indexOf(row) } ?: open.firstOrNull() ?: rows.size)
     }
     /** [place] was left: the choices stay, but not the wait for a code, and what was put off is asked again. */
     fun leave(place: String) {
         unfold(folded.keys.toList())
+        seen.remove(place)
         if (from == place && !busy) { stopCode(); results.clear() }
     }
     /** The place that was just left, until it is sure that it stays so. */
@@ -116,11 +124,17 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun askAgain(rows: List<AskRow>) = unfold(rows.map { it.key })
     private fun unfold(keys: List<String>) = keys.forEach { if (folded.remove(it) != null) picks.remove(it) }
 
+    /** The request each place shows without having been turned to it. */
+    private val seen = HashMap<String, String>()
+    /** [place] shows [row] now: a suggestion that comes later does not turn the page. */
+    fun look(place: String, row: AskRow?) { if (row == null) seen.remove(place) else seen[place] = row.noteKey }
+
     /** Where [place] is in [rows]: a request, or their number for the review. At first, and when its request is gone, the first one without a choice. */
     fun page(place: String, rows: List<AskRow>): Int {
         val here = at[place]
         if (here == REVIEW) return rows.size
-        return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.key !in picks }.takeIf { it >= 0 } ?: rows.size
+        return rows.indexOfFirst { it.noteKey == here }.takeIf { it >= 0 } ?: rows.indexOfFirst { it.noteKey == seen[place] && it.key !in picks }.takeIf { it >= 0 }
+            ?: rows.indexOfFirst { pickOf(it) == null }.takeIf { it >= 0 } ?: rows.size
     }
     fun turn(place: String, rows: List<AskRow>, to: Int) { at[place] = rows.getOrNull(to)?.noteKey ?: REVIEW }
 
@@ -131,6 +145,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         results.clear()
         from = place
         at.remove(place)
+        seen.remove(place)
         val answers = picked(rows)
         val later = rows.filter { picks[it.key] == AskPick.LATER }
         if (answers.isEmpty()) return later.forEach { folded[it.key] = true }

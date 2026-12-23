@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.billmongan.herdrdroid.hermes.encodeHermesClarification
+import com.billmongan.herdrdroid.questions.recommendedOf
 
 private val approvalLabels = linkedMapOf(
     "once" to "Allow once",
@@ -111,7 +112,7 @@ internal fun ExternalHermesClarify(
     actionsAvailable: Boolean = true,
     answer: (String) -> Unit,
 ) {
-    var selected by remember(choices, multiSelect) { mutableStateOf(emptySet<String>()) }
+    var selected by remember(choices, multiSelect) { mutableStateOf(setOfNotNull(recommendedOf(choices.distinct()))) }
     var typed by remember(choices, title) { mutableStateOf("") }
     ExternalHermesPromptSurface {
         Text(title.ifBlank { "Hermes is asking" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)

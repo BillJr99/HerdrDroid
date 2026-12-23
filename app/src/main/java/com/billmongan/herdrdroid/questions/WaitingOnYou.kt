@@ -164,6 +164,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val whole = mutableStateMapOf<String, String>()
     /** Rows whose whole command came with a part of it hidden. */
     private val masked = mutableStateMapOf<String, Boolean>()
+    /** What agents suggest, by row key, so only for the exact text each one is about. */
+    private val hints = mutableStateMapOf<String, AskHint>()
+    fun hintOf(row: AskRow): AskHint? = if (vm.locked) null else hints[row.key]
     /** Rows with a decision on its way. */
     private val deciding = mutableStateMapOf<String, Boolean>()
     /** Why nothing was decided, on the row itself: by server and request, so that it is there on the changed row too. */
@@ -207,9 +210,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val servers = vm.servers
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
-        coroutineScope { servers.map { s -> async { read(s.id, s.label, all) } }.awaitAll() }
+        coroutineScope { servers.map { s -> async { read(s.id, s.label, all, withHints = true) } }.awaitAll() }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
+        hints.keys.filter { it !in keys }.forEach(hints::remove)
         whole.keys.filter { it !in keys }.forEach { whole.remove(it); masked.remove(it) }
         val ids = rows.values.flatten().map { it.noteKey }.toSet()
         notes.keys.filter { it !in ids }.forEach(notes::remove)
@@ -221,7 +225,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }
 
-    private suspend fun read(serverId: String, label: String, now: Boolean) {
+    /** [withHints]: also what agents suggest. The form then has both at once, and starts at the right page. */
+    private suspend fun read(serverId: String, label: String, now: Boolean, withHints: Boolean = false) {
         if (!vm.serverLive(serverId)) return
         val client = vm.clientFor(serverId) ?: return
         val connection = client.connectionIdentity ?: return
@@ -230,9 +235,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (last != null && (last.without || !now && !chat.near(serverId) && clock() - last.at < QUIET_MS)) return
         val asOf = decisions[serverId] ?: 0
         val r = try { client.askQueueList(connection, vm.approvalTool(serverId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val list = r?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
+        val suggested = if (list == null || !withHints || vm.locked) null else
+            try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // A decision went out meanwhile: this list may still have its row.
         if (asOf != (decisions[serverId] ?: 0)) return poke()
-        val list = r?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
         val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis()) }
         // While the app is locked a read only tells that something waits: nothing of it is kept.
@@ -241,6 +248,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A read that failed says nothing about the requests.
         if (r == null || !live || fresh == null && r.exit != NO_ASK_QUEUE) return
         val before = rows[serverId].orEmpty()
+        if (suggested != null) for (row in fresh.orEmpty()) {
+            val hint = suggested[row.item.id]?.takeIf { it.digest == row.item.digest }
+            if (hint == null) hints.remove(row.key) else hints[row.key] = hint
+        }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }

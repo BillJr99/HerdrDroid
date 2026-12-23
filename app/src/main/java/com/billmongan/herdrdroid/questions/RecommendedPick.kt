@@ -26,6 +26,13 @@ internal fun recommendedChoice(prompt: Prompt): Choice? {
 }
 
 /**
+ * 2.2.33: the one of [choices] to mark on a form that the app draws from a plain list and sends only with its own button.
+ * It is the app's own card, so [recommendedChoice] needs no highlight.
+ */
+internal fun recommendedOf(choices: List<String>): String? =
+    recommendedChoice(Prompt("", choices.map { Choice(it, it, false) }, appOwned = true))?.label
+
+/**
  * hd2218 L5: the notification's Recommended one-tap button, which can be tapped from the lock screen. Only an
  * app-owned card ([Prompt.appOwned]) earns it; a parsed agent prompt never does, even with a captured highlight
  * that [recommendedChoice] would accept, so a new parser flag cannot silently earn the button. An app-owned card
