@@ -29,6 +29,7 @@ import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.*
 import com.billmongan.herdrdroid.ssh.*
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.CrossServerNoticeSettings
@@ -483,12 +484,46 @@ class CrossServerNoticeDeliveryTest {
     // ---- 2.2.33: the notice about questions and approvals ----
 
     private fun readQueues() = runBlocking { vm.waiting.round() }
-    private fun toldCards(e: Endpoint) = e.writes.count { "answers questions and approval requests" in it }
+    private fun toldCards(e: Endpoint) = e.writes.count { "answers approval requests" in it }
+
+    /** What the look at the plugins finds on [server1]. */
+    private fun look(approvals: Boolean) {
+        server1.plugins = if (approvals) """{"plugin_id":"herdrdroid.approvals","version":"1.0.0","enabled":true,"plugin_root":"/work/mine"}""" else ""
+        val job = vm.pluginChecks.check("server1")
+        repeat(500) { shadowOf(Looper.getMainLooper()).idle(); if (job.isCompleted) return; Thread.sleep(10) }
+        throw AssertionError("the look did not end")
+    }
+
+    @Test fun aServerWithoutAQueueGetsOnlyThePartAboutQuestions() {
+        look(approvals = true)
+        vm.changeApprovalNotice("server1", true)
+        tick()
+        assertEquals("not before it is known whether there is a queue", 0, server1.writes.size)
+        readQueues(); tick()
+        assertEquals(2, server1.writes.size); assertEquals(0, laptop.writes.size)
+        for (w in server1.writes) {
+            assertTrue(w, "question tool (for example AskUserQuestion or ask)" in w && "list the choices" in w)
+            assertFalse(w, "approval" in w.lowercase() || "a code" in w)
+        }
+        server1.connection = Any()
+        vm.changeApprovalNoticeText("My own words."); readQueues()
+        vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertTrue("what the user wrote goes as it is", server1.writes.drop(2).size == 2 && server1.writes.drop(2).all { "My own words." in it })
+    }
+
+    @Test fun theReminderDoesNothingWithoutItsPluginAndKeepsItsValue() {
+        server1.queue = true
+        look(approvals = false)
+        vm.changeApprovalNotice("server1", true)
+        readQueues(); tick(); vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertEquals(0, server1.writes.size)
+        assertEquals(setOf("server1"), vm.approvalNoticeServers)
+        look(approvals = true); tick()
+        assertEquals(2, toldCards(server1))
+    }
 
     @Test fun onlyAgentsOnAServerWithAQueueAreToldAboutApprovalsAndOnce() {
         vm.changeApprovalNotice("server1", true)
-        readQueues(); tick()
-        assertTrue("no queue, no notice", laptop.writes.isEmpty() && server1.writes.isEmpty())
         server1.queue = true
         server1.status["w2:p5"] = "working"; watch()
         server1.connection = Any()
@@ -571,6 +606,8 @@ class CrossServerNoticeDeliveryTest {
         val noticeHistory = mutableMapOf<String, String>()
         val noticeReads = mutableListOf<String>()
         var queue = false
+        /** The rows of `herdr plugin list`; null: the list can't be read. */
+        var plugins: String? = null
 
         private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"${if (r.log == null) "id" else "path"}","source":"herdr:${r.agent}","value":"${r.log ?: r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
         private fun tabs() = rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }
@@ -598,6 +635,8 @@ class CrossServerNoticeDeliveryTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val id = rows.firstOrNull { "'${it.id}'" in command }?.id
             return when {
+                "'plugin' 'list'" in command && plugins != null -> ExecResult(0, """{"result":{"plugins":[$plugins]}}""", "")
+                "probe-done" in command -> ExecResult(0, "python3\nprobe-done", "")
                 " ask-queue " in command && "'list'" in command -> if (queue) ExecResult(0, """{"v":1,"now":1,"items":[]}""", "") else ExecResult(127, "", "")
                 "'pane' 'get'" in command && id != null ->
                     ExecResult(0, """{"result":{"pane":${json(rows.single { it.id == id })}}}""", "")

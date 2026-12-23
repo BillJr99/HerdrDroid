@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -54,6 +55,10 @@ class MenuOrder2212UiTest {
         assertAbove("Board", board, "Settings", settings)
         assertAbove("Questions", questions, "Settings", settings)
         assertAbove("Servers…", servers, "Settings", settings)
+        // 2.2.33: Plugins sits directly above Settings.
+        val plugins = rule.onNodeWithText("Plugins").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertAbove("Questions", questions, "Plugins", plugins.top); assertAbove("Plugins", plugins.top, "Settings", settings)
+        assertTrue("nothing between them", settings - plugins.bottom < 20.dp)
     }
 
     @Test fun cardListMenuListsBoardAndQuestionsAboveSettingsLast() = withBoard { vm ->
@@ -69,5 +74,7 @@ class MenuOrder2212UiTest {
         assertAbove("Board", board, "Settings", settings)
         assertAbove("Questions", questions, "Settings", settings)
         assertAbove("Stop everything", stop, "Settings", settings)
+        val plugins = rule.onNodeWithText("Plugins").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertAbove("Waiting on you", questions, "Plugins", plugins); assertAbove("Plugins", plugins, "Settings", settings)
     }
 }
