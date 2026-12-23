@@ -6350,6 +6350,7 @@ private fun grokRowSkipped(lines: List<String>, at: Int, number: Int, nextAt: In
 
 /** A row of Grok's box cut short with its "… Ctrl+F" mark at the right edge, the command's own expand hint aside. */
 private val GROK_CUT_ROW = Regex("""^\s*┃.*…\s+Ctrl\+F\s*$""")
+private val GROK_COMMAND_ROW = Regex("""^\s*┃\s+[│┆]""")
 internal const val GROK_CUT_NOTE = "Grok cut a line above short (…). Ctrl+F in Terminal shows all of it."
 
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
@@ -6503,7 +6504,11 @@ internal fun grokApproval(plain: String, parsed: Prompt): Prompt {
     var clipped = false
     var cut = false
     while (i >= 0 && GROK_APPROVAL_FRAME.containsMatchIn(rows[i])) {
-        if (GROK_CUT_ROW.matches(rows[i])) cut = true
+        if (GROK_CUT_ROW.matches(rows[i])) {
+            cut = true
+            // A cut row of the command itself: Approve needs the whole command. A cut reason only gets the note.
+            if (GROK_COMMAND_ROW.containsMatchIn(rows[i])) clipped = true
+        }
         if (GROK_EXPAND_HINT.matches(rows[i].trimStart().drop(1).trim().trimEnd('│', '┃', '|').trimEnd())) clipped = true
         i--
     }
