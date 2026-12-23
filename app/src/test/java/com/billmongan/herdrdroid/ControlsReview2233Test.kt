@@ -195,6 +195,67 @@ class ControlsReview2233Test {
         assertTrue("${rig.writes()}", rig.writes().isEmpty())
     }
 
+    /**
+     * [act] on the first server, whose [n]th command that [at] matches is held; the other server is opened meanwhile and the
+     * command goes on (or [fail]s). Nothing of the first is said on the other: its text, or null, is what its own pane keeps.
+     */
+    private fun awayDuring(n: Int = 1, fail: Boolean = false, at: (String) -> Boolean, act: () -> Unit): String? {
+        val read = CompletableDeferred<Unit>()
+        var seen = 0
+        rig.fake.hold = Pair({ c: String -> at(c) && ++seen == n }, read)
+        vm.error = null
+        vm.notice = null
+        vm.sendNotices = emptyList()
+        act()
+        for (i in 0 until 60) if (seen < n) rig.settle(1)
+        assertTrue("held: $seen", seen >= n)
+        rig.idle()
+        rig.otherServer()
+        if (fail) read.completeExceptionally(IllegalStateException("the reply was lost")) else read.complete(Unit)
+        rig.settle(8)
+        assertNull(vm.error, vm.error)
+        assertNull(vm.notice, vm.notice)
+        assertTrue("${vm.sendNotices}", vm.sendNotices.none { it.serverId == "fixture-d" })
+        return vm.sendNotices.singleOrNull { it.serverId == rig.server.id }?.text
+    }
+
+    @Test fun aModeResultIsNotSaidOfAServerOpenedDuringTheLastRead() {
+        for (to in listOf("⏸ plan mode on", "⏵⏵ accept edits on")) for (fail in listOf(false, true)) {
+            rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ accept edits on"), listOf(claudeFrame(to)))
+            // Once the key went, the pane list is read only to see whose mode it was.
+            val said = awayDuring(fail = fail, at = { "'pane' 'list'" in it && rig.keys() == 1 }) { vm.switchMode(w, "plan") }
+            if ("plan" in to) assertNull(said) else assertTrue(said.orEmpty(), said.orEmpty().contains("Mode not changed to Plan"))
+        }
+    }
+
+    @Test fun aThinkingFailureIsNotSaidOfAServerOpenedWhileTheListIsClosed() {
+        rig.open("claude", Status.WORKING, claudeFrame("⏵⏵ auto mode on"))
+        // After the command: the look for text left in the box, then the look for a list.
+        awayDuring(n = 2, at = { "'--source'" in it && "'--lines' '60'" in it && rig.prompts().isNotEmpty() }) { vm.setThinking(w, "high") }
+    }
+
+    @Test fun aLostCommandIsSaidOfItsOwnServer() {
+        rig.open("claude", Status.IDLE, claudeFrame("⏵⏵ auto mode on", working = false))
+        val said = awayDuring(fail = true, at = { "'agent' 'prompt'" in it }) { vm.runCommand(w, "/model sample") }
+        assertTrue(said.orEmpty(), said.orEmpty().contains("couldn't confirm it went in"))
+    }
+
+    @Test fun aStopThatDidNotGoIsSaidOfItsOwnServer() {
+        rig.open("kiro", Status.WORKING, box("kiro"))
+        vm.runCommand(w, "/model sample")
+        rig.settle(1)
+        vm.askControlNow(vm.controlRows(w).single(), w)
+        val said = awayDuring(at = { "'pane' 'list'" in it }) { vm.confirmControlNow() }
+        assertTrue(said.orEmpty(), said.orEmpty().contains("Not stopped"))
+    }
+
+    @Test fun aSessionSwitchThatFailedIsSaidOfItsOwnServer() {
+        rig.open("hermes", Status.IDLE, "")
+        val s = com.billmongan.herdrdroid.herdr.PastSession("20261222_000000_abcdef", "/fixture/state.db", 1, "Sample", 1)
+        val said = awayDuring(fail = true, at = { "__sessions__" in it }) { vm.resumeHermesWhenReady(w, s) }
+        assertNotNull(said)
+    }
+
     // ---- Permissions ---------------------------------------------------------------------------
 
     private val permission = "  Bash command\n\n    ls sample\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. No\n\n  Esc to cancel"

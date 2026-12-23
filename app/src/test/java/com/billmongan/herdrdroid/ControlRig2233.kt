@@ -97,6 +97,7 @@ internal class ControlRig(private val vm: AppViewModel) {
         private suspend fun held(command: String): ExecResult { hold?.let { (at, until) -> if (at(command)) until.await() }; return answer(command) }
 
         override suspend fun bulk(command: String): ExecResult = held(command)
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = held(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = held(command)
 
         private fun lines(command: String) = Regex("""'--lines' '(\d+)'""").find(command)?.groupValues?.get(1)?.toInt() ?: 200
