@@ -834,6 +834,8 @@ class AppViewModel internal constructor(
         val heldByQuestion: Boolean = false,
         /** 2.2.20: a Muse draft that is a paste label typed as plain text. */
         val literalLabel: Boolean = false,
+        /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+        val automaticNotice: Boolean = false,
     )
     internal var paneDraftShown by mutableStateOf<PaneDraftShown?>(null)
 
@@ -5543,6 +5545,8 @@ class AppViewModel internal constructor(
     internal fun holdReasonFor(paneId: String, screen: String, menuWrite: Boolean): String? {
         // The agent's own hint in an empty line ("Press up to edit queued messages") is not typing (1.4.4).
         val agent = pane(paneId)?.agent
+        // 2.3.0: an automatic message the app typed is on its way. A new message waits for it, never types behind it.
+        if (com.billmongan.herdrdroid.herdr.automaticNoticeIn(screen, agent) != null) return AUTOMATIC_HOLD
         // A draft of several lines can hide the one-row input line (2.1.0): it is still typing.
         val now = inputLineOf(screen, agent, menuWrite)
             ?: return (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) ?: com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent))?.let { DRAFT_HOLD }
@@ -5562,7 +5566,10 @@ class AppViewModel internal constructor(
     /** Why a send waits for a draft at the computer (2.1.0): the chat's draft card shows it, with Send draft and Clear draft. */
     private val DRAFT_HOLD = "a draft is typed in its input box at the computer (the chat's Draft in the pane card can send or clear it)"
 
-    internal fun isPaneDraftHold(note: String?): Boolean = note?.contains(DRAFT_HOLD) == true
+    /** 2.3.0: why a send waits for an automatic message the app typed, which is on its way in the box. */
+    private val AUTOMATIC_HOLD = "an automatic message is on its way in this pane"
+
+    internal fun isPaneDraftHold(note: String?): Boolean = note?.contains(DRAFT_HOLD) == true || note?.contains(AUTOMATIC_HOLD) == true
 
     /**
      * [failed] (2.2.7, Send now on a queued message): when set, a send that a guard refuses is not
@@ -13389,7 +13396,7 @@ class AppViewModel internal constructor(
     private suspend fun settledClaudeBox(p: Pane, first: String, read: suspend () -> String?): String {
         var screen = first
         repeat(4) {
-            if (claudeBoxHold(p.id, screen) != DRAFT_HOLD) return screen
+            if (!isPaneDraftHold(claudeBoxHold(p.id, screen))) return screen
             delay(450)
             screen = read() ?: screen
         }
@@ -13403,7 +13410,7 @@ class AppViewModel internal constructor(
      */
     private fun offerSendAroundDraft(paneId: String, screen: String, say: (String) -> Unit): Boolean {
         val p = pane(paneId) ?: return false
-        if (claudeBoxHold(paneId, screen) != DRAFT_HOLD || claudeDialogOn(p, screen, fresh = true)) return false
+        if (!isPaneDraftHold(claudeBoxHold(paneId, screen)) || claudeDialogOn(p, screen, fresh = true)) return false
         val text = com.billmongan.herdrdroid.herdr.paneDraftOf(screen, p.agent)?.takeIf { !it.menu && it.text.isNotBlank() }?.text ?: return false
         val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(screen) ?: return false
         val client = herdr ?: return false
@@ -13513,7 +13520,7 @@ class AppViewModel internal constructor(
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
-                claudeBoxHold(p.id, s).let { it == null || it == DRAFT_HOLD } && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
+                claudeBoxHold(p.id, s).let { it == null || isPaneDraftHold(it) } && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
             raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true), say)
         }
     }

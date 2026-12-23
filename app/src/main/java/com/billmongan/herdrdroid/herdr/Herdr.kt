@@ -3271,6 +3271,8 @@ internal data class ComposerDraft(
     val partial: Boolean = false,
     /** 2.2.20: a Muse draft that is the words of a paste label typed as text, not a real fold (see [museLiteralLabel]). */
     val literalLabel: Boolean = false,
+    /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+    val automaticNotice: Boolean = false,
 )
 
 /** A pi draft taller than its box ([AgentComposers.piPart]): shown, and holding every send, but never sent or cleared. */
