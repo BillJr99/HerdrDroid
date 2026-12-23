@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardPrimaryChoice
+import com.billmongan.herdrdroid.herdr.grantsStandingPermission
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -88,7 +89,7 @@ class CardLatency230Test {
                     try {
                         val t = r.run()
                         byRtt.getOrPut(rtt) { mutableListOf() } += t
-                        line("CARD-LATENCY $agent $rtt | $t")
+                        line("CARD-LATENCY $agent $rtt | $t | ${t.kinds()}")
                     } finally {
                         r.close()
                     }
@@ -118,10 +119,16 @@ class CardLatency230Test {
     /** One agent's three transitions at one round trip. */
     internal data class Trial(val agent: String, val rttMs: Long, val screenRealMs: Long, val screenRoundTrips: Int,
         val screenParses: Int, val screenEmissions: Int, val tapRealMs: Long, val tapRoundTrips: Int,
-        val switchRealMs: Long, val switchRoundTrips: Int, val switchParses: Int) {
+        val switchRealMs: Long, val switchRoundTrips: Int, val switchParses: Int,
+        val screenKinds: Map<String, Int> = emptyMap(), val tapKinds: Map<String, Int> = emptyMap(),
+        val switchKinds: Map<String, Int> = emptyMap()) {
         override fun toString() =
             "screen ${screenRealMs} ms, ${screenRoundTrips} rt, ${screenParses} parses, ${screenEmissions} emit | " +
                 "tap ${tapRealMs} ms, ${tapRoundTrips} rt | switch ${switchRealMs} ms, ${switchRoundTrips} rt, ${switchParses} parses"
+
+        /** The round trips by kind, for the worst-cause table. */
+        fun kinds(): String = listOf("screen" to screenKinds, "tap" to tapKinds, "switch" to switchKinds)
+            .joinToString(" ") { (n, k) -> "$n=" + k.entries.sortedByDescending { it.value }.joinToString(",") { "${it.key}:${it.value}" } }
     }
 
     /** One agent's dialog replayed over the made-up server at one virtual round trip. */
@@ -151,6 +158,8 @@ class CardLatency230Test {
         fun count(kind: String) { roundTrips[kind] = (roundTrips[kind] ?: 0) + 1 }
         fun commandsSince(mark: Int) = commands.size - mark
         fun virtualSince(mark: Long) = virtualMs - mark
+        /** The commands since [mark], by kind, for the round-trip breakdown. */
+        fun kindsSince(mark: Int): Map<String, Int> = commands.subList(mark, commands.size).groupingBy { it }.eachCount()
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -190,14 +199,17 @@ class CardLatency230Test {
                 ready
             }
             return Row(reads = parses.second, realNs = System.nanoTime() - start, roundTrips = commandsSince(mark),
-                virtualMs = virtualSince(vmark), parses = parses.first, emissions = emissions(id))
+                virtualMs = virtualSince(vmark), parses = parses.first, emissions = emissions(id), kinds = kindsSince(mark))
         }
 
         /** The tap: the card's primary choice, through the guarded answer path. Real time is to the keys. */
         fun tap(id: String = "p1"): Row {
             val card = checkNotNull(vm.questionCardFor(id, vm.cardParse(id, vm.paneText), agent)) { "no card for $id" }
             val target = checkNotNull(vm.cardTarget(id)) { "no card target for $id" }
-            val choice = cardPrimaryChoice(card) ?: card.choices.first()
+            // The primary button, else the first row that sends on one tap (never a standing permission).
+            val choice = cardPrimaryChoice(card)
+                ?: card.choices.firstOrNull { !it.changes && !grantsStandingPermission(it.label) }
+                ?: card.choices.first()
             val mark = commands.size
             val vmark = virtualMs
             val start = System.nanoTime()
@@ -206,7 +218,7 @@ class CardLatency230Test {
                 drainUntil { !vm.answerInFlight(id) }
             }.first
             val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
-            return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0)
+            return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0, kindsSince(mark))
         }
 
         /** The switch: open p2, replay its dialog until its card is ready. */
@@ -221,7 +233,7 @@ class CardLatency230Test {
                 while (n < 4 && !cardReady("p2")) { read("p2"); n++ }
                 n
             }
-            return Row(parses.second, System.nanoTime() - start, commandsSince(mark), virtualSince(vmark), parses.first, emissions("p2"))
+            return Row(parses.second, System.nanoTime() - start, commandsSince(mark), virtualSince(vmark), parses.first, emissions("p2"), kindsSince(mark))
         }
 
         fun run(): Trial {
@@ -229,7 +241,8 @@ class CardLatency230Test {
             val b = tap()
             val c = switch()
             return Trial(agent, rttMs, a.realNs / 1_000_000, a.roundTrips, a.parses, a.emissions,
-                b.realNs, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses)
+                b.realNs, b.roundTrips, c.realNs / 1_000_000, c.roundTrips, c.parses,
+                a.kinds, b.kinds, c.kinds)
         }
 
         fun close() {
@@ -368,6 +381,7 @@ class CardLatency230Test {
 
 
 
-        internal data class Row(val reads: Int, val realNs: Long, val roundTrips: Int, val virtualMs: Long, val parses: Int, val emissions: Int)
+        internal data class Row(val reads: Int, val realNs: Long, val roundTrips: Int, val virtualMs: Long, val parses: Int, val emissions: Int,
+            val kinds: Map<String, Int> = emptyMap())
     }
 }
