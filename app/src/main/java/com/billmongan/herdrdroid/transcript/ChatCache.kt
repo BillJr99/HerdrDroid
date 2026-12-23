@@ -76,7 +76,7 @@ object ChatCodec {
     /** The raw item [Transcript.toItem] reads back as [item]. A message still being sent is not kept. */
     fun toJson(item: Item): JSONObject? = when (item) {
         is UserItem -> if (item.sending) null else JSONObject().put("t", "user").put("k", item.key).put("text", item.text)
-        is TextItem -> JSONObject().put("t", "text").put("k", item.key).put("text", item.text)
+        is TextItem -> JSONObject().put("t", "text").put("k", item.key).put("text", item.text).putOpt("ends", item.ends.takeIf { it })
         is NoteItem -> JSONObject().put("t", "note").put("k", item.key).put("text", item.text)
         // Questions are kept in their own file beside the chat (ChatStore.saveQuestions), not among the log's items.
         is QuestionItem -> null

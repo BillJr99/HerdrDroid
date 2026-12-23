@@ -38,6 +38,7 @@ import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
@@ -45,9 +46,11 @@ import com.billmongan.herdrdroid.herdr.Seg
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.composerBoxStart
+import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
 import com.billmongan.herdrdroid.herdr.withoutInputBox
+import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.thisSession
@@ -55,6 +58,7 @@ import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ThinkItem
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -66,7 +70,7 @@ import kotlinx.coroutines.launch
 internal data class TextQuestion(val message: String, val question: String, val choices: List<Choice>,
     /** 2.2.33: every question at the end of the message; [question] is the last. */
     val questions: List<String> = listOf(question),
-    /** Asked while it worked for another agent, whose message started the turn. */
+    /** Only other agents have written in this session, so it asks one of them. */
     val forAgent: Boolean = false,
     /** 2.2.33: the label of the answer the message says it recommends, or null. It is only marked, never sent by itself. */
     val recommended: String? = null) {
@@ -99,7 +103,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** What may follow a question without answering it: "I'll wait for your word.", "Either is fine." */
         private val CLOSING = Regex("""^(?:i(?:'ll| will| can| am|'m) (?:wait|hold|stand|leave|start|begin|go|do|ready|waiting|holding|happy|on standby|take)|let me know|just (?:say|tell|let|reply)|tell me|say (?:the word|so|yes|no|which|go)|""" +
-            """either|both (?:are|work|would)|no (?:rush|hurry)|happy to|your call|up to you|otherwise|if (?:not|so|yes|you)\b|once you|when you|thanks|thank you|waiting|standing by|holding|nothing (?:is|was|has|will)|until (?:then|you)|""" +
+            """either|both (?:are|work|would)|no (?:rush|hurry)|happy to|your call|up to you|otherwise|if (?:not|so|yes|you)\b|once you|when you|thanks|thank you|waiting|standing by|holding|nothing (?:is|was|has|will|changes|happens|goes|runs|else)|until (?:then|you)|meanwhile|in the meantime|everything else|the rest|it can wait|that can wait|""" +
             """(?:a|one) (?:yes|no|number|word)|that (?:means|would|takes|costs)|it would|this would|please (?:reply|answer|say|tell|let)|reply|answer|my (?:pick|suggestion|recommendation|vote|advice)|i(?:'d| would) (?:suggest|recommend|go|pick|lean|take)|i (?:recommend|suggest|lean)|the default)""", RegexOption.IGNORE_CASE)
         private const val CLOSING_MAX = 160
         /** Says something, asks nothing. */
@@ -297,9 +301,44 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** The agent's newest message in its log, when nothing came after it (your reply, a tool call). */
         fun inLog(items: List<Item>): TextQuestion? =
-            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.takeLastWhile { it is TextItem }
-                .joinToString("\n\n") { (it as TextItem).text }.takeIf(String::isNotBlank)?.let(::of)
-                ?.let { q -> q.copy(forAgent = (items.lastOrNull { it is com.billmongan.herdrdroid.transcript.UserItem } as? com.billmongan.herdrdroid.transcript.UserItem)?.let { AGENT_MAIL.containsMatchIn(it.text) } == true) }
+            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { messageAt(it, it.lastIndex) }.takeIf(String::isNotBlank)?.let(::of)
+                ?.copy(forAgent = agentsOnly(items))
+
+        /** The whole message whose last text is at [end]: the texts right before it belong to it, up to one that ended a turn. */
+        private fun messageAt(log: List<Item>, end: Int): String {
+            var from = end + 1
+            while (from > 0 && (log[from - 1] as? TextItem)?.let { from - 1 == end || !it.ends } == true) from--
+            return log.subList(from, end + 1).joinToString("\n\n") { (it as TextItem).text }
+        }
+
+        /** Other agents have written in this session, as far as [items] go, and you have not. */
+        private fun agentsOnly(items: List<Item>): Boolean = items.thisSession().let { log ->
+            log.any { it is UserItem && AGENT_MAIL.containsMatchIn(it.text) } && log.none(::saidByYou)
+        }
+
+        /** A message you wrote: no agent's mail, no notice, no "!" command. */
+        internal fun saidByYou(item: Item): Boolean = item is ImageItem && item.user ||
+            item is UserItem && !item.sending && !item.text.startsWith("! ") && !BangCommands.cameByItself(item.text)
+
+        /** [item]: the log's name for the message. [moved]: the agent has said or done something since. */
+        internal class Open(val question: TextQuestion, val item: String, val moved: Boolean)
+
+        /**
+         * 2.3.0: the newest question in the log that waits for you: asked at the end of a turn, after your last message.
+         * Another agent's message, a notice or more work does not answer it. [over]: the agent is at its prompt.
+         */
+        internal fun openInLog(items: List<Item>, over: Boolean): Open? {
+            if (agentsOnly(items)) return null
+            val log = items.thisSession().let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
+            for (end in log.indices.reversed()) {
+                val text = log[end] as? TextItem ?: continue
+                val next = log.getOrNull(end + 1)
+                if (!(text.ends || next is UserItem || next == null && over)) continue
+                val q = of(messageAt(log, end)) ?: continue
+                if (q.waits) return Open(q, text.key, moved = next != null || !over)
+            }
+            return null
+        }
 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
@@ -320,9 +359,36 @@ internal data class TextQuestion(val message: String, val question: String, val 
                     else -> "\n```\n```\n"
                 }
             }.trim().takeIf(String::isNotBlank)?.let(::of)?.let { q ->
-                q.copy(forAgent = stripAnsi(screen).lines().lastOrNull { SAID_BY_YOU.containsMatchIn(it) }?.let { MAIL_BY_YOU.containsMatchIn(it) } == true)
+                val typed = stripAnsi(withoutInputBox(screen, agent)).lines().filter { SAID_BY_YOU.containsMatchIn(it) }
+                q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) })
             }
         }
+
+        /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
+        internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val ask = key(q.question).takeLast(40)
+            val said = StringBuilder()
+            var after = 0
+            var yours = false
+            rows.forEachIndexed { i, row ->
+                // Your own message may quote the question.
+                yours = SAID_BY_YOU.containsMatchIn(row) || yours && row.isNotBlank()
+                if (yours) return@forEachIndexed
+                val from = said.length
+                said.append(key(row))
+                if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
+            }
+            return rows.drop(after).any { SAID_BY_YOU.containsMatchIn(it) && !NOT_AN_ANSWER.containsMatchIn(it) }
+        }
+
+        /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
+        internal fun named(q: TextQuestion, answer: String): String {
+            if (q.questions.size > 1) return "Answers to your earlier questions:\n$answer"
+            val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
+            return "Answer to your question \"${if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"}\": $answer"
+        }
+        private const val NAMED_MAX = 140
 
         private val MESSAGE_MARKS = setOf("●", "⏺", "•")
         private val BACKGROUND_END = Regex("""^\s*[●⏺] Background command ".*" (?:completed|failed|was stopped|was killed)\b""")
@@ -330,6 +396,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val TURN_ENDED = Regex("""^\s*[✻✽✶✳✢·*] \p{Lu}\p{L}+ for (?:\d+[dhms]\s?)+(?:· .*)?$""")
         private val SAID_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\S""")
         private val MAIL_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\[(?:FROM|TO):""")
+        /** Another agent's message, a notice, a slash or "!" command. */
+        private val NOT_AN_ANSWER = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+(?:\[(?:FROM|TO|SYSTEM NOTIFICATION|budget notice)\b|<[a-z]+-|[/!])""")
         private const val WORDS_MAX = 90
         private val SAID_AFTER = Regex("""^\s*[●⏺❯]""")
 
@@ -395,15 +463,26 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     val item = items?.takeIf { fromLog }?.lastOrNull { it is TextItem }?.key
     val server = vm.current?.id.orEmpty()
     // The lists take it from here, as the log has the whole message.
-    LaunchedEffect(q?.message, item, status) {
-        val p = vm.pane(paneId)
-        if (p != null && status != null && p.copy(status = status).atPrompt) vm.prose.note(server, p.copy(status = status), q, item)
+    LaunchedEffect(q?.message, items, status) {
+        val p = vm.pane(paneId)?.takeIf { status != null }?.copy(status = status!!) ?: return@LaunchedEffect
+        when {
+            drawn != null -> if (p.atPrompt) vm.prose.note(server, p, drawn, null)
+            items != null -> vm.prose.logged(server, p, items, vm.transcriptLogTimes, vm.hostOffsetMs())
+            else -> vm.prose.read(server, p, screen)
+        }
     }
     var repliedTo by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
     var settled by remember(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(q?.message, status == Status.WORKING) {
         if (status == Status.WORKING && settled != q?.message) delay(TEXT_QUESTION_SETTLE_MS)
         settled = q?.message
+    }
+    // 2.3.0: the agent went on, and what it asked before still waits.
+    if (q == null) vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { it.moved }?.let { w ->
+        androidx.compose.runtime.key(w.mark) {
+            TextQuestionCard(w.question, said = listOfNotNull(vm.prose.failed(w), w.movedOn(System.currentTimeMillis())).joinToString("\n"),
+                onDismiss = { vm.prose.dismiss(w) }, onSend = { vm.prose.answer(w, it) })
+        }
     }
     if (q == null || q.message != settled || q.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog })) return
     val asked = TextQuestion.key(q.question) // the same from the screen and then from its log, so a half-typed reply stays
@@ -559,6 +638,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WaitingHead(w.pane.agentName, w.serverLabel, w.since, now, onOpen)
             AnswerTitle()
+            w.movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
             androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

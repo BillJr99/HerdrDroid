@@ -126,6 +126,24 @@ class TextQuestionChat2219UiTest {
             rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
         }
 
+    /** 2.3.0: another agent's message had it at work again; the question before that still waits, here and in the lists. */
+    @Test fun aQuestionTheAgentMovedOnFromKeepsItsCard() =
+        chat("● $ask\n\n❯ [FROM:north] count the trays\n\n● Counting.\n\n✻ Counting… (3s · esc to interrupt)\n\n$box", Status.WORKING,
+            listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("m", "[FROM:north] count the trays"), TextItem("t2", "Counting."),
+                ToolItem("k", "c", "Bash", "count", "bash", null, null, null, null, ToolState.RUNNING))) { f ->
+            rule.onNodeWithTag("text-question-title").assertExists()
+            rule.onNodeWithText("Asked just now; working again").assertExists()
+            rule.runOnIdle {
+                val s = f.vm.sessions().single()
+                assertEquals("Waiting on you: Want me to push the branch?", s.asks)
+                assertEquals(Status.WORKING, s.status)
+                f.vm.set("transcriptItems", listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("u2", "yes")))
+            }
+            rule.waitForIdle()
+            gone("text-question")
+            rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
+        }
+
     @Test fun anAnsweredQuestionHasNoReplyCard() =
         chat("● $ask\n\n❯ yes\n\n$box", Status.IDLE, listOf(TextItem("t", ask), UserItem("u", "yes"))) { gone("text-question") }
 

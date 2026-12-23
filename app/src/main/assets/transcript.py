@@ -11,7 +11,7 @@ Items (all carry "k", a key that is stable across polls, so a re-sent item repla
 "ts" is the record's time in epoch ms where the log has one, and "at" a time read from the agent's
 other files (Grok's updates and rewind points, Kiro's turn ends), shown on the message only (2.1.4)):
   {"t": "user", "text"}            a message you sent
-  {"t": "text", "text"}            the agent's reply (Markdown)
+  {"t": "text", "text", "ends"?}   the agent's reply (Markdown); "ends" when Claude's log says its turn ended with it (2.3.0)
   {"t": "think", "text", "ms"}     reasoning, when the agent records it
   {"t": "tool", "id", "name", "title", "input", "diff"?, "patch"?, "out"?, "err"?, "state"}
   {"t": "result", "ref", "out", "err"}   a tool's output, matched to its call by id
@@ -577,7 +577,11 @@ def claude(cwd, cur):
                     continue
                 k = "c%d.%d" % (off, i)
                 if b.get("type") == "text" and b.get("text", "").strip():
-                    items.append({"k": k, "t": "text", "text": b["text"]})
+                    it = {"k": k, "t": "text", "text": b["text"]}
+                    # 2.3.0: a notice that starts the next turn is not shown, so the end of this one is said here.
+                    if not sub and m.get("stop_reason") == "end_turn":
+                        it["ends"] = True
+                    items.append(it)
                 elif b.get("type") == "thinking":
                     items.append({"k": k, "t": "think", "text": b.get("thinking") or "", "ms": r.get("thinkingDurationMs")})
                 elif b.get("type") == "tool_use":
