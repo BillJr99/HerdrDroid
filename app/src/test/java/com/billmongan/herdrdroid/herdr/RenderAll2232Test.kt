@@ -70,7 +70,8 @@ class RenderAll2232Test {
             }
         }
         for ((n, s) in listOf("" to t.raw) + sized.filter { it.first in listOf(40, 60) }.map { " at ${it.first}" to it.second }) {
-            val rows = ScreenVariants.cells(s)
+            // 2.2.33: a pane of fewer rows is not cut down to the empty ones under the dialog.
+            val rows = ScreenVariants.cells(s).dropLastWhile { row -> row.all { it.c.isWhitespace() } }
             for (h in heights) if (rows.size > h) {
                 val cut = ScreenVariants.text(rows.takeLast(h))
                 out += Variant("top cut to $h$n", cut, cut = true)
