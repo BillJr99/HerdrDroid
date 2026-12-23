@@ -95,7 +95,7 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
         return QuestionRead(p, topped = true, complete = false)
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
-    @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
+    @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text, agent).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
             // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.

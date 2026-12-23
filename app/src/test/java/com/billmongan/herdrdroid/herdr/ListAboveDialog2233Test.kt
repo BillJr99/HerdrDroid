@@ -10,14 +10,20 @@ import org.junit.Test
 class ListAboveDialog2233Test {
     private val list = "● Pick one of these:\n  1. Alpha option\n  2. Beta option\n  3. Gamma option\n\n"
 
+    private val MORE_ROWS = Regex("""^\s*[↑↓] \d+ more lines?\s*$""")
+    private val SGR = Regex("""\u001B\[[0-9;]*m""")
+
+    /** The columns [row] fills. Not [stripAnsi], which adds a mark of the app's own to Claude's tab row. */
+    private fun columns(row: String) = row.replace("\r", "").replace(SGR, "").length
+
     /** Said of a dialog that starts on the pane's first row; with chat above it there is nothing unseen. */
     private val TOP_UNSEEN = "More may stand above this in the terminal. "
 
     private fun cards(change: (String) -> String): List<String> = QuestionCaptures.all().mapNotNull { c ->
         val screen = c.screen.readText()
         val card = detectPrompt(screen, true, c.agent)?.forCard() ?: return@mapNotNull null
-        // A dialog whose top is above the screen has no chat over it.
-        if (card.topOffScreen || card.choices.isEmpty()) return@mapNotNull null
+        // A dialog whose top is above the screen has no chat over it, and one that says it goes on ("↑ 1 more line") fills it.
+        if (card.topOffScreen || card.choices.isEmpty() || screen.lines().any { MORE_ROWS.matches(stripAnsi(it)) }) return@mapNotNull null
         val now = detectPrompt(change(screen), true, c.agent)?.forCard()
         when {
             now == null -> "${c.id}: no card"
@@ -32,7 +38,11 @@ class ListAboveDialog2233Test {
     @Test fun aListAboveADialogChangesNothing() = assertEquals("", cards { screen ->
         val top = screen.lines().map(::stripAnsi).first { it.isNotBlank() }.trim()
         val claude = Regex("""^(?:[☐☒✔]|Ask |←).*""").matches(top)
-        list + (if (claude) "─".repeat(screen.lines().maxOf { stripAnsi(it).length }) + "\n" else "") + screen
+        val rows = screen.trimEnd('\n').split("\n").map(::columns)
+        val above = list + if (claude) "─".repeat(rows.max()) + "\n" else ""
+        // A pane that fills its rows with spaces fills them all.
+        val filled = rows.distinct().size == 1
+        (if (filled) above.trimEnd('\n').split("\n").joinToString("\n", postfix = "\n") { it.padEnd(rows.max()) } else above) + screen
     }.joinToString("\n"))
 
     /** One row with other spaces at its end is another command; a pane filled to its width says nothing with them. */
@@ -46,7 +56,7 @@ class ListAboveDialog2233Test {
 
     @Test fun paddedRowsChangeNothing() = assertEquals("", cards { screen ->
         val rows = screen.trimEnd('\n').split("\n")
-        val width = rows.maxOf { stripAnsi(it).length }
-        rows.joinToString("\n") { it + " ".repeat(width - stripAnsi(it).length) }
+        val width = rows.maxOf(::columns)
+        rows.joinToString("\n") { it + " ".repeat(width - columns(it)) }
     }.joinToString("\n"))
 }
