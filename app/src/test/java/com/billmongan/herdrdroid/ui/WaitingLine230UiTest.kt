@@ -144,6 +144,8 @@ class WaitingLine230UiTest {
         assertEquals(Screen.Questions, vm.screen)
     }
 
+    // Tall enough that the list composes both cards.
+    @Config(qualifiers = "w411dp-h1600dp")
     @Test fun aQuestionOfAnotherAgentAndOfAnotherServerAreInTheSheetAndAnsweredThere() {
         val rig = QuestionsAllServers2215Test.Rig("claude",
             "Bash command\n\n  touch a.txt\n\nDo you want to proceed?\n\u276F 1. Yes\n  2. No\n\nEsc to cancel")
