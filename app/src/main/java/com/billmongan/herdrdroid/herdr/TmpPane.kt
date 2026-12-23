@@ -98,8 +98,8 @@ data class TmpProbe(
     val tmp: List<TmpPaneEntry>,
     /** The server's one-line caveat about its pane setup (today: no never_open list configured). */
     val warning: String? = null,
-    /** 2.2.33: the agents this server keeps private (its never_open list). */
-    val privateAgents: List<String> = emptyList(),
+    /** 2.2.33: the agents this server keeps private (its never_open list), or null when the reply does not say so clearly. */
+    val privateAgents: List<String>? = null,
 )
 
 /**
@@ -141,7 +141,8 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },
         tmp = tmp,
         warning = (doc.opt("warning") as? String)?.takeIf { it.isNotBlank() },
-        privateAgents = doc.optJSONArray("private")?.let { a -> List(a.length()) { a.opt(it) as? String }.filterNotNull().filter { it.isNotBlank() } }.orEmpty(),
+        privateAgents = doc.optJSONArray("private")?.let { a -> List(a.length()) { (a.opt(it) as? String)?.takeIf(String::isNotBlank) } }
+            ?.takeIf { null !in it }?.filterNotNull(),
     )
 }
 

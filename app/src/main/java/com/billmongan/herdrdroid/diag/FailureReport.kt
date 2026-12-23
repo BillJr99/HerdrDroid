@@ -10,6 +10,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executor
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,10 +59,17 @@ internal data class FailureReport(
     }
 }
 
-/** The failures and reports on this phone, one small file each in [dir]. A screen that was left out is in memory only. */
-internal class FailureReports(private val dir: File) {
+/**
+ * The failures and reports on this phone, one small file each in [dir], written on [disk]. A screen that was left out is
+ * in memory only. The files are read on [disk] too: until [ready], the reports from before the app started are missing.
+ */
+internal class FailureReports(private val dir: File, private val disk: Executor = Executor { it.run() }) {
     private val all = LinkedHashMap<String, FailureReport>()
     private val screens = HashMap<String, List<String>>()
+    /** The ids of early reports that joined a stored one, with its id ([join]). */
+    private val joined = HashMap<String, String>()
+    /** The reports whose last write failed; touched on [disk] only. */
+    private val unwritten = mutableSetOf<String>()
     /** The waiting messages whose failure was noted, so a row that stays on screen counts once ([com.billmongan.herdrdroid.watchRowFailures]). */
     val rowsSeen = mutableSetOf<String>()
     /** The report being reviewed: its text stays as it is. */
@@ -67,20 +77,51 @@ internal class FailureReports(private val dir: File) {
     var version by mutableStateOf(0)
         private set
 
-    init {
-        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
+    /** Whether the reports kept earlier are in. */
+    var ready by mutableStateOf(false)
+        private set
+
+    init { disk.execute(::load) }
+
+    private fun load() {
+        val old = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
             runCatching { read(JSONObject(f.readText())) }.getOrElse { f.delete(); null }
-        }.sortedBy { it.lastAt }.forEach { all[it.id] = it }
+        }.sortedBy { it.lastAt }
+        synchronized(this) {
+            // What was noted while they were read is newer, so it comes after them.
+            val since = all.values.toList()
+            all.clear()
+            (old + since).forEach { all[it.id] = it }
+            since.forEach(::join)
+            ready = true
+            version++
+        }
     }
 
-    /** Notes [f]. The same failure again is counted; a report that is kept or under review keeps its text. */
+    /**
+     * Joins [early], noted before the stored reports were in, to the stored report of the same failure. That one keeps its
+     * id, and its text once the user kept it. Beside a kept one, an early one that the user kept or is reviewing stays.
+     */
+    private fun join(early: FailureReport) {
+        val stored = all.values.filter { it.key == early.key && it.id != early.id }.maxWithOrNull(compareBy({ it.kept }, { it.lastAt })) ?: return
+        if (stored.kept && (early.kept || early.id == reviewing)) return
+        val screen = screens[early.id]
+        delete(early.id)
+        joined[early.id] = stored.id
+        if (!stored.kept && !early.kept && screen != null) screens[stored.id] = screen
+        put((if (stored.kept) stored else early).copy(id = stored.id, count = stored.count + early.count, lastAt = early.lastAt))
+    }
+
+    private fun now(id: String): String = joined[id] ?: id
+
+    /** Notes [f]. The same failure of the same pane again is counted; a report that is kept or under review keeps its text. */
     @Synchronized fun record(f: Failure): FailureReport {
-        val base = base(f.serverId, f.agent, f.reason)
+        val base = base(f.serverId, f.paneId, f.agent, f.reason)
         val key = sha256Hex("$base|${f.mark.orEmpty()}".toByteArray())
-        val old = all.values.firstOrNull { it.key == key }
+        val old = all.values.filter { it.key == key }.maxByOrNull { it.lastAt }
         // One failure can be said in two places at once.
-        if (old != null && old.paneId == f.paneId && f.at - old.lastAt in 0 until SAME_MS) return old
-        if (old != null && (old.kept || old.id == reviewing)) return put(old.copy(count = old.count + 1, lastAt = f.at))
+        if (old != null && f.at - old.lastAt in 0 until SAME_MS) return old
+        if (old != null && (old.kept || old.id == reviewing?.let(::now))) return put(old.copy(count = old.count + 1, lastAt = f.at))
         val id = old?.id ?: sha256Hex("$key|${f.at}".toByteArray()).take(16)
         if (f.leftOut != null && f.screen != null) screens[id] = f.screen else screens.remove(id)
         return put(FailureReport(id, key, base, f.serverId, f.paneId, INSTALLED_AGENT_NAMES.firstOrNull { it == f.agent } ?: "agent",
@@ -88,35 +129,39 @@ internal class FailureReports(private val dir: File) {
             f.lines + if (f.leftOut == null) screenLines(f.screen) else emptyList(), f.leftOut))
     }
 
-    /** The newest report of [reason], in [paneId] when there is one. */
+    /** The newest report of [reason] in [paneId]. */
     @Synchronized fun find(serverId: String, paneId: String?, agent: String?, reason: String, mark: String? = null): FailureReport? {
-        val base = base(serverId, agent, reason)
+        val base = base(serverId, paneId, agent, reason)
         val key = mark?.let { sha256Hex("$base|$it".toByteArray()) }
         return all.values.filter { it.base == base && (key == null || it.key == key) }
-            .maxWithOrNull(compareBy<FailureReport>({ it.paneId == paneId }, { it.lastAt }))
+            .maxByOrNull { it.lastAt }
     }
 
-    @Synchronized fun get(id: String): FailureReport? = all[id]
+    @Synchronized fun get(id: String): FailureReport? = all[now(id)]
 
     /** The Reports list, newest first. */
     @Synchronized fun kept(): List<FailureReport> = all.values.filter { it.kept }.sortedByDescending { it.lastAt }
 
     /** The screen that was left out, or null once the app was locked or closed. */
-    @Synchronized fun leftOutScreen(id: String): List<String>? = screens[id]?.let(::screenLines)
+    @Synchronized fun leftOutScreen(id: String): List<String>? = screens[now(id)]?.let(::screenLines)
 
     /** Keeps [id] with the text the user left in it. */
     @Synchronized fun keep(id: String, lines: List<String>, note: String): FailureReport? {
-        val r = all[id] ?: return null
-        screens.remove(id)
+        val r = get(id) ?: return null
+        screens.remove(r.id)
         return put(r.copy(lines = lines, note = note.trim(), kept = true, leftOut = null))
     }
 
-    @Synchronized fun saved(id: String, path: String) { all[id]?.let { put(it.copy(path = path)) } }
+    /** Whether [id] is in this phone's storage as it is now, once every write asked for so far is done. */
+    suspend fun stored(id: String): Boolean = suspendCancellableCoroutine { c -> disk.execute { c.resume(synchronized(this) { now(id) } !in unwritten) } }
 
-    @Synchronized fun delete(id: String) {
+    @Synchronized fun saved(id: String, path: String) { get(id)?.let { put(it.copy(path = path)) } }
+
+    @Synchronized fun delete(report: String) {
+        val id = now(report)
         all.remove(id)
         screens.remove(id)
-        File(dir, "$id.json").delete()
+        disk.execute { File(dir, "$id.json").delete(); unwritten.remove(id) }
         version++
     }
 
@@ -126,14 +171,17 @@ internal class FailureReports(private val dir: File) {
     private fun put(r: FailureReport): FailureReport {
         all.remove(r.id)
         all[r.id] = r
-        dir.mkdirs()
         // Written beside and renamed, so a report is whole or absent.
-        runCatching {
-            val part = File(dir, "${r.id}.part")
-            part.writeText(write(r).toString())
-            part.renameTo(File(dir, "${r.id}.json"))
+        disk.execute {
+            val written = runCatching {
+                dir.mkdirs()
+                val part = File(dir, "${r.id}.part")
+                part.writeText(write(r).toString())
+                part.renameTo(File(dir, "${r.id}.json"))
+            }.getOrDefault(false)
+            if (written) unwritten.remove(r.id) else unwritten.add(r.id)
         }
-        val (kept, moments) = all.values.filter { it.id != reviewing }.partition { it.kept }
+        val (kept, moments) = all.values.filter { it.id != reviewing?.let(::now) }.partition { it.kept }
         (kept.dropLast(KEEP) + moments.dropLast(MOMENTS)).forEach { delete(it.id) }
         version++
         return r
@@ -143,6 +191,7 @@ internal class FailureReports(private val dir: File) {
         /** Reports kept in the list, and failures nobody has reported. */
         const val KEEP = 50
         const val MOMENTS = 20
+        /** The rows of a screen that a report holds. */
         const val MAX_ROWS = 200
         private const val SAME_MS = 2_000L
 
@@ -154,12 +203,12 @@ internal class FailureReports(private val dir: File) {
         /** Whether [text] says that a message or an answer was not sent, or that it is not known. */
         fun isFailure(text: String?): Boolean = text != null && FAILED.containsMatchIn(text)
 
-        private fun base(serverId: String, agent: String?, reason: String): String =
-            sha256Hex("$serverId|${agent.orEmpty()}|${reason.trim().lowercase().replace(Regex("\\d+"), "#")}".toByteArray())
+        private fun base(serverId: String, paneId: String?, agent: String?, reason: String): String =
+            sha256Hex("$serverId|${paneId.orEmpty()}|${agent.orEmpty()}|${reason.trim().lowercase().replace(Regex("\\d+"), "#")}".toByteArray())
 
         fun screenLines(rows: List<String>?): List<String> =
             if (rows == null) listOf("Screen: the app was not reading this pane then.")
-            else listOf("Screen at that moment:") + rows.takeLast(MAX_ROWS)
+            else listOf("Screen at that moment:") + rows
 
         private fun write(r: FailureReport) = JSONObject().put("id", r.id).put("key", r.key).put("base", r.base).put("server", r.serverId)
             .put("pane", r.paneId).put("agent", r.agent).put("title", r.title).put("at", r.at).put("last", r.lastAt).put("count", r.count)

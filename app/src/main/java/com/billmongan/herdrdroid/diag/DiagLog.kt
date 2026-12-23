@@ -7,25 +7,33 @@ import java.util.Locale
 /**
  * The app's diagnostic log: the last [MAX] lines, in memory only, available under Settings with Copy,
  * Save and Clear. Nothing secret goes in: no addresses of WebSocket servers, no keys, no
- * passwords, no file contents. Byte previews are limited to the protocol's opening lines (an SSH
- * identification string), and everything after that is counted, not shown.
+ * passwords, no file contents. Nor does anything a pane or the user wrote (a question, a choice, an answer, a
+ * message, a name): a line names the pane, the question's or choice's number, the step and the result. Byte previews
+ * are limited to the protocol's opening lines (an SSH identification string), and everything after that is counted,
+ * not shown.
  */
 object DiagLog {
     const val MAX = 1500
-    private val lines = ArrayDeque<String>()
+    /** Each line, with the server it is about when whoever wrote it said so. */
+    private val lines = ArrayDeque<Pair<String, String?>>()
+
     private val clock = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue() = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }
 
-    fun log(tag: String, message: String) {
+    /** [server] is the id of the server the message is about: a pane's id is not unique across servers, and nothing guesses it. */
+    fun log(tag: String, message: String, server: String? = null) {
         val line = "${clock.get()!!.format(Date())} [$tag] $message"
         synchronized(lines) {
-            lines.addLast(line)
+            lines.addLast(line to server)
             while (lines.size > MAX) lines.removeFirst()
         }
     }
 
-    fun text(): String = synchronized(lines) { lines.joinToString("\n") }
+    fun text(): String = synchronized(lines) { lines.joinToString("\n") { it.first } }
+
+    /** The lines that are said to be about [server]. */
+    fun about(server: String): List<String> = synchronized(lines) { lines.filter { it.second == server }.map { it.first } }
 
     /**
      * 2.2.7 (the user pasted a copy that stopped mid-line): what Copy puts on the clipboard. At most

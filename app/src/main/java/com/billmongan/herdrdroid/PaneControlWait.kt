@@ -156,7 +156,7 @@ private fun AppViewModel.waitThenRun(paneId: String, what: String, why: String, 
     older?.cancel()
     if (older != null || key !in controls.place) controls.place[key] = System.nanoTime()
     controls.rows = controls.rows + (key to PaneControlState.ControlRow(key, control, what, why))
-    DiagLog.log("menu", "$paneId: $what waits: $why")
+    DiagLog.log("menu", "$paneId: $what waits")
     val job = viewModelScope.launch {
         while (isActive) {
             delay(controls.pollMs)
@@ -353,7 +353,7 @@ private fun AppViewModel.menuWriteBlock(fresh: Pane, viewport: String, now: Bool
 internal fun AppViewModel.menuRefused(paneId: String, what: String, why: String, control: PaneControl = PaneControl.SESSION, now: Boolean = false, retry: () -> Unit) {
     if (waitsOut(why)) return waitThenRun(paneId, what, why, control, now, retry)
     error = "$what: not sent, because $why."
-    DiagLog.log("menu", "$paneId: $what refused: $why")
+    DiagLog.log("menu", "$paneId: $what refused")
 }
 
 /** The guarded identity a menu action keeps: this server, this client and connection, this occupant. */
@@ -501,7 +501,7 @@ internal fun AppViewModel.switchMode(paneId: String, target: String, title: Stri
                 unread -> modeUnknownAlarm(paneId, p, end.why)
                 else -> error = "$title not changed to $label: ${end.why}." + (last?.let { " It is in ${labelOf(it)} now." } ?: "")
             }
-            DiagLog.log("mode", "$paneId: to $target: ${end?.why ?: "done"}, now $last")
+            DiagLog.log("mode", "$paneId: to $target: ${if (end?.why == null) "done" else "not confirmed"}, now $last")
         }
         readPane(paneId)
     }
