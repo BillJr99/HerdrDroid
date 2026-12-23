@@ -242,7 +242,7 @@ claudecorpus/q2-preview/t1-60x21	CARD	Which header layout?	Title only | Title an
 claudecorpus/q2-preview/t2-134	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
 claudecorpus/q2-preview/t2-60	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
 claudecorpus/q2-preview/t2-60x21	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
-claudecorpus/q2-preview/t3-134	CARD	Review your answers ⚠ Some questions are unanswered	Submit answers | Cancel	
+claudecorpus/q2-preview/t3-134	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q2-preview/t3-60	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q2-preview/t3-60x21	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q3-longdesc/t1-134	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	

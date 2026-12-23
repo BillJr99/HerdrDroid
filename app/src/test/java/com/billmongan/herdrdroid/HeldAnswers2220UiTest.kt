@@ -149,7 +149,7 @@ class HeldAnswers2220UiTest {
     /** 2.2.33: the option under the tap reads otherwise on the screen by now: no key goes, and the card shows what is there. */
     @Test fun anOptionThatChangedOnTheScreenIsNotPressed() = run {
         show()
-        frame = Regex("""1\. Yes""").replace(approval, "1. Remove the folder")
+        frame = Regex("""(1\. (?:\u001B\[[0-9;]*m)*)Yes""").replace(approval) { it.groupValues[1] + "Remove the folder" }
         assertTrue("the screen changed", frame != approval)
         option("Yes").performClick()
         settle(4_000)
