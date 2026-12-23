@@ -157,12 +157,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     val code = vm.waiting.code
     var typed by remember(setup.step) { mutableStateOf("") }
     var problem by remember(setup) { mutableStateOf(setup.error) }
-    DisposableEffect(Unit) {
-        val window = context.host()?.window
-        val had = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
-        if (window != null && !had) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+    KeepOffScreenshots()
     val ready = typed.length == 6
     fun start() = lock(context, { problem = it }) { ok -> if (ok) code.create(typed) }
     fun confirm() { if (ready) { val c = typed; typed = ""; code.confirm(c) } }
@@ -227,5 +222,17 @@ private fun QrCode(text: String, modifier: Modifier) {
         for (y in 0 until dots.height) for (x in 0 until dots.width) if (dots[x, y])
             // A hair wider, so that no light line shows between two dots.
             drawRect(Color.Black, Offset(x * step, y * step), Size(step + 0.5f, step + 0.5f))
+    }
+}
+
+/** While this is shown, the app's window is kept out of screenshots and the recents view. */
+@Composable
+internal fun KeepOffScreenshots() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val window = context.host()?.window
+        val had = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (window != null && !had) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }

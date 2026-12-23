@@ -160,9 +160,34 @@ private suspend fun Herdr.pluginList(connection: Any): JSONObject? {
 /** Whether [id] is installed, or null when that could not be read. */
 internal suspend fun Herdr.pluginInfo(id: String, connection: Any): PluginInfo? = pluginList(connection)?.let { parsePluginInfo(it, id) }
 
+/** The checksum of every version of the plugins' files that this repository ever had, as shipped with the app. Set when the app starts. */
+internal object ShippedPlugins {
+    @Volatile var read: () -> String = { "" }
+    private val lines by lazy { read().lines() }
+    fun of(script: String): List<String> = lines.filter { it.endsWith("/$script") }.map { it.substringBefore(' ') }
+}
+
+internal const val PLUGIN_CHANGED = "The plugin's file on this computer is no version that belongs to the app, so it was not run. Put the app's copy back on the Plugins screen."
+
+/**
+ * The program that starts a plugin's script. The app runs it over your own login, where an approval queue may take a yes
+ * without a code, so a file that somebody changed must not run. It reads the file once, and what it checked is what it runs.
+ */
+internal fun pluginLauncher(sums: List<String>): String = """import hashlib, json, sys
+path = sys.argv[1]
+sys.argv = sys.argv[1:]
+with open(path, "rb") as f:
+    text = f.read()
+if hashlib.sha256(text).hexdigest() not in "${sums.joinToString(" ")}".split():
+    print(json.dumps({"ok": False, "error": {"code": "changed", "message": "$PLUGIN_CHANGED"}}))
+    sys.exit(2)
+__file__ = path
+exec(compile(text, path, "exec"))
+"""
+
 /** One command of a plugin's script over the SSH session: JSON in, JSON out. Exit 2 with `ok` false is the plugin's own error. */
 internal suspend fun Herdr.callPlugin(root: String, script: String, command: String, body: JSONObject, connection: Any, name: String, seconds: Long = 20, optional: Boolean = false): JSONObject {
-    val shell = "HERDR_BIN_PATH=$herdr $PY -I -B ${shq(root.trimEnd('/') + "/" + script)} $command"
+    val shell = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(pluginLauncher(ShippedPlugins.of(script)))} ${shq(root.trimEnd('/') + "/" + script)} $command"
     val payload = body.toString().toByteArray(Charsets.UTF_8)
     val result = commands?.input(shell, payload, connection) ?: transport.execInputNow(shell, payload, seconds, connection, optional = optional)
     val reply = runCatching { JSONObject(result.out) }.getOrNull()
@@ -304,6 +329,11 @@ internal suspend fun installPlugin(
     finally { synchronized(installing) { installing.remove(mine) } }
 }
 
+/** Writes standard input to [file], which is taken away again when it is not the file with [sum]. */
+internal fun uploadCommand(file: String, sum: String): String =
+    "cat > $file && { h=\$(sha256sum < $file 2>/dev/null || shasum -a 256 < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
+        "{ rm -f $file; echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
+
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?,
@@ -329,10 +359,14 @@ private suspend fun install(
     plugin.files.forEachIndexed { index, name ->
         if (!stillCurrent()) return disconnected()
         onProgress("Uploading $name (${index + 1}/${plugin.files.size})...")
-        val command = "cat > $dir/.$name.tmp && mv -f $dir/.$name.tmp $dir/$name" + if (name == plugin.answersInfo) " && chmod 755 $dir/$name" else ""
+        val command = uploadCommand("$dir/.$name.tmp", sha256(files.getValue(name)))
         val put = herdr.commands?.input(command, files.getValue(name), connection) ?: herdr.transport.execInputNow(command, files.getValue(name), 30, connection)
         if (put.exit != 0) return failed("Uploading $name", put.said("Could not upload $name"))
     }
+    if (!stillCurrent()) return disconnected()
+    // Only once every file is there and whole, so that a lost connection leaves the old copy as it was.
+    val moved = herdr.now(plugin.files.joinToString(" && ") { "mv -f $dir/.$it.tmp $dir/$it" } + plugin.answersInfo?.let { " && chmod 755 $dir/$it" }.orEmpty(), connection)
+    if (moved.exit != 0) return failed("Replacing the files", moved.said("Could not put the new files in place"))
     if (!stillCurrent()) return disconnected()
     if (plugin.host == PluginHost.HERMES) return enableInHermes(plugin, herdr, connection, bundledVersion, onProgress)
 

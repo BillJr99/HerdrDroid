@@ -281,13 +281,13 @@ internal class FakePlugins {
             ExecResult(0, "", "")
         }
         "backup-" in command -> { ran += command; ExecResult(0, "", "") }
-        "mkdir -p" in command -> { ran += command; ExecResult(0, "", "") }
+        "mkdir -p" in command || command.startsWith("mv -f ") -> { ran += command; ExecResult(0, "", "") }
         else -> null
     }
 
     fun input(command: String, input: ByteArray): ExecResult? {
         // The app's own look for a Board changes nothing.
-        if (" -I -B -c " in command) return null
+        if (" -I -B -c " in command && "hashlib.sha256(text)" !in command) return null
         if (" -I -B " !in command && !command.startsWith("cat > ")) return null
         if (command.startsWith("cat > ")) {
             uploaded[command.substringBefore(" && ").substringAfter("plugins/").replace("\"", "").replace("/.", "/").removeSuffix(".tmp")] = input

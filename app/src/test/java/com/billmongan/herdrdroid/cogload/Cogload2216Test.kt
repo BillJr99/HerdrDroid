@@ -224,7 +224,7 @@ class Cogload2216Test {
                 else ExecResult(2, """{"ok":false,"error":{"code":"bad","message":"plugin broken"}}""", "")
             }
             for (name in cogloadBundleFiles) {
-                if ("/$name" in command) {
+                if ("/.$name.tmp" in command) {
                     if (failUploadFile == name) return ExecResult(1, "", "disk full writing $name")
                     uploaded[name] = input
                 }

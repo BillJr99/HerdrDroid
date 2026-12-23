@@ -270,6 +270,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, busy: Boo
     var digits by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(busy) { if (!busy) focus.requestFocus() }
+    KeepOffScreenshots()
     Title("Code for $server")
     Text("Type the 6 digits from your authenticator app. They send your ${if (answers == 1) "answer" else "$answers answers"} to $server." +
         if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
