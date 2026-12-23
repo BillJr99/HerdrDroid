@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -67,8 +66,6 @@ import com.billmongan.herdrdroid.canWaitForLink
 import com.billmongan.herdrdroid.heldCard
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
-import com.billmongan.herdrdroid.questions.Risk
-import com.billmongan.herdrdroid.questions.riskOf
 import com.billmongan.herdrdroid.questions.waitingOrder
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.StuckMessage
@@ -79,7 +76,7 @@ import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.policyPaneLabel
 import com.billmongan.herdrdroid.questions.proposalFor
-import com.billmongan.herdrdroid.questions.recommendedChoice
+import com.billmongan.herdrdroid.questions.recommendations
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -151,35 +148,22 @@ fun QuestionsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
-    // 2.2.17: the READY inbox, for the top bar's Take all recommended and the confirm sheet.
-    val inbox = vm.questionsFeed.aggregator.inboxEntries()
-        .filterNot { vm.probePane(it.source.serverId, it.source.pane.id) }
-    // The dialog's snapshot of the inbox, taken when the button is tapped (H1): the confirm
-    // sends that snapshot, so cards that change while the sheet is open are skipped, not answered.
-    var takeAll by remember { mutableStateOf<List<QuestionEntry>?>(null) }
     // Hidden (the app went behind): the list, its targets and holds are forgotten, so the typed-answer box goes too.
-    LaunchedEffect(front) { if (!front) { typing = null; takeAll = null } }
+    LaunchedEffect(front) { if (!front) typing = null }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
-            // With large text on a narrow phone the button goes under the title.
-            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 10.dp).align(Alignment.CenterVertically))
-                // The shared picker trusts the highlight; the notification's Recommended button does not (L5).
-                TextButton(
-                    onClick = { takeAll = inbox },
-                    enabled = inbox.any { e -> e.prompt != null && recommendedChoice(e.prompt) != null },
-                    modifier = Modifier.testTag("questions-take-all"),
-                ) { Text("Take all recommended") }
-            }
+            Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(start = 10.dp))
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         CommandOutput(vm)
         OverChat(vm.notice, onDismiss = { vm.notice = null })
         val asks = vm.waiting.open().sortedWith(compareBy({ it.since }, { it.key }))
         DisposableEffect(Unit) { vm.waiting.batch.enter("list"); onDispose { vm.waiting.batch.exit("list") } }
+        val recommended = vm.recommendations()
         Box(Modifier.weight(1f)) { QuestionsList(
+            top = if (recommended.picks.size >= 2 || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended) } else null,
             entries = vm.visibleInboxQuestions(), now = now,
             policyProposer = { sid -> vm.policyProposerFor(sid) },
             policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
@@ -273,30 +257,6 @@ fun QuestionsScreen(vm: AppViewModel) {
         ) }
     }
     AskTerminalHost(vm)
-    takeAll?.let { snapshot ->
-        // Same split as the notification: the shared picker trusts the highlight, the alert does not (L5).
-        val picks = snapshot.mapNotNull { e -> val p = e.prompt ?: return@mapNotNull null; recommendedChoice(p)?.let { Triple(e, p, it) } }
-        AlertDialog(
-            onDismissRequest = { takeAll = null },
-            title = { Text("Take all recommended?") },
-            text = {
-                Column {
-                    picks.forEach { (e, p, c) ->
-                        Text(
-                            "${e.source.serverLabel} ${sessionName(e.source.pane)}: ${c.label}" +
-                                (if (riskOf(p) == Risk.HIGH) " [HIGH]" else ""),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 2.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.takeAllRecommended(snapshot); takeAll = null }) { Text("Confirm") }
-            },
-            dismissButton = { TextButton(onClick = { takeAll = null }) { Text("Cancel") } },
-        )
-    }
     vm.approveAllPending?.takeIf {
         front && it.inQuestions && it.serverId == (it.answer?.server ?: it.target?.server)
     }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.agentName) }
@@ -422,9 +382,12 @@ internal fun QuestionsList(
     onProseSend: (com.billmongan.herdrdroid.ProseWait, String) -> Unit = { _, _ -> },
     proseFailed: (com.billmongan.herdrdroid.ProseWait) -> String? = { null },
     place: WaitingPlace = remember { WaitingPlace() },
+    /** 2.3.0: over the list, what one tap answers ([RecommendedBar]). */
+    top: (@Composable () -> Unit)? = null,
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && askForm == null && messages.isEmpty() && prose.isEmpty()
-    if (nothing && serverProblems.isEmpty()) {
+    // The line about the last tap stays over the empty list until it goes.
+    if (nothing && serverProblems.isEmpty() && top == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits()
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
@@ -441,6 +404,7 @@ internal fun QuestionsList(
         bang.mapTo(this) { Waiting.Command(it) }
     })
     val slots = buildList<Slot> {
+        if (top != null) add(Slot("recommended") { top() })
         if (nothing) add(Slot("nothing") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NothingWaits() } })
         if (askForm != null && asks.isEmpty()) add(Slot("asks") { askForm() })
         var lastHeader: String? = null

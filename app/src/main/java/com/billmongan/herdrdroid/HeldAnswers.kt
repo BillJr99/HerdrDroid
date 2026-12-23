@@ -68,6 +68,11 @@ internal class HeldAnswer(
     var endedAt = 0L
     /** It waited long enough for another question to have come up, so [above] must still be there. */
     var strict = false
+    /** 2.3.0: one of the answers of one tap on "Answer as recommended". It never follows a changed request. */
+    var batch = false
+    /** Told once whether it went ([RecommendedRun]). */
+    var ended: ((Boolean) -> Unit)? = null
+    fun end(went: Boolean) { ended.also { ended = null }?.invoke(went) }
     var job: Job? = null
     val choice: Choice? get() = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
 }
@@ -241,7 +246,7 @@ internal suspend fun AppViewModel.proveAsk(t: AnswerAttempt, live: Prompt, histo
         !sameAskInstance(a.above, rowsAboveAsk(history(), live))
     if (locked || a.mayHaveGone || paneOn(a.server, a.pane.id)?.sameCardOccupant(a.pane) != true) throw AskIsNew()
     if (changedCall || a.closed || changedRows || t.changedRequest) {
-        if (a.crossedLock || t.wrote || t.committed || !a.withinTapWindow() || !a.fitsReplacement(live)) throw AskIsNew()
+        if (a.batch || a.crossedLock || t.wrote || t.committed || !a.withinTapWindow() || !a.fitsReplacement(live)) throw AskIsNew()
         t.changedRequest = true
     }
     t.toProve = null
@@ -302,7 +307,8 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
         if (!confirmed && askApproveAll(a, c)) return
     }
     old?.job?.cancel()
-    a.strict = givenOnAnOldRead(a)
+    old?.end(false)
+    a.strict = givenOnAnOldRead(a) || a.batch && com.billmongan.herdrdroid.herdr.tellsApart(a.above)
     heldAnswers[key] = a
     a.job = viewModelScope.launch { carry(a) }
 }
@@ -317,7 +323,8 @@ internal fun AppViewModel.dropAnswers(server: String) {
     heldAnswers.filterKeys { it.first == server }.values.toList().forEach { it.job?.cancel(); forget(it) }
 }
 
-private fun AppViewModel.forget(a: HeldAnswer) {
+private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
+    a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
@@ -327,6 +334,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     if (why != ANSWER_MARKED) noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
+    a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     (a.act as? AnswerAct.Typed)?.takeIf { (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
@@ -412,7 +420,7 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
     if (said == null || said.startsWith("Sent ") || t.delivered && !unsure(said)) {
-        forget(a)
+        forget(a, went = true)
         said?.let(::flash)
         return
     }
@@ -422,7 +430,7 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (heldAnswer(a.server, a.pane.id) !== a) return
     if (still == false) {
         if (!t.delivered && a.act is AnswerAct.Typed) a.delivered()
-        return forget(a)
+        return forget(a, went = true)
     }
     drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })
         else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
