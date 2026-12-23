@@ -7,7 +7,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, `plugins/`, and `plugins/`:
+ * 2.2.12 CI hygiene checks across `app/`, `README.md`, `docs/`, and `plugins/`:
  * fails on workstation/host names, local 10-subnet addresses, personal email addresses,
  * personal script prefixes, and em dashes outside the explicit reason-documented allow-list.
  */
@@ -63,7 +63,7 @@ class CiHygiene2212Test {
         private val ALLOWLISTABLE_RULES: Set<String> = setOf("em-dash")
         private const val ALLOWED_FIXTURE_PREFIX = "app/src/test/"
 
-        private val SCAN_TARGETS = listOf("app", "README.md", "docs", "herdr-plugin", "hermes-plugin")
+        private val SCAN_TARGETS = listOf("app", "README.md", "docs", "plugins")
 
         private val SKIP_RELATIVE_DIRS = setOf(
             "app/build",
@@ -270,8 +270,9 @@ class CiHygiene2212Test {
                 if (name.endsWith(".md")) f.writeText("readme addr 10." + "0.0.19\n") else f.mkdirs()
             }
             File(tempRoot, "docs/sample.md").writeText("docs user@gm" + "ail.com\n")
-            File(tempRoot, "plugins/note.txt").writeText("plugin ${'b'}ill-kanban and punctuation\u2014dash\n")
-            File(tempRoot, "plugins/note.txt").writeText("return \"b\" + \"ill-\" + tail\n")
+            File(tempRoot, "plugins/note.txt").writeText(
+                "plugin ${'b'}ill-kanban and punctuation\u2014dash\nreturn \"b\" + \"ill-\" + tail\n"
+            )
             File(tempRoot, "app/src/bad.txt").apply { parentFile.mkdirs() }.writeText(
                 listOf(
                     "edge-" + "A" + "WS-account",
@@ -319,7 +320,7 @@ class CiHygiene2212Test {
             }
             val problems = scanDirectory(tempRoot, allow)
             assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'docs' contains zero eligible text files" in it })
-            assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'herdr-plugin' contains zero eligible text files" in it })
+            assertTrue(problems.joinToString("\n"), problems.any { "Scan root 'plugins' contains zero eligible text files" in it })
         } finally {
             tempRoot.deleteRecursively()
         }
