@@ -14,10 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -63,11 +65,12 @@ class QueueCards2233UiTest {
     private var dark by mutableStateOf(false)
     private var scale by mutableStateOf(1f)
     private var question by mutableStateOf(false)
+    private var height = 720.dp
     private val long = (1..40).joinToString("\n") { "echo line $it" }
 
     private fun chat(test: AskRig.() -> Unit) {
         val rig = AskRig()
-        try { rig.vm.screen = Screen.Agent("p1"); rig.test() } finally { rule.runOnUiThread { rig.close() } }
+        try { rig.vm.screen = Screen.Agent("p1"); rig.test() } finally { height = 720.dp; scale = 1f; question = false; rule.runOnUiThread { rig.close() } }
     }
     private fun AskRig.look() { rule.runOnUiThread { read(); idle() }; rule.waitForIdle() }
     private fun AskRig.show() {
@@ -75,7 +78,7 @@ class QueueCards2233UiTest {
         rule.setContent {
             HerdrTheme(dark = dark) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                    Box(Modifier.width(360.dp).height(720.dp).background(Palette.Ground).testTag("phone")) {
+                    Box(Modifier.width(360.dp).height(height).background(Palette.Ground).testTag("phone")) {
                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) { PaneAskCards(vm, "p1", a.pane(), questionOpen = question) }
                     }
                 }
@@ -163,7 +166,7 @@ class QueueCards2233UiTest {
         pictures("long") { rule.onNodeWithTag("ask-show").performScrollTo(); tap("ask-show") }
         if (rule.onAllNodesWithText("Show less").fetchSemanticsNodes().isEmpty()) tap("ask-show")
         // Every part of it passes over the screen.
-        repeat(16) { rule.onNodeWithTag("ask-form").performTouchInput { swipeUp(durationMillis = 600) }; rest() }
+        repeat(16) { rule.onNodeWithTag("ask-details").performTouchInput { swipeUp(durationMillis = 600) }; rest() }
         gone("ask-read-first")
         choose("approve")
         review("ask-review-answer").assertTextEquals("Approve")
@@ -400,5 +403,113 @@ class QueueCards2233UiTest {
             val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }
+    }
+
+    // ---- 2.3.0: the question first, the recommendation, the three answers, and the follow-up ----
+
+    /** The three answers are on the screen, inside its bounds. */
+    private fun answersInsideScreen() {
+        val screen = rule.onNodeWithTag("phone").getUnclippedBoundsInRoot()
+        for (tag in listOf("ask-approve", "ask-deny", "ask-later")) {
+            rule.onNodeWithTag(tag).assertIsDisplayed()
+            val b = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue("$tag $b not inside $screen", b.left >= screen.left && b.right <= screen.right && b.top >= screen.top && b.bottom <= screen.bottom)
+        }
+    }
+
+    @Test fun theQuestionIsFirstWithARecommendationAndThreeAnswers() = chat {
+        a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
+        show()
+        val name = vm.waiting.chat.nameOf(row("Q-1"))
+        rule.onNodeWithTag("ask-question").assertTextEquals("May $name run this once on fixture-a?")
+        rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation. Read the command and decide.")
+        rule.onNodeWithText("It may run this once").assertIsDisplayed()
+        rule.onNodeWithText("It is not run").assertIsDisplayed()
+        rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()
+        answersInsideScreen()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun theThreeAnswersStayOnAShortPhoneWithALongCommand() = chat {
+        a.ask("Q-1", command = "echo line 1", cut = true, summary = "Prints forty lines.")
+        a.whole["Q-1"] = long
+        height = 640.dp
+        show()
+        rule.onNodeWithTag("ask-question").assertIsDisplayed()
+        rule.onNodeWithTag("ask-recommend").assertIsDisplayed()
+        answersInsideScreen()
+    }
+
+    @Test fun aSuggestionIsTheRecommendationAndIsOnThatAnswer() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", answer = "yes", by = "helper", reason = "It only makes a file.")
+        show()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by helper: It only makes a file.")
+        rule.onNodeWithTag("ask-suggested").assertTextEquals("Suggested by helper: It only makes a file.")
+    }
+
+    @Test fun aSuggestionToDenyIsRecommendedAsDeny() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", answer = "no", by = "helper", reason = "It deletes a file.")
+        show()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Deny. Suggested by helper: It deletes a file.")
+        rule.onNodeWithTag("ask-suggested").assertTextEquals("Suggested by helper: It deletes a file.")
+    }
+
+    @Test fun anOddSuggestionStillRecommendsAndSaysItIsOdd() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", answer = "yes", by = "h\u202Elper", reason = "It only makes a file.")
+        show()
+        rule.onNodeWithTag("ask-suggest-odd").assertExists()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by h\u2039U+202E\u203Aelper: It only makes a file.")
+    }
+
+    @Test fun theAnswersAreCountedForScreenReaders() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); show()
+        val name = vm.waiting.chat.nameOf(row("Q-1"))
+        rule.onNodeWithTag("ask-approve").assertContentDescriptionContains("answer 1 of 3. Approve for $name on fixture-a")
+        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("answer 2 of 3. Deny for $name on fixture-a")
+        rule.onNodeWithTag("ask-later").assertContentDescriptionContains("answer 3 of 3. Not now for $name on fixture-a")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun atLargeTextTheAnswersMayScrollButTheCardSaysSo() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); height = 640.dp; scale = 2f
+        show()
+        rule.onNodeWithTag("ask-answers-below").assertTextEquals("3 answers below")
+    }
+
+    @Test fun theResultsClearThemselvesWhenEveryAnswerWentThrough() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); show()
+        choose("approve"); sendAll()
+        rule.onNodeWithTag("ask-results-close").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(6_000); rest()
+        rule.onNodeWithTag("ask-result").assertDoesNotExist()
+    }
+
+    @Test fun aFailureStaysUntilHeClosesIt() = chat {
+        a.ask("Q-1", command = "touch one.txt", undo = "no"); show()
+        choose("approve")
+        a.ask("Q-1", command = "touch two.txt", undo = "no"); look(); rest()
+        sendAll()
+        rule.onNodeWithTag("ask-results-close").assertExists()
+        rule.mainClock.advanceTimeBy(20_000); rest()
+        rule.onNodeWithTag("ask-result").assertExists()
+        tap("ask-results-close")
+        rule.onNodeWithTag("ask-result").assertDoesNotExist()
+    }
+
+    @Test fun mixedResultsKeepOnlyTheOneThatDidNotGoThrough() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); a.ask("Q-2", command = "touch two.txt", undo = "no"); show()
+        choose("approve")
+        a.ask("Q-2", command = "touch three.txt", undo = "no"); look(); rest()
+        choose("approve"); sendAll()
+        assertEquals("only the changed one is left", 1, rule.onAllNodesWithTag("ask-result").fetchSemanticsNodes().size)
+        rule.onNodeWithTag("ask-results-close").assertExists()
+    }
+
+    @Test fun leavingAndComingBackClearsWhatWentThrough() = chat {
+        a.ask("Q-1", summary = "Makes Q-1."); show()
+        choose("approve"); sendAll()
+        rule.onNodeWithTag("ask-result").assertExists()
+        rule.runOnIdle { vm.waiting.batch.leave("fixture-a|p1") }
+        rest()
+        rule.onNodeWithTag("ask-result").assertDoesNotExist()
     }
 }

@@ -111,6 +111,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val others = chat.others(server, all)
     val batch = waiting.batch
     val place = "$server|$paneId"
+    val openList = { vm.screen = Screen.Questions }
     DisposableEffect(place) { batch.enter(place); onDispose { batch.exit(place) } }
     chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
     val rows = all.filter { !questionOpen || it.noteKey in placed }
@@ -122,7 +123,6 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
         return
     }
-    val openList = { vm.screen = Screen.Questions }
     ApprovalForm(vm, place, rows, rows.mapNotNull(chat::heldFor), CARDS_HEIGHT)
     done.filter { d -> sent.none { it.row.noteKey == d.row.noteKey } }.forEach { d -> key(d.row.key) {
         Text(d.text, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,

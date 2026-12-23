@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid.questions
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
 import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -54,6 +56,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** The request each place is at (its note key), or [REVIEW]. */
     private val at = mutableStateMapOf<String, String>()
     val results = mutableStateListOf<AskResult>()
+    /** 2.3.0: the answer did not go through, so its result stays until he closes it. */
+    internal fun undone(text: String): Boolean = text in UNDONE || text.startsWith(REFUSED)
+    /** 2.3.0: every result went through, so the card clears itself. */
+    fun settled(results: List<AskResult>): Boolean = results.isNotEmpty() && results.none { undone(it.text) }
+    private var clearJob: Job? = null
     /** Answers that wait for a code, one server after the other. */
     var pending by mutableStateOf<List<AskAnswer>>(emptyList())
         private set
@@ -66,7 +73,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private var from by mutableStateOf<String?>(null)
     fun resultsAt(place: String): List<AskResult> = if (vm.locked || from != place) emptyList() else results.filter { it.text != ASK_KEPT }
     fun pendingAt(place: String): List<AskAnswer> = if (vm.locked || from != place) emptyList() else pending
-    fun closeResults() = results.clear()
+    fun closeResults() { clearJob?.cancel(); results.clear() }
 
     /** The user's own choice, or else what an agent suggests, where that may be marked. */
     fun pickOf(row: AskRow): AskPick? = picks[row.key] ?: suggested(row)
@@ -156,6 +163,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             // In the order of the list, whichever server was first.
             keep(answers.mapNotNull { came[it.row.key] })
             pending = answers.filter { it.row.key !in came }
+            scheduleClear()
         }
     }
 
@@ -171,7 +179,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             val came = waiting.answerWithCode(server, some.map { it.row to it.approve }, code) ?: throughPlugin(server, some, code)
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
             if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
-            else { pending = pending - some.toSet(); keep(some.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY) }) }
+            else { pending = pending - some.toSet(); keep(some.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY) }); scheduleClear() }
         }
     }
 
@@ -195,6 +203,20 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         results += r
         // It is gone or changed, or it turned out that a yes to it is taken only in a terminal.
         if (waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
+    }
+    /** 2.3.0: when every answer went through, the card clears itself; a screen reader gets longer. */
+    private fun scheduleClear() {
+        clearJob?.cancel()
+        if (results.isEmpty()) return
+        if (results.any { undone(it.text) }) {
+            // The ones that did not go through stay until he closes them; the others are not kept in the way.
+            results.retainAll { undone(it.text) }
+            return
+        }
+        val am = vm.getApplication<Application>().getSystemService(AccessibilityManager::class.java)
+        val spoken = am != null && am.isEnabled && am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).isNotEmpty()
+        val ms = if (spoken) 15_000L else 6_000L
+        clearJob = vm.viewModelScope.launch { delay(ms); if (settled(results)) results.clear() }
     }
 
     /** What came of [answers]; those that need a code are not in it. */
@@ -287,6 +309,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun decline(server: String) { declinedNow = (declined() + server).also { prefs().edit().putStringSet("approvals_no", it).apply() } }
 }
 
+private const val REFUSED = "It was not answered."
+private val UNDONE = setOf(ASK_HELD_BACK, ASK_ON_ITS_WAY, ASK_CHANGED, ASK_GONE, ASK_GONE_UNSURE, ASK_CHANGED_AWAY, ASK_WAITED, ASK_OFFLINE, ASK_UNSURE, ASK_TROUBLE, ASK_NO_CODE_WAY, ASK_KEPT)
 private const val REVIEW = "review"
 private const val WAIT_SECONDS = 50L
 private const val BACK_MS = 2_000L
