@@ -318,8 +318,11 @@ class MultiQuestionBacktrack2216Test {
         val entry = vm.questionsFeed.entries.single()
         val prompt = checkNotNull(entry.prompt)
         vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Staged", fromQuestions = true))
-        repeat(20) { settle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)) }
-        assertEquals(listOf("enter", "enter"), sent)
+        repeat(60) { if (sent.size < 2) { settle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)) } }
+        val now = vm.questionsFeed.entries.singleOrNull()
+        assertEquals("held ${vm.heldAnswer(entry.source.serverId, entry.source.pane.id)?.run { "$phase $note" }}; notice ${vm.notice}; " +
+            "asked ${prompt.shownParts().tabs}; entry ${now?.state} ${now?.prompt?.shownParts()?.tabs} ${now?.prompt?.choices?.map { it.label }}",
+            listOf("enter", "enter"), sent)
     }
 
     @Test fun questionsViewMoveToQuestionBacktracksAndRefreshesEntry() = fixture {

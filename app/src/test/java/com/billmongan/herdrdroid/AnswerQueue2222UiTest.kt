@@ -156,7 +156,7 @@ class AnswerQueue2222UiTest {
         option("Yes").performClick()
         settle()
         assertEquals("another agent has the pane: nothing is sent", emptyList<String>(), sent)
-        assertNotNull("the refusal is said out loud", vm.toast ?: vm.notice)
+        assertNotNull("the refusal is said out loud", vm.lastToast ?: vm.notice)
     }
 
     // ---- Questions ----
@@ -204,6 +204,6 @@ class AnswerQueue2222UiTest {
         option("Yes").performClick()
         settle()
         assertEquals("another agent has the pane: nothing is sent", emptyList<String>(), sent)
-        assertNotNull("the refusal is said out loud", vm.toast ?: vm.notice)
+        assertNotNull("the refusal is said out loud", vm.lastToast ?: vm.notice)
     }
 }

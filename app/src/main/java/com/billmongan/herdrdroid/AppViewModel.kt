@@ -5429,6 +5429,8 @@ class AppViewModel internal constructor(
     var toast by mutableStateOf<String?>(null)
         internal set
     internal var toastJob: kotlinx.coroutines.Job? = null
+    /** For tests: [toast] is gone again after a few seconds. */
+    internal var lastToast: String? = null
 
     /**
      * One pane's state as text for a bug report (1.4.0): the app version, the agent, its status and
