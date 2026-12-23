@@ -426,7 +426,7 @@ class CardLatency230Test {
                     scrollPaneOnScreenRead -> paneJson(id).replace(""""offset_from_bottom":$scrollOffset""", """"offset_from_bottom":1""")
                     else -> paneJson(id)
                 }
-                return ok(frameOf(id) + "\n" + mark + "\n" + record)
+                return ok(frameOf(id) + "\n" + mark + "\n" + """{"result":{"pane":$record}}""")
             }
             return serve(command)
         }
