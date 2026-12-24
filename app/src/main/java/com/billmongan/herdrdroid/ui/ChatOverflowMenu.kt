@@ -50,6 +50,7 @@ internal object ChatMenuKeys {
     const val FIND = "find"
     const val HISTORY = "history"
     const val FILES = "files"
+    const val PULL = "pull-request"
     const val CHANGES = "changes"
     const val CHALLENGE = "challenge"
     const val MODEL = "model"
@@ -61,6 +62,7 @@ internal object ChatMenuKeys {
     const val WARNINGS = "warnings"
     const val USAGE = "usage"
     const val TMP_CLOSE = "tmp-close"
+    const val QUOTA_LIMIT = "quota-limit"
 }
 
 /** What the menu needs to know about the open pane; [modeMenus] is each mode menu's title and its shown label. */
@@ -83,6 +85,9 @@ internal data class ChatMenuState(
     val registeredTmp: TmpCloseOffer? = null,
     /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
     val noModelChange: String? = null,
+    /** 2.3.2: the pane's agent can have a quota limit; [quotaLimitBlocked] is why it can't just now. */
+    val quotaLimit: Boolean = false,
+    val quotaLimitBlocked: String? = null,
 )
 
 internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
@@ -92,6 +97,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.CHANGES, "Changes", 1))
+    if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.PULL, "Pull request", 1))
     if (!s.live && s.hasAgent) add(ChatMenuItem(ChatMenuKeys.CHALLENGE, SECOND_OPINION, 1, note = "Another agent checks this work"))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
     // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
@@ -103,6 +109,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (!s.live && s.thinking) add(ChatMenuItem(ChatMenuKeys.THINKING, "Thinking…", 2))
     if (!s.live && s.modeMenus.isEmpty()) s.modeInfo?.let { add(ChatMenuItem(ChatMenuKeys.MODE_INFO, "Mode: $it", 2, enabled = false)) }
     if (!s.live) s.modeMenus.forEach { (title, label) -> add(ChatMenuItem(ChatMenuKeys.MODE_PREFIX + title, label, 2)) }
+    if (!s.live && s.quotaLimit) add(ChatMenuItem(ChatMenuKeys.QUOTA_LIMIT, "Quota limit", 2, enabled = s.quotaLimitBlocked == null, note = s.quotaLimitBlocked))
     // 3. The rest.
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.EXPORT_MARKDOWN, "Export as Markdown", 3))
     if (s.warningsHidden) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Show warnings", 3))

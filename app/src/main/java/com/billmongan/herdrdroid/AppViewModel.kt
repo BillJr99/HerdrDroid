@@ -1032,6 +1032,9 @@ class AppViewModel internal constructor(
     private var downSince = 0L
     internal var reconnectJob: Job? = null
     private var quotaJob: Job? = null
+    /** 2.3.2: the per task quota limits' looks, and the panes a Stop is going to (AppViewModelTaskBudget.kt). */
+    internal var budgetJob: Job? = null
+    internal val budgetSending = mutableSetOf<String>()
     private val queue = ArrayDeque<Queued>()
     private val lastQuotaTry = mutableMapOf<String, Long>()
     /** When an agent's source last answered without a reading (no account, no report), by "server/agent". */
@@ -1423,6 +1426,7 @@ class AppViewModel internal constructor(
                 readInventory(allowBackground = voice, deferQuota = true)
                 prefetchChats()
                 if (showQuotas) startQuotaChecks()
+                startBudgetChecks()
                 startWatching()
                 pollHermes()
                 // Sends held on this server while another was open go on waiting here (2.1.2).
@@ -7720,6 +7724,7 @@ class AppViewModel internal constructor(
 
     /** 2.3.2: the page before a report is posted on GitHub, and how each post went. */
     internal val issues = Issues()
+    internal val prMerges = PrMerges()
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 
