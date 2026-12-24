@@ -134,6 +134,24 @@ class ToolPlugin231Test {
         assertTrue("approval-code/user-totp" in a.plugins.uploaded && "approval-code/README.md" !in a.plugins.uploaded)
     }
 
+    /** An update that stops to ask goes on as an update: it turns nothing on, opens nothing and says Updated. */
+    @Test fun anUpdateThatAskedStaysAnUpdate() {
+        for (keep in listOf(false, true)) rig {
+            val q = AppPlugin.APPROVALS
+            fun ended(): PluginWork { until("done") { vm.pluginChecks.work(a.server.id, q)?.running == false }; return vm.pluginChecks.work(a.server.id, q)!! }
+            a.plugins.herdr[q.id] = FakePlugins.Entry("0.1.0", true, "/home/dev/" + q.home, PluginFiles.OLD)
+            check()
+            a.plugins.edited["approvals/README.md"] = "0".repeat(64)
+            vm.pluginChecks.run(a.server.id, q, PluginAct.UPDATE)
+            val asked = ended()
+            assertEquals(PluginAct.UPDATE, asked.act)
+            if (keep) vm.pluginChecks.keepMine(a.server.id, q) else vm.pluginChecks.run(a.server.id, q, asked.act, agreed = asked.asks.map { it.id }.toSet())
+            val done = ended()
+            assertTrue("$keep ${done.text}", !done.failed && done.text.startsWith("Updated and checked."))
+            assertFalse("a setting that was off stays off", "Turned on" in done.text || a.server.id in vm.approvalNoticeServers)
+        }
+    }
+
     @Test fun aCopyInAFolderOfTheUsersOwnIsAskedAboutAndCanBeUsed() = rig {
         check()
         a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.1.0", true, "/work/mine")

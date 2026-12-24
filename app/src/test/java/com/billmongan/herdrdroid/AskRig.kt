@@ -273,7 +273,7 @@ internal class FakePlugins {
     private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
     suspend fun immediate(command: String): ExecResult? = when {
         "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
-        "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "").also { links += linkNames(command) } }
+        "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, if (links.containsAll(linkNames(command))) "" else "link-made\n", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
         "# plugin-look" in command -> { val p = AppPlugin.entries.first { "/${it.home}\"" in command }
             ExecResult(0, p.files.joinToString("\n") { "${edited["${p.key}/$it"] ?: "-"} $it" } + "\nlook-done", "") }

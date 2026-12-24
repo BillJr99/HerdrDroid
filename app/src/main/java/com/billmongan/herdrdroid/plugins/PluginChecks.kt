@@ -28,7 +28,9 @@ internal val AppViewModel.pluginChecks: PluginChecks
 /** What a change of a plugin is doing, or how it ended. */
 internal data class PluginWork(val text: String, val running: Boolean = false, val failed: Boolean = false,
     /** What an install found in its way, until you choose. */
-    val asks: List<PluginClash> = emptyList())
+    val asks: List<PluginClash> = emptyList(),
+    /** What was asked for when [asks] came up. The answer goes on with it: an update stays an update. */
+    val act: PluginAct = PluginAct.INSTALL)
 
 /** 2.2.33: which of the app's plugins each server has, from a look at that server, and the changes a person confirmed. */
 internal class PluginChecks(private val vm: AppViewModel) {
@@ -152,8 +154,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Keep mine: nothing of the user's is written to. An edited README is no reason to leave the plugin out. */
     fun keepMine(server: String, plugin: AppPlugin) {
         val key = server to plugin
-        val asks = work[key]?.asks.orEmpty().ifEmpty { return }
-        if (asks.all { it.file == "README.md" }) return run(server, plugin, PluginAct.INSTALL, keepReadme = true)
+        val asked = work[key] ?: return
+        val asks = asked.asks.ifEmpty { return }
+        if (asks.all { it.file == "README.md" }) return run(server, plugin, asked.act, keepReadme = true)
         val root = asks.firstNotNullOfOrNull { it.root }
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
@@ -189,7 +192,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                         stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
                         onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE }, agreed = agreed, keepReadme = keepReadme)
                     if (r is PluginInstallResult.Asks) {
-                        work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes)
+                        work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes, act = act)
                         return@launch
                     }
                     kept = (r as? PluginInstallResult.Success)?.kept

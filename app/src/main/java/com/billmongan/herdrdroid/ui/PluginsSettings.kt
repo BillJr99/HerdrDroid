@@ -218,7 +218,7 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             onDismissRequest = { checks.keepMine(server.id, plugin) },
             title = { Text("Already on ${server.label}") },
             text = { Text(clashText(asks), modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("plugin-clash-text")) },
-            confirmButton = { TextButton(onClick = { checks.run(server.id, plugin, PluginAct.INSTALL, agreed = asks.map { it.id }.toSet()) }, modifier = Modifier.testTag("plugin-clash-replace")) { Text("Replace") } },
+            confirmButton = { TextButton(onClick = { checks.run(server.id, plugin, work.act, agreed = asks.map { it.id }.toSet()) }, modifier = Modifier.testTag("plugin-clash-replace")) { Text("Replace") } },
             dismissButton = { Button(onClick = { checks.keepMine(server.id, plugin) }, modifier = Modifier.testTag("plugin-clash-keep")) { Text("Keep mine") } },
         )
     }

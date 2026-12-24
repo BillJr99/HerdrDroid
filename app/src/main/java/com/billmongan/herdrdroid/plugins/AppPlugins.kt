@@ -277,11 +277,14 @@ internal fun linkCheckCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin
         "if ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ]; }; then :; else echo 'Something else has the name of its command in ~/.local/bin. The app leaves it as it is.' >&2; exit 1; fi; "
 } + "exit 0") + " # link-check"
 
+/** Said for a link that was not there before. */
+private const val LINK_MADE = "link-made"
+
 /** Makes the links and starts each program through its link once, so that a link that does not work is taken back. `ln` never replaces anything. */
 internal fun linkCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
     val file = "\"\$HOME/${plugin.home}/${l.file}\""
     "n=; chmod 755 $file && mkdir -p \"\$HOME/.local/bin\" || exit 1; ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ] && ln -s $file ${l.at()} && n=1; } || { echo 'The link could not be made.' >&2; exit 1; }; " +
-        "${l.at()} info </dev/null >/dev/null || { [ -n \"\$n\" ] && ${l.ours(plugin)} && rm ${l.at()}; echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; "
+        "${l.at()} info </dev/null >/dev/null || { [ -n \"\$n\" ] && ${l.ours(plugin)} && rm ${l.at()}; echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; [ -z \"\$n\" ] || echo $LINK_MADE; "
 } + "exit 0") + " # link-make"
 
 /** Takes the app's links away, and nothing else that has their names. */
@@ -587,6 +590,7 @@ private suspend fun install(
     if (plugin.links.isNotEmpty()) {
         if (!stillCurrent()) return disconnected()
         val made = herdr.now(linkCommand(plugin), connection)
+        if (LINK_MADE in made.out) undo.addFirst(unlinkCommand(plugin))
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
     }
     // The Board has its own first-time setup, which looks for an existing board before it makes one. An update sets nothing up again.

@@ -163,6 +163,20 @@ class FullInstall231Test {
         }
     }
 
+    /** A step after the link: the manifest is given an `initialize` action that fails. */
+    @Test fun aStepThatFailsAfterTheLinkTakesTheLinkBackOnlyWhenItWasMadeThen() = on {
+        val p = AppPlugin.APPROVAL_CODE
+        val breaks = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"false\"]\n".toByteArray() else b }
+        val r = install(p, files = breaks) as PluginInstallResult.Failure
+        assertEquals("Initializing plugin", r.step)
+        assertTrue(r.message, "again as it was" in r.message)
+        assertEquals("no dead link", emptyMap<String, String>(), tree())
+        install(p).ok()
+        val tree = tree()
+        assertEquals("Initializing plugin", (install(p, files = breaks) as PluginInstallResult.Failure).step)
+        assertEquals("a link that was there stays", tree, tree())
+    }
+
     @Test fun aFailedUpdatePutsTheOldFilesBack() = on {
         val p = AppPlugin.COGLOAD
         install(p).ok()
