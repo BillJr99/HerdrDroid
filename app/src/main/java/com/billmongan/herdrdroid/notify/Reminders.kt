@@ -32,7 +32,7 @@ internal object Reminders {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Reminder(o.getString("serverId"), o.getString("paneId"), o.getString("agent"), o.getString("server"),
-                o.getString("question"), o.getLong("at"), Status.valueOf(o.getString("status")))
+                o.getString("question"), o.getLong("at"), Status.valueOf(o.getString("status")), o.optString("mark"))
         }
     }.getOrDefault(emptyList())
 
@@ -41,7 +41,7 @@ internal object Reminders {
     private fun save(ctx: Context, list: List<Reminder>) {
         AppPrefs(ctx).reminders = JSONArray(list.map {
             JSONObject().put("serverId", it.serverId).put("paneId", it.paneId).put("agent", it.agent).put("server", it.server)
-                .put("question", it.question).put("at", it.at).put("status", it.status.name)
+                .put("question", it.question).put("at", it.at).put("status", it.status.name).put("mark", it.mark)
         }).toString()
         version++
     }
@@ -49,17 +49,19 @@ internal object Reminders {
     /** Sets or replaces the pane's reminder and takes away the alert it has now. */
     fun set(ctx: Context, r: Reminder) {
         val question = if (AnswerLog.asksForSecret(r.question)) "" else redactCommandText(r.question).take(400)
-        val kept = r.copy(question = question)
-        save(ctx, all(ctx).filterNot { it.serverId == r.serverId && it.paneId == r.paneId } + kept)
+        val kept = r.copy(question = question, mark = RemindLater.mark(r.question))
+        synchronized(this) { save(ctx, all(ctx).filterNot { it.serverId == r.serverId && it.paneId == r.paneId } + kept) }
         Notify.withdrawWaiting(ctx, r.serverId, r.paneId)
         arm(ctx, kept)
     }
 
     fun cancel(ctx: Context, serverId: String, paneId: String) {
-        val list = all(ctx)
-        val gone = list.filter { it.serverId == serverId && it.paneId == paneId }
-        if (gone.isEmpty()) return
-        save(ctx, list - gone.toSet())
+        synchronized(this) {
+            val list = all(ctx)
+            val gone = list.filter { it.serverId == serverId && it.paneId == paneId }
+            if (gone.isEmpty()) return
+            save(ctx, list - gone.toSet())
+        }
         ctx.getSystemService(AlarmManager::class.java)?.cancel(intent(ctx, serverId, paneId))
     }
 

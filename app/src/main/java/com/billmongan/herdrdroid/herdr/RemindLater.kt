@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -13,6 +14,8 @@ import java.util.Locale
 data class Reminder(
     val serverId: String, val paneId: String, val agent: String, val server: String, val question: String,
     val at: Long, val status: Status,
+    /** A one-way mark of the question as asked, for a password prompt whose words are not kept. */
+    val mark: String = "",
 )
 
 object RemindLater {
@@ -35,12 +38,23 @@ object RemindLater {
     /** Whether a pane that now shows [seen] can still be waiting on [r]'s question. */
     fun stillWaiting(r: Reminder, seen: Status): Boolean = seen == Status.UNKNOWN || r.status == Status.UNKNOWN || group(seen) == group(r.status)
 
-    /** Whether an alert's [question] is [r]'s; an alert with no question of its own counts as the same. */
+    private fun key(s: String) = s.filterNot(Char::isWhitespace).lowercase()
+
+    /** SHA-256 of [question] without its spaces, or nothing for no question. */
+    fun mark(question: String): String = key(question).let { k ->
+        if (k.isEmpty()) "" else MessageDigest.getInstance("SHA-256").digest(k.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Whether an alert's [question] is [r]'s; an alert with no question of its own counts as the same. A reminder
+     * whose words were not kept goes by its mark, and one set on a question that could not be read matches no question.
+     */
     fun sameQuestion(r: Reminder, question: String?): Boolean {
-        fun key(s: String) = s.filterNot(Char::isWhitespace).lowercase()
-        val a = key(r.question)
         val b = key(question?.let(::redactCommandText).orEmpty())
-        return a.isEmpty() || b.isEmpty() || a.take(400).contains(b.take(400)) || b.contains(a.take(400))
+        if (b.isEmpty()) return true
+        val a = key(r.question)
+        if (a.isEmpty()) return r.mark == mark(question.orEmpty())
+        return a.take(400).contains(b.take(400)) || b.contains(a.take(400))
     }
 
     private val TIMERS = listOf(

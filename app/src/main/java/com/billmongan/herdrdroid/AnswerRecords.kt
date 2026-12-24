@@ -15,7 +15,10 @@ import com.billmongan.herdrdroid.store.AppPrefs
 
 internal fun answerHistory(ctx: Context): List<AnsweredEntry> = AnswerLog.read(AppPrefs(ctx).answerLog, System.currentTimeMillis())
 
-internal fun clearAnswerHistory(ctx: Context) { AppPrefs(ctx).answerLog = "" }
+/** Answers end on different threads; each read, add and write of the saved history is one step. */
+private val historyLock = Any()
+
+internal fun clearAnswerHistory(ctx: Context) = synchronized(historyLock) { AppPrefs(ctx).answerLog = "" }
 
 /** [prompt]: whatever else the question says, to tell a password or code prompt. */
 internal fun AppViewModel.recordAnswer(
@@ -26,7 +29,7 @@ internal fun AppViewModel.recordAnswer(
     val now = System.currentTimeMillis()
     val entry = AnswerLog.entry(agent, server, question, prompt, answer, now, arrival) ?: return
     val prefs = AppPrefs(app)
-    prefs.answerLog = AnswerLog.add(prefs.answerLog, entry, now)
+    synchronized(historyLock) { prefs.answerLog = AnswerLog.add(prefs.answerLog, entry, now) }
 }
 
 /** A card's answer on [paneId]. One that reached the agent also ends the pane's reminder. */
