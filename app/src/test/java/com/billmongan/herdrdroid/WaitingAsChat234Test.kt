@@ -96,10 +96,10 @@ class WaitingAsChat234Test {
         val card = checkNotNull(card(list))
         if (list) vm.questionsFeed.show()
         frame = screen(permission(listOf("rm -r old &&") + parts.drop(1)))
-        val before = DiagLog.size()
+        DiagLog.clear()     // an entry can have several rows, so its size is no place in the text
         tap(card, "Yes", list); drainWithTime { said() != null }
         assertTrue("${said()} $card", said() in listOf("The command is different now.", "The request is different now."))
-        fun line() = DiagLog.text().lines().drop(before).lastOrNull { "not sent from" in it || "marked on the new card from" in it }
+        fun line() = DiagLog.text().lines().lastOrNull { "not sent from" in it || "marked on the new card from" in it }
         drainWithTime { line() != null }
         assertEquals(emptyList<String>(), sent)
         val line = checkNotNull(line())

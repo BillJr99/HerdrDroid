@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -182,8 +184,10 @@ class InstantCards2220UiTest {
         // The card says it for a minute, and settle() lets more than that pass.
         drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
-            hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
+        // 2.3.4: it says what is different, in both notes. assertIsDisplayed says the same for a node that is missing and one out of view.
+        val note = rule.onNode(hasText(" is different now.", substring = true))
+        note.assertExists(rule.onAllNodes(hasTestTag("card-carried") or hasTestTag("held-answer-note"), useUnmergedTree = true).printToString())
+        note.assertIsDisplayed()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         option("Yes").assertIsEnabled()
     }
