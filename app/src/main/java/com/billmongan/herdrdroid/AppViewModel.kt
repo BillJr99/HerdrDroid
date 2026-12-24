@@ -945,6 +945,11 @@ class AppViewModel internal constructor(
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
     }
+    internal val openCodeUseProgram: ByteArray by lazy {
+        getApplication<Application>().assets.open("opencode_use.py").use { it.readBytes() }
+    }
+    /** 2.3.1: OpenCode's use and the limits the user set (AppViewModelOpenCodeUse.kt). */
+    internal val openCodeUsage = OpenCodeUsage(prefs)
     internal val paneStreamScript: ByteArray by lazy {
         getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
     }
@@ -1147,6 +1152,7 @@ class AppViewModel internal constructor(
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
+        openCodeUsage.forget(server.id)
         changeCoordinatorAdvice(server.id, true)
         changeApprovalTool(server.id, ""); changeCodeTool(server.id, ""); changeRunAsMe(server.id, false)
         widgetForget(server.id)
@@ -1564,6 +1570,7 @@ class AppViewModel internal constructor(
                 forgetReplacedModels(s.id, eligible)
                 val byId = listed.associateBy { it.id }
                 eligible.forEach { p -> footers[p.id]?.let { recordModelFooter(s.id, p, it.tail, sequence) } }
+                openCodeUsage.screens(s.id, eligible, footers)
                 val detectedDrafts = com.billmongan.herdrdroid.herdr.draftPanes(footers) { byId[it]?.agent }
                 freshPeerDrafts = detectedDrafts
                 serverPaneDrafts = serverPaneDrafts + (s.id to detectedDrafts)
@@ -3395,6 +3402,7 @@ class AppViewModel internal constructor(
                 val p = pane(id)?.takeIf { it.sameCardOccupant(expected) && (it.scrollOffset ?: 0) == 0 } ?: return@forEach
                 recordModelFooter(server, p, peek.tail, sequence)
             }
+            openCodeUsage.screens(server, snapshot.values, peeks)
         }
         // Claude can report the model in its own reply log, when the current screen has no footer.
         val unproven = snapshot.values.filter { p -> p.sessionLog != null || lastModelFooter[server to p.id]?.first?.sameCardOccupant(p) != true }
@@ -10643,6 +10651,7 @@ class AppViewModel internal constructor(
         }
         jobs.joinAll()
         if (herdr === client && ask.only == null) quotasAsked = serverId
+        if (herdr === client && ask.only == null) readOpenCodeUse(serverId, client, panes)
         // 2.2.12: context use rides the same cadence (every 30 minutes, or the two-minute floor on a refresh).
         val lastCtx = lastContextTry
         if (canPoll && current?.id == serverId && now - lastCtx > (if (ask.force) 2 * 60_000L else 30 * 60_000L)) {
@@ -10655,7 +10664,7 @@ class AppViewModel internal constructor(
     fun quotaFor(pane: Pane?): QuotaReading? = quotaFor(current?.id.orEmpty(), pane, isCurrent = true)
 
     internal fun quotaFor(serverId: String, pane: Pane?, isCurrent: Boolean): QuotaReading? =
-        shownQuota(serverId, pane, accountQuota(serverId, pane, isCurrent, quotasAsked))
+        shownQuota(serverId, pane, accountQuota(serverId, pane, isCurrent, quotasAsked)).let { r -> if (r?.plan != null) r else manualQuota(serverId, pane) ?: r }
 
     // ---- 0.4.0: alerts, other servers, queue, files ------------------
 
@@ -10811,9 +10820,13 @@ class AppViewModel internal constructor(
     /** 2.3.0: the Usage screen reads every connected server at once; a slow or dead one never holds up the rest. */
     fun refreshUsageServers() {
         if (!showQuotas || herdr == null) return
+        refreshOpenCodeUse(current?.id)
         viewModelScope.launch {
             servers.filter { s -> s.id != current?.id }.map { s ->
-                launch { runCatching { fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }?.let { h -> readServerQuotas(s, h, serverPanes[s.id].orEmpty()) } } }
+                launch { runCatching { fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }?.let { h ->
+                    readServerQuotas(s, h, serverPanes[s.id].orEmpty())
+                    readOpenCodeUse(s.id, h, serverPanes[s.id].orEmpty(), soon = true)
+                } } }
             }.joinAll()
         }
     }
