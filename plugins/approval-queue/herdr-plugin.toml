@@ -1,0 +1,12 @@
+id = "herdrdroid.approval-queue"
+name = "Approval queue"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Keeps the requests that agents file for your approval, and your answers"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "info"
+title = "Approval queue plugin info"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "user-ask-queue", "info"]

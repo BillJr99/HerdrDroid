@@ -28,6 +28,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Put a question aside with Remind me later.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("The coordinator can suggest an answer to an open question.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Set up your approval code and Run as me under Plugins, with a QR code to scan.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("A server with no approval queue can install one under Plugins.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Set usage limits yourself, and see estimates and OpenCode's spending.", WhatsNewTarget.USAGE),
             WhatsNewItem("See what an agent changed, and comment on the lines."),
             WhatsNewItem("Undo to here brings an agent's files back to before a message."),

@@ -202,8 +202,10 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     /** What the user typed and sent. */
     fun type(t: AskTerminal, line: String) {
         if (vm.locked || !t.running) return
-        t.last = line.trim()
-        t.typed.trySend(t.last)
+        val word = line.trim()
+        // The tool may ask for a code next: the answer stays the yes or no, and the code is not kept.
+        if (!t.last.equals("yes", ignoreCase = true) && !t.last.equals("no", ignoreCase = true)) t.last = word
+        t.typed.trySend(word)
     }
 
     fun closeTerminal() {

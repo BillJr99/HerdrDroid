@@ -83,6 +83,8 @@ internal class AskSide(id: String) : Herdr.Commands {
 
     /** What the tool's terminal answers with after a typed yes or no. */
     var terminalExit = 0
+    /** Whether the tool asks for a code after the yes or no. */
+    var terminalAsksCode = false
     val terminals = mutableListOf<String>()
     val typedLines = mutableListOf<String>()
     override suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int {
@@ -92,6 +94,7 @@ internal class AskSide(id: String) : Herdr.Commands {
         val line = typed.receive().also { typedLines += it }
         val id = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).first().groupValues[1]
         if (line.lowercase() !in setOf("yes", "no")) return 90
+        if (terminalAsksCode) { onText("\r\nCode: "); typedLines += typed.receive() }
         if (terminalExit == 0) end(id, if (line.lowercase() == "yes") "approved" else "denied", "shell")
         return terminalExit
     }
