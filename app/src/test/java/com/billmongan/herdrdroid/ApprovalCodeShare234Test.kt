@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.questions.CODE_BROKE
 import com.billmongan.herdrdroid.questions.CODE_NOT_TAKEN
 import com.billmongan.herdrdroid.questions.CODE_RAN_OUT
 import com.billmongan.herdrdroid.questions.CODE_USED_THERE
+import com.billmongan.herdrdroid.questions.CodeState
 import com.billmongan.herdrdroid.questions.CodeStep
 import com.billmongan.herdrdroid.questions.NO_KEY_IN_FILE
 import com.billmongan.herdrdroid.questions.RESET_FIRST
@@ -101,6 +102,38 @@ class ApprovalCodeShare234Test {
         assertTrue("only a question", a.plugins.ran.isEmpty())
     }
     private fun AppViewModel.pluginChecksStep() = pluginChecks.needsStep("fixture-a", AppPlugin.APPROVAL_CODE)
+
+    @Test fun aSetupCantBeClosedWhileTheNewServerChecksTheCode() = rig {
+        to.alsoTakes = from.codeOf("s3"); share(); code.shareWith(a.server)
+        to.gateAt = "confirm"; to.gate = CompletableDeferred(); copy(from.codeOf("s3"))
+        assertEquals(CodeStep.WORKING, code.setup?.step); assertTrue(code.confirming)
+        code.close(); idle()
+        assertEquals("it waits for the answer", CodeStep.WORKING, code.setup?.step); assertEquals(0, ran(to, "forget"))
+        to.gate!!.complete(Unit); idle()
+        assertEquals(CodeStep.DONE, code.setup?.step); assertEquals("c1", to.active)
+        code.close(); idle(); assertNull(code.setup); assertEquals(CodeState.SET, code.status[a.server.id]?.state)
+    }
+
+    @Test fun aCodeThatTheOtherServerMayHaveTakenIsNotSentToItAgain() = rig {
+        share(); code.shareWith(a.server)
+        from.breaksAfter = "export"; copy(from.codeOf("s3")); assertEquals(CODE_BROKE, code.setup?.error)
+        copy(from.codeOf("s3")); assertEquals(CODE_USED_THERE, code.setup?.error); assertEquals(1, ran(from, "export"))
+        code.close(); idle(); share(); code.shareWith(a.server)
+        to.breaksAfter = "import"; copy(from.codeOf("s3")); assertEquals(CODE_BROKE, code.setup?.error)
+        copy(from.codeOf("s3")); assertEquals(CODE_USED_THERE, code.setup?.error); assertEquals(2, ran(from, "export"))
+        copy("000000"); assertEquals("another one is", CODE_NOT_TAKEN, code.setup?.error); assertEquals(3, ran(from, "export"))
+        code.close(); idle(); assertNull("the first try is still taken back", to.copied)
+    }
+
+    @Test fun aCopyThatSentNothingTakesNothingBack() = rig {
+        // Another phone's copy waits there for its code.
+        to.pending = "c9"; to.copied = "s8"
+        share(); code.shareWith(a.server); code.close(); idle()
+        share(); code.shareWith(a.server); copy("000000"); assertEquals(CODE_NOT_TAKEN, code.setup?.error); code.close(); idle()
+        share(); code.shareWith(a.server); from.gateAt = "export"; from.gate = CompletableDeferred(); copy(from.codeOf("s3"))
+        vm.refreshAppLock(true); idle(); from.gate!!.complete(Unit); idle(); state("locked", false); code.close(); idle()
+        assertEquals(0, ran(to, "forget")); assertEquals("s8", to.copied)
+    }
 
     // ---- the key in a file ----
 

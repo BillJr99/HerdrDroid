@@ -73,6 +73,18 @@ class ApprovalCodeShare234UiTest {
         press("code-done")
     }
 
+    @Test fun thereIsNoCancelWhileTheNewServerChecksTheCode() = settings({
+        b.codeTool.active = "s3"; a.codeTool.alsoTakes = b.codeTool.codeOf("s3"); a.codeTool.gateAt = "confirm"; a.codeTool.gate = kotlinx.coroutines.CompletableDeferred()
+    }) {
+        own("code-use").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithTag("code-stop").assertExists()
+        rule.onNodeWithTag("code-setup-field").performScrollTo().performTextInput(b.codeTool.codeOf("s3")); press("code-make")
+        rule.onNodeWithText("Asking the server…").assertExists()
+        rule.onNodeWithTag("code-stop").assertDoesNotExist()
+        rule.runOnUiThread { a.codeTool.gate!!.complete(Unit) }; rule.waitForIdle()
+        assertEquals("c1", a.codeTool.active); press("code-done")
+    }
+
     @Test fun severalServersAreAListInTheDialog() = settings({
         b.codeTool.active = "s3"
         // A third server that had a code at the last look, and is away now.

@@ -271,7 +271,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                 CodeStep.WORKING, CodeStep.CHOOSE -> {}
             }
         },
-        dismissButton = { if (setup.step != CodeStep.DONE) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
+        dismissButton = { if (setup.step != CodeStep.DONE && !code.confirming) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
     )
 }
 

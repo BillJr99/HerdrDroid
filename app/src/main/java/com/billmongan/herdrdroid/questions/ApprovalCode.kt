@@ -119,9 +119,10 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     var away by mutableStateOf<List<Server>>(emptyList())
         private set
     private var search: Job? = null
-    /** The call that has the other server's key in its hands. */
-    private var copying: Job? = null
-    /** The code that the other server just took. It would still pass on this one, and prove nothing new. */
+    /** The call that has the other server's key in its hands. [sent]: the new server may have got a key in this setup. */
+    private class Copying(var sent: Boolean) { var job: Job? = null }
+    private var copying: Copying? = null
+    /** The code that the other server took, or may have taken before the connection broke. It is sent there only once. */
     private var spent = ""
 
     private class Reply(val exit: Int, val json: JSONObject?)
@@ -259,6 +260,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     }
 
     private fun copyFrom(from: Server, to: Server, file: Boolean) {
+        copying = null; spent = ""
         path = if (file) saved("key_file").optString(from.id) else ""
         open = CodeSetup(to, replace = false, from = from, file = file)
     }
@@ -334,19 +336,23 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         if (s.file) {
             if (!keyPathAllowed(file)) { open = s.at(CodeStep.START, BAD_KEY_PATH); return }
             prefs.edit().putString("key_file", saved("key_file").put(from.id, file).toString()).apply()
-        }
+        } else if (code == spent) { open = s.at(CodeStep.START, CODE_USED_THERE); return }
         open = s.at(CodeStep.WORKING)
         val working = open
         // The new server takes the same code once, so one is enough unless it ran out on the way.
-        copying = run(s, then = { if (open?.step == CodeStep.KEY && !vm.locked) send(code, first = true) }) { client, connection ->
+        val copy = Copying(sent = copying?.sent == true).also { copying = it }
+        copy.job = run(s, then = { if (open?.step == CodeStep.KEY && !vm.locked) send(code, first = true) }) { client, connection ->
             val other = vm.clientFor(from.id)
             val there = other?.connectionIdentity
             if (other == null || there == null) return@run s.at(CodeStep.START, "The app isn't connected to ${from.label}.")
-            val got = if (s.file) fromFile(other, there, from, s.server, file, code) else exported(other, there, from, code)
-            val key = got.key ?: return@run s.at(CodeStep.START, got.error)
             spent = code
+            val got = if (s.file) fromFile(other, there, from, s.server, file, code) else exported(other, there, from, code)
+            // A refusal took no code. After a broken connection nobody knows.
+            if (got.key == null && got.error != CODE_BROKE) spent = ""
+            val key = got.key ?: return@run s.at(CodeStep.START, got.error)
             // It was closed, or the app locked, while the other server answered.
             if (vm.locked || open !== working) return@run s.at(CodeStep.START)
+            copy.sent = true
             val taken = client.code(connection, s.server.id, "$key\n", "import")
             val id = taken.json?.optString("id").orEmpty()
             if (taken.exit == 0 && SETUP_ID.matches(id)) { endLater(s, id, taken.json!!.optLong("expires", 600)); s.at(CodeStep.KEY, id = id) }
@@ -354,12 +360,13 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         }
     }
 
-    /** Ends a copy and has the server delete a key that it has not confirmed. */
+    /** Ends a copy and has the server delete a key that it got and has not confirmed. Another phone's copy may wait there, so not without one. */
     private fun dropCopy(s: CodeSetup) {
         val was = copying
-        copying = null; spent = ""
+        copying = null
         vm.viewModelScope.launch {
-            was?.cancelAndJoin()
+            was?.job?.cancelAndJoin()
+            if (was?.sent != true) return@launch
             val client = vm.clientFor(s.server.id)
             val connection = client?.connectionIdentity ?: return@launch
             try { client.code(connection, s.server.id, "", "forget") } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -373,8 +380,12 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         dropCopy(s)
     }
 
+    /** A server is checking a code, which may turn the key on: the setup waits for the answer. */
+    val confirming: Boolean get() = open?.let { it.step == CodeStep.WORKING && it.id.isNotEmpty() } == true
+
     /** Ends what is on screen. A key that no code confirmed was never active, and the server forgets it. */
     fun close() {
+        if (confirming) return
         val was = open
         ending?.cancel(); open = null; spent = ""
         if (was?.from != null && was.step != CodeStep.DONE) dropCopy(was)

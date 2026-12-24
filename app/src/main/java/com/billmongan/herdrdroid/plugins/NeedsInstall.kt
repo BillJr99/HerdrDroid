@@ -83,7 +83,7 @@ internal fun needsLookCommand(python: Boolean): String = "sh -c " + shq(SETUP_SH
 
 /**
  * Runs [plan]: checks the right to do it once more, and at the end prints only the last lines and where python3 is. The
- * output is held back on the server, so a lost connection does not stop the package manager halfway.
+ * output is held back on the server, so a lost connection or the end of the wait does not stop the package manager halfway.
  */
 internal fun needsInstallCommand(plan: NeedsPlan): String {
     val m = plan.manager
@@ -144,8 +144,10 @@ internal sealed interface NeedsResult {
 }
 
 /** Runs [plan] once. */
-internal suspend fun Herdr.installNeeds(plan: NeedsPlan, server: String, connection: Any): NeedsResult {
-    val r = try { now(needsInstallCommand(plan), connection, INSTALL_SECONDS) } catch (e: CancellationException) { throw e } catch (_: Exception) { return NeedsResult.Unknown }
+internal suspend fun Herdr.installNeeds(plan: NeedsPlan, server: String, connection: Any, seconds: Long = INSTALL_SECONDS): NeedsResult {
+    val command = needsInstallCommand(plan)
+    // A signal at the end of the wait could stop the package manager halfway.
+    val r = try { commands?.immediate(command, seconds, connection) ?: transport.execNow(command, seconds, connection, null, leaveRunning = true) } catch (e: CancellationException) { throw e } catch (_: Exception) { return NeedsResult.Unknown }
     return when {
         r.exit == NO_CHANNEL -> NeedsResult.Ended("The server had no free channel, so nothing ran. Try again.", null)
         r.exit < 0 -> NeedsResult.Unknown

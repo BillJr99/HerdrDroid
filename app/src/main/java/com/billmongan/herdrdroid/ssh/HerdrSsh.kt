@@ -618,13 +618,13 @@ class HerdrSsh(
      * or a key press is never sent twice.
      */
     private fun runOn(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, label: String? = null, trace: SendTrace? = null,
-                      permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): Triple<Int, ByteArray, ByteArray> {
+                      permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, leaveRunning: Boolean = false): Triple<Int, ByteArray, ByteArray> {
         // 2.2.6: bytes and timings of each read, logged for a labelled one (list-read, log-read, probe).
         val meter = com.billmongan.herdrdroid.diag.ReadMeter()
         var exit: Int? = null
         var timedOut = false
         try {
-            return runMetered(c, command, input, timeoutSeconds, maxOut, meter, trace, label, permit).also { exit = it.first }
+            return runMetered(c, command, input, timeoutSeconds, maxOut, meter, trace, label, permit, leaveRunning).also { exit = it.first }
         } catch (e: CommandTimeout) {
             timedOut = true
             stalls.incrementAndGet()
@@ -635,7 +635,7 @@ class HerdrSsh(
     }
 
     private fun runMetered(c: SSHClient, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, meter: com.billmongan.herdrdroid.diag.ReadMeter, trace: SendTrace?, label: String? = null,
-                           permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): Triple<Int, ByteArray, ByteArray> {
+                           permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, leaveRunning: Boolean = false): Triple<Int, ByteArray, ByteArray> {
         val session = try { c.startSession() } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) { throw ChannelRefused() }
         meter.channelOpen()
         // The last check before the command starts: a lock, the end of hands-free or a confirmed
@@ -679,7 +679,7 @@ class HerdrSsh(
             if (out.over || uploadFailure.get() != null || workers.any(Thread::isAlive)) {
                 val stalledUpload = upload?.isAlive == true && uploadFailure.get() == null
                 // 2.2.20: closing the channel ends nothing on the computer, and a program still running keeps its place.
-                runCatching { if (cmd.exitStatus == null) cmd.signal(net.schmizz.sshj.connection.channel.direct.Signal.KILL) }
+                if (!leaveRunning) runCatching { if (cmd.exitStatus == null) cmd.signal(net.schmizz.sshj.connection.channel.direct.Signal.KILL) }
                 runCatching { session.close() }
                 workers.forEach { it.join(2_000) }
                 if (out.over) throw OutputTooLarge(maxOut)
@@ -710,7 +710,7 @@ class HerdrSsh(
     private suspend fun runRetrying(
         command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, expectedConnection: Any? = null,
         permit: com.billmongan.herdrdroid.herdr.WritePermit? = null,
-        cancelInFlight: Boolean = false, optional: Boolean = false,
+        cancelInFlight: Boolean = false, optional: Boolean = false, leaveRunning: Boolean = false,
     ): Triple<Int, ByteArray, ByteArray> {
         val ctx = currentCoroutineContext()
         var attempt = 0
@@ -732,7 +732,7 @@ class HerdrSsh(
                     if (cancelInFlight) {
                         return runInterruptible { runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit) }
                     }
-                    return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit)
+                    return runOn(opened, command, input, timeoutSeconds, maxOut, label, trace, permit, leaveRunning)
                 } finally {
                     endCommand(opened)
                 }
@@ -820,16 +820,19 @@ class HerdrSsh(
     suspend fun execNow(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null): ExecResult =
         execNow(command, timeoutSeconds, expectedConnection, null)
 
-    /** The send lane with a write permit, claimed once the connection is held (2.0.1 finding 4). */
+    /**
+     * The send lane with a write permit, claimed once the connection is held (2.0.1 finding 4). [leaveRunning] (2.3.4): a command
+     * that must not stop halfway gets no signal when the time is up. Only its channel closes.
+     */
     internal suspend fun execNow(
         command: String, timeoutSeconds: Long, expectedConnection: Any?,
-        permit: com.billmongan.herdrdroid.herdr.WritePermit?,
+        permit: com.billmongan.herdrdroid.herdr.WritePermit?, leaveRunning: Boolean = false,
     ): ExecResult = withContext(Dispatchers.IO) {
         // Fails fast on a permit already revoked; the binding check is the claim under the lock.
         if (permit?.revoked == true) throw com.billmongan.herdrdroid.herdr.WriteRevoked()
         asSend(true) {
             capped {
-                val (exit, out, err) = runRetrying(command, null, timeoutSeconds, MAX_OUT, expectedConnection, permit)
+                val (exit, out, err) = runRetrying(command, null, timeoutSeconds, MAX_OUT, expectedConnection, permit, leaveRunning = leaveRunning)
                 ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
             }
         }

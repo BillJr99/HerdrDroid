@@ -102,6 +102,27 @@ class NeedsInstall234Test {
         assertEquals(listOf(plan.command, plan.update, plan.command), asSudo)
     }
 
+    /** What is left of a lost connection or an ended wait: nobody reads any more, and the shell gets a hangup. */
+    @Test fun theInstallGoesOnAndIsReadToTheEndWithNobodyListening() {
+        server("dnf", uid = 0)
+        program("dnf", """
+            : > "${'$'}D/started"
+            while [ ! -e "${'$'}D/go" ]; do :; done
+            i=0; while [ ${'$'}i -lt 20000 ]; do echo "Setting up part ${'$'}i"; i=${'$'}((i+1)); done
+            : > "${'$'}D/installed"
+        """.trimIndent())
+        val command = needsInstallCommand(NeedsPlan(PackageManager.DNF, listOf(PluginNeed.PS), sudo = false)).replace(":/usr/local/sbin:/usr/sbin:/sbin:/usr/bin:/bin", "")
+        val p = ProcessBuilder("/bin/sh", "-c", "echo \$\$ > \"\$D/pid\"; exec $command")
+            .apply { environment().clear(); environment()["PATH"] = bin.path; environment()["D"] = bin.path }.start()
+        fun until(file: String) { repeat(1000) { if (!File(bin, file).exists()) Thread.sleep(10) }; assertTrue(file, File(bin, file).exists()) }
+        until("started")
+        p.inputStream.close(); p.errorStream.close(); p.outputStream.close()
+        assertEquals(0, ProcessBuilder("/bin/sh", "-c", "kill -HUP ${File(bin, "pid").readText().trim()}").start().waitFor())
+        File(bin, "go").createNewFile()
+        until("installed")
+        p.waitFor()
+    }
+
     @Test fun aFailureSaysWhyAndIsNotTriedAgain() {
         server("apt-get", flags = listOf("fails"))
         val plan = NeedsPlan(PackageManager.APT, listOf(PluginNeed.PYTHON), sudo = true)
