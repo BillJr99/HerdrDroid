@@ -103,7 +103,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.EXPORT_MARKDOWN, "Export as Markdown", 3))
     if (s.warningsHidden) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Show warnings", 3))
     else if (s.warningDetails) add(ChatMenuItem(ChatMenuKeys.WARNINGS, "Warning details", 3))
-    add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage history, all agents", 3))
+    add(ChatMenuItem(ChatMenuKeys.USAGE, "Usage", 3))
     // S2 (PLAN 3.2): the guarded temporary close, only for a verified registered temporary pane.
     // The guarded route re-checks the registry before any write; this item is only an offer.
     // A Hermes live session has no tab to close, so it stays out of the live menu's short list.

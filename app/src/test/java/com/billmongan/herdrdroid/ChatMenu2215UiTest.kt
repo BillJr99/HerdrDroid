@@ -75,7 +75,7 @@ class ChatMenu2215UiTest {
         val items = chatMenuItems(full)
         assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Challenge this…",
             "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
-            "Export as Markdown", "Warning details", "Usage history, all agents"), items.map { it.label })
+            "Export as Markdown", "Warning details", "Usage"), items.map { it.label })
         assertEquals(listOf(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
