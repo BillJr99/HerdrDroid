@@ -365,6 +365,43 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("awayCard", "") ?: ""
         set(v) = prefs.edit().putString("awayCard", v).apply()
 
+    /** 2.3.2, the Summary page ([com.billmongan.herdrdroid.away.Away]): its finishes, when they were marked as read, and each server's last list. */
+    var summaryDone: String
+        get() = prefs.getString("summaryDone", "") ?: ""
+        set(v) = prefs.edit().putString("summaryDone", v).apply()
+
+    var summaryRead: Long
+        get() = prefs.getLong("summaryRead", 0)
+        set(v) = prefs.edit().putLong("summaryRead", v).apply()
+
+    var summaryNews: String
+        get() = prefs.getString("summaryNews", "") ?: ""
+        set(v) = prefs.edit().putString("summaryNews", v).apply()
+
+    /** 2.3.2: the daily "Morning summary" notification ([com.billmongan.herdrdroid.notify.MorningSummary]). */
+    var morningOn: Boolean
+        get() = prefs.getBoolean("morningOn", false)
+        set(v) = prefs.edit().putBoolean("morningOn", v).apply()
+
+    /** The minute of the day it comes. */
+    var morningAt: Int
+        get() = prefs.getInt("morningAt", 7 * 60)
+        set(v) = prefs.edit().putInt("morningAt", v).apply()
+
+    var morningCounts: String
+        get() = prefs.getString("morningCounts", "") ?: ""
+        set(v) = prefs.edit().putString("morningCounts", v).apply()
+
+    /** When the alarm that is set should go off; 0 for none. */
+    var morningDue: Long
+        get() = prefs.getLong("morningDue", 0)
+        set(v) = prefs.edit().putLong("morningDue", v).apply()
+
+    /** The day it last came, so it comes once a day. */
+    var morningSent: String
+        get() = prefs.getString("morningSent", "") ?: ""
+        set(v) = prefs.edit().putString("morningSent", v).apply()
+
     /** 2.2.33: the agents whose next finished turn alerts ([com.billmongan.herdrdroid.Follows]). */
     var followed: Set<String>
         get() = prefs.getStringSet("followed", null)?.toSet().orEmpty()

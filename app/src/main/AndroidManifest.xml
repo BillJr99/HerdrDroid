@@ -54,6 +54,16 @@
         <receiver
             android:name=".notify.ActionReceiver"
             android:exported="false" />
+        <!-- 2.3.2: the morning summary's alarm, and the clock changes that move it. Both changes reach a manifest
+             receiver with no permission. -->
+        <receiver
+            android:name=".notify.MorningReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- Android's installer reports an in-app update's progress here (2.1.4). -->
         <receiver
             android:name=".update.UpdateInstallReceiver"

@@ -1164,6 +1164,7 @@ class AppViewModel internal constructor(
         changeRunAsMe(server.id, false)
         widgetForget(server.id)
         prose.forget(server.id)
+        away.forget(server.id)
         reloadServers()
         screen = Screen.Servers
     }

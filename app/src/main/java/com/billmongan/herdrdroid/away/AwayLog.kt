@@ -137,12 +137,12 @@ internal val Status.over get() = this == Status.DONE || this == Status.IDLE
 internal val Pane.counts get() = agent != null && !isProbe
 internal val Pane.who get() = terminalId.orEmpty() + "|" + agent.orEmpty()
 
-private fun saveEvents(events: List<AwayEvent>) = JSONArray(events.map {
+internal fun saveEvents(events: List<AwayEvent>) = JSONArray(events.map {
     JSONObject().put("kind", it.kind.name).put("sid", it.serverId).put("server", it.server).put("pane", it.paneId).put("name", it.name)
         .put("at", it.at).put("on", it.on.name).put("closed", it.closed).put("who", it.who)
 })
 
-private fun readEvents(a: JSONArray) = (0 until a.length()).map { i ->
+internal fun readEvents(a: JSONArray) = (0 until a.length()).map { i ->
     a.getJSONObject(i).run {
         AwayEvent(AwayKind.valueOf(getString("kind")), getString("sid"), getString("server"), getString("pane"), getString("name"),
             getLong("at"), AwayWhen.valueOf(getString("on")), closed = getBoolean("closed"), who = getString("who"))

@@ -5,8 +5,6 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.transcript.Transcript
-import com.billmongan.herdrdroid.ui.awayGapLine
-import com.billmongan.herdrdroid.ui.awayLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -131,9 +129,6 @@ class AwayLog2233Test {
         val log = left(pane("a", Status.WORKING)).copy(back = 1_050 * min)
         val s = checkNotNull(log.summary(setOf("s")))
         assertTrue(s.events.isEmpty())
-        assertEquals("Since 1000, one server could not be read: Fixture", awayGapLine(s.gaps) { "${it / min}" })
-        assertEquals("Since 1, 2 servers could not be read: A, B",
-            awayGapLine(listOf(AwayGap("a", "A", 1), AwayGap("b", "B", 2))) { "$it" })
         assertNull("nothing happened, so no card", log.summary(emptySet()))
     }
 

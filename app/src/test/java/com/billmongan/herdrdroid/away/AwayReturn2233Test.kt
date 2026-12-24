@@ -116,6 +116,17 @@ class AwayReturn2233Test {
         assertEquals(AwayKind.FINISHED, e.kind)
         assertEquals(AwayWhen.EXACT, e.on)
         assertEquals(end, e.at)
+        // 2.3.2: the first line of its last message in the log, not the last line on the screen.
+        assertEquals("done", e.text)
+    }
+
+    @Test fun aLogWithoutWordsLeavesTheScreensLastLine() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        val end = now - 20 * min
+        list(a, Status.IDLE, Fake("""{"ok":true,"now":$now,"items":[{"k":"1","t":"tool","ts":$end}]}""", "All 12 tests passed.").client)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
         assertTrue(e.text, e.text.contains("12 tests passed"))
     }
 
