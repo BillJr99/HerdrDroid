@@ -3091,10 +3091,10 @@ class AppViewModel internal constructor(
                 val read = try {
                     h.cardPaneGuarded(paneId, connection)?.let { (live, digest) ->
                         val screen = h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
-                        // The pane may have changed hands between the two reads: only the
-                        // re-guarded metadata describes the screen just read.
+                        // Only the re-guarded metadata describes the screen just read; a null
+                        // re-guard means the pane is gone: skip, don't use the old one.
                         val use = h.cardPaneGuarded(paneId, connection)
-                            ?.takeIf { it.second != digest }?.first ?: live
+                            ?.takeIf { it.second != digest }?.first ?: continue
                         use to screen
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null } ?: continue
@@ -3966,9 +3966,8 @@ class AppViewModel internal constructor(
             } catch (e: Exception) {
                 DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.javaClass.simpleName}")
             } finally {
-                // The fence lifts whether or not this generation's eviction went through: a
-                // newer generation sets its own fence, and the on-disk chat must not stay
-                // hidden behind an eviction that already failed or was cancelled.
+                // The fence lifts even when this generation's eviction failed: a newer
+                // generation sets its own fence, and the chat must not stay hidden.
                 chatDiskEvicting.remove(ckKey, gen)
             }
         }
@@ -6637,9 +6636,8 @@ class AppViewModel internal constructor(
         if (!LostEnter.eligible(text)) return
         val connection = h.connectionIdentity ?: return
         val lane = server to sent.id
-        // The superseded watch may still hold the lane inside a press or clear: joining it
-        // here (it was just cancelled, so the join ends with its cleanup) keeps the new
-        // watch from checking the lane while the old one still owns it and abandoning the send.
+        // The superseded watch may still hold the lane: joining it (just cancelled, so the
+        // join ends with its cleanup) keeps the new watch from abandoning the send.
         val superseded = lostEnterJobs[lane]
         superseded?.cancel()
         val job = viewModelScope.launch {

@@ -318,7 +318,7 @@ private fun AppViewModel.followBtw(rec: OpenedUsage) {
                 val read = got
                 if (read != null) recordBtw(rec.server, rec.pane, read)
                 else com.billmongan.herdrdroid.diag.DiagLog.log("btw", "${rec.pane}: no side answer was read")
-                if (read != null && current?.id == rec.server && herdr === h && h.connectionIdentity === connection)
+                if (current?.id == rec.server && herdr === h && h.connectionIdentity === connection)
                     closeAppUsage(rec.pane, "the side answer was read", automatic = false, expectedConnection = connection)?.join()
             }
         }

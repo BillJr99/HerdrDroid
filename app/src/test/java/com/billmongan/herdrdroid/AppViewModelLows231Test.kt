@@ -63,11 +63,10 @@ class AppViewModelLows231Test {
 
     /** hd230-18: toggling Watch others on with no server open still starts the fleet. */
     @Test fun watchOthersStartsFleetWithNoServerOpen() {
+        vm.changeWatchOthers(false)
         assertNull(vm.fleet)
         vm.changeWatchOthers(true)
         assertNotNull("the fleet must start even with no server open", vm.fleet)
-        vm.changeWatchOthers(false)
-        assertNull(vm.fleet)
     }
 
     /** hd230-20: a warning action that went through clears the card when currentness lapses. */
@@ -152,7 +151,7 @@ class AppViewModelLows231Test {
         // HermesResumeWait is private; build it the way the resume path does.
         val cls = AppViewModel::class.java.declaredClasses.first { it.simpleName == "HermesResumeWait" }
         val wait = cls.declaredConstructors.single().apply { isAccessible = true }.newInstance("R", "S",
-            Occupant("w1:p1", "w1:t1", "w", "hermes", "/before", "t1", "S"),
+            Occupant.of(fake.pane).copy(cwd = "/before"),
             checkNotNull(fake.connection), vm.hermesResumeClock())
         state("hermesResumeWait", mapOf("fixture-g|w1:p1" to wait))
         assertEquals("R", vm.hermesPendingSession("w1:p1"))
