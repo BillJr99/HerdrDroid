@@ -78,6 +78,10 @@ class ManualLimit231Test {
         assertEquals("a blank higher price is the usual one", 2.0, useAmount(listOf(row(tier = 200_000)), LimitUnit.DOLLARS, UseSettings(prices = listOf(price(above = 200_000)))).value, 1e-9)
     }
 
+    @Test fun twoHoursOfTheSameUseBothCount() {
+        assertEquals(4.0, useAmount(listOf(row(), row()), LimitUnit.DOLLARS, UseSettings(prices = listOf(price()))).value, 1e-9)
+    }
+
     @Test fun aNotedCostIsNoEstimateAndNoPriceIsNoZero() {
         val noted = useAmount(listOf(row(cost = 1.25)), LimitUnit.DOLLARS, UseSettings())
         assertEquals(UseAmount(1.25), noted)

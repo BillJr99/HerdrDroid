@@ -146,9 +146,10 @@ internal fun useAmount(rows: List<UseRow>, unit: LimitUnit, settings: UseSetting
     LimitUnit.TOKENS -> UseAmount(rows.sumOf { it.tokens }.toDouble())
     LimitUnit.REQUESTS -> UseAmount(rows.sumOf { it.requests }.toDouble())
     LimitUnit.DOLLARS -> {
-        val priced = rows.associateWith { settings.priceOf(it) }
-        UseAmount(priced.entries.sumOf { (row, p) -> p?.cost(row) ?: row.cost }, priced.values.any { it != null },
-            priced.filter { (row, p) -> p == null && row.uncosted > 0 }.keys.map { redactSecrets(it.model) }.distinct())
+        // Pairs, not a map: two hours of the same use are equal rows and both count.
+        val priced = rows.map { it to settings.priceOf(it) }
+        UseAmount(priced.sumOf { (row, p) -> p?.cost(row) ?: row.cost }, priced.any { (_, p) -> p != null },
+            priced.filter { (row, p) -> p == null && row.uncosted > 0 }.map { (row, _) -> redactSecrets(row.model) }.distinct())
     }
 }
 
