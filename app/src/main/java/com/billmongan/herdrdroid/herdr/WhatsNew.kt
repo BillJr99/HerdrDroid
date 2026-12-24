@@ -24,6 +24,10 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.4",
         listOf(
+            WhatsNewItem("The coordinator recommends answers while it works too, and one button sends them all.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Your answer follows a question that was only drawn again.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("What you send no longer fails because the computer runs too many commands."),
             WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.PLUGINS),
         ),
