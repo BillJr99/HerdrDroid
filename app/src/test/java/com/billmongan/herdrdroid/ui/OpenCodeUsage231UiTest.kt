@@ -150,7 +150,7 @@ class OpenCodeUsage231UiTest {
     @Test fun aLimitIsSetInTheForm() {
         show(use())
         rule.onNodeWithTagScrolled("opencode-usage-${server.id}")
-        rule.onNodeWithTag("add-limit").performClick()
+        rule.onNodeWithTag("add-limit").performScrollTo().performClick()
         rule.onNodeWithTag("limit-save").performClick()
         seen("Choose what the limit is for.")
         rule.onNodeWithTag("limit-target").performScrollTo().performClick()
