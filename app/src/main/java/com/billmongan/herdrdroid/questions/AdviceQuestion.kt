@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.askRows
 import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.cogload.coordinatorLabel
 import com.billmongan.herdrdroid.cogload.coordinatorTab
@@ -18,6 +19,8 @@ import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sha256Hex
 import com.billmongan.herdrdroid.herdr.shownChoices
 import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.partlyRead
+import com.billmongan.herdrdroid.sameWhole
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.QState
 import com.billmongan.herdrdroid.transcript.QuestionLog
@@ -34,7 +37,11 @@ internal data class AdviceQuestion(
     private val card: Prompt? = null, private val prose: TextQuestion? = null,
 ) {
     fun matches(serverId: String, paneId: String, prompt: Prompt) =
-        this.serverId == serverId && pane.id == paneId && card != null && card == prompt.copy(selected = null)
+        this.serverId == serverId && pane.id == paneId && card != null && (card == prompt.copy(selected = null) || sameCard(card, prompt))
+
+    /** 2.3.4: the chat and the list read the pane on their own, so the same question can differ in what stands around it. */
+    private fun sameCard(a: Prompt, b: Prompt) = !partlyRead(a) && !partlyRead(b) &&
+        a.choices.map { it.label } == b.choices.map { it.label } && a.currentStep() == b.currentStep() && sameWhole(a, b)
 
     fun matches(serverId: String, paneId: String, question: TextQuestion) =
         this.serverId == serverId && pane.id == paneId && prose == question
@@ -57,6 +64,9 @@ private val sensitive = Regex(
 private fun unsafe(text: String): Boolean = sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
     redactCommandText(text) != text
 
+/** 2.3.4: what an agent wrote before its question is only left out when it may hold a secret. Its question can still be advised on. */
+private fun shareable(context: String): String = if (unsafe(context)) "" else context
+
 private fun hashFields(fields: List<String>) =
     sha256Hex(fields.joinToString("") { "${it.length}:$it" }.toByteArray())
 
@@ -71,8 +81,8 @@ private fun candidate(
 }
 
 internal fun adviceForProse(server: String, pane: Pane, q: TextQuestion, mark: String = q.message): List<AdviceQuestion> {
-    if (!q.waits || unsafe(q.message) || q.questions.any(::unsafe) || q.choices.any { unsafe(it.label) || unsafe(it.send) }) return emptyList()
-    return listOf(candidate(server, pane, "prose:$mark", 0, q.questions.joinToString("\n"), q.choices.map { it.label }, q.message, prose = q))
+    if (!q.waits || q.questions.any(::unsafe) || q.choices.any { unsafe(it.label) || unsafe(it.send) }) return emptyList()
+    return listOf(candidate(server, pane, "prose:$mark", 0, q.questions.joinToString("\n"), q.choices.map { it.label }, shareable(q.message), prose = q))
 }
 
 private val askTools = setOf("AskUserQuestion", "ask", "question", "ask_user", "request_user_input", "request_user_input_async")
@@ -97,18 +107,31 @@ private fun ToolItem.steps(prompt: Prompt, shown: LoggedQuestion): List<LoggedQu
 private fun Prompt.currentStep(): Int? = ompAsk?.openAt ?: compactAsk?.index ?: grokStep?.first?.minus(1)
     ?: parts?.tabs?.indexOfFirst { it.current && !it.submit }?.takeIf { it >= 0 }
 
+private val hash = Regex("[0-9a-f]{64}")
+
+/** All that a permission asks to allow, or null when its card does not say it. */
+private fun permissionText(p: Prompt): String? =
+    (askRows(p) + listOfNotNull(p.parts?.command, p.approvalIdentity?.takeUnless(hash::matches))).map { it.trim() }
+        .filter { it.isNotEmpty() && it.words() != p.question.words() }.distinct().joinToString("\n").ifBlank { null }
+
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
 ): List<AdviceQuestion> {
-    // Some agents word every permission alike, so advice on one command would also fit the next one.
-    if (asksPermission(p) || p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
+    if (p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
         p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
         p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
-    val context = turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty()
-    if (unsafe(context) || unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
+    val context = shareable(turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty())
+    if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
         p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
 
+    if (asksPermission(p)) {
+        // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
+        // one command never fits the next.
+        val asked = permissionText(p)?.takeUnless { partlyRead(p) || unsafe(it) } ?: return emptyList()
+        return listOf(candidate(server, pane, "permission:$instance", 0, "${p.question}\n$asked",
+            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
+    }
     val tool = turn.filterIsInstance<ToolItem>()
         .firstOrNull { it.name in askTools }?.takeIf { it.state == ToolState.RUNNING || it.name.endsWith("_async") }
     val options = shownChoices(p.choices, p.copilotAsk).filterNot { isTypedAnswerChoice(it.label) || it.keys == OmpAsk.SUBMIT || it.label == OmpAsk.CANCEL_LABEL }

@@ -264,6 +264,18 @@ internal enum class GatewayAnswer(val note: String) {
     FAILED("Not answered."),
 }
 
+/** [GatewayAnswer.CHANGED] in plain words: what is different between [shown] and the same prompt in [now]. */
+internal fun gatewayChangedNote(shown: GatewayPrompt, now: List<GatewayPrompt>): String {
+    val live = now.singleOrNull { it.sessionId == shown.sessionId && it.promptId == shown.promptId } ?: return GatewayAnswer.CHANGED.note
+    val what = when {
+        live.command != shown.command -> "The command is"
+        live.question != shown.question || live.description != shown.description -> "The question is"
+        live.choices != shown.choices || live.multiSelect != shown.multiSelect || live.edit != shown.edit -> "The options are"
+        else -> return GatewayAnswer.CHANGED.note
+    }
+    return "$what different now. Nothing was sent. Read it again."
+}
+
 /** A card owns a short-lived client-only connection. The interactive chat is never opened. */
 internal suspend fun answerGatewayPromptFromCard(
     gateway: HermesGatewayPort, shown: GatewayPrompt, choice: String, answer: String?, confirmed: String?,

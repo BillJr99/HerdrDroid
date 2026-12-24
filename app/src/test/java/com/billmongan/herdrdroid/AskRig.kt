@@ -25,8 +25,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.Shadows.shadowOf
 
+/** What the app says of a request whose command changed. */
+internal const val COMMAND_CHANGED = "The command is different now. Nothing was decided. Read it again."
+
 /** One made-up server with an approval queue, as its tool answers. */
-internal class AskSide(id: String) : Herdr.Commands {
+internal open class AskSide(id: String) : Herdr.Commands {
     val server = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "fix$id", herdrPath = "/fixture/herdr")
     val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
     override var connection: Any? = Any()
@@ -44,6 +47,8 @@ internal class AskSide(id: String) : Herdr.Commands {
     var decideExit: Int? = 0
     /** An exit code for one request alone. */
     val exits = HashMap<String, Int>()
+    /** Runs when a decision arrives, before the tool looks at its digest: a request can change right after the list was read. */
+    var beforeDecide: (() -> Unit)? = null
     /** Whether the lists fail too, from a decision that broke on. */
     var downAfterBreak = false
     var lists = 0
@@ -179,7 +184,8 @@ internal class AskSide(id: String) : Herdr.Commands {
             }
             "decide" -> {
                 decided += args.drop(1)
-                val exit = exits[args[1]] ?: decideExit ?: run { if (downAfterBreak) listFails = true; throw java.io.IOException("broken pipe") }
+                val moved = beforeDecide?.let { it(); items[args[1]]?.getString("digest") != args[4] } == true
+                val exit = exits[args[1]] ?: 3.takeIf { moved } ?: decideExit ?: run { if (downAfterBreak) listFails = true; throw java.io.IOException("broken pipe") }
                 if (exit == 0) end(args[1], if (args[2] == "approve") "approved" else "denied", args[6])
                 if (exit == 4 && items[args[1]]?.getString("status") == "open") items.remove(args[1])
                 ExecResult(exit, "", "")

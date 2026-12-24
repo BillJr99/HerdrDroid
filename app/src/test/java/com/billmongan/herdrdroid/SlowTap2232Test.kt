@@ -161,6 +161,59 @@ class SlowTap2232Test {
         assertEquals(emptyList<String>(), sent)
     }
 
+    private fun swap(text: String, a: String, b: String) = text.replace(a, "\u0001").replace(b, a).replace("\u0001", b)
+    private fun plain(rows: String) = work.joinToString("") { "$it\r\n" } + rows
+
+    /** 2.3.4: the options stand in another order. The answer goes to the same words, wherever they are now. */
+    @Test fun anAnswerFollowsItsOptionToAnotherPlace() {
+        val one = menu("b1-0open").lines().filterNot { "it so nothing is billed." in it }.joinToString("\n")
+            .replace("I raise the limit so the desks can use the full \$240, still stopping just short of", "I raise the limit.")
+        run(one) {
+            val card = card()
+            assertEquals("2", card.choices.single { it.label == "Whole spring allotment" }.keys)
+            frame = swap(swap(one, "\$240 was left on Mar 14", "Whole spring allotment"), "I raise the limit.", "I leave the ledger as it is and use the last \$30.50.")
+            afterKeys = { k -> if (k == "enter") menu("b1-3after") else null }
+            tap(card, "Whole spring"); settle()
+            assertEquals("${note()}", listOf("enter"), sent)
+        }
+        run(plain(dialog)) {
+            val card = card()
+            frame = plain(swap(dialog, "Yes", "No"))
+            afterSend = "● Done.\n\n❯ "
+            tap(card, "No"); settle()
+            assertEquals("${note()}", listOf("enter"), sent)
+        }
+    }
+
+    /** 2.3.4: the pane got narrower and its text wraps in other places. */
+    @Test fun anAnswerGoesToAQuestionThatWrapsElsewhere() = run(asks()) {
+        val card = card()
+        val narrow = dialog.replace("List files in current directory, one per line", "List files in current\r\n directory, one per line")
+        check(narrow != dialog)
+        frame = plain(narrow)
+        afterSend = "● Done.\n\n❯ "
+        tap(card, "Yes"); settle()
+        assertEquals("${note()}", listOf("enter"), sent)
+    }
+
+    /** 2.3.4: one other character, the next command or no such option: nothing goes, and the card says what is different. */
+    @Test fun aQuestionThatDiffersGetsNothingAndSaysWhatIsDifferent() {
+        for ((next, said) in listOf(
+            dialog.replace("ls -1", "ls -2") to "The request is different now.",
+            dialog.replace("ls -1", "rm -r out") to "The request is different now.",
+            dialog.replace("current directory, one", "another directory, one") to "The request is different now.",
+            dialog.replace("Yes", "Yes, and don't ask again") to "The options are different now.")) run(asks()) {
+            val card = card()
+            frame = plain(next)
+            tap(card, "Yes")
+            fun changed() = vm.carriedChange ?: vm.heldAnswer("fixture", "p1")?.changed
+            runCatching { drainWithTime { changed() != null } }
+            assertEquals("$next: ${vm.heldAnswer("fixture", "p1")?.note} ${vm.notice} live=${vm.cardParse("p1", plain(next))} $card", said, changed())
+            settle()
+            assertEquals(emptyList<String>(), sent)
+        }
+    }
+
     @Test fun everyChangeChecksTheWholeRequestAndTheScopeOfTheTap() = run(asks()) {
         val p = card()
         val pane = checkNotNull(vm.pane("p1"))

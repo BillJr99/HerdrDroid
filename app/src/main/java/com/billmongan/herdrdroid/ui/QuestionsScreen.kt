@@ -195,7 +195,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         held = { vm.heldCard(it.source.serverId, it.source.pane.id) },
         canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
         onReconnect = { vm.reconnectServer(it) },
-        carriedAnswer = { vm.carriedAnswerFor(it) },
+        carriedAnswer = { vm.carriedAnswerFor(it) }, carriedChange = { vm.carriedChange },
         whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
         scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
         onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
@@ -390,6 +390,7 @@ internal fun QuestionsList(
     hermesActivity: List<HermesPromptActivity> = emptyList(),
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
+    carriedChange: () -> String? = { null },
     whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
     /** 2.2.15: the Reconnect action on the card of an entry whose own server dropped. */
     onReconnect: (String) -> Unit = {},
@@ -470,7 +471,7 @@ internal fun QuestionsList(
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
-                        carried = carriedAnswer(e),
+                        carried = carriedAnswer(e), carriedChange = carriedChange(),
                         onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                         onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                         onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
@@ -616,6 +617,7 @@ internal fun AlwaysAllowButton(
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
+    carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
     whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
@@ -700,7 +702,7 @@ private fun QuestionEntryCard(
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending,
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
-                        carried = carried,
+                        carried = carried, carriedChange = carriedChange,
                         held = held,
                         scanningTallAsk = scanningTallAsk,
                         onScanTallAsk = if (canRescan) onScanTallAsk else null,

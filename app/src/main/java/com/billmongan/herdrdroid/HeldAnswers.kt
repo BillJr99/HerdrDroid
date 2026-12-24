@@ -46,12 +46,30 @@ internal sealed interface AnswerAct {
 internal enum class AnswerPhase { SENDING, HELD, DROPPED }
 
 internal class HeldAnswer(
-    val server: String, val pane: Pane, val prompt: Prompt, val act: AnswerAct, val label: String,
+    val server: String, val pane: Pane, prompt: Prompt, act: AnswerAct, val label: String,
     /** Tapped in the Questions view, which shows a refusal on its own entry. */
     val fromQuestions: Boolean = false,
     val feedback: (String) -> Unit = {},
     val delivered: () -> Unit = {},
 ) {
+    /** The question it was given to and the answer: 2.3.4, as they are drawn now, once the same question is drawn anew ([follow]). */
+    var prompt = prompt
+        private set
+    var act = act
+        private set
+    private var follows = 0
+    /** Goes on with [live] when that is the same question in another layout, at most [MAX_FOLLOWS] times. */
+    fun follow(live: Prompt): Boolean {
+        if (follows >= MAX_FOLLOWS) return false
+        act = followAnswer(prompt, live, act) ?: return false
+        prompt = live
+        follows++
+        return true
+    }
+    /** What is different in the question that is on the screen instead. */
+    var changed: String? = null
+    /** The same for the log: the kind of difference and which copy was partly read, never the question's words. */
+    var stopped: String? = null
     val tappedAt = android.os.SystemClock.elapsedRealtime()
     var crossedLock = false
     var phase by mutableStateOf(AnswerPhase.SENDING)
@@ -59,6 +77,8 @@ internal class HeldAnswer(
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
+    /** What it waits for is a free channel on the computer. */
+    var noPlace by mutableStateOf(false)
     /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
     var above: List<String>? = null
     var call: String? = null
@@ -78,7 +98,7 @@ internal class HeldAnswer(
     var job: Job? = null
     /** 2.3.2: the timer that dismisses a dropped tap with no words of his own. */
     var autoDismiss: Job? = null
-    val choice: Choice? get() = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
+    val choice: Choice? get() = when (val act = act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
 }
 
 /**
@@ -102,6 +122,8 @@ internal class AnswerAttempt {
     /** Set when the answer needs proof of its question; cleared by the read that gives it. */
     var toProve: HeldAnswer? = null
     var changedRequest = false
+    /** The question that its last read of the pane found, whether it fits or not. */
+    var live: Prompt? = null
 
     /** Right before [input] is typed; null for input of another kind, which counts as an answer. */
     fun writing(input: CardInput? = null) {
@@ -139,6 +161,8 @@ internal class AskIsNew : Exception()
 internal val answerAttempt = ThreadLocal<AnswerAttempt?>()
 
 internal const val ANSWER_NO_LINK = "Not sent. Reconnect and check the question before trying again."
+/** 2.3.4: the computer had no free channel, so nothing was sent. The answer waits and goes by itself; this is the title of its card. */
+internal const val ANSWER_NO_PLACE = "Waiting for the server"
 internal const val ANSWER_LANE_BUSY = "Another input is already being sent to this pane."
 internal const val ANSWER_LINK_CHANGED = "Not sent. Refresh the question before trying again."
 internal const val ANSWER_PANE_UNCHECKED = "The pane could not be checked. Refreshing the question in Chat."
@@ -152,6 +176,7 @@ internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connec
 /** Reasons that mean the question is over for this answer. */
 private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_MARKED, ANSWER_NEEDS_LINK)
 private const val HOLD_MS = 10 * 60_000L
+private const val MAX_FOLLOWS = 2
 /** The same question is still up after so short a wait. */
 private const val BRIEF_MS = 10_000L
 private const val FRESH_YES_MS = 60_000L
@@ -166,7 +191,7 @@ internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswe
 /** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     AnswerPhase.SENDING -> "Sending"
-    AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
+    AnswerPhase.HELD -> if (a.noPlace && serverLive(a.server)) ANSWER_NO_PLACE else if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {
         a.mayHaveGone -> "May have been sent"
@@ -236,11 +261,11 @@ private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
     val c = (act as? AnswerAct.Pick)?.choice ?: return false
     val scope = c.approvalScope()
     if (scope == ApprovalScope.STANDING || c !in prompt.choices || c !in live.choices || !cardAnswerStillFits(prompt, live)) return false
+    // The same options under the same text: nothing is approved here, so a part of the text is enough.
+    if (scope == ApprovalScope.REFUSAL || isMenu(prompt)) return true
     if (prompt.clipped || live.clipped || prompt.topOffScreen || live.topOffScreen ||
         prompt.recoveredClippedApproval || live.recoveredClippedApproval || prompt.unreadQuestion || live.unreadQuestion) return false
-    if (isMenu(prompt)) return true
     if (prompt.parts != live.parts || prompt.question != live.question) return false
-    if (scope == ApprovalScope.REFUSAL) return true
     val parts = prompt.parts ?: return false
     return scope == ApprovalScope.ONCE && !changesFiles(prompt) && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
 }
@@ -363,7 +388,7 @@ private fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
         is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label)
         is AnswerAct.Typed -> true
     }
-    if (answers) recordCardAnswer(a.server, a.pane.id, a.prompt, if (a.act is AnswerAct.Typed) a.act.text else a.label, arrival, a.pane.agentName)
+    if (answers) recordCardAnswer(a.server, a.pane.id, a.prompt, (a.act as? AnswerAct.Typed)?.text ?: a.label, arrival, a.pane.agentName)
 }
 
 private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
@@ -374,9 +399,17 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
 
+/** Says in the log why [a] stopped, and has the list read its pane again at once, so the card shows the question as it is now. */
+private fun AppViewModel.noteStop(a: HeldAnswer, what: String) {
+    com.billmongan.herdrdroid.diag.DiagLog.log("answer",
+        "${a.pane.id}: $what from ${if (a.fromQuestions) "Waiting on you" else "the chat"}; ${a.stopped ?: "the question was not compared"}", a.server)
+    if (a.fromQuestions) questionsFeed.reread("${a.server}|${a.pane.id}")
+}
+
 private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false) {
     record(a, if (a.mayHaveGone) Arrival.UNCONFIRMED else Arrival.NOT_SENT)
     a.note = why
+    noteStop(a, if (a.mayHaveGone) "not confirmed" else "not sent")
     val typed = a.act as? AnswerAct.Typed
     val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
     // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
@@ -399,7 +432,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     (a.act as? AnswerAct.Typed)?.takeIf { !spent && (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
-    a.feedback(why)
+    a.feedback(withChange(why, a.changed))
     // 2.3.2: a dropped tap with no words of his own goes by itself after a few seconds on the open chat,
     // the way OK dismisses it. Typed words, and anything that may have gone, stay until he taps OK, and
     // so does a drop found on another pane, which is the case the line's own comment is about.
@@ -409,7 +442,8 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
             delay(5_000)
             if (a.phase != AnswerPhase.DROPPED || a.act is AnswerAct.Typed || a.mayHaveGone ||
                 heldAnswers[a.server to a.pane.id] !== a) return@launch
-            if (a.server != current?.id || (screen as? Screen.Agent)?.paneId != a.pane.id) return@launch
+            if (a.fromQuestions && listOnScreen) questionsFeed.clearNote("${a.server}|${a.pane.id}")
+            else if (a.server != current?.id || (screen as? Screen.Agent)?.paneId != a.pane.id) return@launch
             forget(a)
         }
     }
@@ -450,18 +484,30 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 if (t.committed || t.delivered) return sent(a, t)
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
+                if (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE && t.live?.let(::partlyRead) == true) {
+                    // Only a part of it is on the screen: read it whole, as its card is read.
+                    val live = t.live?.let { if (!t.wrote && partlyRead(it)) wholeCard(a.server, a.pane.id) ?: it else it }
+                    if (live != null && !t.wrote && a.follow(live)) {
+                        com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${a.pane.id}: the same question is drawn anew; going on with it", a.server)
+                        clearCarry(a.server, a.pane.id)
+                        continue
+                    }
+                    a.changed = live?.let { whatChanged(a.prompt, it) }
+                    a.stopped = stopReason(a.prompt, live, a.act)
+                }
                 val stop = stopOf(why, t, a, serverLive(a.server))
-                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) forget(a) else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) { noteStop(a, "marked on the new card"); forget(a) } else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
                 // The question was not there, or not whole: a later one with its words needs proof.
                 if (stop == AnswerStop.SETTLE) a.strict = true
                 if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS
+                a.noPlace = why == ANSWER_NO_PLACE
                 refused = why
             }
         } else if (!serverLive(a.server) || locked || !foreground) seen = waited()
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
         a.waited = true
         // Nothing to prove it by later: say so now instead of promising to send it.
-        if (a.strict && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        if (a.strict && !a.noPlace && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }

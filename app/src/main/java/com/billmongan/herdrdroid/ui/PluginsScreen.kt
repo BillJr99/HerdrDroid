@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,7 +52,10 @@ import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.herdr.ApprovalNotice
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.plugins.PluginSetting
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -73,7 +79,12 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Section("On your servers") { PluginsSettings(vm) }
-            Section("Built in") { BuiltInMessaging(vm) }
+            Section("Built in") {
+                BuiltInMessaging(vm)
+                // The coordinator advises without the Approvals plugin too, whose own switch shows only where it is installed.
+                val alone = vm.servers.filter { it.id in vm.coordinatorSync.files && !vm.pluginChecks.has(it.id, AppPlugin.APPROVALS) }
+                if (alone.isNotEmpty()) CoordinatorAdviceSettings(vm, alone)
+            }
         }
     }
 }
@@ -201,7 +212,14 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     val setting = PluginSetting.COORDINATOR_ADVICE
     Text(setting.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     servers.forEach { s -> key(s.id) {
-        SwitchRow(s.label, vm.coordinatorAdviceEnabled(s.id), "${setting.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, it) }
+        Text(s.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = vm.coordinatorAdvice(s.id) == m, role = Role.RadioButton) { vm.changeCoordinatorAdvice(s.id, m) }
+                .testTag("${setting.key}-${m.key}-${s.id}"), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = vm.coordinatorAdvice(s.id) == m, onClick = null, modifier = Modifier.padding(end = 10.dp))
+                Text(m.label, color = Palette.Ink, fontSize = 15.sp)
+            }
+        } } }
     } }
     Note(setting.does)
 }

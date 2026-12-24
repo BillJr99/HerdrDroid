@@ -187,6 +187,18 @@ class HermesGatewayPrompts2212Test {
         }
     }
 
+    /** 2.3.4: a prompt that differs says in plain words what is different. */
+    @Test fun aChangedPromptSaysWhatIsDifferent() {
+        val shown = shownApproval()
+        fun note(vararg now: GatewayPrompt) = gatewayChangedNote(shown, now.toList())
+        val again = "Nothing was sent. Read it again."
+        assertEquals("The command is different now. $again", note(shown.copy(command = "rm -r demo")))
+        assertEquals("The question is different now. $again", note(shown.copy(description = "Other.")))
+        assertEquals("The options are different now. $again", note(shown.copy(choices = listOf("once"))))
+        for (now in listOf(emptyArray(), arrayOf(shown.copy(generation = 8)), arrayOf(shown.copy(promptId = "p-2", command = "ls"))))
+            assertEquals(GatewayAnswer.CHANGED.note, note(*now))
+    }
+
     @Test fun aFirstTapConnectsAnswersAndClosesWithNoOpenChat() = runBlocking {
         val gw = gateway().apply { open = false }
         assertEquals(GatewayAnswer.RESOLVED, answerGatewayPromptFromCard(gw, shownApproval(), "deny", null, null) { true })

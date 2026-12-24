@@ -37,18 +37,27 @@ class AdviceQuestion231Test {
         for (text in listOf("Password?", "Password", "Enter your code", "Verification code1234", "What is the 6 digit code?", "TOTP?", "[redacted]", "•••")) {
             assertTrue(text, adviceForPrompt("a", pane, menu.copy(question = text)).isEmpty())
             assertTrue(text, adviceForPrompt("a", pane, menu.copy(choices = listOf(Choice(text, "1", true)))).isEmpty())
-            assertTrue(text, adviceForProse("a", pane, prose.copy(message = text + prose.message)).isEmpty())
+            // 2.3.4: what stands around a harmless question is left out, and the question is still asked.
+            val around = adviceForProse("a", pane, prose.copy(message = text + prose.message)).single()
+            assertEquals(text, "" to "Should I wait?", around.context to around.question)
         }
         assertTrue(adviceForPrompt("a", pane, menu.copy(hermesClarify = true)).isEmpty())
         assertTrue(adviceForPrompt("a", pane, menu.copy(hermesTelegram = true)).isEmpty())
         assertTrue(adviceForPrompt("a", pane, menu.copy(readingQuestion = true)).isEmpty())
     }
 
-    /** OpenCode asks "Permission required" for every command, so advice on one would fit the next. */
-    @Test fun aPermissionNeverGoesToTheCoordinator() {
+    /** OpenCode asks "Permission required" for every command, so the command is part of the question: advice on one never fits the next. */
+    @Test fun aPermissionGoesOnlyWithAllThatItAsksFor() {
         val permission = Prompt("Permission required", listOf(Choice("Allow once", "1", true), Choice("Reject", "2", true)),
             openCodePermission = true, approvalIdentity = "ls")
-        assertTrue(adviceForPrompt("a", pane, permission).isEmpty())
+        val q = adviceForPrompt("a", pane, permission).single()
+        assertEquals("Permission required\nls", q.question)
+        val next = permission.copy(approvalIdentity = "rm -r old")
+        assertFalse(q.matches("a", "p", next))
+        assertNotEquals(q.digest, adviceForPrompt("a", pane, next).single().digest)
+        assertTrue(adviceForPrompt("a", pane, permission.copy(topOffScreen = true)).isEmpty())
+        assertTrue(adviceForPrompt("a", pane, permission.copy(approvalIdentity = "login --password abc")).isEmpty())
+        assertTrue("a hash says nothing", adviceForPrompt("a", pane, permission.copy(approvalIdentity = "a".repeat(64))).isEmpty())
         assertTrue(adviceForPrompt("a", pane, permission.copy(openCodePermission = false, approvalIdentity = null)).isEmpty())
     }
 

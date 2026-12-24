@@ -266,7 +266,7 @@ class PluginChecks2233Test {
 
     @Test fun reinstallKeepsTheCoordinatorOptOut() = rig {
         run(AppPlugin.APPROVALS, PluginAct.INSTALL)
-        vm.changeCoordinatorAdvice(a.server.id, false)
+        vm.changeCoordinatorAdvice(a.server.id, com.billmongan.herdrdroid.questions.AdviceMode.NEVER)
         assertFalse(run(AppPlugin.APPROVALS, PluginAct.REMOVE).failed)
         assertFalse(run(AppPlugin.APPROVALS, PluginAct.INSTALL).failed)
         assertFalse(vm.pluginChecks.on(a.server.id, PluginSetting.COORDINATOR_ADVICE))

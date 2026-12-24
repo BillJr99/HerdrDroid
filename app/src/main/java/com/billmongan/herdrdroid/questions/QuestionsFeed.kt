@@ -97,6 +97,9 @@ class QuestionsFeed(
         scope.launch { aggregator.note(key, text); publish() }
     }
 
+    /** Takes the note of an answer that was not sent off its entry. */
+    fun clearNote(key: String) { aggregator.clearNote(key); publish() }
+
     /** A finger is on the entry (released in a finally when the press ends or is cancelled). */
     fun holdPress(key: String) { pressHolds += key; aggregator.hold(key) }
 

@@ -244,8 +244,8 @@ class WaitingOnYou2233UiTest {
         picture("list-code-narrow-large")
     }
 
-    /** A long command that nobody opens, and a request that changes before the code: nothing goes to its server, and then all of it with one code. */
-    @Test fun aRequestThatChangedBeforeTheCodeStopsAllOfItAndThenItGoesWithOneCode() = screen {
+    /** A long command that nobody opens, and a request that changes before the code: the code sends the first, and the other is asked again. */
+    @Test fun aRequestThatChangedBeforeTheCodeStopsOnlyItselfAndIsAskedAgain() = screen {
         val long = (1..20).joinToString("\n") { "echo $it" }
         a.ask("Q-1", command = long, age = 600); a.ask("Q-2", command = "touch old.txt", age = 500); b.ask("Q-3", age = 30)
         a.decideExit = 5
@@ -257,14 +257,15 @@ class WaitingOnYou2233UiTest {
         assertEquals("the server without a code has its answer", listOf("Q-3" to "deny"), b.decided.map { it[0] to it[1] })
         a.ask("Q-2", command = "touch new.txt", age = 500)
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
-        assertEquals("the code was not used", emptyList<Any>(), a.stdin + a.answers)
-        assertEquals(setOf(com.billmongan.herdrdroid.questions.ASK_HELD_BACK, com.billmongan.herdrdroid.questions.ASK_CHANGED),
-            vm.waiting.batch.results.filter { it.row.serverId == a.server.id }.map { it.text }.toSet())
-        rule.onAllNodesWithTag("ask-command")[1].assertTextEquals("touch new.txt")
-        tap("ask-approve"); tap("ask-approve", 1)
-        rule.onNodeWithTag("code-field").performTextInput("123456"); rest()
-        assertEquals(listOf("123456\n"), a.stdin)
-        assertEquals("by its id and the digest that was read", listOf("answer", "-", "yes") + listOf("Q-1", "Q-2").map { "$it:" + a.items.getValue(it).getString("digest") }, a.answers.single())
+        fun sent(id: String) = listOf("answer", "-", "yes", "$id:" + a.items.getValue(id).getString("digest"))
+        assertEquals("by its id and the digest that was read", listOf(sent("Q-1")), a.answers)
+        rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.COMMAND_CHANGED)
+        rule.onNodeWithTag("ask-command").assertTextEquals("touch new.txt")
+        a.code = "654321"
+        tap("ask-approve")
+        rule.onNodeWithTag("code-field").performTextInput("654321"); rest()
+        assertEquals("each code once", listOf("123456\n", "654321\n"), a.stdin)
+        assertEquals(listOf(sent("Q-1"), sent("Q-2")), a.answers)
         assertEquals(emptyList<AskRow>(), vm.waiting.open())
     }
 

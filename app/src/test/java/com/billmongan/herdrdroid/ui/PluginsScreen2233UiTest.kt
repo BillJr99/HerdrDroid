@@ -5,6 +5,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -66,7 +68,7 @@ class PluginsScreen2233UiTest {
         open(); settled(); settled(b.server.id)
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
-        rule.onNodeWithTag("coordinator-advice-${a.server.id}").assertIsOn()
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertIsSelected()
         rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
         for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-button-${p.key}-${a.server.id}").assertExists()
@@ -82,12 +84,18 @@ class PluginsScreen2233UiTest {
         b.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         open(); settled(); settled(b.server.id)
         rule.onNodeWithText("Ask the coordinator for a recommendation").assertExists()
-        val first = rule.onNodeWithTag("coordinator-advice-${a.server.id}")
-        first.assertIsOn().performScrollTo().performClick().assertIsOff()
-        rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertIsOn()
-        assertEquals(setOf(a.server.id), AppPrefs(app).coordinatorAdviceOff)
-        first.performClick().assertIsOn()
-        assertTrue(AppPrefs(app).coordinatorAdviceOff.isEmpty())
+        fun first(mode: String) = rule.onNodeWithTag("coordinator-advice-$mode-${a.server.id}")
+        fun saved() = AppPrefs(app).let { it.coordinatorAdviceOff to it.coordinatorAdviceIdle }
+        val here = setOf(a.server.id)
+        first("always").assertIsSelected()
+        first("never").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertIsSelected()
+        assertEquals(here to emptySet<String>(), saved())
+        first("idle").performClick().assertIsSelected()
+        first("never").assertIsNotSelected()
+        assertEquals(emptySet<String>() to here, saved())
+        first("always").performClick().assertIsSelected()
+        assertEquals(emptySet<String>() to emptySet<String>(), saved())
     }
 
     @Test fun anInstallShowsTheSettingsAndARemovalHidesThem() = rig {

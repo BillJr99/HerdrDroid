@@ -105,7 +105,7 @@ class QueueCards2233Test {
         a.ask("Q-1", command = "touch two.txt"); read()
         val now = card()
         assertEquals("touch two.txt", now.item.command)
-        assertEquals(ASK_CHANGED, vm.waiting.noteOf(now))
+        assertEquals(COMMAND_CHANGED,vm.waiting.noteOf(now))
         assertNull("the new text has no answer yet", vm.waiting.batch.pickOf(now))
         tap(old)
         assertEquals(emptyList<List<String>>(), a.decided)
@@ -176,7 +176,7 @@ class QueueCards2233Test {
         a.ask("Q-1", command = "touch two.txt")
         online(); read(); idle(); read(); idle()
         assertEquals(emptyList<List<String>>(), a.decided)
-        assertEquals(ASK_CHANGED_AWAY, vm.waiting.noteOf(card()))
+        assertEquals("The command is different now. $ASK_CHANGED_AWAY", vm.waiting.noteOf(card()))
         assertNull(chat.heldFor(card()))
     }
 
@@ -450,9 +450,9 @@ class QueueCards2233Test {
         for (code in listOf("", "12345", "1234567", "12345a")) assertEquals(emptyMap<String, String>(), answer(rows[0] to true, code = code))
         a.ask("Q-1", command = "touch other.txt"); read()
         val said = checkNotNull(answer(rows[0] to true, rows[1] to true))
-        assertEquals(ASK_CHANGED, said[rows[0].key])
-        assertTrue(said.getValue(rows[1].key).startsWith("Nothing was sent."))
-        assertEquals(0, a.answers.size)
+        assertEquals(COMMAND_CHANGED, said[rows[0].key])
+        assertEquals("the other one goes", "Approved: Q-2, worker. Made up.", said[rows[1].key])
+        assertEquals(listOf(listOf("answer", "-", "yes", "Q-2:${rows[1].item.digest}")), a.answers)
     }
 
     @Test fun aToolWithoutCodesSaysSo() = rig {

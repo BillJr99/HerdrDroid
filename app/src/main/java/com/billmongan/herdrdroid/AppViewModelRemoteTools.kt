@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.questions.adviceReady
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
@@ -460,6 +461,8 @@ internal suspend fun AppViewModel.watchBoardImpl(server: String, endpoint: Board
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            // 2.3.4: the wait gave its place to another command, or found none. Nothing is wrong with the board.
+            if (e is com.billmongan.herdrdroid.herdr.HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) { delay(5_000); continue }
             boardOperationFailed(server, endpoint, e, "Could not follow changes. Showing the saved board.")
             if (readyBoardEndpoint(server) !== endpoint) return
             delay(5_000)
@@ -1003,6 +1006,10 @@ else relayPort(s.server.id)?.connectionIdentity != null
 private fun AppViewModel.noticeRecipients(): List<Session> =
     sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
+/** [pane]'s account is held, or used up to the limit from which the app sends it no notices. */
+internal fun AppViewModel.adviceQuotaHold(server: String, pane: Pane): Boolean = pane.quotaHold?.active(java.time.Instant.now()) == true ||
+    com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(quotaFor(server, pane, server == current?.id), crossServerNoticeQuota)
+
 private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
     quotaFor(s.server.id, s.pane, s.current)
 
@@ -1190,12 +1197,36 @@ internal suspend fun AppViewModel.sendAdvice(
         fun allowed(): Boolean {
             val pane = paneOn(server, s.pane.id) ?: return false
             return current() && sameOccupant(pane, s.pane) && paneIsPrivate(server, pane) != true &&
-                com.billmongan.herdrdroid.questions.adviceReady(pane, promptTurnClear(server, pane.id)) &&
+                adviceReady(server, pane, promptTurnClear(server, pane.id)) &&
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }
-        return allowed() && sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        if (!allowed()) return false
+        val sent = if (paneOn(server, s.pane.id)?.status != Status.WORKING)
+            sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        else adviceWhileItWorks(s, batch, ::allowed)
+        if (sent) adviceSentAt[server to batch.requests] = android.os.SystemClock.elapsedRealtime()
+        return sent
     } finally {
         noticeLock.unlock()
+    }
+}
+
+/**
+ * 2.3.4: into the message queue of a coordinator in a turn, by the checks of Force Send: its box is empty and no question is
+ * open, read again right before typing. At most one a minute of each kind, so what came meanwhile goes in one message.
+ */
+private suspend fun AppViewModel.adviceWhileItWorks(s: Session, batch: com.billmongan.herdrdroid.questions.AdviceBatch, allowed: () -> Boolean): Boolean {
+    val server = s.server.id
+    val last = adviceSentAt[server to batch.requests]
+    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 60_000L) return false
+    // The relay reaches the servers that are watched. The open one has the same port on its own connection.
+    val relay = if (!s.current) promptRelay else com.billmongan.herdrdroid.herdr.PromptRelay(paneDispatch,
+        { id -> herdr?.takeIf { id == current?.id && link == Link.CONNECTED && it.backend != Backend.CORE }?.relayPort(transcriptScript) },
+        writeGate) { id, pane -> promptTurnClear(id, pane) }
+    val route = relay.bind(server, s.pane) ?: return false
+    return when (relay.send(route, batch.notice, force = true) { allowed() && relay.isCurrent(route) }) {
+        RelayResult.SENT, RelayResult.UNCERTAIN -> true
+        RelayResult.DRAFT, RelayResult.REFUSED -> false
     }
 }
 
@@ -1205,7 +1236,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
-        if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(route.pane, true)) return held
+        if (advice != null && !adviceReady(s.server.id, route.pane, true)) return held
         // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
         val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // Fail closed: a screen that can't be read is not known to be free of a limit or a question.
@@ -1247,7 +1278,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
             withoutProvenSuggestion(h, fresh, viewport, connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (advice != null || !noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
-            if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(fresh, true)) return true
+            if (advice != null && !adviceReady(server, fresh, true)) return true
             if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) ||
                 blocksNormalSend(fresh, viewport)) return true

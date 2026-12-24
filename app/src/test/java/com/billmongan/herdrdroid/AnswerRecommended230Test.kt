@@ -220,7 +220,7 @@ class AnswerRecommended230Test {
         settleBoth()
         assertTrue(a.sent.isNotEmpty())
         assertEquals(emptyList<String>(), b.sent)
-        assertEquals("1 answered, 1 changed: open", vm.line())
+        assertTrue(vm.line().orEmpty().startsWith("1 answered, 1 still open: "))
     }
 
     @Test fun aLockedPhoneOffersAndSendsNothing() = rig {

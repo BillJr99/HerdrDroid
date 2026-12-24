@@ -103,7 +103,9 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
     val held = chat.heldFor(row)
     if (held != null) FormCard(null) {
         Text(inertLine(row.item.summary), color = Palette.Ink, fontSize = 14.sp)
-        Text("Not connected. Your ${if (held.approve) "yes" else "no"} is kept and goes out when the app is connected again, if the request is still the same.",
+        val yours = "Your ${if (held.approve) "yes" else "no"} is kept and goes out"
+        Text(if (vm.serverLive(row.serverId)) "Waiting for the server. $yours by itself, if the request is still the same."
+            else "Not connected. $yours when the app is connected again, if the request is still the same.",
             color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-held"))
         OutlinedButton(onClick = { chat.cancelHold(row) }, modifier = Modifier.testTag("ask-cancel")) { Text("Take it back") }
     } else if (!open) result?.let { r -> FormCard(null) {
@@ -205,7 +207,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = advice)
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = advice?.let { "No recommendation yet." })
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
@@ -244,6 +246,12 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
         AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
+        // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
+        val recommended = hint?.takeIf { lead && !it.odd && !(it.approve && terminal) }
+        if (recommended != null || advice != null) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
+            else advice?.let { AdviceNote(it, "ask-advice") { vm.screen = com.billmongan.herdrdroid.Screen.Plugins(vm.screen) } }
+        }
     }
 }
 

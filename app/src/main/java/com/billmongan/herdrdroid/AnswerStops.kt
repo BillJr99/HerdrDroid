@@ -30,7 +30,7 @@ private const val LOOK_MS = 60_000L
 private const val SETTLE_TRIES = 2
 private const val SETTLE_MS = 2_000L
 
-private val WAITS = setOf(ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, LOCKED_ANSWER_NOTE)
+private val WAITS = setOf(ANSWER_NO_PLACE, ANSWER_NO_LINK, ANSWER_LANE_BUSY, ANSWER_LINK_CHANGED, LOCKED_ANSWER_NOTE)
 private val LOOKS = setOf(QUESTION_UNVERIFIED_NOTE, ANSWER_PANE_UNCHECKED, ANSWER_UNCONFIRMED, FIELD_UNVERIFIED_NOTE,
     ROW_UNSEEN_NOTE)
 private val SETTLES = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OMP_ANSWERED_NOTE, ROW_NOT_FOCUSED_NOTE,
@@ -42,6 +42,8 @@ private val UNREAD_TEXT = setOf(FREE_TEXT_NOT_READ_BACK, com.billmongan.herdrdro
 /** What [why], said by the try [t] of [a], means for the next one. Nothing that answers has gone. */
 internal fun stopOf(why: String, t: AnswerAttempt, a: HeldAnswer, live: Boolean): AnswerStop = when {
     why in RESTORED -> AnswerStop.SETTLE
+    // Nothing went, whatever this try did before.
+    why == ANSWER_NO_PLACE && (!t.wrote || resumes(a)) -> AnswerStop.WAIT
     // The text may be in the field: only a path that knows its own text there goes on from it.
     t.wrote -> if (!resumes(a)) AnswerStop.TYPED else if (t.moved || why in UNREAD_TEXT) AnswerStop.SETTLE
         else if (why in WAITS || why in LOOKS) AnswerStop.LOOK else AnswerStop.KEEP
