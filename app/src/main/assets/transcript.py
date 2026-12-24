@@ -2857,7 +2857,7 @@ def mask_args(args, limit=240):
 # is masked too (DB_PASSWORD=123456), except under a key that names a count or a limit (input_tokens=1234,
 # max_tokens: 4096), which is ordinary output.
 SECRET_KEY_WORDS = r"token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"
-STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
+STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
 # A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not.
 NOT_A_PASS = {"bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass", "onepass", "firstpass", "secondpass"}
 COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl", "expiry",
@@ -2894,8 +2894,8 @@ def key_value_secret(m):
             return False  # bypass=1, compass: north
         if ":" in sep and len(parts) == 1 and (key.isupper() or NUMBER_VALUE.fullmatch(bare)):
             return False  # a test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret
-        if all(w.endswith("pwd") for w in weak) and value[:1] in ("/", "~"):
-            return False  # PWD=/srv/app or OLDPWD=/tmp, the working folder
+        if "".join(parts) in ("pwd", "oldpwd") and value[:1] in ("/", "~"):
+            return False  # PWD=/srv/app or OLDPWD=/tmp, the working folder; MYSQL_PWD=/x is a password
     if NUMBER_VALUE.fullmatch(bare) and any(w in COUNT_KEY for w in parts):
         return False  # input_tokens=1234, max_tokens: 4096
     return True

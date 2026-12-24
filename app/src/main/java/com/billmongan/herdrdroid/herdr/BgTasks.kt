@@ -26,7 +26,7 @@ import com.billmongan.herdrdroid.transcript.UserItem
  */
 private const val SECRET_KEY_WORDS =
     """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
-private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
+private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
 /** A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not. */
 private val NOT_A_PASS = setOf("bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass",
     "onepass", "firstpass", "secondpass")
@@ -69,7 +69,8 @@ private fun keyValueSecret(m: MatchResult): Boolean {
         if (weak.isEmpty()) return false // bypass=1, compass: north
         // A test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret.
         if (':' in sep && parts.size == 1 && (key.uppercase() == key || NUMBER_VALUE.matches(bare))) return false
-        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return false // PWD=/srv/app, OLDPWD=/tmp
+        // PWD=/srv/app or OLDPWD=/tmp, the working folder; MYSQL_PWD=/x is a password.
+        if (parts.joinToString("") in setOf("pwd", "oldpwd") && value.take(1) in setOf("/", "~")) return false
     }
     if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return false // input_tokens=1234
     return true

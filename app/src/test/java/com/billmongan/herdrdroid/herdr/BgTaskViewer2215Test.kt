@@ -201,6 +201,13 @@ class BgTaskViewer2215Test {
         }
     }
 
+    @Test fun onlyTheWorkingFolderKeysMayShowAPathAndAPasscodeIsMasked() {
+        val cases = listOf("MYSQL_PWD=/fakepw1" to "MYSQL_PWD=•••", "dbPwd=~fakepw2" to "dbPwd=•••", "pwd=/srv/app" to "pwd=/srv/app",
+            "passcode: 123456" to "passcode: •••", "PASSCODE=fakepc1" to "PASSCODE=•••", "pass_code=4321" to "pass_code=•••",
+            "passkey=fakepk1" to "passkey=•••", "OLD_PWD=/srv/old" to "OLD_PWD=/srv/old", "passport=none" to "passport=none")
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
+    }
+
     @Test fun aValueThatIsNotASecretIsStillSearchedForOne() {
         for ((line, secret) in listOf("https://h.test/cb?bypass=1&token=fakeTOK123" to "fakeTOK123",
                 "compass=n&api_key=fakeKEY1" to "fakeKEY1", "PWD=/srv/app;PASSWORD=fakePW1" to "fakePW1",

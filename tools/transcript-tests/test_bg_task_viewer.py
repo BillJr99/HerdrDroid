@@ -375,6 +375,13 @@ class BgTaskViewer(unittest.TestCase):
         for line in ("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news"):
             self.assertEqual(line, self.r.redact_text(line), line)
 
+    def test_only_the_working_folder_keys_may_show_a_path_and_a_passcode_is_masked(self):
+        cases = {"MYSQL_PWD=/fakepw1": "MYSQL_PWD=•••", "dbPwd=~fakepw2": "dbPwd=•••", "pwd=/srv/app": "pwd=/srv/app",
+                 "passcode: 123456": "passcode: •••", "PASSCODE=fakepc1": "PASSCODE=•••", "pass_code=4321": "pass_code=•••",
+                 "passkey=fakepk1": "passkey=•••", "OLD_PWD=/srv/old": "OLD_PWD=/srv/old", "passport=none": "passport=none"}
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+
     def test_a_value_that_is_not_a_secret_is_still_searched_for_one(self):
         # Opus review B1: an exempt match used to hide a secret later in its value from the scan.
         for line, secret in (("https://h.test/cb?bypass=1&token=fakeTOK123", "fakeTOK123"),
