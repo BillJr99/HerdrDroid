@@ -212,6 +212,8 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, quest
 
 internal const val ADVICE_OFF = "Recommendations are switched off for a server here. Tap to change that."
 internal const val NO_COORDINATOR = "No coordinator can be reached."
+/** Only in the bar of Waiting on you: a card on such a server says nothing ([onCard]). */
+internal const val NONE_SET = "No coordinator is set, so there is no advice."
 internal const val ADVICE_PAUSED = "The coordinator is paused, so it gives no advice now."
 internal const val ADVICE_OFFLINE = "Not connected, so the coordinator can't be asked now."
 internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordinator isn't asked now."
@@ -226,7 +228,10 @@ internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA, ADVICE_UNSURE,
-    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_OFF)
+    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, NONE_SET, ADVICE_OFF)
+
+/** [note] as a card shows it. */
+internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
 
 internal fun AppViewModel.adviceWaitsForIdle(server: String, lead: Pane) = coordinatorAdvice(server) == AdviceMode.IDLE && lead.adviceBusy
 
@@ -235,8 +240,9 @@ internal fun AppViewModel.adviceLead(server: String): Pane? =
 
 /** Why the coordinator of [server] is asked nothing at all now, or null when it is. */
 internal fun AppViewModel.adviceHold(server: String): String? {
-    val file = coordinatorSync.files[server] ?: return NO_COORDINATOR
+    val file = coordinatorSync.files[server] ?: return NONE_SET
     if (file.paused) return ADVICE_PAUSED
+    if (file.name == null) return NONE_SET
     val lead = adviceLead(server) ?: return NO_COORDINATOR
     return when {
         !serverLive(server) -> ADVICE_OFFLINE

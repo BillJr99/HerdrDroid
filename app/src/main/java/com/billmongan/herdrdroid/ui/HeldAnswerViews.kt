@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
@@ -9,10 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +35,22 @@ import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.withChange
+import kotlinx.coroutines.flow.first
+
+/** 2.3.4: a note about a changed question is new on its card: once laid out it scrolls into view, whatever else the card has. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.comesIntoView(): Modifier {
+    val place = LocalCardPlace.current
+    val asks = remember { BringIntoViewRequester() }
+    LaunchedEffect(asks) {
+        withFrameNanos { }
+        // Nothing moves under a finger.
+        snapshotFlow { place?.pressed == true }.first { !it }
+        asks.bringIntoView()
+    }
+    return bringIntoViewRequester(asks)
+}
 
 /**
  * 2.2.20: under a card's options, so they stay where they are: the answer that waits, with Cancel, or why one was
@@ -47,7 +70,7 @@ internal fun HeldAnswerLine(held: HeldCard) {
             // It stays until it is read: he may have been with another agent when it was dropped.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val confirm = held.again?.takeIf { a.note == ANSWER_MARKED }
-                val line = Modifier.weight(1f).testTag("held-answer-note")
+                val line = Modifier.weight(1f).then(if (a.note == ANSWER_MARKED || a.changed != null) Modifier.comesIntoView() else Modifier).testTag("held-answer-note")
                 // Both taps start a new checked answer against the live card.
                 Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else withChange(a.note.orEmpty(), a.changed), color = Palette.OrangeInk, fontSize = 13.sp, modifier = if (confirm == null) line else line.clickable(onClick = confirm))
                 held.again?.let { again -> TextButton(onClick = again, modifier = Modifier.testTag("held-answer-again")) { Text("Send again") } }

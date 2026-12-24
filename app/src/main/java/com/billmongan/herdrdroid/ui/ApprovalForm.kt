@@ -186,7 +186,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     val hint = waiting.hintOf(row)
     val own = hint != null && ownName(hint, item, name)
     val suggested = hint?.let { suggestedText(it, item, name) }
-    val advice = waiting.batch.advice.note(row)
+    val advice = com.billmongan.herdrdroid.questions.onCard(waiting.batch.advice.note(row))
     var open by remember { mutableStateOf(false) }
     /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
     val atFirst = remember(open, whole) { hint to advice }

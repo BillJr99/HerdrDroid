@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
@@ -165,8 +164,17 @@ class InstantCards2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
-    @Test fun aQuestionThatChangedWhileOfflineGetsNothing() = run {
-        show(); offline()
+    @Test fun aQuestionThatChangedWhileOfflineGetsNothing() = changedWhileOffline()
+
+    /** 2.3.4: the line about the coordinator makes the card taller; what changed stays in view. */
+    @Test fun whatChangedIsInViewWithALineAboutTheCoordinator() = changedWhileOffline {
+        rule.runOnUiThread { vm.coordinatorSync.files["fixture"] = com.billmongan.herdrdroid.cogload.CoordinatorFile(name = "gone") }
+        rule.waitForIdle()
+        assertTrue(shown("question-advice"))
+    }
+
+    private fun changedWhileOffline(before: SuccessiveCardAnswerTest.Fixture.() -> Unit = {}) = run {
+        show(); before(); offline()
         option("Yes").performClick()
         rule.waitForIdle()
         frame = otherApproval
@@ -174,9 +182,8 @@ class InstantCards2220UiTest {
         // The card says it for a minute, and settle() lets more than that pass.
         drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
         assertEquals(emptyList<String>(), sent)
-        runCatching { rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
-            hasText("The question on screen is different now", substring = true)).assertIsDisplayed() }.onFailure {
-            throw AssertionError(it.message + "\n" + rule.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(40), it) }
+        rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
+            hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         option("Yes").assertIsEnabled()
     }

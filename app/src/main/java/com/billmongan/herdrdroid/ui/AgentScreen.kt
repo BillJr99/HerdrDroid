@@ -2732,9 +2732,14 @@ internal fun PromptCard(
             if (p.updateAvailable && p.choices.any { it.label.startsWith("Update now") })
                 Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-update-note"))
-            if (carried != null && p.choices.count { it.label == carried } == 1)
-                Text(com.billmongan.herdrdroid.withChange(com.billmongan.herdrdroid.ANSWER_MARKED, carriedChange),
-                    color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
+            // 2.3.4: under the options, as the note of a dropped answer: at the top of the card it could be above the view.
+            val carriedNote: @Composable () -> Unit = {
+                if (carried != null && p.choices.count { it.label == carried } == 1)
+                    Text(com.billmongan.herdrdroid.withChange(com.billmongan.herdrdroid.ANSWER_MARKED, carriedChange),
+                        color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.comesIntoView().testTag("card-carried"))
+            }
+            val withoutAnswers = p.ompPart || p.terminalReview || p.clipped || p.claudeBackground
+            if (withoutAnswers) carriedNote()
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }
             if (p.terminalReview) {
@@ -2998,6 +3003,7 @@ internal fun PromptCard(
                     }
                 }
             }
+            if (!withoutAnswers) carriedNote()
             held?.let { HeldAnswerLine(it) }
             QuestionBacktrackRow(p = p, sending = sending, onStep = onStep, onBack = onBack)
             if (!p.guardedShortcutApproval && !p.hermesClarify && !p.openCodePermission && !p.codexQueued && !sending && !(p.choices.isEmpty() && p.region == listOf(com.billmongan.herdrdroid.herdr.UNREAD_SCREEN))) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
