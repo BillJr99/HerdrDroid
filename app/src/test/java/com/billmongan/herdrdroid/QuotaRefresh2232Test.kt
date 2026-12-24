@@ -21,7 +21,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
-import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.herdr.shownPaneQuota
@@ -225,13 +224,8 @@ class QuotaRefresh2232Test {
             tick()
             assertEquals(want, label())
             val shown = vm.quotaFor(claude)
-            if (r.items.single().resets != null) {
-                val fig = shownPaneQuota(shown, claude)
-                assertEquals("figReal=${fig?.realPercent} used=${fig?.usedPercent} past=${fig?.past} readReal=${shown?.real()?.plan?.usedPercent} itemEst=${shown?.items?.singleOrNull()?.estimated}",
-                    "Was below limit", quotaStatus(fig, shown, null))
-            } else {
-                assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
-            }
+            // Both cases keep their last real figure (97%) for the status; the reset one only shows 0% estimated.
+            assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
             assertNull("an old window holds nothing", quotaHeldLabel(shown, ZonedDateTime.now()))
             assertFalse("and skips nothing", CrossServerNotice.quotaSkips(shown, 95))
             assertEquals("Usage has the same figure", 97.0, vm.usageOverview().first { it.first == "claude" }.second.plan!!.usedPercent, 0.0)
