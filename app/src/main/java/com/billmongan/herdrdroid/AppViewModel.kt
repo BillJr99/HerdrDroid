@@ -2012,7 +2012,8 @@ class AppViewModel internal constructor(
             updateAgentMessagingSession()
             clearPanePrefetch()
             paneReader.forget()
-            viewPlaces.clear()
+            // The scroll places stay (hd232-place item 12): the offset is not question text, and clearing it made
+            // every unlocked chat open at the bottom.
             refreshWaitingSummaryAndTile()
         }
     }
