@@ -944,6 +944,7 @@ class AppViewModel internal constructor(
     }
     internal val changesScript: ByteArray by lazy { getApplication<Application>().assets.open("changes.py").use { it.readBytes() } }
     internal val changeComments by lazy { openChangeComments(getApplication()) }
+    internal val doneWhen by lazy { openDoneWhen(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
@@ -5656,7 +5657,8 @@ class AppViewModel internal constructor(
         // 2.3.0: once it is there, it answers what that agent had asked in a message.
         val server = current?.id
         val at = System.currentTimeMillis()
-        val arrived = { delivered(); if (server != null) prose.said(server, pane.id, text, at) }
+        val during = queueStatus(pane(pane.id) ?: pane) == Status.WORKING
+        val arrived = { delivered(); if (server != null) { prose.said(server, pane.id, text, at); noteDoneWhen(server, pane, text, at, during) } }
         // 2.2.7: never truncated. Text too long for one message goes as a checked .txt file.
         when (LongText.plan(text)) {
             is LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, arrived, onHeld = onHold)
@@ -5806,15 +5808,18 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal suspend fun sendBoundOnce(pane: Pane, text: String, bound: BoundSend, delivered: () -> Unit) =
+    internal suspend fun sendBoundOnce(pane: Pane, text: String, bound: BoundSend, delivered: () -> Unit) {
+        val server = current?.id
+        val at = System.currentTimeMillis()
         runTmpSendBoundOnce(
-            pane, text, bound, delivered,
+            pane, text, bound, { delivered(); if (server != null) noteDoneWhen(server, pane, text, at, during = false) },
             currentConnection = { herdr?.connectionIdentity },
             unconfirmedRefusal = { if (refuseUnconfirmedSend(pane.id, text)) hermesUnconfirmedNote else null },
             dropPending = { id -> pendingSends = pendingSends.filterNot { it.id == id } },
             launchSingle = { f, b, d, pid, dr -> sendOne(pane, text, failed = f, bound = b, delivered = d, onPendingId = pid, ephemeral = true, dropped = dr) },
             launchAttachment = { f, b, d, pid, dr, ch -> sendAsFile(pane, text, false, f, d, b, ephemeral = true, dropped = dr, onPendingId = pid, onChild = ch) },
         )
+    }
 
     private fun sendOne(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
                         bound: BoundSend? = null, delivered: () -> Unit = {},

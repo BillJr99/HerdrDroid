@@ -237,6 +237,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
+    var showDoneWhen by remember { mutableStateOf(false) }
     var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
@@ -1045,6 +1046,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
+                        ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId)
                         ChatMenuKeys.MODEL -> choosingModel = true
                         ChatMenuKeys.SESSIONS -> choosingSession = true
                         ChatMenuKeys.THINKING -> choosingThinking = true
@@ -1333,9 +1335,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             val rows = rowsNow
             val family: FontFamily = vm.readingFont.family
             val over = status == Status.IDLE || status == Status.DONE
-            val proofs by androidx.compose.runtime.produceState(emptyMap<String, com.billmongan.herdrdroid.herdr.Turn>(), rows, vm.transcriptLogTimes, over, vm.turnProofs.on) {
+            val proofs by androidx.compose.runtime.produceState(emptyMap<String, com.billmongan.herdrdroid.herdr.Turn>(), rows, vm.transcriptLogTimes, over) {
                 val (items, times) = vm.transcriptItems to vm.transcriptLogTimes
-                value = if (!vm.turnProofs.on) emptyMap() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     turnsByRow(rows, com.billmongan.herdrdroid.herdr.TurnProof.turns(items, times, over))
                 }
             }
@@ -1347,7 +1349,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 pending = vm.pendingFor(paneId),
                 chatQueue = chatQueue,
                 lastQueuedId = lastQueuedId,
-                under = { key -> proofs[key]?.let { TurnProofLine(vm, paneId, it) } },
+                under = { key -> proofs[key]?.let { UnderTurn(vm, paneId, it, newest = key == proofs.keys.last()) } },
                 itemTimes = chatTimes,
                 more = vm.transcriptMore,
                 size = liveSize,
@@ -1624,6 +1626,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         }
                     })
                     add(SAVED_MESSAGES_ITEM to { showSaved = true })
+                    if (!typingAnswer && pane?.agent != null && !message.startsWith("/") && !message.startsWith("!")) add("Done when…" to { showDoneWhen = true })
                     if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
                         draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
                         vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
@@ -1685,6 +1688,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (showSaved) {
             SavedMessagesDialog(vm, pane, message, onInsert = { editMessage(it) }, onSend = if (typingAnswer) null else ({ send() }), onDismiss = { showSaved = false })
         }
+
+        if (showDoneWhen) DoneWhenForMessage(message, onClose = { showDoneWhen = false }) { editMessage(it) }
 
         opened?.let { t ->
             FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })

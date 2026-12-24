@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.ChangeComments
 import com.billmongan.herdrdroid.herdr.ChangeList
 import com.billmongan.herdrdroid.herdr.ChangedFile
 import com.billmongan.herdrdroid.herdr.Changes
+import com.billmongan.herdrdroid.herdr.DoneWhenBook
 import com.billmongan.herdrdroid.herdr.FileDiff
 import com.billmongan.herdrdroid.herdr.LineComment
 import com.billmongan.herdrdroid.herdr.Pane
@@ -23,22 +24,28 @@ import com.billmongan.herdrdroid.herdr.askChanges
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-/** 2.3.1: the comments on an agent's changes that are not sent yet, sealed on the phone as unsent messages are. */
-internal fun openChangeComments(app: Application): ChangeComments {
-    val prefs = app.getSharedPreferences("change-comments", Context.MODE_PRIVATE)
-    return ChangeComments(
-        read = { place -> prefs.getString(place, null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } },
-        write = { place, json ->
+/** 2.3.1: the settings file [name] with every text sealed on the phone, as unsent messages are: how to read one and how to write or drop one. */
+private fun sealedPrefs(app: Application, name: String): Pair<(String) -> String?, (String, String?) -> Unit> {
+    val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+    return Pair(
+        { place -> prefs.getString(place, null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } },
+        { place, json ->
             runCatching {
                 prefs.edit().apply {
                     if (json == null) remove(place) else putString(place, Base64.encodeToString(DraftSeal.seal(json.toByteArray()), Base64.NO_WRAP))
                 }.apply()
-            }.onFailure { DiagLog.log("changes", "the comments could not be saved: ${it.javaClass.simpleName}") }
+            }.onFailure { DiagLog.log("changes", "$name could not be saved: ${it.javaClass.simpleName}") }
         },
     )
 }
 
-private suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
+/** The comments on an agent's changes that are not sent yet. */
+internal fun openChangeComments(app: Application) = sealedPrefs(app, "change-comments").let { (read, write) -> ChangeComments(read, write) }
+
+/** The criteria sent to agents, and what a second agent said of them. */
+internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let { (read, write) -> DoneWhenBook(read, write) }
+
+internal suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
     val p = pane(paneId) ?: throw IllegalStateException("That pane is gone.")
     val h = herdr ?: throw IllegalStateException("Not connected.")
     Result.success(parse(h.askChanges(mode, JSONObject().put("cwd", p.cwd.ifBlank { "~" }).apply(more), changesScript)))
@@ -56,16 +63,22 @@ internal suspend fun AppViewModel.readFileDiff(paneId: String, f: ChangedFile): 
     changesOf(paneId, "diff", { put("id", f.id).put("part", f.part.key).putOpt("from", f.from).putOpt("repo", f.repo) }, Changes::diff)
 
 /**
- * Sends [comments] to the agent as one message, the way the message box does: it waits while the agent works or asks something.
- * [shown] is the pane they were shown for. Returns why nothing was sent, or null.
+ * Sends [comments] to the agent as one message. [shown] is the pane they were shown for. Returns why nothing was sent, or null.
  */
 internal fun AppViewModel.sendChangeComments(shown: Pane, place: String, comments: List<LineComment>): String? {
-    val pane = pane(shown.id)?.takeIf { it.sameCardOccupant(shown) } ?: return OCCUPANT_REFUSAL
-    val route = sendComposerText(pane, Changes.message(comments), null, null, terminalView = true,
-        holdForAgent = shownStatus(pane) == Status.NEEDS_YOU)
-    if (route == AppViewModel.ComposerRoute.NONE) return "Not sent. Your comments are still here."
+    sendReviewed(shown, Changes.message(comments), "Not sent. Your comments are still here.")?.let { return it }
     changeComments.remove(place, comments)
     return null
+}
+
+/**
+ * Sends [text], which the user has just read, the way the message box does: it waits while the agent works or asks something.
+ * Returns why nothing was sent, or null; [none] is the reason when the send path did not take it.
+ */
+internal fun AppViewModel.sendReviewed(shown: Pane, text: String, none: String): String? {
+    val pane = pane(shown.id)?.takeIf { it.sameCardOccupant(shown) } ?: return OCCUPANT_REFUSAL
+    val route = sendComposerText(pane, text, null, null, terminalView = true, holdForAgent = shownStatus(pane) == Status.NEEDS_YOU)
+    return none.takeIf { route == AppViewModel.ComposerRoute.NONE }
 }
 
 /** 2.3.1: what Git said about finished turns, by server, pane and turn, and whether the chat shows it. */
