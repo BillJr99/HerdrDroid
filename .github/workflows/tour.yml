@@ -85,8 +85,48 @@ jobs:
           path: app/build/reports/androidTests/
           if-no-files-found: ignore
 
+  # The same walks in other sizes, letter sizes and the dark theme, by Robolectric.
+  sizes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Made-up computers
+        run: |
+          docker build -q -t tour-host -f tools/tour/host/Dockerfile .
+          docker run -d --name tour-host -p 127.0.0.1:2222:22 tour-host
+
+      - name: Install SDK packages
+        run: bash tools/ci/install_sdk_packages.sh
+
+      - name: Tour
+        env:
+          TOUR: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true :app:testDebugUnitTest --tests '*TourSizesTest*'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tour-sizes-${{ matrix.shard }}
+          path: app/build/outputs/tour/
+          if-no-files-found: warn
+
   index:
-    needs: emulator
+    needs: [emulator, sizes]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +137,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: tour-emulator-*
+          pattern: tour-[es]*
           path: parts
 
       - name: One folder and its index

@@ -1,0 +1,82 @@
+package com.billmongan.herdrdroid.tour
+
+import android.os.Looper
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.MainActivity
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
+import java.time.Duration
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+
+/**
+ * The tour in other sizes, letter sizes and themes, without an emulator. It runs only with TOUR in the environment, such as 2/5:
+ * the second of five parts (docs/tour.md).
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TourSizesTest(private val name: String, private val look: Look?) {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createEmptyComposeRule()
+
+    @Test fun walk() {
+        assumeTrue("the tour runs by itself, from tour.yml", look != null)
+        RuntimeEnvironment.setQualifiers(look!!.qualifiers)
+        RuntimeEnvironment.setFontScale(look.font)
+        Tour(rule, Desk(look), ALL_SCENES.first { it.name == name }).run()
+    }
+
+    class Look(val size: String, val qualifiers: String, val dark: Boolean = false, val font: Float = 1f) {
+        override fun toString() = "$size${if (dark) " dark" else ""} $font"
+    }
+
+    private class Desk(look: Look) : Phone {
+        override val size = look.size
+        override val dark = look.dark
+        override val font = look.font
+        override val host = "127.0.0.1"
+        override val port = 2222
+        override val folder = File("build/outputs/tour")
+        @OptIn(ExperimentalRoborazziApi::class)
+        override fun picture(to: File) = captureScreenRoboImage(to.path, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        override fun back(scenario: ActivityScenario<MainActivity>) {
+            val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
+            @Suppress("DEPRECATION")
+            if (dialog != null) dialog.onBackPressed() else scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        }
+        override fun pump() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+    }
+
+    companion object {
+        private val LOOKS = listOf(
+            Look("411dp", "w411dp-h891dp-night-xhdpi", dark = true),
+            Look("411dp", "w411dp-h891dp-xhdpi", font = 1.3f),
+            Look("411dp", "w411dp-h891dp-xhdpi", font = 2f),
+            Look("320dp", "w320dp-h640dp-xhdpi"),
+            Look("wide", "w1000dp-h700dp-land-xhdpi"),
+        )
+
+        /** These wait minutes for the same screens that another scene shows. */
+        private val ONCE = setOf("advice-setting", "recommendations-while-busy", "trouble")
+
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
+            val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
+            return ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.map { arrayOf<Any?>(s.name, it) } }.filterIndexed { i, _ -> i % of == at - 1 }
+        }
+    }
+}

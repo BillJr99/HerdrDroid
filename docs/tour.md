@@ -18,6 +18,11 @@ screen, state, size, theme and letter size, and what failed.
   they are.
 - `app/src/sharedTest/java/com/billmongan/herdrdroid/tour` holds the scenes and what they can do.
 - `TourTest` in `app/src/androidTest` runs the scenes on the emulator. The usual emulator tests skip it.
+- `TourSizesTest` in `app/src/test` runs them under Robolectric in the dark theme, with larger letters, on a small phone
+  and on a wide screen. The usual unit tests skip it.
+
+The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps
+screens with a code out of screenshots, so only the Robolectric pictures show those.
 
 ## Adding a scene
 
