@@ -91,6 +91,7 @@ class WhatsNew231Test {
         val back = Screen.Tabs
         vm.screen = back
         for (target in whatsNewTargets()) {
+            vm.screen = back
             vm.openWhatsNewTarget(target)
             val screen = vm.screen
             when (target) {

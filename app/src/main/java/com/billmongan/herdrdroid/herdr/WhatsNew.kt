@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.herdr
 
-import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.store.AppPrefs
 
 /** A feature a What's new button can open. The label is what the button says. */
@@ -61,9 +60,6 @@ fun whatsNewEntry(version: String): WhatsNewVersion? {
     return WHAT_NEW.firstOrNull { versionParts(it.version) == have }
 }
 
-/** True when [version] has an entry, for the test that guards a new versionName. */
-fun hasWhatsNew(version: String): Boolean = whatsNewEntry(version) != null
-
 /** Every target a button can open, for the test that each one exists. */
 fun whatsNewTargets(): List<WhatsNewTarget> = WHAT_NEW.flatMap { it.items }.mapNotNull { it.target }.distinct()
 
@@ -100,9 +96,4 @@ class WhatsNewStore(private val prefs: AppPrefs) {
 
     /** The version this install first ran, for tests. */
     fun firstVersion(): String? = prefs.whatsNewFirstVersion
-
-    companion object {
-        /** The version the app is running, for tests and the default offer. */
-        val current: String get() = BuildConfig.VERSION_NAME
-    }
 }

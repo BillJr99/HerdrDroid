@@ -20,8 +20,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,13 +52,15 @@ fun WhatsNewScreen(vm: AppViewModel) {
                 Column {
                     Text(version.version, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.Blue)
                     version.items.forEach { item ->
-                        Column(Modifier.padding(top = 6.dp)) {
-                            Text(item.text, fontSize = 14.5.sp, color = Palette.Ink)
-                            item.target?.let { target ->
-                                TextButton(
-                                    onClick = { vm.openWhatsNewTarget(target) },
-                                    modifier = Modifier.testTag("whats-new-open-${target.name}"),
-                                ) { Text("Open ${target.label}") }
+                        key(item.text) {
+                            Column(Modifier.padding(top = 6.dp)) {
+                                Text(item.text, fontSize = 14.5.sp, color = Palette.Ink)
+                                item.target?.let { target ->
+                                    TextButton(
+                                        onClick = { vm.openWhatsNewTarget(target) },
+                                        modifier = Modifier.testTag("whats-new-open-${target.name}"),
+                                    ) { Text("Open ${target.label}") }
+                                }
                             }
                         }
                     }
