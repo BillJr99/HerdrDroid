@@ -115,6 +115,20 @@ class AskTwoVm232Test {
         assertEquals(AskTwoSideState.ANSWERED, session.sides[0].state)
     }
 
+    @Test fun compareSendsBothAnswersToAPickedThird() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        val session = assertNotNull(s)
+        log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
+        runBlocking { v.askTwoPoll(session, now = 20_000) }
+        val c = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
+        assertNotNull(c)
+        log = listOf("user" to "Both answers.\n\n${askTwoCompareMarker(session.id)}", "text" to "X wins.")
+        runBlocking { v.askTwoPoll(session, now = 40_000) }
+        assertEquals("X wins.", session.compare?.answer)
+        assertEquals(AskTwoSideState.ANSWERED, session.compare?.state)
+    }
+
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
         val v = vm(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.NEEDS_YOU))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))

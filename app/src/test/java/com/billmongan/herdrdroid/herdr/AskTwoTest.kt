@@ -71,6 +71,14 @@ class AskTwoTest {
         assertEquals("answered with nothing", "", askTwoReply(blank, m, over = true))
     }
 
+    @Test fun compareMessageCarriesBothAnswersAndAsksWhatDiffers() {
+        val m = askTwoCompareMessage("s1", "Which?", "Claude", "Use X.", "Codex", "Use Y.")
+        assertTrue(m, "Which?" in m)
+        assertTrue(m, "Use X." in m)
+        assertTrue(m, "Use Y." in m)
+        assertTrue(m, "differ" in m)
+    }
+
     @Test fun sideStates() {
         assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, status = Status.WORKING))
         assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", status = Status.IDLE))

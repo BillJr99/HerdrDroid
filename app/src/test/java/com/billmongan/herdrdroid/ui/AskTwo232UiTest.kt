@@ -140,6 +140,23 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-answer-p2").assertIsDisplayed()
     }
 
+    @Test fun compareAsksAThirdAndShowsItsVerdict() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
+        show(v)
+        rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
+        rule.onNodeWithTag("ask-two-first-p1").performClick()
+        rule.onNodeWithTag("ask-two-second-p2").performClick()
+        rule.onNodeWithTag("ask-two-ask").performClick()
+        val id = rule.runOnIdle { v.askTwoLive.values.single().id }
+        log = listOf("user" to "Which is better?\n\nASK TWO $id", "text" to "Use X.")
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Use X.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-compare-third-p3").performClick()
+        rule.onNodeWithTag("ask-two-compare").performClick()
+        log = listOf("user" to "Both answers.\n\nASK TWO $id COMPARE", "text" to "X wins.")
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("X wins.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-compare-answer").assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "w800dp-h2000dp")
     fun answersShowSideBySideWhenWide() {
