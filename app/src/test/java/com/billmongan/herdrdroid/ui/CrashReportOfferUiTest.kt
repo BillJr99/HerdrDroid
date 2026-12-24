@@ -43,6 +43,17 @@ class CrashReportOfferUiTest {
         assertTrue(CrashReport.pending(app).isEmpty())
     }
 
+    /** 2.3.2: Back, or a tap beside it, only puts it away: the report stays in Settings, Report a problem. */
+    @Test fun backKeepsTheReport() {
+        CrashReport.write(app, "crash", "stack", "agents")
+        rule.setContent { CrashReportOffer() }
+        rule.onNodeWithText("Dismiss").assertExists()
+        rule.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Report a problem").assertDoesNotExist()
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
     @Test fun sendDeletesTheReportAndStartsTheChooser() {
         CrashReport.write(app, "crash", "stack", "agents")
         rule.setContent { CrashReportOffer() }
