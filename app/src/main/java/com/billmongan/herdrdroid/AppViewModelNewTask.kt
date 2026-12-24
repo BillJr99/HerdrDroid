@@ -12,6 +12,9 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.WritePermit
+import com.billmongan.herdrdroid.herdr.addWorkingCopy
+import com.billmongan.herdrdroid.herdr.gitFolder
+import com.billmongan.herdrdroid.herdr.startAgent
 import com.billmongan.herdrdroid.herdr.taskCardTitle
 import com.billmongan.herdrdroid.herdr.taskMessage
 import com.billmongan.herdrdroid.herdr.taskSlug

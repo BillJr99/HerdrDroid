@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.diag.benchCardDraft
 import com.billmongan.herdrdroid.diag.findBenchCard
 import com.billmongan.herdrdroid.diag.parseBenchFailures
 import com.billmongan.herdrdroid.diag.safeBenchEvidence
+import com.billmongan.herdrdroid.herdr.startAgent
 import com.billmongan.herdrdroid.herdr.AgentErrorNotice
 import com.billmongan.herdrdroid.herdr.AgentUpdates
 import com.billmongan.herdrdroid.herdr.BackgroundStep
