@@ -4044,6 +4044,13 @@ class AppViewModel internal constructor(
         transcriptCache[key] = next
         persistChat(sid, p.id, next)
         readBangCards(sid, currentPane, next)
+        noteProse(sid, p.id, next)
+    }
+
+    /** 2.3.0: what the agent asked in a message, from a log read in the background. */
+    private suspend fun noteProse(sid: String, paneId: String, c: CachedChat) {
+        val now = pane(paneId) ?: return
+        prose.logged(sid, now.copy(status = shownStatus(now, sid)), c.items, c.logTimes, hostOffsetMs())
     }
 
     /** 2.2.20: the commands a chat read in the background asks you to run; one asked more than a day ago is not news. */
@@ -4120,6 +4127,7 @@ class AppViewModel internal constructor(
                 val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r).readFrom(r, reading.sessionId, reading, current)
                 transcriptCache[ckKey] = next
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
+                if (sid != null) noteProse(sid, p.id, next)
             }
         }
     }
@@ -5633,10 +5641,14 @@ class AppViewModel internal constructor(
             failed?.invoke(hermesUnconfirmedNote, false)
             return
         }
+        // 2.3.0: once it is there, it answers what that agent had asked in a message.
+        val server = current?.id
+        val at = System.currentTimeMillis()
+        val arrived = { delivered(); if (server != null) prose.said(server, pane.id, text, at) }
         // 2.2.7: never truncated. Text too long for one message goes as a checked .txt file.
         when (LongText.plan(text)) {
-            is LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, delivered, onHeld = onHold)
-            is LongText.Plan.Attachment -> sendAsFile(pane, text, force, failed, delivered, bound, onHold = onHold)
+            is LongText.Plan.Single -> sendOne(pane, text, force, failed, bound, arrived, onHeld = onHold)
+            is LongText.Plan.Attachment -> sendAsFile(pane, text, force, failed, arrived, bound, onHold = onHold)
         }
     }
 

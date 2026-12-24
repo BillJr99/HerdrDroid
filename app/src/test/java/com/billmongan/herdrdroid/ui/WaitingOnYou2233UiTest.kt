@@ -108,6 +108,18 @@ class WaitingOnYou2233UiTest {
         rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
     }
 
+    /** 2.3.0 */
+    @Test fun aQuestionTheAgentMovedOnFromSaysSo() {
+        val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))
+        val w = com.billmongan.herdrdroid.ProseWait("desk", "Desk", Pane("p1", "t1", "w1", "claude", Status.WORKING, "", "/garden", tabLabel = "beds", terminalId = "t"), q, "1", now - 720_000,
+            moved = true, working = true)
+        rule.setContent { QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
+            prose = listOf(w), onProseSend = { _, a -> events += a }) }
+        rule.onNodeWithText("Asked 12m ago; working again").assertIsDisplayed()
+        rule.onNodeWithText("Yes").performClick()
+        rule.runOnIdle { assertEquals(listOf("Yes"), events) }
+    }
+
     @Test fun anEmptyListSaysSo() {
         rule.setContent { List_() }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -123,6 +124,25 @@ class TextQuestionChat2219UiTest {
             rule.onNodeWithTag("text-question-dismiss").performClick()
             rule.waitForIdle()
             gone("text-question")
+            rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
+        }
+
+    /** 2.3.0: another agent's message had it at work again; the question before that still waits, here and in the lists. */
+    @Test fun aQuestionTheAgentMovedOnFromKeepsItsCard() =
+        chat("● $ask\n\n❯ [FROM:north] count the trays\n\n● Counting.\n\n✻ Counting… (3s · esc to interrupt)\n\n$box", Status.WORKING,
+            listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("m", "[FROM:north] count the trays"), TextItem("t2", "Counting."),
+                ToolItem("k", "c", "Bash", "count", "bash", null, null, null, null, ToolState.RUNNING))) { f ->
+            // The log is judged on another thread, which waitForIdle does not wait for.
+            fun cards(n: Int) = rule.waitUntil(10_000) { rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size == n }
+            cards(1)
+            rule.onNodeWithText("Asked just now; working again").assertExists()
+            rule.runOnIdle {
+                val s = f.vm.sessions().single()
+                assertEquals("Waiting on you: Want me to push the branch?", s.asks)
+                assertEquals(Status.WORKING, s.status)
+                f.vm.set("transcriptItems", listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("u2", "yes")))
+            }
+            cards(0)
             rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
         }
 

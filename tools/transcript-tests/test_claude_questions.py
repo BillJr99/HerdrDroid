@@ -147,6 +147,19 @@ class ClaudeQuestions(unittest.TestCase):
             {'type': 'tool_use', 'id': 't1', 'name': 'WebSearch', 'input': {'query': 'x' * 9000, 'note': 'y'}}]}}])
         self.assertLess(len(items[0]['input']), 4200)
 
+    def test_only_the_last_text_of_a_turn_ends_it_and_a_notice_is_no_user_item(self):
+        """2.3.0: the app takes from "ends" that a question ended a turn, as the notice after it is not in the chat."""
+        def said(text, stop):
+            return {'type': 'assistant', 'message': {'role': 'assistant', 'stop_reason': stop, 'content': [{'type': 'text', 'text': text}]}}
+        notice = '<task-notification>\n<task-id>b1</task-id>\n</task-notification>'
+        items = self.read([
+            self.user('dig the beds'), said('Digging.', 'tool_use'), said('Want me to plant the beans now?', 'end_turn'), self.user(notice),
+            {'type': 'attachment', 'attachment': {'type': 'queued_command', 'commandMode': 'task-notification', 'prompt': notice}},
+            said('Counted.', None)])
+        self.assertEqual(['dig the beds'], [i['text'] for i in items if i['t'] == 'user'])
+        self.assertEqual([('Digging.', False), ('Want me to plant the beans now?', True), ('Counted.', False)],
+                         [(i['text'], i.get('ends', False)) for i in items if i['t'] == 'text'])
+
 
 if __name__ == '__main__':
     unittest.main()

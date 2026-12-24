@@ -20,7 +20,13 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.ChatCodec
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.PaneAttention
 import com.billmongan.herdrdroid.ui.Palette
@@ -70,6 +76,11 @@ class ProseQuestions2233Test {
         // 2.2.33: the last sentence of a long paragraph, plain or in bold, wrapped on a narrow screen.
         "I dug the three beds, raked out the stones, mixed in the compost from the far heap and watered everything twice before noon. Should I plant the beans along the north fence now?" to listOf("Yes", "No"),
         "The beds are dug, raked and watered, and the compost from the far heap is mixed in. **Should I plant the beans along the north fence now?**" to listOf("Yes", "No"),
+        // 2.3.0: the last paragraph of a long report, alone or with one short line after it.
+        REPORT + "Should I choose \"Allow once\" on the pump's prompt so the full watering can start?" to listOf("Yes", "No"),
+        REPORT + "Want me to split the beds into eight parts, balanced by size?" to listOf("Yes", "No"),
+        REPORT + "Do you want me to add these to the plan, in this order: beans, peas, leeks, then kale?" to listOf("Yes", "No"),
+        REPORT + "Want me to split the beds into eight parts?\n\nNothing changes until you say so." to listOf("Yes", "No"),
     )
 
     /** Ends without a question that waits for you. */
@@ -98,6 +109,12 @@ class ProseQuestions2233Test {
         "The note on the door said:\n\n> Should I water the beds?",
         "I ran this:\n\n```\necho \"continue?\"\n```\n\nIt printed one line.",
     )
+
+    private companion object {
+        /** A long answer: headings, a table, bullets. */
+        const val REPORT = "## The beds\n\nAll three were measured today.\n\n| Bed | Size |\n|---|---|\n| North | 4 m |\n| South | 6 m |\n\n" +
+            "### What is left\n\n- The hose leaks at the tap.\n- The south bed needs compost.\n\nThe rest is done.\n\n"
+    }
 
     private fun drawn(text: String, width: Int): List<String> = text.split("\n").flatMap { line ->
         val indent = if (line.matches(Regex("""\d\. .*"""))) "   " else if (line.startsWith("- ")) "  " else ""
@@ -234,12 +251,36 @@ class ProseQuestions2233Test {
         assertEquals(AppViewModel.Health.NEEDS_YOU, vm.healthFor(server.id)?.health ?: AppViewModel.Health.NEEDS_YOU)
         val widget = WidgetState().seen("far", "Far", listOf(pane()), 5, asks = { vm.prose.of(server.id, it) != null }) { false }
         assertEquals(1, widget.waiting)
-        // It works again: gone at once, and not back on its next finish by itself.
+        // 2.3.0: it works again by itself, and has said something else since: he has not answered yet.
         list(listOf(pane(status = Status.WORKING)))
-        assertNull(vm.sessions().single().asks)
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        assertEquals(Status.WORKING, vm.sessions().single().status)
+        assertEquals(1, vm.openQuestionCount())
         list(listOf(pane()))
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The hose is mended.", 80, before = "[FROM:north] mend the hose")) }
+        assertEquals(1, vm.openQuestionCount())
+        // His own message at the computer ends it.
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The beans are in.", 80, before = "yes, plant them")) }
         assertNull(vm.sessions().single().asks)
         assertEquals(0, vm.openQuestionCount())
+    }
+
+    @Test fun aNewerQuestionTakesTheOldOnesPlace() = away(listOf(pane())) { vm, _, list ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        list(listOf(pane(status = Status.WORKING)))
+        list(listOf(pane()))
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The shed is painted. Should I hang the door now?", 80)) }
+        assertEquals("Waiting on you: Should I hang the door now?", vm.sessions().single().asks)
+        assertEquals(1, vm.prose.open().size)
+    }
+
+    @Test fun aQuestionIsYoursOnceYouWroteInTheSession() {
+        val message = asks.keys.first()
+        val both = listOf(UserItem("u", "dig the beds"), TextItem("t0", "Dug."), UserItem("u2", "[FROM:north] is it done?"), TextItem("t", message))
+        assertTrue(checkNotNull(TextQuestion.inLog(both)).waits)
+        assertFalse(checkNotNull(TextQuestion.inLog(both.drop(1))).waits)
+        val rows = "❯ dig the beds\n\n● Dug.\n\n" + screen("claude", message, 80, before = "[FROM:north] is it done?")
+        assertTrue(checkNotNull(TextQuestion.onScreen(rows, "claude")).waits)
     }
 
     @Test fun anAnswerFromTheListGoesOnceAndTheCardGoesAtOnce() = away(listOf(pane())) { vm, _, _ ->
@@ -301,8 +342,6 @@ class ProseQuestions2233Test {
         list(listOf(busy))
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
         assertEquals(1, vm.prose.open().size)
-        list(listOf(pane(status = Status.WORKING)))
-        assertNull(vm.sessions().single().asks)
     }
 
     @Test fun aBackgroundNoticeUnderTheMessageDoesNotHideIt() {
@@ -320,7 +359,7 @@ class ProseQuestions2233Test {
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
         // One that still asks is looked at again, seldom.
         idle(ProseQuestions.AGAIN_MS)
-        far.screen = screen("claude", "The beans are in.", 80)
+        far.screen = screen("claude", "The beans are in.", 80, before = "yes")
         list(listOf(pane())); idle(10_000)
         assertEquals(2, far.run.count { "'pane' 'read'" in it })
         assertNull(vm.sessions().single().asks)
@@ -386,5 +425,117 @@ class ProseQuestions2233Test {
         }
         println("2.2.33 prose on recorded screens: $screens screens, ${waits.size} questions\n" + waits.joinToString("\n") { "PROSE $it" })
         assertTrue("${both.size} of $screens\n" + both.joinToString("\n"), both.isEmpty())
+    }
+
+    // ---- 2.3.0: from the log ----
+
+    private val ask = TextItem("t1", question)
+    private val tool = ToolItem("k1", "c1", "Bash", "count the trays", "bash", null, null, null, "3", ToolState.OK)
+
+    @Test fun nothingButYourOwnMessageOrANewerQuestionEndsItInTheLog() {
+        fun open(vararg after: Item, first: Item = ask, over: Boolean = true) = TextQuestion.openInLog(listOf(UserItem("u", "dig the beds"), first, *after), over)
+        val last = checkNotNull(open())
+        assertFalse(last.moved)
+        assertEquals("t1", last.item)
+        val notices = listOf("[FROM:north] the hose is mended", "[TO:south] done", "[SYSTEM NOTIFICATION - NOT USER INPUT] a task ended", "<task-notification>x</task-notification>",
+            "<agent-message from=\"a1\">done</agent-message>", "<system-reminder>x</system-reminder>", "This session is being continued from a previous conversation that ran out of context.", "! make")
+        for (n in notices) {
+            val q = open(UserItem("u2", n), tool, TextItem("t2", "The hose is mended."))
+            assertEquals(n, "Want me to plant the beans now?", q?.question?.question)
+            assertTrue(n, q!!.moved)
+        }
+        // Claude's own notices are not in the chat's log at all: the record says that the turn ended.
+        val ended = TextItem("t1", question, ends = true)
+        assertEquals("t1", open(tool, TextItem("t2", "Counted."), first = ended)?.item)
+        assertEquals("t1", open(TextItem("t2", "The build still runs.", ends = true), first = ended)?.item)
+        assertNull("a question in the middle of its work is to itself", open(tool, TextItem("t2", "Counted.")))
+        assertNull(open(UserItem("u2", "yes")))
+        assertNull(open(UserItem("u2", "yes"), tool, TextItem("t2", "Planted.")))
+        assertNull("it may go on with a tool", open(over = false))
+        assertEquals("t3", open(UserItem("u2", "[FROM:north] hi"), TextItem("t3", "The shed is painted. Should I hang the door now?"))?.item)
+        assertEquals("good manners take no question's place", "t1", open(UserItem("u2", "[FROM:north] hi"), TextItem("t3", "Mended. Anything else?"))?.item)
+        assertNull("only agents have written", TextQuestion.openInLog(listOf(UserItem("u", "[FROM:north] dig"), ask), true))
+        assertNotNull("nothing says who began", TextQuestion.openInLog(listOf(ask), true))
+        assertNull("an earlier session's", TextQuestion.openInLog(listOf(ask, NoteItem("new:x", "New session"), TextItem("t2", "Hello.")), true))
+    }
+
+    @Test fun theEndOfATurnIsReadAndKept() {
+        val raw = org.json.JSONObject().put("t", "text").put("k", "t1").put("text", question).put("ends", true)
+        val item = checkNotNull(Transcript.toItem(raw))
+        assertEquals(TextItem("t1", question, ends = true), item)
+        assertEquals(item, Transcript.toItem(checkNotNull(ChatCodec.toJson(item))))
+        assertFalse(checkNotNull(ChatCodec.toJson(ask)).has("ends"))
+    }
+
+    @Test fun aLogReadWhileItWorksAgainShowsWhatItAsked() = away(listOf(pane(status = Status.WORKING))) { vm, _, _ ->
+        val busy = pane(status = Status.WORKING)
+        val log = listOf(UserItem("u", "dig the beds"), ask, UserItem("u2", "[FROM:north] mend the hose"), tool)
+        val asked = System.currentTimeMillis() - 12 * 60_000
+        runBlocking { vm.prose.logged(server.id, busy, log, mapOf("t1" to asked - 5_000), 5_000) }
+        val w = vm.prose.open().single()
+        assertEquals("Asked 12m ago; working again", w.movedOn(asked + 12 * 60_000))
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        assertEquals(1, vm.openQuestionCount())
+        runBlocking { vm.prose.logged(server.id, busy, log + UserItem("u3", "yes"), emptyMap(), 0) }
+        assertTrue(vm.prose.open().isEmpty())
+    }
+
+    /** The log can lag behind the answer, and a queued answer reaches it only when the agent takes it. */
+    @Test fun anAnsweredQuestionDoesNotComeBackFromAnOldLog() = away(listOf(pane())) { vm, _, list ->
+        val log = listOf(UserItem("u", "dig the beds"), ask)
+        runBlocking { vm.prose.logged(server.id, pane(), log, emptyMap(), 0) }
+        vm.prose.said(server.id, pane().id, "[FROM:north] hi", System.currentTimeMillis())
+        assertEquals(1, vm.prose.open().size)
+        vm.prose.said(server.id, pane().id, "yes", System.currentTimeMillis())
+        assertTrue(vm.prose.open().isEmpty())
+        list(listOf(pane(status = Status.WORKING)))
+        runBlocking { vm.prose.logged(server.id, pane(status = Status.WORKING), log + UserItem("u2", "[FROM:north] hi"), emptyMap(), 0) }
+        assertTrue(vm.prose.open().isEmpty())
+        // The same words in a later message are a new question.
+        runBlocking { vm.prose.logged(server.id, pane(), log + UserItem("u2", "wait") + TextItem("t5", question), emptyMap(), 0) }
+        assertEquals(1, vm.prose.open().size)
+    }
+
+    @Test fun anotherSessionInThePaneEndsIt() = away(listOf(pane().copy(sessionId = "s1"))) { vm, _, list ->
+        runBlocking { vm.prose.read(server.id, pane().copy(sessionId = "s1"), screen("claude", question, 80)) }
+        assertEquals(1, vm.prose.open().size)
+        list(listOf(pane().copy(sessionId = "s2")))
+        assertTrue(vm.prose.open().isEmpty())
+    }
+
+    @Test fun aLateAnswerSaysWhatItAnswers() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        val w = vm.prose.open().single()
+        fun out(screen: String, p: Pane = pane(), log: List<Item>? = null) = runBlocking { vm.prose.outgoing(w, p, screen, "Yes") { log } }
+        val named = "Answer to your question \"Want me to plant the beans now?\": Yes"
+        assertEquals("still its last words", "Yes", out(screen("claude", question, 80)).first)
+        assertEquals(named, out(screen("claude", "The hose is mended.", 80, before = "[FROM:north] mend the hose")).first)
+        assertEquals(named, out(screen("claude", question, 80), pane(status = Status.WORKING)).first)
+        val user = UserItem("u", "dig the beds")
+        assertEquals(named, out(screen("claude", "Mended.", 80), log = listOf(user, ask, UserItem("u2", "[FROM:north] mend"), TextItem("t2", "Mended."))).first)
+        val changed = null to ProseQuestions.CHANGED
+        assertEquals("another question", changed, out(screen("claude", "The shed is painted. Should I hang the door now?", 80)))
+        assertEquals("answered at the computer", changed, out(screen("claude", "The beans are in.", 80, before = "yes")))
+        assertEquals("answered in its log", changed, out(screen("claude", "The beans are in.", 80), log = listOf(user, ask, UserItem("u2", "yes"), TextItem("t2", "Planted."))))
+        assertEquals("a dialog is open", null to ProseQuestions.DIALOG, out(screen("claude", question, 80), pane(status = Status.NEEDS_YOU)))
+    }
+
+    @Test fun theNamedAnswerIsShortAndPlain() {
+        val q = checkNotNull(TextQuestion.of("Should I choose \"Allow once\" on the **pump's** prompt, " + "and then water every bed along the fence ".repeat(6) + "today?"))
+        val out = TextQuestion.named(q, "Yes")
+        assertTrue(out, out.startsWith("Answer to your question \"Should I choose 'Allow once' on the pump's prompt, ") && out.endsWith("…\": Yes") && out.length < 180)
+        val two = checkNotNull(TextQuestion.of("How long should it run each day? Should it stop at night?"))
+        assertEquals("Answers to your earlier questions:\n2. Should it stop at night? Yes", TextQuestion.named(two, TextQuestion.reply(two.questions, listOf("", "Yes"))))
+    }
+
+    /** Your own message may quote the question. */
+    @Test fun aNamedAnswerOnTheScreenIsYourAnswer() {
+        val q = checkNotNull(TextQuestion.of(question))
+        val answer = TextQuestion.named(q, "Yes")
+        for (w in listOf(40, 100)) {
+            val rows = drawn(question, w).mapIndexed { i, r -> (if (i == 0) "● " else "  ") + r } + "" + drawn(answer, w).mapIndexed { i, r -> (if (i == 0) "❯ " else "  ") + r }
+            assertTrue("$w", TextQuestion.answeredOnScreen(rows.joinToString("\n") + "\n\n" + screen("claude", "Planted.", w), "claude", q))
+            assertFalse("$w", TextQuestion.answeredOnScreen("❯ dig the beds\n\n" + screen("claude", question, w), "claude", q))
+        }
     }
 }

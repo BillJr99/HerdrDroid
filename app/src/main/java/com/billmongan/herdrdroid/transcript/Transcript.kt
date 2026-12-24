@@ -9,7 +9,8 @@ sealed interface Item {
 }
 
 data class UserItem(override val key: String, val text: String, val sending: Boolean = false) : Item
-data class TextItem(override val key: String, val text: String) : Item
+/** [ends]: the log says the agent's turn ended with it (2.3.0; Claude only). */
+data class TextItem(override val key: String, val text: String, val ends: Boolean = false) : Item
 data class ThinkItem(override val key: String, val text: String, val ms: Long?) : Item
 data class NoteItem(override val key: String, val text: String) : Item
 
@@ -344,7 +345,7 @@ object Transcript {
         val k = j.optString("k")
         return when (j.optString("t")) {
             "user" -> UserItem(k, j.optString("text"))
-            "text" -> TextItem(k, j.optString("text"))
+            "text" -> TextItem(k, j.optString("text"), j.optBoolean("ends"))
             "think" -> ThinkItem(k, j.optString("text"), if (j.isNull("ms")) null else j.optLong("ms").takeIf { it > 0 })
             "note" -> NoteItem(k, j.optString("text"))
             "image" -> {
