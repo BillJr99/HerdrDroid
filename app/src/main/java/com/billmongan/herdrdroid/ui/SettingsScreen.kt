@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.openIssue
+import com.billmongan.herdrdroid.saveCrash
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
@@ -87,6 +89,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
             }
         }
+        ScreenToast()
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -227,7 +230,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             Section("Diagnostics") {
                 ReportsSetting(vm)
                 PaneDiagnostics(vm, back)
-                Diagnostics()
+                Diagnostics(vm)
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { vm.screen = Screen.Bench(Screen.Settings(back)) },
@@ -428,11 +431,34 @@ fun QuotaBar(item: QuotaItem) {
 private fun Double.fmt(): String = if (this % 1.0 == 0.0) toInt().toString() else "%.1f".format(this)
 
 /**
+ * Save… as the connection log does it: the phone's own file picker, then "Saved." or why not. [text] gives what goes
+ * into the file of the name that was asked for.
+ */
+@Composable
+internal fun rememberTextSave(say: (String) -> Unit, text: (String) -> String?): (String) -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Kept over a restart while the picker is up.
+    var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) {
+            say(runCatching {
+                val body = checkNotNull(text(asked)) { "it is no longer on this phone" }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
+                "Saved."
+            }.getOrElse { "Couldn't save: ${it.message}" })
+        }
+    }
+    return { name -> asked = name; save.launch(name) }
+}
+
+/**
  * The diagnostic log (connections, the WebSocket bridge, SSH steps), with Copy, Save and Clear.
  * It holds no addresses of WebSocket servers, keys, passwords or file contents.
  */
 @Composable
-private fun Diagnostics() {
+private fun Diagnostics(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
@@ -443,16 +469,7 @@ private fun Diagnostics() {
             kotlinx.coroutines.delay(1_000)
         }
     }
-    val save = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri ->
-        if (uri != null) {
-            note = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(DiagLog.text().toByteArray()) }
-                "Saved."
-            }.getOrElse { "Couldn't save: ${it.message}" }
-        }
-    }
+    val save = rememberTextSave({ note = it }) { DiagLog.text() }
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             // 2.2.7: the newest lines, whole, with a note when the oldest were left out.
@@ -462,7 +479,7 @@ private fun Diagnostics() {
         }) { Text("Copy") }
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
-            save.launch("herdrdroid-diagnostics-$stamp.txt")
+            save("herdrdroid-diagnostics-$stamp.txt")
         }) { Text("Save…") }
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             DiagLog.clear()
@@ -471,7 +488,7 @@ private fun Diagnostics() {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-    ReportProblemRow()
+    CrashReportsRow(vm::openIssue, vm::saveCrash)
 }
 
 /**

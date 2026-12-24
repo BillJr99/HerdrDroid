@@ -193,7 +193,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             for ((serverId, rows) in arranged.temporary.entries.sortedBy { it.value.first().server.label.lowercase() }) {
                 val unfolded = serverId in vm.prefs.openTemporary
-                item(key = "tmp:$serverId") { TemporaryLine(serverId, rows.size, unfolded, rows.first().server.label) { vm.toggleTemporary(serverId) } }
+                item(key = "tmp:$serverId") { TemporaryLine(serverId, rows.size, unfolded) { vm.toggleTemporary(serverId) } }
                 if (unfolded) items(rows, key = { it.server.id + "|" + it.pane.id }) { row(it) }
             }
             if (shown.isEmpty()) item { Text(if (all.isEmpty()) "No agents yet. Start one with New session." else "Nothing matches.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
@@ -415,8 +415,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 // app has none.
                 val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model, vm.quotaOffline(s.server.id))
                 if (vm.showQuotas && s.pane.agent != null) {
-                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent)
-                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
+                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent, withServer = false)
+                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it, withServer = false) }
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp) }
             }

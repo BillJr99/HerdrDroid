@@ -143,11 +143,14 @@ class CardSituations230Test {
 
     @Test fun aTapWhileTheLinkIsDownIsSentOnceWhenTheSameDialogIsStillThere() = everyHarness { card, label, _ ->
         link(Link.RECONNECTING)
-        tap(card, label); settle(600)
+        tap(card, label)
+        // 2.3.2: a dropped line goes by itself after a few seconds, so read its note while it is still there.
+        drainWithTime { vm.heldAnswer("fixture", "p1") != null }
+        val note = vm.heldAnswer("fixture", "p1")?.note
+        settle(600)
         assertEquals("sent with no link", emptyList<String>(), sent)
         afterSend = finished
         swapConnection(); reconnected(); settle(2_500)
-        val note = vm.heldAnswer("fixture", "p1")?.note
         if (vm.pane("p1")?.agent == "freehand") {
             // Its Yes deletes a file and too little stands above the picker to know it again, so it never waits.
             assertEquals(emptyList<String>(), sent)

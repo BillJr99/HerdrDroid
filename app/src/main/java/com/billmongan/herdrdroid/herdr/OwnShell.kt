@@ -33,7 +33,7 @@ private val RUNNERS = setOf(".", "sh", "bash", "zsh", "dash", "ksh", "fish", "as
     "cmake", "ninja", "meson", "mvn", "ant", "rake", "bundle", "composer", "dotnet", "poetry", "tox", "hash", "enable")
 private val KEYWORDS = setOf("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "select", "!", "time")
 private val ASSIGNMENT = Regex("""[A-Za-z_]\w*(?:\[[^]]*])?\+?=.*""")
-private val VARIABLE = Regex("""\$\{[^}]*}""")
+private val VARIABLE = Regex("""\$\{[^}]*\}""")
 
 /** [text] as the shell joins it: comment lines gone, a line that ends in a backslash one with the next. */
 private fun logicalLines(text: String): List<String> {

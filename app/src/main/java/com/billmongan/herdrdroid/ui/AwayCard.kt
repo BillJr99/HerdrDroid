@@ -95,6 +95,7 @@ internal fun AwayPage(now: AwaySummary?, onOpen: (AwayEvent) -> Unit, onBack: ()
             Text("While you were away", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp)) {
             if (now == null) Text("Nothing happened while you were away.", color = Palette.Ink) else AwayRows(now, clock, onOpen)
         }

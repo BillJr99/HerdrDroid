@@ -136,6 +136,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
             }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Blue)
         note?.let { n ->
             Row(

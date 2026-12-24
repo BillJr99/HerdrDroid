@@ -38,6 +38,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
             Text("HerdrDroid", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
         }
+        ScreenToast()
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (vm.current == null) "No server is open" else "No agent is open", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

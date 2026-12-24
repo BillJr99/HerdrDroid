@@ -18,7 +18,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null) {
+internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null, withServer: Boolean = true) {
     val now by produceState(java.time.Instant.now(), figure) {
         value = java.time.Instant.now()
         if (figure != null) {
@@ -27,7 +27,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
             value = java.time.Instant.now()
         }
     }
-    figure?.let { PaneQuotaText(it) }
+    figure?.let { PaneQuotaText(it, withServer) }
     val held = liveHold(reading, model, hold)
     if (held == null) {
         Text(quotaStatus(figure, reading, held, now, agent, hold), color = Palette.Muted, fontSize = 12.sp)

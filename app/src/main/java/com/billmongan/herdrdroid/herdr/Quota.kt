@@ -994,7 +994,7 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
         s = s.removeRange(m.range).trim()
     }
     // "in 4h 12m", "in 2 days", "3d 4h"
-    Regex("""^(?:in\s+)?((?:\d+\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*)+)$""", RegexOption.IGNORE_CASE).find(s)?.let { m ->
+    Regex("""^(?:in\s+)?((?:\d{1,6}\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*)+)$""", RegexOption.IGNORE_CASE).find(s)?.let { m ->
         var secs = 0L
         Regex("""(\d+)\s*([a-z]+)""", RegexOption.IGNORE_CASE).findAll(m.groupValues[1]).forEach { p ->
             val n = p.groupValues[1].toLong()

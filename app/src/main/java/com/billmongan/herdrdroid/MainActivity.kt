@@ -47,7 +47,7 @@ import androidx.fragment.app.FragmentActivity
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.cogload.cogloadSession
-import com.billmongan.herdrdroid.ui.WarningToast
+import com.billmongan.herdrdroid.ui.LocalToast
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.EditServerScreen
 import com.billmongan.herdrdroid.ui.HerdrTheme
@@ -200,11 +200,11 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { vm.watchRowFailures() }
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
-                com.billmongan.herdrdroid.ui.SendAnywayPrompt()
+                com.billmongan.herdrdroid.ui.SendAnywayPrompt((vm.screen as? Screen.Agent)?.paneId, vm.current?.id)
                 // 2.3.2: plugins that are older on a server than in this app.
                 com.billmongan.herdrdroid.ui.PluginUpdatePrompt(vm)
                 // The next start after a crash or freeze offers the report once.
-                com.billmongan.herdrdroid.ui.CrashReportOffer()
+                com.billmongan.herdrdroid.ui.CrashReportOffer(vm::openIssue, vm::saveCrash)
                 // 2.2.15: keep the coordinator typing hold fresh while the app is open.
                 LaunchedEffect(Unit) {
                     while (true) {
@@ -294,6 +294,8 @@ internal fun AppScreens(vm: AppViewModel) {
             false
         },
     ) {
+        // Every page draws ScreenToast under its own title row; one text, provided here.
+        androidx.compose.runtime.CompositionLocalProvider(LocalToast provides vm.toast) {
         val wide = maxWidth >= 840.dp
         val s0 = vm.screen
         val glance = vm.glance
@@ -413,7 +415,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session)
             }
         }
-        WarningToast(vm.toast)
+        }
     }
 }
 

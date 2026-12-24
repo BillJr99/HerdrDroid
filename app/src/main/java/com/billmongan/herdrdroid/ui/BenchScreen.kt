@@ -160,6 +160,7 @@ internal fun BenchScreen(
             IconButton(onClick = { vm.screen = back }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Bench mode", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
+        ScreenToast()
         Text("Pending release checks are preloaded. Safe diagnostics run only local checks. Manual checks need device interaction; the app never drives approvals/commands and never sends data by itself.", color = Palette.Muted, fontSize = 14.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = ::runBench, enabled = !running, modifier = Modifier.testTag("bench-run")) { Text(if (running) "Running..." else "Run bench tests") }

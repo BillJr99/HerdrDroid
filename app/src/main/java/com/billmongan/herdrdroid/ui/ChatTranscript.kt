@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -228,6 +229,8 @@ fun TranscriptChat(
         }
     }
     var unseen by remember { mutableStateOf(0) }
+    // Item 10 (2.3.2): the row key the jump below pulled the chat away from; the Back chip returns to it once.
+    var backKey by remember { mutableStateOf<Any?>(null) }
     var lastCount by remember { mutableStateOf(rows.size) }
     var first by follow.first
     val lastKey = rows.lastOrNull()?.key
@@ -322,6 +325,8 @@ fun TranscriptChat(
             unseen += rows.size - lastCount
         }
         if (atBottom) unseen = 0
+        // The question is over and the chat went on: Back has had its time.
+        if (footerKey == null && rows.size > lastCount || rows.none { it.key == backKey }) backKey = null
         lastCount = rows.size
     }
     // 2.2.19: the question card is drawn in the
@@ -335,6 +340,9 @@ fun TranscriptChat(
         val waited = fresh && place.pressed
         if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
         if (fresh && !first && (!place.stands || waited && !place.whole)) {
+            // Item 10 (2.3.2): remember the row on screen before the jump, unless already at the bottom.
+            // If its row is gone when Back is tapped, the chip stays off.
+            if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
             stick = true
             state.animateScrollToItem(total - 1)
             // The new card can be taller than the view: its end (the answers) must come into view too.
@@ -442,7 +450,7 @@ fun TranscriptChat(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (grokQueue || pending.size > 1 || working) {
                             Text(
-                                if (grokQueue) "Queued in Grok · not yet in the conversation"
+                                if (grokQueue) actions.queuedNote ?: "Queued in Grok · not yet in the conversation"
                                 else if (working) actions.queuedNote ?: "${pending.size} waiting for ${agentName}"
                                 else "${pending.size} on the way",
                                 color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
@@ -485,8 +493,11 @@ fun TranscriptChat(
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }
         }
+        // Item 10 (2.3.2): after a question card pulls the chat down, the chip offers Back to the row
+        // left behind, for one tap. Back scrolls there and stops following; Latest, as before, follows.
+        val goBack = backKey != null && unseen == 0
         AnimatedVisibility(
-            !place.fills && !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
+            !place.fills && (!atBottom || backKey != null) && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(if (place.atBottom) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
         ) {
@@ -495,12 +506,28 @@ fun TranscriptChat(
                 color = Palette.Card,
                 border = BorderStroke(1.dp, Palette.Line),
                 shadowElevation = 4.dp,
-                modifier = Modifier.clickable { stick = true; scope.launch { state.animateScrollToItem(total - 1); state.scrollToItem(total - 1, TO_ITS_END) } },
+                modifier = Modifier.clickable {
+                    if (goBack) {
+                        val key = backKey
+                        backKey = null
+                        stick = false
+                        scope.launch {
+                            val idx = rows.indexOfFirst { it.key == key }
+                            // Item 0 is the head, so row i is item i + 1; a gone row leaves the chip off.
+                            if (idx >= 0) { state.animateScrollToItem(idx + 1); state.scrollToItem(idx + 1) }
+                        }
+                    } else {
+                        backKey = null
+                        stick = true
+                        scope.launch { state.animateScrollToItem(total - 1); state.scrollToItem(total - 1, TO_ITS_END) }
+                    }
+                },
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Jump to the latest", tint = Palette.Blue, modifier = Modifier.size(18.dp))
+                    if (goBack) Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Back to where you were reading", tint = Palette.Blue, modifier = Modifier.size(18.dp))
+                    else Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Jump to the latest", tint = Palette.Blue, modifier = Modifier.size(18.dp))
                     Text(
-                        if (unseen > 0) " $unseen new" else " Latest",
+                        if (goBack) " Back" else if (unseen > 0) " $unseen new" else " Latest",
                         color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }

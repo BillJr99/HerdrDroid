@@ -157,7 +157,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 )
                             } }
                             // 2.2.5: the list opens over this server, so Back returns here instead of leaving the app.
-                            DropdownMenuItem(text = { Text("All servers…") }, onClick = { machines = false; vm.showAllServers() })
+                            DropdownMenuItem(text = { Text("Servers") }, onClick = { machines = false; vm.showAllServers() })
                         }
                     }
                     LinkLabel(vm, " · ${panes.size} tabs · v${com.billmongan.herdrdroid.BuildConfig.VERSION_NAME}")
@@ -170,7 +170,7 @@ fun TabsScreen(vm: AppViewModel) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
-                        DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
+                        DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
                         // 2.2.20: the open menu keeps the items it opened with; one that no longer applies is grey.
                         val setup = vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)
@@ -201,6 +201,7 @@ fun TabsScreen(vm: AppViewModel) {
 
             }
         }
+        ScreenToast()
         WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         ServerBanners(vm)
         WaitingBar(vm.openQuestionCount()) { vm.screen = Screen.Questions }
@@ -275,7 +276,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
                                     val usage = vm.quotaFor(server.id, p, false)
-                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model, vm.quotaOffline(server.id)), usage, model, vm.holdFor(server.id, p), p.agent)
+                                    AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model, vm.quotaOffline(server.id)), usage, model, vm.holdFor(server.id, p), p.agent, withServer = false)
                                 }
                             }
                         }
@@ -467,8 +468,8 @@ internal fun PaneCard(
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {
-                    AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent)
-                } else if (showQuotas) paneQuota?.let { PaneQuotaText(it) }
+                    AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent, withServer = false)
+                } else if (showQuotas) paneQuota?.let { PaneQuotaText(it, withServer = false) }
             }
         }
     }

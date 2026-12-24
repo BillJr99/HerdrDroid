@@ -116,7 +116,8 @@ class HeldAnswers2220UiTest {
         frame = askedAgain
         afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
-        settle()
+        // 2.3.2: the marked line goes by itself after a few seconds, so tap it while it is still there.
+        drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
         assertEquals("the second question was never seen", emptyList<String>(), sent)
         readSelectedPane(); readSelectedPane()
         rule.waitForIdle()
@@ -141,7 +142,8 @@ class HeldAnswers2220UiTest {
         frame = askedAgain
         afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
-        settle()
+        // 2.3.2: the marked line goes by itself after a few seconds, so tap it while it is still there.
+        drainWithTime { rule.waitForIdle(); shown(tag) }
         assertEquals(emptyList<String>(), sent)
         readSelectedPane(); readSelectedPane()
         rule.waitForIdle()

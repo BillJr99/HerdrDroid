@@ -68,10 +68,11 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
             }
             val loaded = items
             if (session != null && !loaded.isNullOrEmpty()) {
-                TextButton(onClick = { vm.exportMarkdown(context, title, pane?.agentName ?: "Agent", loaded) }) { Text("Export") }
+                TextButton(onClick = { vm.exportMarkdown(context, title, pane?.agentName ?: "Agent", loaded) }) { Text("Export as Markdown") }
             }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         if (session == null) {
             SessionList(vm, paneId)
             return@Column

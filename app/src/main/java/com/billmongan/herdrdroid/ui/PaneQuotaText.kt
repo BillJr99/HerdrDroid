@@ -17,17 +17,25 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun PaneQuotaText(reading: PaneQuotaReading) {
-    val text = paneQuotaText(reading)
+internal fun PaneQuotaText(reading: PaneQuotaReading, withServer: Boolean = true) {
+    val now by produceState(Instant.now(), reading) {
+        while (true) {
+            value = Instant.now()
+            delay(30_000)
+        }
+    }
+    val text = paneQuotaLabel(reading, now, withServer)
+    // The spoken line keeps the server, so a screen reader still says where the figure was read.
+    val spoken = paneQuotaLabel(reading, now, true)
     Text(
         text, color = Palette.Muted, fontSize = 12.sp,
         fontStyle = if (reading.estimated) FontStyle.Italic else FontStyle.Normal,
-        modifier = Modifier.semantics { contentDescription = if (reading.estimated) "$text, estimated" else text },
+        modifier = Modifier.semantics { contentDescription = if (reading.estimated) "$spoken, estimated" else spoken },
         maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
-/** [paneQuotaLabel] with an age that keeps counting. */
+/** [paneQuotaLabel] with an age that keeps counting, for the title bar, which keeps the server name. */
 @Composable
 internal fun paneQuotaText(reading: PaneQuotaReading): String {
     val now by produceState(Instant.now(), reading) {
@@ -39,12 +47,13 @@ internal fun paneQuotaText(reading: PaneQuotaReading): String {
     return paneQuotaLabel(reading, now)
 }
 
-internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
-    "Quota " + quotaFigure(reading) + quotaAge(reading, now)?.let { " · $it" }.orEmpty()
+internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant, withServer: Boolean = true): String =
+    "Quota " + quotaFigure(reading, withServer) + quotaAge(reading, now)?.let { " · $it" }.orEmpty()
 
-/** "week 55%", or "55%" for a window without a name; "week 55% from Studio" for a figure read on another server. */
-internal fun quotaFigure(reading: PaneQuotaReading): String =
-    reading.window?.let { "$it " }.orEmpty() + quotaShort(reading) +
+/** "week 55%", or "week 55% from Studio" for a figure read on another server when [withServer]. */
+internal fun quotaFigure(reading: PaneQuotaReading, withServer: Boolean = true): String =
+    reading.window?.let { "$it " }.orEmpty() +
+        (if (withServer) quotaShort(reading) else quotaPercent(reading.usedPercent)) +
         listOfNotNull("estimated".takeIf { reading.estimated }, "limit set by you".takeIf { reading.manual })
             .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
 

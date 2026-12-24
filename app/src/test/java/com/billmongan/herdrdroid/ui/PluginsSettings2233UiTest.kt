@@ -148,7 +148,8 @@ class PluginsSettings2233UiTest {
 
     @Test fun aSlowServerHoldsUpOnlyItsOwnRows() = screen {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        rule.waitForIdle()
+        // The gate holds one read: the look that the screen itself began has to be over.
+        settled(); settled(b.server.id)
         a.plugins.gate = gate
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
         settled(b.server.id)

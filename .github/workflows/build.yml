@@ -69,6 +69,13 @@ jobs:
       - name: lint gate unit tests
         run: python3 -I tools/ci/test_lint_gate.py
 
+      # 2.3.2: Android's regex engine refuses patterns that Java's takes, and the app then crashes on a phone only.
+      - name: every Regex compiles under ICU
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-icu
+          python3 -I tools/ci/test_android_regex.py
+          python3 -I tools/ci/android_regex.py
+
       # The SDK install retry is exercised by a fake sdkmanager, so the emulator step's
       # installer behaviour is pinned on CI like the rest of tools/ci.
       - name: SDK install retry unit tests

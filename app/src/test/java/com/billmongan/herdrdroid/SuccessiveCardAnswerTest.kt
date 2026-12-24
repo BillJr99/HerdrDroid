@@ -1603,7 +1603,7 @@ class SuccessiveCardAnswerTest {
         @Suppress("UNCHECKED_CAST") (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.RECONNECTING
         vm.stopPane(checkNotNull(vm.pane("p1")))
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not stopped"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().startsWith("Not stopped"))
         (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.CONNECTED
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("not sent after the reconnect either", sent.isEmpty())
@@ -4691,6 +4691,8 @@ class SuccessiveCardAnswerTest {
                 // a throw there reaches whichever test runs next in the same JVM as UncaughtExceptionsBeforeTest,
                 // so the shard split decided which test failed.
                 command.contains("'pane' 'list'") -> ExecResult(1, "", "fixture: no pane list")
+                // 2.3.2: Terminal view asks for earlier rows by itself when the screen fits: there are none here.
+                "pane.selection.read" in command -> ExecResult(1, "", "fixture: no history")
                 // The same for the background context and usage reports, which reach this fixture through
                 // the command seam since hd-flaky-stalestatus-1215 instead of dialing the fixture host.
                 command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND ||

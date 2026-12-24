@@ -176,6 +176,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     LaunchedEffect(front) { if (!front) typing = null }
     CommandOutput(vm)
     OverChat(vm.notice, onDismiss = { vm.notice = null })
+    ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
     val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
@@ -500,9 +501,10 @@ internal fun QuestionsList(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // 2.3.0: a question that waits alone opens at its end, as in the chat; of several, the list shows the first.
-    val back = remember { place.key != null }
+    // Item 10 (2.3.2): when the user has scrolled (a place is stored), a changed question identity no longer
+    // pulls the list down; the place restore below brings it back instead.
     val alone = (rows.singleOrNull() as? Waiting.Question)?.entry?.prompt?.let(::chatFooterKey)
-    LaunchedEffect(alone) { if (alone != null && !back && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
+    LaunchedEffect(alone) { if (alone != null && place.key == null && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
     KeepWaitingPlace(place, listState, slots.map { it.key })
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
     val cards = rememberCardPlace(listState)

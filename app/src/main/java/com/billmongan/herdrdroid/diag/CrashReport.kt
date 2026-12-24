@@ -17,13 +17,15 @@ data class PendingCrashReport(val file: File, val kind: String) {
 
 /**
  * Crash and freeze reports: an uncaught-exception handler and a main-thread watchdog, each writing
- * one sanitized file per event under [DIR]. The files stay until the user sends or dismisses them.
- * Nothing here reads a screen; a report is the stack, the app version and the agent list, with
+ * one sanitized file per event under [DIR]. 2.3.2: the files stay on the phone until the user deletes one, or newer ones
+ * push it past [MAX_FILES].
+ * Nothing here reads a screen; a report is the stack, the app version, the agent list and [facts], with
  * secrets taken out by [Redact].
  */
 object CrashReport {
     const val DIR = "crash"
-    const val MAX_FILES = 5
+    const val MAX_FILES = 10
+    const val MAX_SCREENS = 8
     const val FREEZE_AFTER_MS = 5_000L
     const val BEAT_MS = 1_000L
     const val CHECK_MS = 1_000L
@@ -38,6 +40,21 @@ object CrashReport {
     private val installedHandlers = mutableSetOf<Thread.UncaughtExceptionHandler>()
     /** M3: the newest activity's provider, so a once-per-process handler never holds a dead activity. */
     @Volatile private var agentsProvider: () -> String = { "" }
+
+    /** 2.3.2: the kinds of the last screens, the newest last. A kind is the app's own name for a page, never what is on it. */
+    @Volatile private var screens: List<String> = emptyList()
+
+    fun screen(kind: String) { screens = (screens + kind).takeLast(MAX_SCREENS) }
+
+    /** 2.3.2: what a stack alone does not tell: Android's version, how long the app ran, its memory and the last screens. */
+    private fun facts(): String {
+        val rt = Runtime.getRuntime()
+        fun mb(bytes: Long) = bytes / (1024 * 1024)
+        return "android: ${android.os.Build.VERSION.SDK_INT}\n" +
+            "running for: ${(android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000} s\n" +
+            "memory: ${mb(rt.totalMemory() - rt.freeMemory())} of ${mb(rt.maxMemory())} MB\n" +
+            "screens: ${screens.joinToString(" > ").ifEmpty { "none" }}"
+    }
 
     /** Installs the uncaught-exception handler once per process. [agents] is read only when a crash happens. */
     fun install(context: Context, agents: () -> String): Thread.UncaughtExceptionHandler? {
@@ -106,22 +123,47 @@ object CrashReport {
         write(context.applicationContext, "freeze", mainStack, agents)
     }
 
-    /** The pending reports, oldest first. */
-    fun pending(context: Context): List<PendingCrashReport> =
-        dir(context).listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }
-            ?.map { PendingCrashReport(it, kindOf(it.name)) }.orEmpty()
+    /** The reports on this phone, oldest first. */
+    fun pending(context: Context): List<PendingCrashReport> = files(dir(context)).map { PendingCrashReport(it, kindOf(it.name)) }
 
-    /** Deletes one report after it was sent or dismissed, so the offer is shown once. */
+    private fun files(dir: File): List<File> =
+        dir.listFiles()?.filter { it.isFile && (it.name.startsWith("crash-") || it.name.startsWith("freeze-")) }
+            ?.sortedWith(compareBy({ it.lastModified() }, { it.name.substringAfter('-') })).orEmpty()
+
+    /** Those the box at the start has not shown yet. */
+    fun unoffered(context: Context): List<PendingCrashReport> = pending(context).filterNot { mark(it, "offered").exists() }
+
+    fun markOffered(report: PendingCrashReport) = write(mark(report, "offered"), "")
+
+    /** The public issue's address, "" when a post may or may not have gone, null when none was tried. */
+    fun issue(report: PendingCrashReport): String? = mark(report, "issue").takeIf { it.isFile }?.let { runCatching { it.readText() }.getOrNull() }
+
+    fun setIssue(report: PendingCrashReport, url: String?) {
+        if (url == null) mark(report, "issue").delete() else write(mark(report, "issue"), url)
+    }
+
+    /** What is known about a report sits in a folder beside it, so the report itself stays as it was written. */
+    private fun mark(report: PendingCrashReport, what: String) = File(File(report.file.parentFile, what), report.name)
+
+    private fun write(file: File, text: String) {
+        runCatching { file.parentFile?.mkdirs(); file.writeText(text) }
+    }
+
+    /** Deletes one report, on the user's word. */
     fun discard(report: PendingCrashReport) {
         report.file.delete()
+        mark(report, "offered").delete()
+        mark(report, "issue").delete()
     }
 
     internal fun write(context: Context, kind: String, stack: String, agents: String) {
         val dir = dir(context)
         dir.mkdirs()
-        // Keep the newest [MAX_FILES]; an older report is dropped rather than growing without bound.
-        val kept = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
-        kept.drop(MAX_FILES - 1).forEach { it.delete() }
+        // Keep the newest [MAX_FILES]. The newest crash stays, however many freezes come after it.
+        val kept = files(dir)
+        val crash = if (kind == "crash") null else kept.lastOrNull { it.name.startsWith("crash-") }
+        kept.filter { it != crash }.take((kept.size - (MAX_FILES - 1)).coerceAtLeast(0))
+            .forEach { discard(PendingCrashReport(it, kindOf(it.name))) }
         val name = "$kind-${stamp.get()!!.format(Date())}.txt"
         val body = buildString {
             appendLine("HerdrDroid ${BuildConfig.VERSION_NAME} $kind report")
@@ -130,6 +172,7 @@ object CrashReport {
             val noUserHost = Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b""").replace(agents, "[server redacted]")
             val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(noUserHost, "[address redacted]")
             appendLine("agents: ${safeAgents.ifBlank { "none" }}")
+            appendLine(runCatching { facts() }.getOrElse { "facts: not read" })
             appendLine()
             appendLine(stack)
         }
@@ -151,10 +194,14 @@ object CrashReport {
         synchronized(this) {
             installedHandler = null
             watchdog = null
+            screens = emptyList()
         }
     }
 
-    fun dir(context: Context): File = File(context.cacheDir, DIR)
+    /** In the app's files, which Android never clears by itself. Reports that 2.3.1 left in the cache move here. */
+    fun dir(context: Context): File = File(context.filesDir, DIR).also { now ->
+        File(context.cacheDir, DIR).listFiles()?.forEach { old -> now.mkdirs(); old.renameTo(File(now, old.name)) }
+    }
 
     private fun kindOf(name: String) = if (name.startsWith("crash-")) "crash" else "freeze"
 
@@ -166,7 +213,7 @@ object CrashReport {
         append("thread ").append(thread.name).append(": ").append(error.javaClass.name).append('\n')
         var e: Throwable? = error
         var depth = 0
-        while (e != null && depth < 4) {
+        while (e != null && depth < 8) {
             if (depth > 0) append("caused by ").append(e.javaClass.name).append('\n')
             for (frame in e.stackTrace) append("\tat ").append(frame).append('\n')
             val next = e.cause

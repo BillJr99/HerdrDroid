@@ -283,6 +283,7 @@ class KeepConnected2232Test {
     @Test fun turningItOffStopsTheServiceUnlessWatchingNeedsIt() {
         vm.changeWatching(true)
         assertTrue("follows Watching", vm.keepConnected)
+        startService() // as Android does: a stop before that waits for it (2.3.2)
         vm.changeKeepConnected(false)
         assertNull("Watching still needs it", shadowOf(app).nextStoppedService)
         vm.changeKeepConnected(true)

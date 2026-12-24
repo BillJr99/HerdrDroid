@@ -62,7 +62,7 @@ class FastSwitch2233Test {
         until("the file") { store().loadScreens(far.server.id) != null }
         vm.clearForTest(); idle()
         change()
-        vm = model().apply { pendingOpen = "w1:p5" } // as a start does, from the last agent
+        vm = model().apply { pendingOpen = com.billmongan.herdrdroid.herdr.PendingPane(far.server.id, "w1:p5") } // as a start does, from the last agent
     }
 
     @Test fun switchesDeferTheWriteAndKeepBothSeenMarkers() {

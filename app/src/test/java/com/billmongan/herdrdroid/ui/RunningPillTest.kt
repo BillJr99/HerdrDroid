@@ -22,14 +22,14 @@ class RunningPillTest {
 
     @Test fun countsShellsAndSubagentsWithASpokenDescription() {
         val pill = runningPill(WorkInfo(listOf(proc, proc.copy(pid = 11)), listOf(sub(true)), emptyList(), agentOwnedOnly = true), null, 0)!!
-        assertEquals("2 sh - 1 sub", pill.label)
+        assertEquals("2 shells, 1 subagent", pill.label)
         assertEquals("2 shells and 1 subagent running", pill.description)
         assertEquals(true, pill.active)
     }
 
     @Test fun aRunningBackgroundTaskAloneStillShowsThePill() {
         val pill = runningPill(WorkInfo(emptyList(), emptyList(), listOf(task(true)), agentOwnedOnly = true), null, 0)!!
-        assertEquals("1 sh - 0 sub", pill.label)
+        assertEquals("1 shell", pill.label)
         assertEquals(true, pill.active)
     }
 
@@ -38,7 +38,7 @@ class RunningPillTest {
         for (agent in listOf("codex", "claude", "grok", "agy", "omp", "opencode", "hermes")) {
             assertNull(runningPill(work, agent, 0))
             val shellPill = runningPill(work.copy(procs = listOf(proc)), agent, 0)!!
-            assertEquals("1 sh", shellPill.label)
+            assertEquals("1 shell", shellPill.label)
             assertEquals("1 shell running; subagent count unavailable", shellPill.description)
             assertEquals(true, shellPill.active)
             assertEquals(RunningPill("1 done", "Nothing running, 1 finished", false), runningPill(work, agent, 1))
@@ -47,8 +47,8 @@ class RunningPillTest {
 
     @Test fun verifiedSubagentCountsRemainVisibleForCodex() {
         val work = WorkInfo(listOf(proc), emptyList(), emptyList(), agentOwnedOnly = true, subagentsVerified = true)
-        assertEquals("1 sh - 0 sub", runningPill(work, "codex", 0)!!.label)
-        assertEquals("0 sh - 1 sub", runningPill(work.copy(procs = emptyList(), subagents = listOf(sub(true))), "codex", 0)!!.label)
+        assertEquals("1 shell", runningPill(work, "codex", 0)!!.label)
+        assertEquals("0 shells, 1 subagent", runningPill(work.copy(procs = emptyList(), subagents = listOf(sub(true))), "codex", 0)!!.label)
     }
 
     @Test fun codexCaptureActivityAndDrawerRowsDoNotVerifyPaneSubagents() {
@@ -71,7 +71,7 @@ class RunningPillTest {
             val fromScreen = work.copy(reportedBackgroundShells = visibleBackgroundShellCount("codex", capture))
             assertNull(fromScreen.subagentCount("codex"))
             assertNull(runningPill(fromScreen, "codex", 0))
-            assertEquals("1 sh", runningPill(fromScreen.copy(procs = listOf(proc)), "codex", 0)?.label)
+            assertEquals("1 shell", runningPill(fromScreen.copy(procs = listOf(proc)), "codex", 0)?.label)
         }
     }
 
@@ -84,8 +84,8 @@ class RunningPillTest {
         assertNull(visibleBackgroundShellCount("codex", capture))
         assertNull(visibleBackgroundShellCount("claude", "  ⏵⏵ auto mode on · 1 shell · ↓ to manage"))
         val work = WorkInfo(listOf(proc), emptyList(), emptyList(), agentOwnedOnly = true, reportedBackgroundShells = reported)
-        assertEquals("1 sh", runningPill(work, "claude", 0)!!.label)
-        assertEquals("1 sh", runningPill(work.copy(procs = emptyList()), "claude", 0)!!.label)
+        assertEquals("1 shell", runningPill(work, "claude", 0)!!.label)
+        assertEquals("1 shell", runningPill(work.copy(procs = emptyList()), "claude", 0)!!.label)
     }
 
     @Test fun finishedWorkKeepsAMutedWayIn() {

@@ -110,6 +110,7 @@ fun ChangesScreen(vm: AppViewModel, s: Screen.Changes) {
             TextButton(onClick = { scope.launch { read() } }) { Text("Refresh") }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         PullRefresh(onRefresh = { read() }, modifier = Modifier.weight(1f)) {
             if (file == null) ChangedFiles(list, problem, comments, listState) { vm.screen = Screen.Changes(s.paneId, it) }
             else DiffLines(file, diff, diffProblem, comments, enabled = place != null, size = vm.current?.textSize ?: 12.5f) { editing = it }

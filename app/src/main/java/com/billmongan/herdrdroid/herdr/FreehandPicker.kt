@@ -8,7 +8,7 @@ package com.billmongan.herdrdroid.herdr
  * In a short pane everything is one row each, cut, with " 1 of 2" right over the keys.
  */
 
-private val FREEHAND_COUNT = Regex("""^( {1}| {3})(\d+) of (\d+)$""")
+private val FREEHAND_COUNT = Regex("""^( {1}| {3})(\d{1,6}) of (\d{1,6})$""")
 private val FREEHAND_MARK = Regex("""^ ❯ """)
 /** The pickers that act on files, folders or a conversation: their card has to name what they act on. */
 private val FREEHAND_ACTS = Regex("""^(?:Do you trust|Undo these|Overwrite those|Put back|Rewind to|Delete )""")

@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** The crash and freeze report files: one per event, sanitized, deleted after send or dismiss. */
+/** The crash and freeze report files: one per event, sanitized, kept until deleted. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
 class CrashReportTest {
@@ -62,7 +62,22 @@ class CrashReportTest {
         assertTrue(pending.single().text.contains("main stack line"))
     }
 
-    @Test fun discardRemovesTheFileSoTheOfferIsShownOnce() {
+    /** 2.3.2: enough to tell a crash apart, and only the kind of a page: never the pane, server or path it shows. */
+    @Test fun theReportSaysWhichPagesWereOpenAndHowMuchMemoryIsUsed() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(app)
+        vm.screen = com.billmongan.herdrdroid.Screen.Home
+        repeat(9) {
+            vm.screen = com.billmongan.herdrdroid.Screen.Files("/made-up/folder", com.billmongan.herdrdroid.Screen.Home)
+            vm.screen = com.billmongan.herdrdroid.Screen.Agent("made-up-pane")
+        }
+        CrashReport.write(app, "crash", "stack", "agents")
+        val text = CrashReport.pending(app).single().text
+        assertTrue(text, text.lines().contains("screens: " + List(4) { "Files > Agent" }.joinToString(" > ")))
+        assertTrue(text, Regex("""(?m)^android: \d+\nrunning for: \d+ s\nmemory: \d+ of \d+ MB$""").containsMatchIn(text))
+        assertFalse(text, text.contains("made-up"))
+    }
+
+    @Test fun discardRemovesTheFile() {
         CrashReport.write(app, "crash", "stack", "agents")
         val report = CrashReport.pending(app).single()
         CrashReport.discard(report)
@@ -172,5 +187,44 @@ class CrashReportTest {
         // Do not drain the main looper: simulate a >5s stall before the posted first beat runs.
         val stack = wd.check(now = SystemClock.uptimeMillis() + CrashReport.FREEZE_AFTER_MS + 1)
         assertNotNull("startup stall before first queued beat must produce a freeze stack", stack)
+    }
+
+    @Test fun theNewestTenStayAndTheNewestCrashIsNeverDropped() {
+        CrashReport.write(app, "crash", "the crash", "a")
+        val crash = CrashReport.pending(app).single()
+        crash.file.setLastModified(1_000)
+        for (i in 1..14) {
+            CrashReport.write(app, "freeze", "freeze $i", "a")
+            Thread.sleep(3)
+        }
+        val kept = CrashReport.pending(app)
+        assertEquals(CrashReport.MAX_FILES, kept.size)
+        assertEquals(10, CrashReport.MAX_FILES)
+        assertTrue(kept.any { it.name == crash.name })
+        assertTrue(kept.any { "freeze 14" in it.text })
+        assertFalse(kept.any { "freeze 1\n" in it.text })
+    }
+
+    /** 2.3.1 wrote its reports in the cache, which Android may clear. */
+    @Test fun aReportFromTheOldPlaceMovesAndShows() {
+        val old = java.io.File(app.cacheDir, CrashReport.DIR).apply { mkdirs() }
+        java.io.File(old, "crash-20260101-010101-001.txt").writeText("old report")
+        val report = CrashReport.pending(app).single()
+        assertEquals("old report", report.text)
+        assertEquals("crash", report.kind)
+        assertTrue(report.file.path.startsWith(app.filesDir.path))
+        assertEquals(1, CrashReport.unoffered(app).size)
+    }
+
+    @Test fun whatIsKnownAboutAReportGoesWithIt() {
+        CrashReport.write(app, "crash", "stack", "a")
+        val report = CrashReport.pending(app).single()
+        CrashReport.markOffered(report)
+        CrashReport.setIssue(report, "")
+        // A second look, as after a restart.
+        assertEquals("", CrashReport.issue(CrashReport.pending(app).single()))
+        assertTrue(CrashReport.unoffered(app).isEmpty())
+        CrashReport.discard(report)
+        assertEquals(null, CrashReport.issue(report))
     }
 }

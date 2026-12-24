@@ -45,6 +45,29 @@ class TurnProof231Test {
         )) assertEquals("$command: $out", want, one(command, out).result)
     }
 
+    /** 2.3.2: such a line is no summary. It threw, off the screen's own thread, and the app closed each time the chat opened. */
+    @Test fun aCountTooBigToBeOneIsNotRead() {
+        val big = "99999999999"
+        for ((command, out, want) in listOf(
+            Triple("pytest", "$big passed in 1s", "result not seen"),
+            Triple("python3 -m unittest", "Ran $big tests in 1s\n\nOK", "result not seen"),
+            Triple("python3 -m unittest", "Ran 5 tests in 1s\n\nFAILED (failures=$big)", "result not seen"),
+            Triple("cargo test", "test result: ok. $big passed; 0 failed", "result not seen"),
+            Triple("cargo nextest run", "Summary [ 0.1s] 5 tests run: $big passed", "result not seen"),
+            Triple("npm test", "Tests: $big passed, $big total", "result not seen"),
+            Triple("yarn test", "$big passing (1s)", "result not seen"),
+            Triple("npx playwright test", "$big failed", "result not seen"),
+            Triple("./gradlew test", "$big tests completed, 1 failed\nBUILD FAILED in 1s", "failed"),
+            Triple("mvn verify", "Tests run: $big, Failures: 0, Errors: 0, Skipped: 0", "result not seen"),
+            Triple("dotnet test", "Passed!  - Failed:     0, Passed:     $big, Skipped:     0", "result not seen"),
+            Triple("ctest", "80% tests passed, 1 tests failed out of $big", "result not seen"),
+            Triple("rspec", "$big examples, 1 failure", "result not seen"),
+            Triple("phpunit", "Tests: 5, Assertions: 9, Failures: $big.", "result not seen"),
+            Triple("phpunit", "OK ($big tests, 9 assertions)", "result not seen"),
+            Triple("node --test", "# pass $big\n# fail 0", "result not seen"),
+        )) assertEquals("$command: $out", want, one(command, out).result)
+    }
+
     @Test fun aCommandIsATestRunByItsOwnWords() {
         for (c in listOf("cd app && pytest", "CI=1 timeout 60 npm run test:unit", "uv run pytest -q 2>&1 | tail -5", "docker run --rm img sh -c 'cargo test'", "just test",
             "make -j4 check", "./run_tests.sh", "bash tools/test-all.sh", "RUSTFLAGS=\"-D warnings\" cargo +nightly test", ".venv/bin/python -m pytest", "set -e\ngo test ./...")) {

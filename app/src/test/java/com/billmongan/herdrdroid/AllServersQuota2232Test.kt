@@ -1,10 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -96,7 +100,7 @@ class AllServersQuota2232Test {
         assertEquals(true, rows["alpha"])
         assertFalse(rows["beta"] == true)
         rule.setContent { SessionDrawer(vm) }
-        rule.onNodeWithText("Quota week 40% from Alpha").assertExists()
+        rule.onNodeWithText("Quota week 40%").assertExists()
         rule.onNodeWithText("Held").assertExists()
     }
 
@@ -135,5 +139,21 @@ $holds""").panes
         val figure = shownPaneQuota(vm.quotaFor("beta", p, false), p)
         rule.setContent { PaneTitleLines(name = "claude", server = "Beta", model = null, quota = figure, modifier = androidx.compose.ui.Modifier.width(170.dp)) }
         rule.onNodeWithText("97% from Alpha").assertExists()
+    }
+
+    /** The left menu drops the server name to save room; the figure and its percent sign still fit on a narrow phone at 1.5x. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w240dp-h1400dp")
+    @Test fun aNarrowDrawerKeepsTheWholeFigure() {
+        servers()
+        state("panes", listOf(pane("claude")))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                SessionDrawer(vm)
+            }
+        }
+        val quota = rule.onNodeWithText("Quota week 97%").fetchSemanticsNode().boundsInRoot
+        val list = rule.onNodeWithTag("session-drawer-list").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("quota $quota runs outside the drawer $list", quota.left >= list.left - 1f && quota.right <= list.right + 1f)
     }
 }

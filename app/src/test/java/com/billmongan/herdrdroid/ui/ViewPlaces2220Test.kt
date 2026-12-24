@@ -21,13 +21,14 @@ class ViewPlaces2220Test {
         assertFalse(places.of("srv", "a", pane("a")).terminalFollow.following)
     }
 
-    @Test fun aNewSessionOrProgramStartsAtTheBottomAndALateIdDoesNot() {
+    @Test fun aNewSessionStartsAtTheBottomButANewTerminalIdDoesNot() {
         val a = places.of("srv", "a", pane("a", session = null))
         assertSame(a, places.of("srv", "a", null))
         assertSame(a, places.of("srv", "a", pane("a", session = "s1")))
         val b = places.of("srv", "a", pane("a", session = "s2"))
         assertNotSame(a, b)
-        assertNotSame(b, places.of("srv", "a", pane("a", terminal = "t2", session = "s2")))
+        // 2.3.2: a reconnect that mints a terminal id keeps the place while the session and agent match.
+        assertSame(b, places.of("srv", "a", pane("a", terminal = "t2", session = "s2")))
     }
 
     @Test fun anotherAgentInTheSameTerminalStartsAfresh() {
