@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.store.AppPrefs
@@ -47,12 +49,32 @@ class KeepConnected2232UiTest {
         store.saveScreens("s", "x".repeat(3_000))
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest(); it.chatStoreForTest = store } }.also { vm = it }
         rule.setContent { SettingsScreen(v, Screen.Home) }
-        fun size(text: String) = rule.waitUntil(10_000) {
-            rule.onAllNodes(androidx.compose.ui.test.hasText("Cached chats and screens: $text")).fetchSemanticsNodes().isNotEmpty()
+        // keptBytes() reads on Dispatchers.IO and resumes on Robolectric's paused main looper, so each
+        // pass drains the looper; without that the resume can sit queued while the clock runs (the same
+        // race DrawerTmpClose2217UiTest fixed).
+        fun size(wait: String, text: String) = try {
+            rule.waitUntil(10_000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                rule.onAllNodes(androidx.compose.ui.test.hasText("Cached chats and screens: $text")).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val shown = runCatching {
+                rule.onAllNodes(androidx.compose.ui.test.hasTestTag("cache-size")).fetchSemanticsNodes()
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                    .map { it.text }
+            }.getOrDefault(listOf("<unreadable>"))
+            val workers = Thread.getAllStackTraces().entries
+                .filter { (t, _) -> t.name.contains("DefaultDispatcher") || t.name.contains("AndroidUiDispatcher") || t.name == "main" }
+                .joinToString("\n") { (t, st) -> "$t ${st.firstOrNull()}" }
+            throw AssertionError(
+                "cache size wait '$wait' timed out; shown=$shown\nworkers:\n$workers\n" +
+                    "diag log:\n" + com.billmongan.herdrdroid.diag.DiagLog.text().lines().takeLast(8).joinToString("\n"),
+                e,
+            )
         }
-        size("2 KB")
+        size("first", "2 KB")
         rule.onNodeWithTag("clear-cache").performScrollTo().performClick()
-        size("empty")
+        size("second", "empty")
         assertTrue(store.loadScreens("s") == null)
     }
 
