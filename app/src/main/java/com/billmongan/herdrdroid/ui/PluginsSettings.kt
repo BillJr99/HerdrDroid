@@ -46,6 +46,7 @@ import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.discoverBoard
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginAct
+import com.billmongan.herdrdroid.plugins.PluginClash
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -212,6 +213,15 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             }
         }
     }
+    work?.asks?.takeIf { it.isNotEmpty() }?.let { asks ->
+        AlertDialog(
+            onDismissRequest = { checks.keepMine(server.id, plugin) },
+            title = { Text("Already on ${server.label}") },
+            text = { Text(clashText(asks), modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("plugin-clash-text")) },
+            confirmButton = { TextButton(onClick = { checks.run(server.id, plugin, PluginAct.INSTALL, agreed = asks.map { it.id }.toSet()) }, modifier = Modifier.testTag("plugin-clash-replace")) { Text("Replace") } },
+            dismissButton = { Button(onClick = { checks.keepMine(server.id, plugin) }, modifier = Modifier.testTag("plugin-clash-keep")) { Text("Keep mine") } },
+        )
+    }
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
@@ -219,6 +229,12 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
             onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
     }
 }
+
+/** What is in the way of an install, and what would take its place. */
+internal fun clashText(asks: List<PluginClash>): String = "Nothing was changed yet.\n\n" +
+    asks.joinToString("\n\n") { "${it.what}. Replace puts in its place: ${it.becomes}." } +
+    (if (asks.any { it.file != null }) "\n\nReplace first keeps your files in a folder beside them, named backup and the date, and tells you where." else "") +
+    "\n\nKeep mine leaves all of it as it is."
 
 /** The one question before a plugin is changed: all of what will run. */
 @Composable

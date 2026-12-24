@@ -26,7 +26,9 @@ internal val AppViewModel.pluginChecks: PluginChecks
     get() = synchronized(allChecks) { allChecks.getOrPut(this) { PluginChecks(this) } }
 
 /** What a change of a plugin is doing, or how it ended. */
-internal data class PluginWork(val text: String, val running: Boolean = false, val failed: Boolean = false)
+internal data class PluginWork(val text: String, val running: Boolean = false, val failed: Boolean = false,
+    /** What an install found in its way, until you choose. */
+    val asks: List<PluginClash> = emptyList())
 
 /** 2.2.33: which of the app's plugins each server has, from a look at that server, and the changes a person confirmed. */
 internal class PluginChecks(private val vm: AppViewModel) {
@@ -147,8 +149,30 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }
 
-    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. */
-    fun run(server: String, plugin: AppPlugin, act: PluginAct) {
+    /** Keep mine: nothing of the user's is written to. An edited README is no reason to leave the plugin out. */
+    fun keepMine(server: String, plugin: AppPlugin) {
+        val key = server to plugin
+        val asks = work[key]?.asks.orEmpty().ifEmpty { return }
+        if (asks.all { it.file == "README.md" }) return run(server, plugin, PluginAct.INSTALL, keepReadme = true)
+        val root = asks.firstNotNullOfOrNull { it.root }
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        val script = plugin.answersInfo
+        if (root == null || script == null || client == null || connection == null) {
+            work[key] = PluginWork("Your files stay as they are, and nothing was installed. The app runs only its own files for this plugin, so it doesn't work here until you choose Replace.")
+            return
+        }
+        work[key] = PluginWork("Checking your copy...", running = true)
+        vm.viewModelScope.launch {
+            val error = try { client.callPlugin(root, script, "info", JSONObject(), connection, plugin.label).let { r -> if (r.opt("ok") == true) null else r.optJSONObject("error")?.optString("message").orEmpty() } }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { e.message.orEmpty() }
+            check(server).await()
+            work[key] = if (error == null) PluginWork("Your copy stays, and the app uses it.") else PluginWork("Your copy stays as it is, but it doesn't work with the app. $error", failed = true)
+        }
+    }
+
+    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. */
+    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false) {
         val key = server to plugin
         if (work[key]?.running == true || vm.locked) return
         val client = vm.clientFor(server)
@@ -157,12 +181,18 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val had = state(server, plugin) as? PluginState.Installed
         work[key] = PluginWork("Starting...", running = true)
         vm.viewModelScope.launch {
+            var kept: String? = null
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
-                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE })
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE }, agreed = agreed, keepReadme = keepReadme)
+                    if (r is PluginInstallResult.Asks) {
+                        work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes)
+                        return@launch
+                    }
+                    kept = (r as? PluginInstallResult.Success)?.kept
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
                 } else switchPlugin(plugin, act, client, connection)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
@@ -182,7 +212,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     PluginAct.UPDATE -> "Updated and checked."
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."
-                } + (when (act) {
+                } + kept?.let { " Your old files are in $it." }.orEmpty() + (when (act) {
                     PluginAct.INSTALL -> turn(server, plugin, true).joinToString("") { " Turned on: $it." }
                     else -> ""
                 }) + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")

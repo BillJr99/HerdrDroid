@@ -175,6 +175,9 @@ herdr plugin link ./plugins/hermes-telegram
 herdr plugin action invoke open --plugin herdrdroid.hermes-telegram
 ```
 
+The app does both when you tap **Install** on its Plugins screen: its last step is the `initialize` action, which opens the
+tab unless it is open already. **Remove** closes the plugin's own tab first.
+
 The `[[startup]]` hook reopens the tab after herdr restores its session. It skips the reopen when a
 tab titled "Hermes Telegram" is already open, or when you closed it with `/quit`. Set `HERMES_BIN` if
 `hermes` is not on the PATH herdr gives plugins.

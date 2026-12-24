@@ -24,6 +24,11 @@ internal enum class PluginHost { HERDR, HERMES }
 /** Something a plugin needs on the server; [why] is said when it is missing. */
 internal enum class PluginNeed(val key: String, val why: String) {
     PYTHON("python3", "Needs Python 3, which is not on this server."),
+    /** The Board's own code needs this version. */
+    PYTHON_312("python3.12", "Needs Python 3.12 or newer, which is not on this server."),
+    /** The code tool starts by itself, without your PATH, so it names its Python. */
+    PYTHON_USR("usr-python3", "Needs Python 3 at /usr/bin/python3, which is not on this server."),
+    PS("ps", "Needs the ps command, which is not on this server."),
     GIT("git", "Needs Git, which is not on this server."),
     HERMES("hermes", "Needs Hermes, which is not on this server."),
     /** Nothing requires it: without one the plugin has less to do. */
@@ -60,12 +65,12 @@ internal enum class AppPlugin(
     /** What the plugin's own program saves on the server and a removal leaves there. */
     val keeps: String = "",
 ) {
-    BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3 and Git"),
+    BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3.12 or newer and Git"),
     COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, "herdr and Python 3"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
         "herdr, Python 3 and Hermes"),
     APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, "herdr and Python 3"),
-    APPROVAL_CODE("approval-code", "herdrdroid.approval-code", "Approval code", PluginHost.HERDR, "herdr and Python 3",
+    APPROVAL_CODE("approval-code", "herdrdroid.approval-code", "Approval code", PluginHost.HERDR, "herdr and Python 3 at /usr/bin/python3",
         keeps = "The key for your codes"),
     HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES, "Hermes");
 
@@ -193,6 +198,8 @@ internal object PluginSpecs {
 internal object ShippedPlugins {
     @Volatile var read: () -> String = { "" }
     private val lines by lazy { read().lines() }
+    /** Whether [hash] is a version of [name] that came with [plugin] at some time. */
+    fun has(plugin: AppPlugin, name: String, hash: String): Boolean = "$hash ${plugin.key}/$name" in lines
     fun of(script: String): List<String> = lines.filter { it.endsWith("/$script") }.map { it.substringBefore(' ') }
 }
 
@@ -273,8 +280,8 @@ internal fun linkCheckCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin
 /** Makes the links and starts each program through its link once, so that a link that does not work is taken back. `ln` never replaces anything. */
 internal fun linkCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
     val file = "\"\$HOME/${plugin.home}/${l.file}\""
-    "chmod 755 $file && mkdir -p \"\$HOME/.local/bin\" || exit 1; ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ] && ln -s $file ${l.at()}; } || { echo 'The link could not be made.' >&2; exit 1; }; " +
-        "${l.at()} info </dev/null >/dev/null || { ${l.ours(plugin)} && rm ${l.at()}; echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; "
+    "n=; chmod 755 $file && mkdir -p \"\$HOME/.local/bin\" || exit 1; ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ] && ln -s $file ${l.at()} && n=1; } || { echo 'The link could not be made.' >&2; exit 1; }; " +
+        "${l.at()} info </dev/null >/dev/null || { [ -n \"\$n\" ] && ${l.ours(plugin)} && rm ${l.at()}; echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; "
 } + "exit 0") + " # link-make"
 
 /** Takes the app's links away, and nothing else that has their names. */
@@ -298,7 +305,8 @@ private fun withLinks(plugin: AppPlugin, state: PluginState, there: Set<String>?
 
 /** What the plugins need that is there, one word a line. It only looks. */
 private fun pluginProbeCommand(): String = "sh -c " + shq(
-    """for p in python3 git; do command -v "${'$'}p" >/dev/null 2>&1 && echo "${'$'}p"; done; """ +
+    """for p in python3 git ps; do command -v "${'$'}p" >/dev/null 2>&1 && echo "${'$'}p"; done; [ -x /usr/bin/python3 ] && echo usr-python3; """ +
+        """python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1 && echo python3.12; """ +
         """{ command -v hermes >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/hermes" ]; } && echo hermes; """ +
         """for q in ${askToolFinder(QUEUE_TOOL)}; do [ -x "${'$'}q" ] && echo queue && break; done; """ +
         """[ -L "${'$'}HOME/${AppPlugin.HERDR_BRIDGE.home}" ] && echo bridge-link; ${AppPlugin.entries.joinToString("", transform = ::linkProbe)}echo $PROBE_END""",
@@ -381,9 +389,54 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
 // ---- changing it ----
 
 internal sealed interface PluginInstallResult {
-    data class Success(val info: PluginInfo, val initialized: Boolean) : PluginInstallResult
+    /** [kept]: the folder with the files that this install replaced after a yes. */
+    data class Success(val info: PluginInfo, val initialized: Boolean, val kept: String? = null) : PluginInstallResult
+    /** Nothing was changed: these are in the way, and only the user says whether they may be replaced. */
+    data class Asks(val clashes: List<PluginClash>) : PluginInstallResult
     data class Failure(val step: String, val message: String) : PluginInstallResult
 }
+
+/** Something on the server that an install would replace and that is not the app's. [id] is made from what was seen, so a yes counts only for that. */
+internal data class PluginClash(val id: String, val what: String, val becomes: String, val file: String? = null, val root: String? = null)
+
+/** Sets T to what is at a path: "-" nothing, "link", "other" (a folder or a device), "unread", or the file's hash. */
+private const val TOKEN_SH = "t() { if [ -L \"\$1\" ]; then T=link; elif [ ! -e \"\$1\" ]; then T=-; elif [ ! -f \"\$1\" ]; then T=other; else " +
+    "T=\$(sha256sum < \"\$1\" 2>/dev/null || shasum -a 256 < \"\$1\" 2>/dev/null || python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < \"\$1\" 2>/dev/null); " +
+    "T=\${T%% *}; [ -n \"\$T\" ] || T=unread; fi; }; "
+
+/** Says what is in the plugin's folder where an install would write. It only looks. */
+internal fun lookCommand(plugin: AppPlugin): String = "sh -c " + shq(TOKEN_SH + "d=${plugin.shellFolder}; if [ -L \"\$d\" ]; then echo dir-link; elif [ -e \"\$d\" ] && [ ! -d \"\$d\" ]; then echo dir-other; fi; " +
+    "for f in ${plugin.files.joinToString(" ")}; do t \"\$d/\$f\"; echo \"\$T \$f\"; done; echo look-done") + " # plugin-look"
+
+/** The look's answer by file, or null when it is not whole. */
+internal fun parseLook(plugin: AppPlugin, out: String): Map<String, String>? {
+    val lines = out.lines().map { it.trim() }
+    if ("look-done" !in lines) return null
+    val at = lines.filter { ' ' in it }.associate { it.substringAfter(' ') to it.substringBefore(' ') }
+    return at.takeIf { it.keys.containsAll(plugin.files) }
+}
+
+/**
+ * Puts the uploaded [names] in place when each target still is what the look [saw], and else touches nothing. The file that
+ * was there stays beside it as .NAME.old, for [undoFilesCommand].
+ */
+internal fun placeCommand(plugin: AppPlugin, names: List<String>, saw: Map<String, String>): String = "sh -c " + shq(TOKEN_SH + "d=${plugin.shellFolder}; " +
+    names.joinToString("") { "t \"\$d/$it\"; [ \"\$T\" = ${saw.getValue(it)} ] || { echo '$it changed on the server during the install. Nothing was replaced.' >&2; exit 9; }; " } +
+    names.joinToString("") { (if (saw[it] == "-") "" else "mv -f \"\$d/$it\" \"\$d/.$it.old\" && ") + "mv -f \"\$d/.$it.tmp\" \"\$d/$it\" || exit 1; " } +
+    plugin.answersInfo?.let { "chmod 755 \"\$d/$it\" || exit 1; " }.orEmpty() + "exit 0") + " # plugin-place"
+
+/** Takes [placeCommand] and the uploads back: only a file that this install wrote, by its hash in [wrote], is taken away. */
+internal fun undoFilesCommand(plugin: AppPlugin, wrote: Map<String, String>, saw: Map<String, String>): String = "sh -c " + shq(TOKEN_SH + "d=${plugin.shellFolder}; r=0; " +
+    wrote.entries.joinToString("") { (name, hash) ->
+        val back = if (saw[name] == "-") "t \"\$d/$name\"; [ \"\$T\" != $hash ] || rm -f \"\$d/$name\" || r=1; "
+            else "t \"\$d/$name\"; if [ \"\$T\" = $hash ] || [ \"\$T\" = - ]; then t \"\$d/.$name.old\"; if [ \"\$T\" = ${saw[name]} ]; then mv -f \"\$d/.$name.old\" \"\$d/$name\" || r=1; else r=1; fi; fi; "
+        back + "rm -f \"\$d/.$name.tmp\"; "
+    } + "rmdir \"\$d\" 2>/dev/null; exit \$r") + " # plugin-undo"
+
+/** Deletes the plugin's own files, each only while it still has the hash in [names]. What the user changed, and backups, stay. */
+internal fun removeFilesCommand(plugin: AppPlugin, names: Map<String, String>): String = "sh -c " + shq(TOKEN_SH + "d=${plugin.shellFolder}; r=0; " +
+    names.entries.joinToString("") { (name, hash) -> "t \"\$d/$name\"; [ \"\$T\" != $hash ] || rm -f \"\$d/$name\" \"\$d/.$name.old\" \"\$d/.$name.tmp\" || r=1; " } +
+    "rmdir \"\$d\" 2>/dev/null; exit \$r") + " # plugin-files-remove"
 
 private fun ExecResult.said(fallback: String): String {
     val detail = (err + "\n" + out).lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(4).joinToString(" ").take(300)
@@ -397,16 +450,19 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
  * Installs or updates [plugin]: the bundled [files] go to its one folder on the server, herdr (or Hermes) is told to use
  * them, and the result is read back. It uses no sudo and deletes nothing. A folder of the user's own is never written to.
  * [had] is what an update replaces: a changed copy in the app's folder is kept beside the new one first, and a Board
- * must answer with the same store before and after.
+ * must answer with the same store before and after. Whatever else is in the way is asked about before anything is written;
+ * [agreed] has the ids of what the user let it replace. [keepReadme] leaves an edited README there. A step that fails takes
+ * the steps before it back.
  */
 internal suspend fun installPlugin(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed? = null,
+    agreed: Set<String> = emptySet(), keepReadme: Boolean = false,
 ): PluginInstallResult {
     val mine = connection to plugin
     if (!synchronized(installing) { installing.add(mine) })
         return PluginInstallResult.Failure("Already running", "This plugin is being installed right now.")
-    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had) }
+    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had, agreed, keepReadme) }
     finally { synchronized(installing) { installing.remove(mine) } }
 }
 
@@ -418,10 +474,16 @@ internal fun uploadCommand(file: String, sum: String): String =
 
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
-    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?,
+    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean,
 ): PluginInstallResult {
-    fun failed(step: String, message: String) = PluginInstallResult.Failure(step, message)
-    fun disconnected() = failed("Connection", "The server connection changed while installing. Reconnect and retry.")
+    /** What takes the steps so far back, the newest first. */
+    val undo = ArrayDeque<String>()
+    suspend fun failed(step: String, message: String): PluginInstallResult.Failure {
+        if (undo.isEmpty() || !stillCurrent()) return PluginInstallResult.Failure(step, message)
+        val back = undo.map { try { herdr.now(it, connection, 40).exit == 0 } catch (e: CancellationException) { throw e } catch (_: Exception) { false } }.all { it }
+        return PluginInstallResult.Failure(step, "$message " + if (back) "Everything is again as it was." else "Not all of it could be taken back. Look in ${plugin.folder}.")
+    }
+    suspend fun disconnected() = failed("Connection", "The server connection changed while installing. Reconnect and retry.")
     if (plugin.host == PluginHost.HERDR && herdr.backend == Backend.CORE)
         return failed("Backend", "herdr-core cannot run Herdr plugins. Switch this server to the herdr backend first.")
     plugin.files.firstOrNull { files[it]?.isNotEmpty() != true }?.let { return failed("Bundle", "Bundled plugin file $it is missing.") }
@@ -430,31 +492,63 @@ private suspend fun install(
     if (plugin.links.isNotEmpty()) herdr.now(linkCheckCommand(plugin), connection).let {
         if (it.exit != 0) return failed("Looking at ~/.local/bin", it.said("Nothing was installed"))
     }
+    onProgress("Looking at what is there...")
+    val looked = herdr.now(lookCommand(plugin), connection).out
+    if ("dir-link" in looked) return failed("Looking at the server", "${plugin.folder} is a link to another folder, which the app leaves alone. Nothing was changed.")
+    val saw = parseLook(plugin, looked) ?: return failed("Looking at the server", "${plugin.folder} could not be read. Nothing was changed.")
+    if ("dir-other" in looked) return failed("Looking at the server", "${plugin.folder} is not a folder. Nothing was changed.")
+    saw.entries.firstOrNull { it.value == "other" }?.let { return failed("Looking at the server", "${plugin.folder}/${it.key} is not a file. Nothing was changed.") }
+    val was = if (plugin.host == PluginHost.HERMES) null
+        else herdr.pluginInfo(plugin.id, connection) ?: return failed("Looking at the server", "$NO_LIST Nothing was changed.")
+    val wasOn = plugin.host == PluginHost.HERMES && (herdr.readPlugins(connection, emptyMap())[plugin] as? PluginState.Installed)?.enabled == true
+    val clashes = saw.filter { (name, at) -> at != "-" && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
+        PluginClash("$name $at", "${plugin.folder}/$name " + (if (at == "link") "is a link of your own" else if (at == "unread") "can't be read" else "was changed, or is not from the app"), "the app's $name", file = name)
+    } + listOfNotNull(was?.root?.takeIf { was.installed && !was.ours(plugin) && it != had?.own }?.let {
+        PluginClash("root $it", "herdr runs this plugin from a folder of your own, $it", "the app's copy. Your folder stays as it is", root = it)
+    })
+    val changed = had?.changed == true && had.own == null
+    clashes.filter { it.id !in agreed && !(changed && it.file != null) }.let { if (it.isNotEmpty()) return PluginInstallResult.Asks(it) }
+    val sums = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }.filter { (name, sum) -> saw[name] != sum }
     onProgress("Creating plugin folder on server...")
     val dir = plugin.shellFolder
     val mkdir = herdr.now("if [ -L $dir ]; then echo 'It is a link to another folder, which the app leaves alone.' >&2; exit 1; fi; mkdir -p $dir", connection)
     if (mkdir.exit != 0) return failed("Creating plugin folder", mkdir.said("Could not create ${plugin.folder}"))
-    if (had?.changed == true && had.own == null) {
+    undo.addFirst(undoFilesCommand(plugin, sums, saw))
+    var kept: String? = null
+    if (changed || clashes.any { it.file != null }) {
         onProgress("Keeping a copy of the changed files...")
-        val kept = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] || cp -p \"\$f\" \"\$b/\" || exit 1; done", connection)
-        if (kept.exit != 0) return failed("Keeping the changed files", kept.said("Nothing was replaced. The copy could not be made"))
+        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done; echo \"\$b\"", connection)
+        if (copy.exit != 0) return failed("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
+        kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
     val before = if (plugin == AppPlugin.BOARD && had != null) herdr.pluginInfo(plugin.id, connection)?.root else null
     val store = before?.let { herdr.boardStore(it, connection) }
-    plugin.files.forEachIndexed { index, name ->
+    sums.entries.forEachIndexed { index, (name, sum) ->
         if (!stillCurrent()) return disconnected()
-        onProgress("Uploading $name (${index + 1}/${plugin.files.size})...")
-        val command = uploadCommand("$dir/.$name.tmp", sha256(files.getValue(name)))
+        onProgress("Uploading $name (${index + 1}/${sums.size})...")
+        val command = uploadCommand("$dir/.$name.tmp", sum)
         val put = herdr.commands?.input(command, files.getValue(name), connection) ?: herdr.transport.execInputNow(command, files.getValue(name), 30, connection)
         if (put.exit != 0) return failed("Uploading $name", put.said("Could not upload $name"))
     }
     if (!stillCurrent()) return disconnected()
     // Only once every file is there and whole, so that a lost connection leaves the old copy as it was.
-    val moved = herdr.now(plugin.files.joinToString(" && ") { "mv -f $dir/.$it.tmp $dir/$it" } + plugin.answersInfo?.let { " && chmod 755 $dir/$it" }.orEmpty(), connection)
+    val moved = herdr.now(placeCommand(plugin, sums.keys.toList(), saw), connection)
     if (moved.exit != 0) return failed("Replacing the files", moved.said("Could not put the new files in place"))
     if (!stillCurrent()) return disconnected()
-    if (plugin.host == PluginHost.HERMES) return enableInHermes(plugin, herdr, connection, bundledVersion, onProgress)
+    if (plugin.host == PluginHost.HERMES) {
+        if (!wasOn) undo.addFirst("$HERMES plugins disable ${plugin.id}")
+        return when (val done = enableInHermes(plugin, herdr, connection, bundledVersion, onProgress)) {
+            is PluginInstallResult.Success -> done.copy(kept = kept)
+            is PluginInstallResult.Failure -> failed(done.step, done.message)
+            is PluginInstallResult.Asks -> done
+        }
+    }
 
+    checkNotNull(was)
+    undo.addAll(0, when {
+        !was.installed -> listOf("if ${herdr.cmd("plugin", "list", "--json")} | grep -qF ${shq("\"" + plugin.id + "\"")}; then ${herdr.cmd("plugin", "unlink", plugin.id)}; fi")
+        else -> listOfNotNull(was.root?.takeIf { !was.ours(plugin) }?.let { "${herdr.herdr} plugin link ${shq(it)}" }, herdr.cmd("plugin", "disable", plugin.id).takeIf { !was.enabled })
+    })
     if (herdr.pluginInfo(plugin.id, connection)?.ours(plugin) != true) {
         onProgress("Linking ${plugin.label} plugin in Herdr...")
         // No option before the path: herdr 0.9.5 rejects it ("unknown option: PATH"). Linking enables
@@ -465,10 +559,7 @@ private suspend fun install(
     }
     if (before != null) {
         val now = herdr.pluginInfo(plugin.id, connection)?.root?.let { herdr.boardStore(it, connection) }
-        if (now == null || store != null && now != store) {
-            val back = had?.own != null && herdr.now("${herdr.herdr} plugin link ${shq(before)}", connection).exit == 0
-            return failed("Checking the board", "The new copy does not open the same board." + if (back) " herdr uses your copy in $before again." else "")
-        }
+        if (now == null || store != null && now != store) return failed("Checking the board", "The new copy does not open the same board.")
     }
     if (!stillCurrent()) return disconnected()
     val linked = herdr.pluginInfo(plugin.id, connection) ?: return failed("Verifying plugin", "Could not read `herdr plugin list --json`.")
@@ -477,14 +568,6 @@ private suspend fun install(
         onProgress("Enabling ${plugin.label} plugin...")
         val on = herdr.now(herdr.cmd("plugin", "enable", plugin.id), connection)
         if (on.exit != 0) return failed("Enabling plugin", on.said("Could not enable ${plugin.id}"))
-    }
-    // The Board has its own first-time setup, which looks for an existing board before it makes one.
-    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD
-    if (initialize) {
-        if (!stillCurrent()) return disconnected()
-        onProgress("Initializing ${plugin.label} plugin...")
-        val init = herdr.now(herdr.cmd("plugin", "action", "invoke", "initialize", "--plugin", plugin.id), connection)
-        if (init.exit != 0) return failed("Initializing plugin", init.said("Could not run initialize action"))
     }
     if (!stillCurrent()) return disconnected()
     onProgress("Verifying installation...")
@@ -506,7 +589,15 @@ private suspend fun install(
         val made = herdr.now(linkCommand(plugin), connection)
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
     }
-    return PluginInstallResult.Success(now, initialize)
+    // The Board has its own first-time setup, which looks for an existing board before it makes one. An update sets nothing up again.
+    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD && had == null
+    if (initialize) {
+        if (!stillCurrent()) return disconnected()
+        onProgress("Initializing ${plugin.label} plugin...")
+        val init = herdr.now(herdr.cmd("plugin", "action", "invoke", "initialize", "--plugin", plugin.id), connection)
+        if (init.exit != 0) return failed("Initializing plugin", init.said("Could not run initialize action"))
+    }
+    return PluginInstallResult.Success(now, initialize, kept)
 }
 
 /** The identity of the board that the copy in [root] opens, or null when it does not answer. */
@@ -537,12 +628,22 @@ private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): Stri
     else -> herdr.cmd("plugin", if (act == PluginAct.ENABLE) "enable" else "unlink", plugin.id)
 }
 
-/** Turns [plugin] on, or takes it out of herdr or Hermes. Its files stay, but not its links. Null when it worked, else the server's words. */
+/** Turns [plugin] on, or takes it out of herdr or Hermes, with the files and links that an install put there. Null when it worked, else the server's words. */
 internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? {
     if (act == PluginAct.REMOVE && plugin.links.isNotEmpty()) herdr.now(unlinkCommand(plugin), connection).let {
         if (it.exit != 0) return it.said("Nothing was removed. The command in ~/.local/bin could not be deleted")
     }
-    return herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
+    // The tab that the install opened goes with it. Its program must be asked before herdr forgets the plugin; a tab that stays does no harm.
+    val info = if (act == PluginAct.REMOVE && plugin.host == PluginHost.HERDR) herdr.pluginInfo(plugin.id, connection) else null
+    if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
+        info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit != 0) return it.said("${act.label} didn't work") }
+    if (act != PluginAct.REMOVE || plugin.host == PluginHost.HERDR && info?.ours(plugin) != true) return null
+    val looked = herdr.now(lookCommand(plugin), connection).out
+    val ours = parseLook(plugin, looked).orEmpty().filter { (name, at) -> ShippedPlugins.has(plugin, name, at) }
+    if ("dir-link" in looked || ours.isEmpty()) return null
+    return herdr.now(removeFilesCommand(plugin, ours), connection).let { if (it.exit == 0) null else it.said("The plugin is off, but not all of its files in ${plugin.folder} could be deleted") }
 }
 
 /** A manifest path without its trailing slashes, which the shell must never see. */
@@ -638,11 +739,13 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
                 "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
-                "It uses no sudo and deletes nothing.",
+                "Then it opens the Hermes Telegram tab in herdr.".takeIf { plugin == AppPlugin.HERMES_TELEGRAM && act == PluginAct.INSTALL },
+                "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",
+                "It uses no sudo and deletes nothing of yours.",
             ).joinToString("\n\n") + restart
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart
-        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. ${if (plugin.links.isEmpty()) "" else "The app also deletes its own link in ~/.local/bin. "}Its files stay in ${plugin.folder}, and you can install it again here. Its settings stay as they are, and show again if you install it again." +
+        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. ${if (plugin.links.isEmpty()) "" else "The app also deletes its own link in ~/.local/bin. "}${if (plugin == AppPlugin.HERMES_TELEGRAM) "The app also closes its tab in herdr. " else ""}Then it deletes the plugin's own files. A file that you changed stays in ${plugin.folder}, and so does a backup. You can install it again here. Its settings stay as they are, and show again if you install it again." +
             (if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} stays on the server too, and works again after a new install.") + restart
     }
 }

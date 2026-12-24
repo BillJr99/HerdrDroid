@@ -687,11 +687,11 @@ A plugin is a small program that runs on your server and adds something to the a
 
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
-| **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
+| **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
 | **Coordinator** ([README](plugins/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen. [**Pause messages for 15 minutes**](#coordinator-pause) | `install_plugin cogload` |
 | **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | The Waiting on you list. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) and [**Ask the coordinator for a recommendation**](#ask-the-coordinator-for-a-recommendation) for that server | `install_plugin approvals` |
-| **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 | [Approval code and Run as me](#approval-code), under the plugin. No setting that an install turns on | `install_plugin approval-code && link_command approval-code user-totp` |
+| **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | [Approval code and Run as me](#approval-code), under the plugin. No setting that an install turns on | `install_plugin approval-code && link_command approval-code user-totp` |
 | **Hermes bridge** ([README](plugins/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
 
 The first five run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
@@ -730,6 +730,14 @@ The files come with the app, so the server downloads nothing. They go to `~/.loc
 An update of the Board keeps your cards and their history. A version from before December 2026 had a "todo" column. Its cards are shown in "backlog" now, and an agent that still writes "todo" gets "backlog". The app checks that the new copy opens the same board, and goes back to your own copy if it does not.
 
 The Board is set up in the same way as on the Board page: the app looks for a board that is already on the server, and keeps it. Hermes loads the bridge the next time its gateway restarts, and the app does not restart it.
+
+### What an install does
+
+One tap on **Install** does the whole job on the server: the files, the entry in herdr or Hermes, the link to a command, and the first setup. For Approval code the setup is the QR code. For Hermes Telegram the app opens the tab. At the end the app starts the program once and says **Installed** only when that worked.
+
+- **What it can't do.** The app never uses `sudo` and downloads nothing. If the server lacks something, for example Python or Hermes, the row says so before you install. After a change of the Hermes bridge, Hermes has to restart, and you choose when, because a restart can interrupt a conversation.
+- **What is already there.** The app looks before it writes. Its own unchanged files are replaced without a question. If a file was edited, or something else has its place, nothing is written yet and the app asks once: **Keep mine** or **Replace**. **Replace** first copies your files into a folder beside them, named `backup-` and the date, and says where. The app never replaces a code tool or a key of yours, and does not offer it.
+- **When a step fails.** The app names the step and takes back the ones before it. If the connection breaks in the middle, it can't do that. Then tap **Install** again.
 
 ### Install by hand
 
@@ -791,7 +799,7 @@ fi
 ### Update and remove
 
 - **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** on the Plugins screen. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
-- **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and its files stay on the server. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals` and `herdrdroid.approval-code`. **Remove** also deletes the link that the Approval code plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes stays. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+- **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals` and `herdrdroid.approval-code`. **Remove** also deletes the link that the Approval code plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes stays. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
 
@@ -890,7 +898,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 
 | What | Path | What is inside | When it is made | Size and clean-up | Private? | If you delete it |
 |---|---|---|---|---|---|---|
-| Plugin programs | `~/.local/share/herdrdroid/plugins/board`, `~/.local/share/herdrdroid/plugins/cogload`, `~/.local/share/herdrdroid/plugins/hermes-telegram`, `~/.local/share/herdrdroid/plugins/approvals`, `~/.local/share/herdrdroid/plugins/approval-code` and, for the Hermes bridge, `~/.hermes/plugins/herdr-bridge` | The plugin's program, its manifest and its README. A folder named `backup-` and the time holds changed files that you replaced | When you install or update a plugin. The app writes them | Under 1 MB for each plugin. An update replaces the files. A backup stays until you delete it | No | Remove the plugin first. Then it is safe, and you can install it again |
+| Plugin programs | `~/.local/share/herdrdroid/plugins/board`, `~/.local/share/herdrdroid/plugins/cogload`, `~/.local/share/herdrdroid/plugins/hermes-telegram`, `~/.local/share/herdrdroid/plugins/approvals`, `~/.local/share/herdrdroid/plugins/approval-code` and, for the Hermes bridge, `~/.hermes/plugins/herdr-bridge` | The plugin's program, its manifest and its README. A folder named `backup-` and the time holds changed files that you replaced. Hidden files that end in `.old` are the files before the last update | When you install or update a plugin. The app writes them | Under 1 MB for each plugin. An update replaces the files. A backup stays until you delete it | No | Remove the plugin first. Then it is safe, and you can install it again |
 | <a id="saves-board"></a>Board | `~/.local/state/herdr/plugins/herdrdroid.board/` | **The board itself, which is a Git repository**: every card and note and their whole history in `.git`, a readable copy in `cards`, and in `.receipts` which requests were already carried out. Beside them are `.board-id` (the board's identity), `.board.lock`, `.board-mirror`, `.rev-cache.json` (which commit changed each card) and, while the board is held still, `.board-freeze` | When the Board is set up, and at every change of a card | Grows with every change. Nothing is dropped | Yes, your tasks | **Not safe. All cards and their history are lost.** Only `.rev-cache.json` is safe, because it is built again. Folders named `.board-write-` or `.transaction-` and random letters are left by a write that was cut off |
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
@@ -903,7 +911,7 @@ herdr also keeps its own list of linked plugins and a log of the plugin commands
 
 ### Remove everything by hand
 
-Take the plugins out first, with the command for each under [Install by hand](#install-by-hand). A plugin that you remove leaves its program folder and its state folder on the server, and the Board leaves all its cards. These commands delete the rest. Look into `inbox` and `secrets` before you run them, and leave out the last two lines if you want to keep your board:
+Take the plugins out first, with the command for each under [Install by hand](#install-by-hand). A plugin that you remove in the app leaves what it saved on the server. One that you remove by hand leaves its program folder too, and the Board leaves all its cards. These commands delete the rest. Look into `inbox` and `secrets` before you run them, and leave out the last two lines if you want to keep your board:
 
 ```sh
 rm -r ~/.herdrdroid ~/.cache/herdrdroid ~/.local/share/herdrdroid
@@ -1438,6 +1446,7 @@ To keep a new test class safe:
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin for each server, and the tool name boxes are gone. A server that has its own code tool keeps it. See [Approval code](#approval-code).
+- **One tap installs a plugin completely.** The app checks what the server lacks before it starts, asks before it replaces anything of yours and keeps a copy, and takes everything back when a step fails. It opens the Hermes Telegram tab for you. **Remove** now deletes the plugin's own files and keeps your data. See [What an install does](#what-an-install-does).
 - **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](#undo-to-here).
 - Pin agents from the drawer or the agent list, and keep temporary panes under one line per server.
 - A chat opens at the first message you haven't read, under a **New** line.

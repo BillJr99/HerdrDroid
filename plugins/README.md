@@ -81,6 +81,14 @@ scope = "all"
 `key` is one of `approval-notice` or `message-pause`. `scope` is `per-server` (the switch
 belongs to one server) or `all` (one switch for the whole app).
 
+`shipped.sha256` has the hash of every version of every shipped file, the READMEs too. A file on a server with one of these
+hashes is the app's own, so an update replaces it and a removal deletes it without a question. Add a line for each changed file.
+
+`needs` can name `python3`, `python3.12`, `usr-python3` (Python at `/usr/bin/python3`), `ps`, `git`, `hermes` and `queue`.
+The app looks for them before an install and names a missing one on the plugin's row.
+
+An action with the id `initialize` is the last step of a first install. It must be safe to run twice.
+
 `[[links]]` puts a command in `~/.local/bin`, for a tool that the app or an agent starts by name:
 
 ```toml

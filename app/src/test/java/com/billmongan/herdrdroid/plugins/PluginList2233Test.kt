@@ -139,7 +139,7 @@ class PluginList2233Test {
 
     @Test fun everyVersionOfTheProgramFilesIsInTheListOfShippedOnes() {
         val shipped = File(repo, "plugins/shipped.sha256").readLines()
-        val missing = AppPlugin.entries.flatMap { p -> p.program.map { "${sha256(File(repo, "${p.source}/$it").readBytes())} ${p.key}/$it" } } - shipped.toSet()
+        val missing = AppPlugin.entries.flatMap { p -> p.files.map { "${sha256(File(repo, "${p.source}/$it").readBytes())} ${p.key}/$it" } } - shipped.toSet()
         assertEquals("add these lines to plugins/shipped.sha256", emptyList<String>(), missing)
         assertEquals(shipped.distinct(), shipped)
     }

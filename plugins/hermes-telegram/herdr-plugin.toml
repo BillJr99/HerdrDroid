@@ -1,6 +1,6 @@
 id = "herdrdroid.hermes-telegram"
 name = "Hermes Telegram"
-version = "1.0.0"
+version = "1.0.1"
 min_herdr_version = "0.9.5"
 description = "A pane for Hermes's messaging (Telegram) sessions: read, reply and, with the herdr-bridge Hermes plugin, answer approvals and questions"
 platforms = ["linux", "macos"]
@@ -19,3 +19,9 @@ id = "open"
 title = "Open Hermes Telegram"
 contexts = ["workspace"]
 command = ["python3", "-I", "-B", "hermes_telegram.py", "open"]
+
+[[actions]]
+id = "initialize"
+title = "Open Hermes Telegram after an install"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "hermes_telegram.py", "initialize"]

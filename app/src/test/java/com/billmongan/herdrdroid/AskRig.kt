@@ -238,6 +238,8 @@ internal class FakePlugins {
     val links = mutableSetOf<String>()
     val theirs = mutableSetOf<String>()
     var linkMakeError: String? = null
+    /** What stands in the plugins' folders and is not the app's: "KEY/NAME" to what a look says of it. */
+    val edited = mutableMapOf<String, String>()
     var probeWorks = true
     var linkError: String? = null
     /** What the next plugin list waits for. */
@@ -273,6 +275,13 @@ internal class FakePlugins {
         "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
         "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
+        "# plugin-look" in command -> { val p = AppPlugin.entries.first { "/${it.home}\"" in command }
+            ExecResult(0, p.files.joinToString("\n") { "${edited["${p.key}/$it"] ?: "-"} $it" } + "\nlook-done", "") }
+        "# plugin-place" in command -> { ran += command; val p = AppPlugin.entries.first { "/${it.home}\"" in command }
+            val here = edited.filterKeys { it.startsWith(p.key + "/") && "/" + it.substringAfter('/') + "\"" in command }
+            if (here.values.any { "= $it ]" !in command }) ExecResult(9, "", "changed during the install") else { edited -= here.keys; ExecResult(0, "", "") } }
+        "# plugin-undo" in command || "# plugin-files-remove" in command -> { ran += command; ExecResult(0, "", "") }
+        "grep -qF" in command && "'unlink'" in command -> { ran += command; herdr.remove(command.substringAfter("'unlink' '").substringBefore('\'')); ExecResult(0, "", "") }
         "'plugin' 'list'" in command -> {
             val open = gate; gate = null; open?.await()
             if (!listWorks) ExecResult(1, "", "no server") else ExecResult(0, JSONObject().put("result", JSONObject().put("plugins", JSONArray(herdr.map { (id, e) ->
@@ -280,7 +289,7 @@ internal class FakePlugins {
             }))).toString(), "")
         }
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
-        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + links.map { "link-$it" } + theirs.map { "theirs-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) + links.map { "link-$it" } + theirs.map { "theirs-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
             val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)
@@ -297,7 +306,7 @@ internal class FakePlugins {
             if (" disable " in command) hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
             ExecResult(0, "", "")
         }
-        "backup-" in command -> { ran += command; ExecResult(0, "", "") }
+        "backup-" in command -> { ran += command; ExecResult(0, "backup-20260102-030405\n", "") }
         "mkdir -p" in command || command.startsWith("mv -f ") -> { ran += command; ExecResult(0, "", "") }
         "# leftover " in command -> {
             ran += command

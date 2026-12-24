@@ -249,6 +249,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                         vm.cogloadSession.syncTypingHold()
                         if (section != "Status" && section != "To coordinator") load(section, keepNotice = msg)
                     }
+                    is PluginInstallResult.Asks -> installError = "Nothing was changed. Something of your own is in the way. Tap Install on the Plugins screen to choose what stays."
                     is PluginInstallResult.Failure -> {
                         installError = "${result.step}: ${result.message}"
                     }

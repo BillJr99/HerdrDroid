@@ -176,7 +176,8 @@ class Cogload2216Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command
             return when {
-                "plugin' 'list' '--json'" in command -> {
+                "# plugin-look" in command -> ExecResult(0, cogloadBundleFiles.joinToString("\n") { "- $it" } + "\nlook-done", "")
+                "plugin' 'list' '--json'" in command && "grep" !in command -> {
                     val plugins = JSONArray()
                     if (installed) {
                         val actions = JSONArray().apply {

@@ -20,7 +20,9 @@ Approving and answering need the Hermes plugin ``herdr-bridge`` on that gateway 
 reads and replies only.
 
 Subcommands: ``tui [--no-attach]`` (the pane), ``startup`` (herdr startup hook: reopen the pane
-unless the user closed it with /quit), ``open`` (herdr action).
+unless the user closed it with /quit), ``open`` (herdr action), ``initialize`` (the same, unless the pane
+is open already; the app runs it after an install), ``close`` (closes the plugin's own pane; the app runs it
+before a removal) and ``info``, which only says that the program starts. ``close`` and ``info`` answer in JSON.
 
 The pane remembers the chat it was attached to (its id only, in ``last-chat.json`` in the plugin's
 state directory) and reattaches to it on the next start; with none, or when it is gone or will not
@@ -1735,18 +1737,27 @@ def run_tui(stdin=sys.stdin, no_attach=False) -> int:
 
 
 def _herdr(*args, timeout=20):
-    exe = shutil.which("herdr") or "herdr"
+    exe = os.environ.get("HERDR_BIN_PATH") or shutil.which("herdr") or "herdr"
     return subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
 
 
-def pane_is_open() -> bool:
+def open_panes() -> list:
     proc = _herdr("pane", "list")
     try:
         panes = json.loads(proc.stdout).get("result", {}).get("panes", [])
     except ValueError:
-        return False
-    return any(PANE_TITLE in (p.get(k) or "") for p in panes
-               for k in ("terminal_title_stripped", "terminal_title", "title", "label"))
+        return []
+    return [p for p in panes if any(PANE_TITLE in (p.get(k) or "")
+            for k in ("terminal_title_stripped", "terminal_title", "title", "label"))]
+
+
+def pane_is_open() -> bool:
+    return bool(open_panes())
+
+
+def close_panes() -> int:
+    """herdr closes only a pane that a plugin owns this way, so a tab of the user's with the same title stays."""
+    return sum(_herdr("plugin", "pane", "close", p["pane_id"]).returncode == 0 for p in open_panes() if p.get("pane_id"))
 
 
 def open_pane() -> int:
@@ -1777,13 +1788,19 @@ def main(argv=None) -> int:
         return run_tui(no_attach=no_attach)
     if cmd == "startup":
         return run_startup()
-    if cmd == "open":
+    if cmd in ("open", "initialize"):
         try:
             os.unlink(_flag_path("closed-by-user"))
         except OSError:
             pass
-        return open_pane()
-    sys.stderr.write("usage: hermes_telegram.py [tui [--no-attach]|startup|open]\n")
+        return 0 if cmd == "initialize" and pane_is_open() else open_pane()
+    if cmd == "info":
+        print(json.dumps({"ok": True, "plugin_id": PLUGIN_ID}))
+        return 0
+    if cmd == "close":
+        print(json.dumps({"ok": True, "closed": close_panes()}))
+        return 0
+    sys.stderr.write("usage: hermes_telegram.py [tui [--no-attach]|startup|open|initialize|close|info]\n")
     return 2
 
 

@@ -94,6 +94,24 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-remove-approvals").assertExists()
     }
 
+    @Test fun somethingOfYoursInTheWayAsksAndKeepingIsTheFirstChoice() = screen {
+        a.plugins.edited["approvals/approvals.py"] = "0".repeat(64)
+        settled()
+        fun ask() {
+            button(AppPlugin.APPROVALS).performClick(); rule.onNodeWithTag("plugin-confirm").performClick()
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.asks?.size == 1 } }
+        }
+        ask()
+        rule.onNodeWithTag("plugin-clash-text").assertTextContains("~/.local/share/herdrdroid/plugins/approvals/approvals.py was changed", substring = true)
+        rule.onNodeWithTag("plugin-clash-keep").performClick()
+        assertEquals(emptyList<String>(), a.plugins.ran)
+        rule.onNodeWithTag("plugin-work-approvals").performScrollTo().assertTextContains("Your files stay as they are", substring = true)
+        ask()
+        rule.onNodeWithTag("plugin-clash-replace").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
+        rule.onNodeWithTag("plugin-work-approvals").performScrollTo().assertTextContains("Your old files are in", substring = true)
+    }
+
     @Test fun aPluginThatWasThereAlreadyShowsItsSwitchWhichStaysOffUntilTapped() = screen {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, "/work/mine")
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }

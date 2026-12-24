@@ -275,7 +275,7 @@ PLUGIN_TOP_KEYS = ("id", "name", "version", "runs", "description", "min_herdr_ve
                    "needs", "better", "shows", "answers", "home")
 PLUGIN_TOP_REQUIRED = ("id", "name", "version", "runs", "description", "needs", "shows", "home")
 PLUGIN_RUNS = ("herdr", "hermes")
-PLUGIN_NEEDS = ("python3", "git", "hermes", "queue")
+PLUGIN_NEEDS = ("python3", "python3.12", "usr-python3", "ps", "git", "hermes", "queue")
 PLUGIN_SCOPES = ("per-server", "all")
 PLUGIN_LIFECYCLE = {
     "herdr": {"install": "link", "update": "relink", "remove": "unlink", "check": "info"},

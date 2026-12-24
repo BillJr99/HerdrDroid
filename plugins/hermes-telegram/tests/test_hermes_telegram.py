@@ -1,4 +1,7 @@
 """Tests for the Hermes Telegram pane with fake gateway frames (stdlib only, no Hermes needed)."""
+import types
+import io
+import contextlib
 import base64
 import hashlib
 import json
@@ -10,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -2118,6 +2122,35 @@ class StartupTests(unittest.TestCase):
                 os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
             else:
                 os.environ["HERDR_PLUGIN_STATE_DIR"] = old
+
+    def test_initialize_opens_once_and_close_takes_only_plugin_panes(self):
+        tmp = tempfile.mkdtemp(prefix="ht-initialize-")
+        flag = os.path.join(tmp, "closed-by-user")
+        with open(flag, "w") as fh:
+            fh.write("1")
+        calls, panes = [], []
+
+        def herdr(*args, timeout=20):
+            calls.append(args)
+            owned = args[:3] != ("plugin", "pane", "close") or args[3] == "w1:p1"
+            return types.SimpleNamespace(returncode=0 if owned else 1, stdout=json.dumps({"result": {"panes": panes}}))
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": tmp}), mock.patch.object(ht, "_herdr", herdr), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(ht.main(["initialize"]), 0)
+            self.assertFalse(os.path.exists(flag))
+            self.assertEqual(calls[-1][:3], ("plugin", "pane", "open"))
+            panes += [{"pane_id": "w1:p1", "title": "Hermes Telegram"}, {"pane_id": "w1:p2", "label": "Hermes Telegram"},
+                      {"pane_id": "w1:p3", "title": "other"}]
+            calls.clear()
+            self.assertEqual(ht.main(["initialize"]), 0)
+            self.assertEqual(calls, [("pane", "list")])
+            self.assertEqual(ht.main(["info"]), 0)
+            self.assertEqual(ht.main(["close"]), 0)
+        said = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(said, [{"ok": True, "plugin_id": ht.PLUGIN_ID}, {"ok": True, "closed": 1}])
+        self.assertNotIn(("plugin", "pane", "close", "w1:p3"), calls)
 
 
 if __name__ == "__main__":

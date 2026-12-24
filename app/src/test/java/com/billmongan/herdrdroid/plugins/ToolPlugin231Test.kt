@@ -107,6 +107,44 @@ class ToolPlugin231Test {
         assertNull(opened)
     }
 
+    // ---- something of the user's in the way ----
+
+    @Test fun anEditedFileIsAskedAboutBeforeAnythingIsWritten() = rig {
+        val q = AppPlugin.APPROVALS
+        fun go(vararg agreed: String): PluginWork { vm.pluginChecks.run(a.server.id, q, PluginAct.INSTALL, agreed.toSet()); until("done") { vm.pluginChecks.work(a.server.id, q)?.running == false }; return vm.pluginChecks.work(a.server.id, q)!! }
+        val mine = "0".repeat(64)
+        a.plugins.edited["approvals/approvals.py"] = mine
+        val asks = go().asks.single()
+        assertEquals("approvals.py", asks.file)
+        assertEquals(emptyList<String>(), a.plugins.ran); assertEquals(emptySet<String>(), a.plugins.uploaded.keys)
+        vm.pluginChecks.keepMine(a.server.id, q); idle()
+        assertTrue("nothing was installed" in vm.pluginChecks.work(a.server.id, q)!!.text)
+        assertEquals("keeping changes nothing", emptyList<String>(), a.plugins.ran)
+        a.plugins.edited["approvals/approvals.py"] = "1".repeat(64)
+        assertEquals("a yes counts only for the file that was shown", 1, go(asks.id).asks.size)
+        val done = go("approvals.py " + "1".repeat(64))
+        assertFalse(done.text, done.failed)
+        assertTrue(done.text, "Your old files are in ~/.local/share/herdrdroid/plugins/approvals/backup-20260102-030405." in done.text)
+    }
+
+    @Test fun anEditedReadmeCanStay() = rig {
+        a.plugins.edited["approval-code/README.md"] = "0".repeat(64)
+        assertEquals("README.md", run(PluginAct.INSTALL).asks.single().file)
+        vm.pluginChecks.keepMine(a.server.id, p); until("done") { vm.pluginChecks.work(a.server.id, p)?.running == false }
+        assertTrue("approval-code/user-totp" in a.plugins.uploaded && "approval-code/README.md" !in a.plugins.uploaded)
+    }
+
+    @Test fun aCopyInAFolderOfTheUsersOwnIsAskedAboutAndCanBeUsed() = rig {
+        check()
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.1.0", true, "/work/mine")
+        val q = AppPlugin.APPROVALS
+        vm.pluginChecks.run(a.server.id, q, PluginAct.INSTALL); until("asked") { vm.pluginChecks.work(a.server.id, q)?.running == false }
+        assertEquals("/work/mine", vm.pluginChecks.work(a.server.id, q)!!.asks.single().root)
+        vm.pluginChecks.keepMine(a.server.id, q); until("kept") { vm.pluginChecks.work(a.server.id, q)?.running == false }
+        assertEquals("Your copy stays, and the app uses it.", vm.pluginChecks.work(a.server.id, q)!!.text)
+        assertEquals("/work/mine", a.plugins.herdr.getValue(q.id).root)
+    }
+
     // ---- the commands in a real shell, with a made-up home ----
 
     private fun home(test: (File) -> Unit) {
