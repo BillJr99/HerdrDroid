@@ -25,6 +25,7 @@ import com.billmongan.herdrdroid.herdr.withCompare
 import com.billmongan.herdrdroid.herdr.withSide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * hd232-ask-two step 1: the panes the two pickers offer. Every pane with an agent on a connected
@@ -349,7 +350,7 @@ private fun AppViewModel.askTwoNoteGonePane(next: AskTwoSession, id: String, ind
     }
     if (s.sent) return next.withSide(index) { it.copy(note = "The pane closed before it answered.") }
     val key = "$id/$index"
-    if (conn !== askTwoConn[s.serverId] || key !in askTwoAway) {
+    if (conn !== askTwoConn[s.serverId] || !askTwoAway.containsKey(key)) {
         askTwoConn[s.serverId] = conn
         askTwoAway[key] = true
         return next
