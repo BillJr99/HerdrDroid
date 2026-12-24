@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
