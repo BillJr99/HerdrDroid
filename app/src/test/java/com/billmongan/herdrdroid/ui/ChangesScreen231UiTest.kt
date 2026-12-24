@@ -73,7 +73,10 @@ class ChangesScreen231UiTest {
     private class Shell : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) =
+            if ("gh pr view" in command) ExecResult(0, """{"number":7,"title":"Example","url":"https://example.org/team/demo/pull/7",
+                "statusCheckRollup":[{"name":"build","state":"FAILURE","targetUrl":"https://example.org/log"}]}""", "")
+            else ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("changes.py" !in command) return ExecResult(0, "", "")
             val p = ProcessBuilder("sh", "-c", command).start()
@@ -204,5 +207,18 @@ class ChangesScreen231UiTest {
         rule.onNodeWithTag("diff-binary").assertIsDisplayed()
         rule.runOnIdle { d = FileDiff(emptyList(), secret = true) }
         rule.onNodeWithTag("diff-secret").assertIsDisplayed()
+    }
+
+    @Test fun failedCheckOnlyAddsToTheDraft() {
+        val v = vm(repo())
+        val page = Screen.Pull("p1", v.screen)
+        rule.runOnUiThread { v.screen = page; v.setComposerDraft("p1", "Keep this") }
+        rule.setContent { if (v.screen == page) PullRequestScreen(v, page) }
+        waitForText("Failed checks")
+        rule.onNodeWithText("Ask the agent to fix it").performClick()
+        rule.runOnIdle {
+            assertEquals("Keep this\nbuild\nhttps://example.org/log\nFix this check, then push.", v.composerDraft("p1"))
+            assertEquals(Screen.Agent("p1"), v.screen)
+        }
     }
 }

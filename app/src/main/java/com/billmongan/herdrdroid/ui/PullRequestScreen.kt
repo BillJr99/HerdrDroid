@@ -73,12 +73,23 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                     item { Text("The pane changed. Refresh to try again.", color = Palette.Ink) }
                     return@LazyColumn
                 }
+                fun draft(message: String) {
+                    if (!target.matches(vm)) return
+                    val old = vm.composerDraft(page.paneId)
+                    vm.setComposerDraft(page.paneId, if (old.isBlank()) message else "$old\n$message")
+                    vm.screen = Screen.Agent(page.paneId)
+                }
                 item {
                     Text("#${pr.number} ${pr.title}", color = Palette.Ink)
                     Text("${pr.branch} into ${pr.base} · ${if (pr.draft) "Draft" else pr.state}", color = Palette.Ink)
                     val conflicts = when (pr.conflicts) { true -> "Yes"; false -> "No"; null -> "Not known yet" }
                     Text("Conflicts: $conflicts", color = Palette.Ink)
                     Text("Review: ${pr.decision.ifBlank { "No decision" }}", color = Palette.Ink)
+                }
+                if (pr.conflicts == true) item {
+                    TextButton(onClick = { draft("Resolve the conflicts in pull request #${pr.number}, then push.") }) {
+                        Text("Ask the agent to resolve the conflicts")
+                    }
                 }
                 if (pr.checks.isEmpty()) item { Text("No checks", color = Palette.Ink) }
                 pr.checks.groupBy { it.group }.forEach { (group, checks) ->
@@ -89,6 +100,10 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                         else TextButton(onClick = {
                             runCatching { browser.openUri(link) }.onFailure { error = "Could not open the check link." }
                         }) { Text(check.name) }
+                        if (group == CheckGroup.Failed) TextButton(onClick = {
+                            draft(listOfNotNull(check.name.replace(Regex("[\\p{Cntrl}]"), " "), link,
+                                "Fix this check, then push.").joinToString("\n"))
+                        }) { Text("Ask the agent to fix it") }
                     }
                 }
                 item { Text("Comments (${pr.comments.size})", color = Palette.Ink) }
