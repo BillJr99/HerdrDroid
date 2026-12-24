@@ -139,6 +139,8 @@ class ChatActions(
     val sendPendingNowNote: String? = null,
     /** 2.2.19: what one greyed message's Send immediately is doing now (being sent again), by its text and time, or null. */
     val sendPendingNowBusy: ((String, Long) -> String?)? = null,
+    /** 2.3.1: "Undo to here" on one of your messages, by its key; null where there is no pane to undo in. */
+    val undo: ((String) -> UndoOffer)? = null,
 )
 
 /**
@@ -202,7 +204,10 @@ fun TranscriptChat(
     lastQueuedId: Long? = null,
     /** 2.3.1: what stands under the row with this key (the proof of a finished turn). */
     under: (@Composable (String) -> Unit)? = null,
+    /** Given by the live chats: they open at the first message not read yet. */
+    mark: ReadMark? = null,
 ) {
+    val opening = remember(state, mark?.chat) { ChatOpening(mark?.last) }
     val scope = rememberCoroutineScope()
     val total = rows.size + 3
     // At the bottom when the list can't scroll further, or its last item ends within a few pixels
@@ -233,6 +238,8 @@ fun TranscriptChat(
     var stick by follow.stick
     // 2.2.20: while a question card stands in the chat, nothing scrolls it but the user ([CardPlace.stands]).
     val place = rememberCardPlace(state)
+    // 2.3.1: a search result's message wins over the New line and the end: the chat stays where Find puts it.
+    if (mark?.found == true) LaunchedEffect(state) { first = false; stick = false }
     LaunchedEffect(state) {
         state.interactionSource.interactions.collect {
             when (it) {
@@ -270,12 +277,30 @@ fun TranscriptChat(
     // pull it down again on every update (1.2.8).
     var lastPending by remember(state) { mutableStateOf(pending.size) }
     var previousQueuedId by remember(state) { mutableStateOf(lastQueuedId) }
-    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId) {
+    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId, mark?.chat, mark?.settled) {
         val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
         previousQueuedId = lastQueuedId
         if (rows.isEmpty() && !appended) return@LaunchedEffect
         val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
+        // Where this opening goes: the first unread message, once the log has answered. Not under a question card (the chat
+        // then opens at its end), and not when you had scrolled up here before.
+        if (mark != null && !opening.done) {
+            val line = com.billmongan.herdrdroid.transcript.newLineAt(rows, opening.since, more)
+            opening.line = line
+            opening.lineKey = line?.let { rows[it.index].key }
+            val go = line != null && !mark.cardUp && footerKey == null && (first || stick)
+            if (go) {
+                first = false
+                stick = false
+                // Item 0 is the head, so row i is item i + 1; the older note opens with the head in view.
+                state.scrollToItem(if (line!!.older) 0 else line.index + 1)
+                // Everything new fits: that is the bottom, and it is followed as before.
+                if (!state.canScrollForward) stick = true
+            }
+            if (mark.settled) opening.done = true
+            if (go) { lastCount = rows.size; return@LaunchedEffect }
+        }
         if (first) {
             first = false
             state.scrollToItem(total - 1, TO_ITS_END)
@@ -312,6 +337,18 @@ fun TranscriptChat(
                 if (over > 0) state.dispatchRawDelta(over.toFloat())
             }
             unseen = 0
+        }
+    }
+    // Read means it was on screen: the lowest message row in view, noted once the chat has opened.
+    if (mark != null && opening.done) LaunchedEffect(opening, rows) {
+        androidx.compose.runtime.snapshotFlow {
+            val info = state.layoutInfo
+            info.visibleItemsInfo.lastOrNull { it.index in 1..rows.size && it.offset < info.viewportEndOffset }?.index
+        }.collect { i ->
+            if (i != null) com.billmongan.herdrdroid.transcript.readUpTo(rows, i - 1, opening.reached)?.let {
+                opening.reached = it
+                mark.onRead(it)
+            }
         }
     }
     // Whenever the list is at the bottom, nothing is unseen: after you scroll down, after new items
@@ -367,6 +404,7 @@ fun TranscriptChat(
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(
                     if (focused) Modifier.border(BorderStroke(2.dp, Palette.Blue), RoundedCornerShape(12.dp)).padding(6.dp) else Modifier,
                 )) { Column {
+                    opening.line?.takeIf { row.key == opening.lineKey }?.let { NewLineRule(it.older) }
                     when (row) {
                         is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val item = row.item
@@ -465,7 +503,8 @@ fun TranscriptChat(
 @Composable
 private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontFamily, actions: ChatActions, itemTimes: Map<String, Long>) {
     when (item) {
-        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key)
+        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key,
+            undo = if (item.sending) null else actions.undo?.invoke(item.key))
         is TextItem -> {
             val idx = rows.indexOfFirst { it.key == item.key }
             // The reply's actions sit under the last piece of the agent's text in a turn.
@@ -625,6 +664,7 @@ fun UserBubble(
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
     /** 2.3.0: "Find in chat" is on it, so it is shown whole. */
     found: Boolean = false,
+    undo: UndoOffer? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -676,7 +716,7 @@ fun UserBubble(
                 expanded = if (cut == null && file == null) null else expanded, onExpand = { opened = it },
                 sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote,
-                remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
+                remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff, undo = undo)
         }
     }
 }
@@ -686,6 +726,7 @@ private fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
+    undo: UndoOffer? = null,
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
@@ -708,6 +749,7 @@ private fun MessageMenu(
         DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
         DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
         SaveMessageItem(text, onDismiss)
+        if (undo != null) UndoItems(undo, onDismiss)
         if (remove != null) DropdownMenuItem(
             text = {
                 androidx.compose.foundation.layout.Column {

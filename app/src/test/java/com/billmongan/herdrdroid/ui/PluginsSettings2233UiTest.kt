@@ -154,9 +154,9 @@ class PluginsSettings2233UiTest {
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
         settled(); settled(b.server.id)
         rule.onNodeWithTag("plugin-partial-approvals").performScrollTo()
-            .assertTextContains("but not on", substring = true)
-        rule.onNodeWithTag("plugin-partial-see-approvals").performClick()
-        rule.onNodeWithText(b.server.label).assertExists()
+            .assertTextContains("On ${a.server.label} but not on ${b.server.label}.")
+        // 2.3.1: the line names the servers, so there is no button that lists them again.
+        rule.onNodeWithText("See").assertDoesNotExist()
         rule.onNodeWithTag("plugin-partial-dismiss-approvals").performClick()
         rule.onNodeWithTag("plugin-partial-approvals").assertDoesNotExist()
     }

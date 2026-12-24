@@ -3,23 +3,26 @@ package com.billmongan.herdrdroid.ui
 import android.content.Context
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,14 +30,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.away.AwayEvent
 import com.billmongan.herdrdroid.away.AwayGap
 import com.billmongan.herdrdroid.away.AwayKind
 import com.billmongan.herdrdroid.away.AwaySummary
 import com.billmongan.herdrdroid.away.AwayWhen
+import com.billmongan.herdrdroid.herdr.Status
 import java.util.Date
 
 /** "9:40", with the day when it was not today. */
@@ -69,41 +75,48 @@ internal fun awayGapLine(gaps: List<AwayGap>, clock: (Long) -> String): String {
 internal fun AwaySummary?.showing(needs: (AwayEvent) -> Boolean): AwaySummary? =
     this?.copy(events = events.filter { it.kind != AwayKind.NEEDS_YOU || needs(it) })?.takeIf { it.events.isNotEmpty() || it.gaps.isNotEmpty() }
 
-/** 2.3.0: the "While you were away" window, opened from the drawer. [now] is what [showing] left. */
+/** 2.3.1: the "While you were away" page, opened from the drawer. What waits is looked up again while it is open. */
 @Composable
-internal fun AwayWindow(now: AwaySummary?, onOpen: (AwayEvent) -> Unit, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        modifier = Modifier.testTag("away-window"),
-        title = { Text("While you were away", modifier = Modifier.semantics { heading() }) },
-        text = { if (now == null) Text("Nothing happened while you were away.") else AwayList(now, onOpen) },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-    )
+internal fun AwayScreen(vm: AppViewModel, back: Screen) {
+    val all = vm.sessions(includeShells = true)
+    fun at(e: AwayEvent) = all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }
+    val now = vm.away.card?.against { e -> at(e)?.pane }.showing { e -> at(e)?.status == Status.NEEDS_YOU }
+    AwayPage(now, onOpen = { vm.away.open(it) }, onBack = { vm.screen = back })
+}
+
+/** [now] is what [showing] left. */
+@Composable
+internal fun AwayPage(now: AwaySummary?, onOpen: (AwayEvent) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val clock = { at: Long -> awayClock(context, at) }
+    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().testTag("away-page")) {
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
+            Text("While you were away", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+        }
+        HorizontalDivider(color = Palette.Line)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            if (now == null) Text("Nothing happened while you were away.", color = Palette.Ink) else AwayRows(now, clock, onOpen)
+        }
+    }
 }
 
 @Composable
-private fun AwayList(now: AwaySummary, onOpen: (AwayEvent) -> Unit) {
-    val context = LocalContext.current
-    val clock = { at: Long -> awayClock(context, at) }
-    var all by remember(now.back) { mutableStateOf(false) }
-    val rows = if (all) now.all() else now.short()
+private fun AwayRows(now: AwaySummary, clock: (Long) -> String, onOpen: (AwayEvent) -> Unit) {
     val many = now.events.distinctBy { it.serverId }.size > 1
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Since ${clock(now.left)}", color = Palette.Muted, fontSize = 13.sp)
-        rows.forEach { e ->
-            key(e.line) {
-                val color = when (e.kind) {
-                    AwayKind.NEEDS_YOU -> Palette.OrangeInk
-                    AwayKind.FAILED, AwayKind.SEND_FAILED -> Palette.Red
-                    else -> Palette.Ink
-                }
-                Text(awayLine(e, many, clock), color = color, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable(enabled = !e.closed, onClickLabel = "Open ${e.name}", role = Role.Button) { onOpen(e) }
-                        .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).testTag("away-row"))
+    Text("Since ${clock(now.left)}", color = Palette.Muted, fontSize = 13.sp)
+    now.all().forEach { e ->
+        key(e.line) {
+            val color = when (e.kind) {
+                AwayKind.NEEDS_YOU -> Palette.OrangeInk
+                AwayKind.FAILED, AwayKind.SEND_FAILED -> Palette.Red
+                else -> Palette.Ink
             }
+            Text(awayLine(e, many, clock), color = color, fontSize = 15.sp,
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(enabled = !e.closed, onClickLabel = "Open ${e.name}", role = Role.Button) { onOpen(e) }
+                    .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(vertical = 6.dp).testTag("away-row"))
         }
-        if (now.gaps.isNotEmpty()) Text(awayGapLine(now.gaps, clock), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
-        if (!all && rows.size < now.events.size) TextButton(onClick = { all = true }) { Text("Show all ${now.events.size}") }
     }
+    if (now.gaps.isNotEmpty()) Text(awayGapLine(now.gaps, clock), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
 }

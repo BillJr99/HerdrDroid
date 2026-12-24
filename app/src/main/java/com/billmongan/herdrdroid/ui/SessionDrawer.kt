@@ -55,6 +55,7 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.arrangePanes
 import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.store.Server
 
@@ -71,7 +72,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
-    var awayOpen by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     // The server captured at tap time, not a Boolean over the live current server: the sheet's target
     // must not silently retarget if the current server changes while it is open.
@@ -149,6 +149,34 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("session-drawer-list"), state = listState) {
+            val row: @Composable (AppViewModel.Session) -> Unit = { s ->
+                SessionRow(
+                    vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
+                    quota = vm.quotaFor(s.server.id, s.pane, s.current),
+                    lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
+                    warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
+                    chatDraft = s.pending,
+                    // 2.3.0: an agent at work again keeps its status, over the line with its question.
+                    commandPending = s.commandPending || s.asks != null && s.pane.copy(status = s.status).atPrompt,
+                    onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
+                    onRelay = if (!s.current) ({ relaying = s }) else null,
+                    onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = {
+                        // At the top, stay at the top: the list would otherwise keep its first row and hide the pinned one above it.
+                        if (!listState.canScrollBackward) listState.requestScrollToItem(0)
+                        vm.togglePin(s.server, s.pane)
+                    }, onClose = { closing = s },
+                    onCloseTmp = { closingTmp = s },
+                    onCapture = { fixtureSession = s },
+                )
+            }
+            @Suppress("UNUSED_VARIABLE") val redraw = vm.pinVersion
+            // A search shows every match, so nothing is folded while one is typed.
+            val arranged = arrangePanes(shown, vm.pins(), { it.server.id }, { it.pane },
+                waits = { it.status == Status.NEEDS_YOU || it.commandPending || it.asks != null || it.paneDraft }, fold = filter.isBlank())
+            if (arranged.pinned.isNotEmpty()) {
+                item(key = "h:Pinned") { GroupLabel("Pinned") }
+                items(arranged.pinned, key = { it.server.id + "|" + it.pane.id }) { row(it) }
+            }
             val groups = listOf(
                 "Unavailable" to setOf(PaneAttention.BLOCKED),
                 "Draft in pane" to setOf(PaneAttention.DRAFT),
@@ -158,25 +186,15 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 "Done and idle" to setOf(PaneAttention.DONE, PaneAttention.IDLE, PaneAttention.UNKNOWN),
             )
             for ((title, statuses) in groups) {
-                val rows = shown.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) in statuses }
+                val rows = arranged.rest.filter { paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) in statuses }
                 if (rows.isEmpty()) continue
                 item(key = "h:$title") { GroupLabel(title) }
-                items(rows, key = { it.server.id + "|" + it.pane.id }) { s ->
-                    SessionRow(
-                        vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                        quota = vm.quotaFor(s.server.id, s.pane, s.current),
-                        lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
-                        warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
-                        chatDraft = s.pending,
-                        // 2.3.0: an agent at work again keeps its status, over the line with its question.
-                        commandPending = s.commandPending || s.asks != null && s.pane.copy(status = s.status).atPrompt,
-                        onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
-                        onRelay = if (!s.current) ({ relaying = s }) else null,
-                        onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
-                        onCloseTmp = { closingTmp = s },
-                        onCapture = { fixtureSession = s },
-                    )
-                }
+                items(rows, key = { it.server.id + "|" + it.pane.id }) { row(it) }
+            }
+            for ((serverId, rows) in arranged.temporary.entries.sortedBy { it.value.first().server.label.lowercase() }) {
+                val unfolded = serverId in vm.prefs.openTemporary
+                item(key = "tmp:$serverId") { TemporaryLine(serverId, rows.size, unfolded, rows.first().server.label) { vm.toggleTemporary(serverId) } }
+                if (unfolded) items(rows, key = { it.server.id + "|" + it.pane.id }) { row(it) }
             }
             if (shown.isEmpty()) item { Text(if (all.isEmpty()) "No agents yet. Start one with New session." else "Nothing matches.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
             item(key = "servers") {
@@ -250,7 +268,12 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             item(key = "away") {
                 val there = vm.away.card.showing(needsYou) != null
-                DrawerLink("While you were away", mark = there && vm.away.unread) { awayOpen = true; vm.away.opened() }
+                DrawerLink("While you were away", mark = there && vm.away.unread) {
+                    val back = vm.screen
+                    vm.away.opened()
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Away(back)
+                }
             }
             item(key = "plugins") {
                 DrawerLink("Plugins") {
@@ -294,10 +317,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     android.widget.Toast.LENGTH_SHORT).show()
             },
         ) }
-    }
-    if (awayOpen) {
-        val now = vm.away.card?.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }.showing(needsYou)
-        AwayWindow(now, onOpen = { e -> if (vm.away.open(e)) { awayOpen = false; vm.drawerOpen = false } }, onClose = { awayOpen = false })
     }
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }

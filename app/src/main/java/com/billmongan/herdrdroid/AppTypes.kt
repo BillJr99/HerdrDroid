@@ -26,6 +26,8 @@ sealed interface Screen {
     /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
     data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
+    /** 2.3.1: "While you were away". */
+    data class Away(val back: Screen) : Screen
     /**
      * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or
      * "task", one subagent's conversation or one task's output ([file]), read-only.
@@ -33,6 +35,8 @@ sealed interface Screen {
     data class Work(val paneId: String, val kind: String? = null, val file: String? = null, val title: String? = null) : Screen
     /** 2.3.1: what changed in the folder of the agent in [paneId]; with [file] set, the lines of that one. */
     data class Changes(val paneId: String, val file: com.billmongan.herdrdroid.herdr.ChangedFile? = null) : Screen
+    /** 2.3.1: a second agent checks what the agent in [paneId] did. */
+    data class Challenge(val paneId: String) : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
     /** 2.3.1: "Search chats", the current chat of every agent on every server. */

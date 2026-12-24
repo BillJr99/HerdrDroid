@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.away.AwayEvent
 import com.billmongan.herdrdroid.away.AwayKind
 import com.billmongan.herdrdroid.away.AwaySummary
@@ -25,7 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.3.0: "While you were away" is a drawer entry that opens a window. */
+/** 2.3.0: "While you were away" is a drawer entry. 2.3.1: it opens a page. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
 class AwayEntry230UiTest {
@@ -38,7 +40,7 @@ class AwayEntry230UiTest {
         AppPrefs(app).awaySeen = 0
         val vm = AppViewModel(app)
         try {
-            rule.setContent { SessionDrawer(vm) }
+            rule.setContent { (vm.screen as? Screen.Away)?.let { AwayScreen(vm, it.back) } ?: SessionDrawer(vm) }
             test()
         } finally { vm.clearForTest() }
     }
@@ -56,7 +58,7 @@ class AwayEntry230UiTest {
             repeat(2) {
                 rule.onNodeWithText("While you were away").performClick()
                 rule.onNodeWithText("agent 1 finished", substring = true).assertIsDisplayed()
-                rule.onNodeWithText("Close").performClick()
+                rule.onNodeWithContentDescription("Back").performClick()
                 mark().assertDoesNotExist()
             }
         }
