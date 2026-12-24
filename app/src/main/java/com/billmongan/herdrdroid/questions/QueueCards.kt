@@ -40,6 +40,8 @@ private fun endedText(d: AskDecided): String = (if (d.approved) "approved" else 
 internal class AskTerminal(val row: AskRow) {
     var text by mutableStateOf("")
     var running by mutableStateOf(true)
+    /** 2.3.2: typed and not sent, so a turn of the phone keeps it. It may be a code: memory only. */
+    var line by mutableStateOf("")
     val typed = Channel<String>(Channel.UNLIMITED)
     /** The last line sent, which is the answer when the tool then says that it is done. */
     var last = ""
@@ -211,6 +213,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     fun closeTerminal() {
         val t = terminal ?: return
         terminal = null
+        t.line = ""
         t.job?.cancel()
         waiting.poke()
     }

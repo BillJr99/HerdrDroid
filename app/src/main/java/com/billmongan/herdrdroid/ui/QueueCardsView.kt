@@ -22,7 +22,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -52,25 +55,33 @@ import com.billmongan.herdrdroid.transcript.UserItem
 /** The terminal for a request that the computer lets you approve only there. You type the answer yourself. */
 @Composable
 internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit) {
-    var line by remember(t) { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = {},
+        // 2.3.2: Back is Close. A touch beside the dialog is not.
+        onDismissRequest = onClose,
+        properties = DialogProperties(dismissOnClickOutside = false),
         modifier = Modifier.testTag("queue-terminal-dialog"),
         title = { Text("Terminal on $server") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val scroll = rememberScrollState()
-                LaunchedEffect(t.text, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+                // 2.3.2: new lines move the view only when it is at the end already.
+                var end by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(scroll.maxValue) {
+                    if (scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect // not laid out yet
+                    val follow = scroll.value >= end - 32
+                    end = scroll.maxValue
+                    if (follow) scroll.scrollTo(scroll.maxValue)
+                }
                 Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                     Text(inert(t.text).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
                 }
-                if (t.running) OutlinedTextField(line, { line = it }, singleLine = true, label = { Text("Type what it asks for") },
+                if (t.running) OutlinedTextField(t.line, { t.line = it }, singleLine = true, label = { Text("Type what it asks for") },
                     modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
                 else Text("The terminal has ended. Close it and look at the card.", color = Palette.Muted, fontSize = 13.sp)
             }
         },
-        confirmButton = { if (t.running) TextButton(onClick = { onType(line); line = "" }, enabled = line.isNotBlank(), modifier = Modifier.testTag("queue-terminal-send")) { Text("Send") } },
+        confirmButton = { if (t.running) TextButton(onClick = { onType(t.line); t.line = "" }, enabled = t.line.isNotBlank(), modifier = Modifier.testTag("queue-terminal-send")) { Text("Send") } },
         dismissButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("queue-terminal-close")) { Text("Close") } },
     )
 }
