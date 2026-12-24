@@ -70,7 +70,8 @@ internal object AgentUpdates {
             resumeById = { listOf("resume", it) },
             resumeHint = Regex("""^To continue this session, run codex resume ([0-9A-Za-z-]+)\.?$"""),
             approve = Regex("""^Update now\b.*"""),
-            start = Regex("""^Updating Codex via `.+`\.{0,3}$"""),
+            // Its first row only: a long command takes more than one (0.180).
+            start = Regex("""^Updating Codex via `.*$"""),
             success = listOf(Regex("""^(?:🎉\s*)?Update ran successfully!.*$""")),
             failure = listOf(Regex("""^Error: `.+` failed with status .+$""")),
         ),
@@ -210,8 +211,12 @@ internal object AgentUpdates {
         if (all.isEmpty()) return Outcome.Pending
         val startAt = spec.start?.let { s -> all.indexOfLast { s.matches(it.trim()) } } ?: -1
         if (spec.start != null && startAt < 0 && spec.exitsToShell) {
+            // Its start can have scrolled away: then only a success line right above the prompt is this update's.
+            val end = tail(all, all.size)
+            if (atShellPrompt(screen) && end.takeLast(2).any { r -> spec.success.any { it.matches(r) } })
+                return Outcome.Succeeded(end, true, sessionIdOn(spec, screen))
             // Quit to the shell without even starting the updater: a failure, with what it printed last.
-            return if (atShellPrompt(screen)) Outcome.Failed(tail(all, all.size), true, sessionIdOn(spec, screen)) else Outcome.Pending
+            return if (atShellPrompt(screen)) Outcome.Failed(end, true, sessionIdOn(spec, screen)) else Outcome.Pending
         }
         val from = if (startAt >= 0) startAt else maxOf(0, all.size - MAX_LINES * 3)
         val region = all.subList(from, all.size).map { it.trim() }
