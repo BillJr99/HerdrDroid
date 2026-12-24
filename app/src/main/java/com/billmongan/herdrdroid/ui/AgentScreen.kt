@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.scanTallClaudeAskForPane
+import com.billmongan.herdrdroid.budgetBlocked
+import com.billmongan.herdrdroid.taskBudget
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
@@ -240,6 +242,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.usageViewShown(paneId, false) } }
     var menu by remember { mutableStateOf(false) }
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
+    var budgeting by remember(paneId) { mutableStateOf<String?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
     var showDoneWhen by remember { mutableStateOf(false) }
@@ -1045,6 +1048,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     warningsHidden = pane != null && vm.warningsHidden(pane),
                     registeredTmp = offerNow,
                     noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
+                    quotaLimit = pane?.agent != null,
+                    // With a limit set the dialog stays reachable, to take it off.
+                    quotaLimitBlocked = pane?.takeIf { it.agent != null && vm.taskBudget(it.id) == null }?.let { vm.budgetBlocked(it) },
                 ))
                 ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
@@ -1063,6 +1069,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.WARNINGS ->
                             if (pane?.let { vm.warningsHidden(it) } == true) vm.showPaneWarnings(paneId) else vm.openPaneWarnings(paneId)
                         ChatMenuKeys.USAGE -> vm.screen = Screen.Usage
+                        ChatMenuKeys.QUOTA_LIMIT -> budgeting = paneId
                         ChatMenuKeys.TMP_CLOSE -> {
                             // Reuse the captured verified session, and only while it still matches
                             // the session on screen: a click on a stale offer captures nothing.
@@ -1083,6 +1090,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         OthersLine(vm, pane, liveSession)
         ServerBanners(vm)
+        pane?.let { p -> TaskBudgetCard(vm, p) { budgeting = p.id } }
+        pane?.takeIf { it.id == budgeting }?.let { TaskBudgetDialog(vm, it) { budgeting = null } }
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
         vm.agentExitFor(paneId)?.let { exit ->
             AgentExitCard(exit, note = vm.agentExitNote(paneId), paneId = paneId, onRestart = { vm.restartExitedAgent(paneId) })
