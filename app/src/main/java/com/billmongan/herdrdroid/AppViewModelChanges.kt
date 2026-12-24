@@ -1,0 +1,62 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.content.Context
+import android.util.Base64
+import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.herdr.ChangeComments
+import com.billmongan.herdrdroid.herdr.ChangeList
+import com.billmongan.herdrdroid.herdr.ChangedFile
+import com.billmongan.herdrdroid.herdr.Changes
+import com.billmongan.herdrdroid.herdr.FileDiff
+import com.billmongan.herdrdroid.herdr.LineComment
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.askChanges
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
+
+/** 2.3.1: the comments on an agent's changes that are not sent yet, sealed on the phone as unsent messages are. */
+internal fun openChangeComments(app: Application): ChangeComments {
+    val prefs = app.getSharedPreferences("change-comments", Context.MODE_PRIVATE)
+    return ChangeComments(
+        read = { place -> prefs.getString(place, null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } },
+        write = { place, json ->
+            runCatching {
+                prefs.edit().apply {
+                    if (json == null) remove(place) else putString(place, Base64.encodeToString(DraftSeal.seal(json.toByteArray()), Base64.NO_WRAP))
+                }.apply()
+            }.onFailure { DiagLog.log("changes", "the comments could not be saved: ${it.javaClass.simpleName}") }
+        },
+    )
+}
+
+private suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
+    val p = pane(paneId) ?: throw IllegalStateException("That pane is gone.")
+    val h = herdr ?: throw IllegalStateException("Not connected.")
+    Result.success(parse(h.askChanges(mode, JSONObject().put("cwd", p.cwd.ifBlank { "~" }).apply(more), changesScript)))
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+/** Everything changed in the folder of the agent in [paneId]. */
+internal suspend fun AppViewModel.readChanges(paneId: String): Result<ChangeList> = changesOf(paneId, "list", {}, Changes::list)
+
+/** The lines of one of them. */
+internal suspend fun AppViewModel.readFileDiff(paneId: String, f: ChangedFile): Result<FileDiff> =
+    changesOf(paneId, "diff", { put("id", f.id).put("part", f.part.key).putOpt("from", f.from).putOpt("repo", f.repo) }, Changes::diff)
+
+/**
+ * Sends [comments] to the agent as one message, the way the message box does: it waits while the agent works or asks something.
+ * [shown] is the pane they were shown for. Returns why nothing was sent, or null.
+ */
+internal fun AppViewModel.sendChangeComments(shown: Pane, place: String, comments: List<LineComment>): String? {
+    val pane = pane(shown.id)?.takeIf { it.sameCardOccupant(shown) } ?: return OCCUPANT_REFUSAL
+    val route = sendComposerText(pane, Changes.message(comments), null, null, terminalView = true,
+        holdForAgent = shownStatus(pane) == Status.NEEDS_YOU)
+    if (route == AppViewModel.ComposerRoute.NONE) return "Not sent. Your comments are still here."
+    changeComments.remove(place, comments)
+    return null
+}

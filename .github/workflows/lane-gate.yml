@@ -184,6 +184,11 @@ jobs:
       - name: Reference code tool tests
         run: python3 -I docs/approval-code/test_user_totp.py
 
+      - name: Changes program tests
+        run: |
+          python3 -I tools/changes/test_changes.py
+          python3 -I tools/changes/test_secret_names.py
+
       - name: Run as me program tests
         run: python3 -I tools/run-as-me/test_run_as_me.py
 
