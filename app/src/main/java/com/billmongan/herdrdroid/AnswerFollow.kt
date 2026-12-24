@@ -63,7 +63,7 @@ private const val WORDS_NEEDED = 40
 private val OPTION_ROW = Regex("""^[\s❯›▶>]*1[.)]\s+\S.*""")
 
 /** What stands above the options, row by row where the dialog was read that way, without the "$ " of a command. */
-private fun askRows(p: Prompt): List<String> = p.shownParts().blocks.takeWhile { it.kind == QKind.COMMAND || !OPTION_ROW.matches(it.text) }
+internal fun askRows(p: Prompt): List<String> = p.shownParts().blocks.takeWhile { it.kind == QKind.COMMAND || !OPTION_ROW.matches(it.text) }
     .map { it.text.trim().removePrefix("$ ") }
 
 /** Whether the card had all of [command]: as its command, or as rows of a dialog whose title was off the screen. */
@@ -86,7 +86,7 @@ private fun fitsInside(part: Prompt, whole: Prompt): Boolean {
 }
 
 /** The same question with nothing cut off: every word, and what kind of dialog it is. */
-private fun sameWhole(shown: Prompt, live: Prompt): Boolean {
+internal fun sameWhole(shown: Prompt, live: Prompt): Boolean {
     fun bare(p: Prompt) = meaning(p).copy(region = null, preview = null, rebuiltTallDialog = false, recoveredClaudeAsk = false, recoveredClippedApproval = false)
     // A preview belongs to the highlighted option.
     if (shown.selected == live.selected && words(shown.preview) != words(live.preview) || (shown.preview == null) != (live.preview == null)) return false

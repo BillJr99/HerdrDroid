@@ -3031,7 +3031,9 @@ internal fun PromptCard(
                 color = Palette.Muted,
                 fontSize = 12.sp,
             )
-            QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p))
+            val recommended = recommendedOption(p, advice)
+            QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p),
+                onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)
         }
     } }
 }

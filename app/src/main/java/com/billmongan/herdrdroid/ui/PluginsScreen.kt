@@ -49,7 +49,9 @@ import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.herdr.ApprovalNotice
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginSetting
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -73,7 +75,12 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Section("On your servers") { PluginsSettings(vm) }
-            Section("Built in") { BuiltInMessaging(vm) }
+            Section("Built in") {
+                BuiltInMessaging(vm)
+                // The coordinator advises without the Approvals plugin too, whose own switch shows only where it is installed.
+                val alone = vm.servers.filter { it.id in vm.coordinatorSync.files && !vm.pluginChecks.has(it.id, AppPlugin.APPROVALS) }
+                if (alone.isNotEmpty()) CoordinatorAdviceSettings(vm, alone)
+            }
         }
     }
 }

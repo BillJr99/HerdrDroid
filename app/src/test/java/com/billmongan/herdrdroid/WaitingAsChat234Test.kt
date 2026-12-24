@@ -59,18 +59,6 @@ class WaitingAsChat234Test {
     }
     private fun SuccessiveCardAnswerTest.Fixture.held() = vm.heldAnswer("fixture", "p1")
 
-    @Test fun explore() {
-        val out = StringBuilder()
-        val whole = res("long-dialog-2211/agy.txt").trimEnd('\n')
-        both("agy", whole.lines().takeLast(36).joinToString("\n")) { list ->
-            recentCapture = { n -> whole.lines().takeLast(n).joinToString("\n") }
-            val card = card(list)
-            out.append("list=$list entries=${vm.questionsFeed.entries.map { "${it.state} ${it.note} ${it.prompt?.toString()?.length}" }} card=${card.toString().take(1500)}\n${DiagLog.text().lines().takeLast(12)}\n")
-        }
-        both("claude", screen(permission(parts))) { list -> out.append("claude list=$list ${card(list)}\n") }
-        assertEquals("", out.toString())
-    }
-
     /** What went, as one line of keys. */
     private val SuccessiveCardAnswerTest.Fixture.typedKeys get() = sent.joinToString(" ")
     private fun SuccessiveCardAnswerTest.Fixture.said() = held()?.changed ?: vm.carriedChange

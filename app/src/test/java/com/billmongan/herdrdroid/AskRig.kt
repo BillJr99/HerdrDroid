@@ -29,7 +29,7 @@ import org.robolectric.Shadows.shadowOf
 internal const val COMMAND_CHANGED = "The command is different now. Nothing was decided. Read it again."
 
 /** One made-up server with an approval queue, as its tool answers. */
-internal class AskSide(id: String) : Herdr.Commands {
+internal open class AskSide(id: String) : Herdr.Commands {
     val server = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "fix$id", herdrPath = "/fixture/herdr")
     val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
     override var connection: Any? = Any()

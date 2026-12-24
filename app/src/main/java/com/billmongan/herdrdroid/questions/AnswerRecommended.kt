@@ -48,14 +48,18 @@ internal class Recommended(
 
 /** Why a waiting one needs its own answer, in the words shown under the button. */
 internal enum class OwnWhy(val said: String) {
-    NONE("no recommendation"), VIEW("not all in view"), TICKS("boxes or words to fill in"), HIGHLIGHT("the highlight is elsewhere"),
+    NONE("no recommendation"), VIEW("not all in view"), TICKS("boxes or words to fill in"),
     PERMISSION("permission"), LASTING("lasting or unnamed permission"), RISKY("risky yes"), BLOCKED("choice not available"),
     HIDDEN("hidden or look-alike text"), PRIVATE("private pane"), BUSY("already chosen or on its way"),
 }
 
-/** [why]: one for each waiting one that needs its own answer. [note]: the coordinator can't be reached, or hasn't answered. */
-internal class Recommendations(val picks: List<Recommended>, val why: List<OwnWhy>, val note: String? = null) {
-    val others get() = why.size
+/** A waiting one that needs its own answer: which it is, in the words of its card, and why. */
+internal class LeftOut(val name: String, val why: OwnWhy)
+
+/** [left]: those that need their own answer. [note]: the coordinator can't be reached, or hasn't answered. */
+internal class Recommendations(val picks: List<Recommended>, val left: List<LeftOut>, val note: String? = null) {
+    val why get() = left.map { it.why }
+    val others get() = left.size
     val coordinator get() = picks.filter { it.coordinator }
     /** The agents' own get a button from two, or from one beside the coordinator's. */
     val agents get() = picks.filterNot { it.coordinator }.let { own -> if (own.size >= 2 || picks.any { it.coordinator }) own else emptyList() }
@@ -67,12 +71,18 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
     if (locked) return Recommendations(emptyList(), emptyList())
     val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null && leftOut?.invoke(it.source.serverId, it.source.pane.id, null) != true }
     val asks = waiting.open().filter { leftOut?.invoke(it.serverId, "", it.noteKey) != true }
-    val why = mutableListOf<OwnWhy>()
-    val picks = questions.mapNotNull { recommendedQuestion(it, why::add) } + asks.mapNotNull { recommendedRequest(it, why::add) }
+    val left = mutableListOf<LeftOut>()
+    val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(sessionName(e.source.pane), e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
+        asks.mapNotNull { r -> recommendedRequest(r) { left += LeftOut(brief(waiting.chat.nameOf(r), r.serverLabel, r.item.summary), it) } }
     val notes = questions.mapNotNull { questionNote(it.source.serverId, it.source.pane.id, checkNotNull(it.prompt)) } +
         asks.mapNotNull { waiting.batch.advice.note(it) }
-    return Recommendations(picks, why, notes.firstOrNull { it == NO_COORDINATOR } ?: notes.firstOrNull())
+    return Recommendations(picks, left, notes.firstOrNull { it == NO_COORDINATOR } ?: notes.firstOrNull())
 }
+
+/** One waiting question or request in a few words. */
+private fun brief(agent: String, server: String, about: String): String =
+    "$agent on $server" + inertLine(about).let { if (it.isBlank()) "" else ": " + if (it.length > BRIEF_MOST) it.take(BRIEF_MOST).trimEnd() + "\u2026" else it }
+private const val BRIEF_MOST = 60
 
 /**
  * Null where a second look is needed: a yes that looks risky, a permission that lasts or one the app can't name, a request not wholly in view,
@@ -83,13 +93,9 @@ internal fun batchChoice(p: Prompt, advice: QuestionAdvice?, why: (OwnWhy) -> Un
     if (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion) return own(OwnWhy.VIEW)
     if (addsUp(p)) return own(OwnWhy.TICKS)
     val c = if (advice == null) recommendedChoice(p) ?: return own(OwnWhy.NONE) else {
-        // Advice replaces only the label marker. Keep the same independent highlight check as recommendedChoice.
+        // 2.3.4: the coordinator names the option itself, so where the highlight is says nothing about it.
         val label = advice.answers.singleOrNull() ?: return own(OwnWhy.TICKS)
-        val hit = p.choices.singleOrNull { it.label == label } ?: return own(OwnWhy.NONE)
-        if (p.selected != null && !p.selectedAssumed) {
-            if (p.selected != hit.keys) return own(OwnWhy.HIGHLIGHT)
-        } else if (!p.appOwned) return own(OwnWhy.HIGHLIGHT)
-        hit
+        p.choices.singleOrNull { it.label == label } ?: return own(OwnWhy.NONE)
     }
     val scope = c.approvalScope()
     if (scope == ApprovalScope.STANDING || !isMenu(p) && scope != ApprovalScope.ONCE && scope != ApprovalScope.REFUSAL) return own(OwnWhy.LASTING)
@@ -145,17 +151,17 @@ private fun AppViewModel.recommendedRequest(row: AskRow, why: (OwnWhy) -> Unit):
 internal class RecommendedRun(private val scope: CoroutineScope) {
     var line by mutableStateOf<String?>(null)
         private set
-    /** For [of] answers: call the result once for each, with whether it went. */
-    fun start(of: Int): (Boolean) -> Unit {
+    /** For [of] answers: call the result once for each, with its name and whether it went. */
+    fun start(of: Int): (String, Boolean) -> Unit {
         line = null
         var went = 0
-        var open = 0
-        return { ok ->
-            if (ok) went++ else open++
-            if (went + open == of) {
-                val said = if (open == 0) "$went answered" else "$went answered, $open changed: open"
+        val open = mutableListOf<String>()
+        return { name, ok ->
+            if (ok) went++ else open += name
+            if (went + open.size == of) {
+                val said = if (open.isEmpty()) "$went answered" else "$went answered, ${open.size} still open: ${open.joinToString("; ")}"
                 line = said
-                scope.launch { delay(LINE_MS); if (line === said) line = null }
+                scope.launch { delay(if (open.isEmpty()) LINE_MS else 3 * LINE_MS); if (line === said) line = null }
             }
         }
     }
@@ -169,24 +175,26 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: Str
     val now = recommendations().picks.associateBy { it.key }
     val came = recommendedRun.start(drawn.size)
     val requests = mutableListOf<AskAnswer>()
+    val ends = HashMap<String, (Boolean) -> Unit>()
     for (d in drawn) {
         val live = now[d.key]?.takeIf { it.stamp == d.stamp }
+        fun ended(ok: Boolean) = came(brief(d.agent, d.server, d.row?.item?.summary ?: d.about), ok)
         val e = live?.entry
         when {
-            live == null -> came(false)
-            live.row != null -> requests += AskAnswer(live.row, live.answer == "Approve")
+            live == null -> ended(false)
+            live.row != null -> { requests += AskAnswer(live.row, live.answer == "Approve"); ends[live.row.noteKey] = ::ended }
             e != null -> {
                 val target = e.target as? AppViewModel.CardTarget
                 val a = HeldAnswer(e.source.serverId, e.source.pane, checkNotNull(e.prompt), AnswerAct.Pick(checkNotNull(live.choice)),
                     live.answer, fromQuestions = true, feedback = { questionsFeed.note(e.key, questionsRefusal(target, it)) })
                 a.batch = true
-                a.ended = came
+                a.ended = ::ended
                 giveAnswer(a)
                 // Refused at once, as for one that is on its way.
                 if (heldAnswer(a.server, a.pane.id) !== a) a.end(false)
             }
         }
     }
-    if (requests.isNotEmpty()) waiting.batch.sendAlone(place, requests, came)
+    if (requests.isNotEmpty()) waiting.batch.sendAlone(place, requests) { row, ok -> ends.getValue(row.noteKey)(ok) }
     questionsFeed.poke()
 }

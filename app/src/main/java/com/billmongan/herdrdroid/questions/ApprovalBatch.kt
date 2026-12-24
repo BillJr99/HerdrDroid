@@ -164,10 +164,10 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private val ends = HashMap<String, (Boolean) -> Unit>()
 
     /** Sends [answers] as one tap of the user's, but each on its own: [came] is called once for each. */
-    fun sendAlone(place: String, answers: List<AskAnswer>, came: (Boolean) -> Unit) {
-        if (busy) return answers.forEach { came(false) }
+    fun sendAlone(place: String, answers: List<AskAnswer>, came: (AskRow, Boolean) -> Unit) {
+        if (busy) return answers.forEach { came(it.row, false) }
         takeBack(answers.map { it.row })
-        answers.forEach { ends[it.row.noteKey] = came }
+        answers.forEach { a -> ends[a.row.noteKey] = { came(a.row, it) } }
         send(place, answers)
     }
 

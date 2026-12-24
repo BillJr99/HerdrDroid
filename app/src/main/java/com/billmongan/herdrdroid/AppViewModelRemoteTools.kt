@@ -1193,9 +1193,33 @@ internal suspend fun AppViewModel.sendAdvice(
                 com.billmongan.herdrdroid.questions.adviceReady(pane, promptTurnClear(server, pane.id)) &&
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }
-        return allowed() && sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        if (!allowed()) return false
+        val sent = if (paneOn(server, s.pane.id)?.status != Status.WORKING)
+            sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        else adviceWhileItWorks(s, batch, ::allowed)
+        if (sent) adviceSentAt[server to batch.requests] = android.os.SystemClock.elapsedRealtime()
+        return sent
     } finally {
         noticeLock.unlock()
+    }
+}
+
+/**
+ * 2.3.4: into the message queue of a coordinator in a turn, by the checks of Force Send: its box is empty and no question is
+ * open, read again right before typing. At most one a minute of each kind, so what came meanwhile goes in one message.
+ */
+private suspend fun AppViewModel.adviceWhileItWorks(s: Session, batch: com.billmongan.herdrdroid.questions.AdviceBatch, allowed: () -> Boolean): Boolean {
+    val server = s.server.id
+    val last = adviceSentAt[server to batch.requests]
+    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 60_000L) return false
+    // The relay reaches the servers that are watched. The open one has the same port on its own connection.
+    val relay = if (!s.current) promptRelay else com.billmongan.herdrdroid.herdr.PromptRelay(paneDispatch,
+        { id -> herdr?.takeIf { id == current?.id && link == Link.CONNECTED && it.backend != Backend.CORE }?.relayPort(transcriptScript) },
+        writeGate) { id, pane -> promptTurnClear(id, pane) }
+    val route = relay.bind(server, s.pane) ?: return false
+    return when (relay.send(route, batch.notice, force = true) { allowed() && relay.isCurrent(route) }) {
+        RelayResult.SENT, RelayResult.UNCERTAIN -> true
+        RelayResult.DRAFT, RelayResult.REFUSED -> false
     }
 }
 

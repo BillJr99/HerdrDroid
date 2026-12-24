@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.recommendations
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,14 +62,14 @@ class AnswerRecommendedQueue230Test {
         tap(drawn)
         assertEquals(0, a.decided.size)
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
-        assertEquals("1 answered, 1 changed: open", vm.recommendedRun.line)
+        assertTrue(vm.recommendedRun.line.orEmpty().startsWith("1 answered, 1 still open: "))
     }
 
     @Test fun aLinkLostHalfWayLeavesThatOneOpen() = rig {
         a.decideExit = null
         tap(vm.recommendations().picks)
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
-        assertEquals("1 answered, 1 changed: open", vm.recommendedRun.line)
+        assertTrue(vm.recommendedRun.line.orEmpty().startsWith("1 answered, 1 still open: "))
     }
 
     @Test fun aRequestWithoutASuggestionNeedsItsOwnAnswer() = rig {

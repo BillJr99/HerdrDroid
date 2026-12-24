@@ -12,17 +12,18 @@ class BatchAdvice231Test {
     private val menu = Prompt("Which runner?", listOf(first, second), selected = "1", claudeAsk = true)
     private fun advice(vararg labels: String) = QuestionAdvice(labels.toList(), "The local runner is idle.")
 
-    @Test fun onlyAnExactSingleChoiceWithIndependentSelectionQualifies() {
+    @Test fun onlyAnExactSingleChoiceQualifies() {
         val local = advice(first.label)
         assertEquals(first, batchChoice(menu, local))
         assertNull(batchChoice(menu, null))
         assertNull(batchChoice(menu, advice("Run")))
         assertNull(batchChoice(menu, advice(first.label, second.label)))
         assertNull(batchChoice(menu.copy(choices = listOf(first, second.copy(label = first.label))), local))
-        assertNull(batchChoice(menu.copy(selected = null), local))
-        assertNull(batchChoice(menu.copy(selectedAssumed = true), local))
-        assertNull(batchChoice(menu.copy(selected = "2"), local))
-        assertEquals(first, batchChoice(menu.copy(selected = null, appOwned = true), local))
+        // 2.3.4: the coordinator names the option, so the highlight adds nothing. An agent's own marker still needs it.
+        for (at in listOf(menu.copy(selected = null), menu.copy(selectedAssumed = true), menu.copy(selected = "2"))) {
+            assertEquals(first, batchChoice(at, local))
+            assertNull(batchChoice(at.copy(choices = listOf(first.copy(label = "Run locally (Recommended)"), second)), null))
+        }
     }
 
     @Test fun conflictingAdviceNeverFallsBackToTheAgentsMarker() {
@@ -70,7 +71,7 @@ class BatchAdvice231Test {
         assertEquals(OwnWhy.NONE, why(menu, null))
         assertEquals(OwnWhy.VIEW, why(menu.copy(clipped = true), advice(first.label)))
         assertEquals(OwnWhy.TICKS, why(menu, advice(first.label, second.label)))
-        assertEquals(OwnWhy.HIGHLIGHT, why(menu.copy(selected = "2"), advice(first.label)))
+        assertNull("the highlight says nothing about the coordinator's option", why(menu.copy(selected = "2"), advice(first.label)))
         assertEquals(OwnWhy.PERMISSION, why(permission, advice("Allow once")))
         val yes = first.copy(label = "Yes (Recommended)")
         assertEquals(OwnWhy.RISKY, why(menu.copy(question = "Delete the old data?", choices = listOf(yes, second)), null))

@@ -782,6 +782,8 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.herdr.lastActivityText(shownStatus, lastActivity.at(serverId, pane.id), nowMs)
 
     internal val away = com.billmongan.herdrdroid.away.Away(this)
+    /** 2.3.4: when the coordinator of a server was last asked, about its questions (false) and its approval requests (true). */
+    internal val adviceSentAt = HashMap<Pair<String, Boolean>, Long>()
     internal val coordinatorSync = com.billmongan.herdrdroid.cogload.CoordinatorSync(this)
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set

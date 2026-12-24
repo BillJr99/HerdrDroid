@@ -41,14 +41,16 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             @Composable
             fun others() {
                 if (r.others == 0) return
-                val why = r.why.groupingBy { it }.eachCount().entries.sortedBy { it.key }.joinToString { "${it.key.said} (${it.value})" }
-                Text((if (r.others == 1) "1 needs your own answer: " else "${r.others} need your own answer: ") + why,
+                Text((if (r.others == 1) "1 needs your own answer:" else "${r.others} need your own answer:") +
+                    r.left.sortedBy { it.why }.joinToString("") { "\n${it.name} (${it.why.said})" },
                     color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("recommended-others"))
             }
             @Composable
             fun advice() {
                 r.note?.let { Text(it, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag("recommended-advice")) }
             }
+            if (coordinator.isNotEmpty()) Text("The coordinator recommends an answer to ${kinds(coordinator)}.", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("recommended-count"))
             coordinator.forEach { PickRow(it) }
             // A name in a suggestion is only what its file says.
             if (coordinator.any { it.hint != null }) HintNote()
@@ -83,9 +85,15 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
 @Composable
 private fun HintNote() = Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("recommended-note"))
 
+/** "2 questions and 1 approval request". */
+private fun kinds(picks: List<Recommended>): String {
+    fun some(n: Int, word: String) = if (n == 0) null else if (n == 1) "1 $word" else "$n ${word}s"
+    return listOfNotNull(some(picks.count { it.row == null }, "question"), some(picks.count { it.row != null }, "approval request")).joinToString(" and ")
+}
+
 @Composable
 private fun PickRow(p: Recommended) = Column(Modifier.fillMaxWidth().testTag("recommended-row")) {
-    Text("${p.agent} on ${p.server}", color = Palette.Muted, fontSize = 12.sp)
+    Text("${if (p.row == null) "Question" else "Approval request"} · ${p.agent} on ${p.server}", color = Palette.Muted, fontSize = 12.sp)
     if (p.row != null && p.hint?.approve == true) {
         Text(inertLine(p.row.item.summary), color = Palette.Ink, fontSize = 13.sp)
         CommandText(p.row.item.command, Int.MAX_VALUE, tag = "recommended-command")
