@@ -6664,12 +6664,9 @@ class AppViewModel internal constructor(
         if (!LostEnter.eligible(text)) return
         val connection = h.connectionIdentity ?: return
         val lane = server to sent.id
-        // The superseded watch may still hold the lane: joining it (just cancelled, so the
-        // join ends with its cleanup) keeps the new watch from abandoning the send.
         val superseded = lostEnterJobs[lane]
         superseded?.cancel()
         val job = viewModelScope.launch {
-            superseded?.join()
             val watch = LostEnter.Watch(text)
             // A transport acknowledgement or an unchanged box cannot prove the agent took the message.
             // Require a new, complete user entry after this chat's last known item before deleting text.
@@ -11595,22 +11592,7 @@ class AppViewModel internal constructor(
 
     init {
         whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME, appUpdated())
-        viewModelScope.launch {
-            // One uncaught failure must not end notification answers for the whole process.
-            while (isActive) {
-                val restart = try {
-                    AppBus.actions.collect { a -> answerFromNotification(a) }
-                    false
-                } catch (c: kotlinx.coroutines.CancellationException) {
-                    if (!isActive) throw c
-                    true
-                } catch (e: Exception) {
-                    DiagLog.log("notify", "answers failed: ${e.javaClass.simpleName}; restarted")
-                    true
-                }
-                if (!restart) return@launch
-            }
-        }
+        viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
     }

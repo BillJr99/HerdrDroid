@@ -89,20 +89,6 @@ class AppViewModelLows231Test {
         }
     }
 
-    /** hd230-36: answers keep flowing after one uncaught notification failure. */
-    @Test fun answersSurviveAnUncaughtFailure() {
-        val screen = "Which file should I edit?"
-        val fake = LowsFake2(screen, agent = "claude", poisonVisibleOnce = true)
-        open(fake)
-        val p = checkNotNull(detectPrompt(screen, true, "claude"))
-        fun action() = NotifyAction("fixture-g", "w1:p1", "yes; ls", true, p.question, agent = "claude",
-            isReply = true, options = alertOptionsSig(p.choices), identity = alertIdentity(p))
-        assertTrue(AppBus.emit(vm.bindFixtureAlert(action(), fake.client)))
-        pump(2)
-        assertTrue(AppBus.emit(vm.bindFixtureAlert(action(), fake.client)))
-        pump(3)
-        assertEquals("the second answer must still go out: ${fake.sendTexts}", listOf("'send-text' 'w1:p1' 'yes; ls'"), fake.sendTexts.toList())
-    }
 
     /** hd230-38: Servers' tap stops the startup attempts. */
     @Test fun startupStopsWhenTheUserCancels() {
@@ -130,26 +116,6 @@ class AppViewModelLows231Test {
         assertTrue("a failed connect must not consume the one-use token", tokens.recognized(key))
     }
 
-    /** hd230-76: a superseded lost-Enter watch is joined: the new one presses instead of abandoning. */
-    @Test fun supersededLostEnterWatchIsJoined() {
-        val text = "please run the tests"
-        val empty = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText()
-        val full = empty.lines().joinToString("\n") { if (it == "❯") "❯ $text" else it }
-        val fake = LowsFake2(full, agent = "claude", gateSends = true)
-        open(fake)
-        val at = System.currentTimeMillis()
-        state("pendingSends", listOf(
-            AppViewModel.PendingSend(11L, "w1:p1", text, at, 0),
-            AppViewModel.PendingSend(22L, "w1:p1", text, at, 0)))
-        watchLostEnter("fixture-g", fake.pane, 11L, text, fake.client)
-        pumpUntil("the first watch never reached its press") { laneHeld() }
-        watchLostEnter("fixture-g", fake.pane, 22L, text, fake.client)
-        pump(4)
-        fake.releaseSends()
-        pump(16)
-        assertEquals("the superseding watch must press, not abandon", 2, fake.enters)
-    }
-
     // ---- harness -------------------------------------------------------------------------------
 
     private fun open(fake: LowsFake2) {
@@ -163,16 +129,6 @@ class AppViewModelLows231Test {
 
     private fun pump(seconds: Int) {
         repeat(seconds * 4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250)); Thread.sleep(15) }
-    }
-
-    private fun pumpUntil(message: String, done: () -> Boolean) {
-        val looper = shadowOf(Looper.getMainLooper())
-        val deadline = System.nanoTime() + 20_000_000_000L
-        while (!done() && System.nanoTime() < deadline) {
-            looper.idleFor(Duration.ofMillis(250))
-            Thread.sleep(15)
-        }
-        assertTrue(message, done())
     }
 
     private fun field(name: String) = vm.javaClass.getDeclaredField(name).also { it.isAccessible = true }
@@ -211,12 +167,6 @@ class AppViewModelLows231Test {
         val m = AppViewModel::class.java.getDeclaredMethod("watchLostEnter", String::class.java,
             Pane::class.java, java.lang.Long.TYPE, String::class.java, Herdr::class.java).also { it.isAccessible = true }
         m.invoke(vm, server, pane, pendingId, text, h)
-    }
-
-    private fun laneHeld(): Boolean {
-        @Suppress("UNCHECKED_CAST")
-        val lanes = (field("draftActions\$delegate").get(vm) as MutableState<Map<Pair<String, String>, String>>).value
-        return lanes.containsKey("fixture-g" to "w1:p1")
     }
 
     private class LowsFake2(
