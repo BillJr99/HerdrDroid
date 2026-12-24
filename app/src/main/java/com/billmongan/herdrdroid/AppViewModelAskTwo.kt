@@ -1,12 +1,15 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.AskTwoCompare
 import com.billmongan.herdrdroid.herdr.AskTwoPaneState
 import com.billmongan.herdrdroid.herdr.AskTwoPick
 import com.billmongan.herdrdroid.herdr.AskTwoSession
 import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.Challenges
+import com.billmongan.herdrdroid.herdr.askTwoCompareMarker
+import com.billmongan.herdrdroid.herdr.askTwoCompareMessage
 import com.billmongan.herdrdroid.herdr.askTwoMarker
 import com.billmongan.herdrdroid.herdr.askTwoPicks
 import com.billmongan.herdrdroid.herdr.askTwoSideState
@@ -48,41 +51,61 @@ internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoP
 }
 
 internal suspend fun AppViewModel.askTwoSendSide(session: AskTwoSession, side: AskTwoSide, text: String) {
-    fun fail(why: String) {
+    askTwoSendText(side.serverId, paneOn(side.serverId, side.paneId), text)?.let { why ->
         if (side.answer == null) {
             side.state = AskTwoSideState.FAILED
             side.note = why
         }
     }
-    val h = clientFor(side.serverId) ?: return fail("not connected")
-    val conn = h.connectionIdentity ?: return fail("not connected")
-    val pane = paneOn(side.serverId, side.paneId) ?: return fail("that pane is gone")
-    if (paneIsPrivate(side.serverId, pane) == true) return fail("that pane is private now")
-    val bound = AppViewModel.BoundSend(occupant = pane, text = text, restoreDraft = false,
-        admitted = { paneOn(side.serverId, side.paneId)?.sameCardOccupant(pane) == true })
-    val clearBashMode = runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
-        .let { com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(pane.agent, it) }
+}
+
+/**
+ * Sends [text] once to [pane] on [serverId]: null when it went, else why not. The occupant is pinned
+ * like every bound send, and nothing retries by itself.
+ */
+internal suspend fun AppViewModel.askTwoSendText(serverId: String, pane: com.billmongan.herdrdroid.herdr.Pane?, text: String): String? {
+    val h = clientFor(serverId) ?: return "not connected"
+    val conn = h.connectionIdentity ?: return "not connected"
+    val live = pane?.let { paneOn(serverId, it.id) } ?: return "that pane is gone"
+    if (!live.sameCardOccupant(pane)) return "another agent or session is in that pane now"
+    if (paneIsPrivate(serverId, live) == true) return "that pane is private now"
+    val bound = AppViewModel.BoundSend(occupant = live, text = text, restoreDraft = false,
+        admitted = { paneOn(serverId, live.id)?.sameCardOccupant(live) == true })
+    val clearBashMode = runCatching { h.readStyled(live.id, sendReadLines(live.agent)) }.getOrNull()
+        .let { com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(live.agent, it) }
     try {
-        if (!sendBound(h, bound, pane, text, conn, clearBashMode)) fail("another agent or session is in that pane now")
+        if (!sendBound(h, bound, live, text, conn, clearBashMode)) return "another agent or session is in that pane now"
     } catch (e: CancellationException) {
         throw e
     } catch (_: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
-        fail("It may have reached the agent. Check the agent before sending it again.")
+        return "It may have reached the agent. Check the agent before sending it again."
     } catch (_: Exception) {
-        fail("Not sent. The message is still here.")
+        return "Not sent. The message is still here."
     }
+    return null
 }
 
-/** Polls each side without an answer yet: a failed send may still have reached the agent. */
+/** Polls each side without an answer yet, and the compare once asked: a failed send may still have reached the agent. */
 internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long = System.currentTimeMillis()) {
     askTwoRefresh(session)
     for (side in session.sides) {
         if (side.answer != null) continue
         if (now - side.lastReadAt < ASK_TWO_READ_MS) continue
         side.lastReadAt = now
-        if (askTwoReadSide(session, side)) {
+        askTwoReadAnswer(side.serverId, side.paneId, askTwoMarker(session.id))?.let {
+            side.answer = it
             side.state = AskTwoSideState.ANSWERED
             side.note = null
+        }
+    }
+    session.compare?.let { c ->
+        if (c.answer != null) return@let
+        if (now - c.lastReadAt < ASK_TWO_READ_MS) return@let
+        c.lastReadAt = now
+        askTwoReadAnswer(c.serverId, c.paneId, askTwoCompareMarker(session.id))?.let {
+            c.answer = it
+            c.state = AskTwoSideState.ANSWERED
+            c.note = null
         }
     }
 }
@@ -112,12 +135,12 @@ internal fun AppViewModel.openAskTwoSide(side: AskTwoSide) {
     switchTo(side.serverId, side.paneId)
 }
 
-/** Reads one side's answer since the question was sent. True when an answer is now kept. */
-internal suspend fun AppViewModel.askTwoReadSide(session: AskTwoSession, side: AskTwoSide): Boolean {
-    val h = clientFor(side.serverId) ?: return false
-    val pane = paneOn(side.serverId, side.paneId) ?: return false
-    if (paneIsPrivate(side.serverId, pane) == true) return false
-    if (com.billmongan.herdrdroid.herdr.ruleAgent(pane.agent) !in readers) return false
+/** Reads what was said after the marked message on [paneId]: null when there is nothing yet. */
+internal suspend fun AppViewModel.askTwoReadAnswer(serverId: String, paneId: String, marker: String): String? {
+    val h = clientFor(serverId) ?: return null
+    val pane = paneOn(serverId, paneId) ?: return null
+    if (paneIsPrivate(serverId, pane) == true) return null
+    if (com.billmongan.herdrdroid.herdr.ruleAgent(pane.agent) !in readers) return null
     val read = try {
         h.transcript(paneForLogRead(pane), "", transcriptScript)
     } catch (e: CancellationException) {
@@ -125,11 +148,31 @@ internal suspend fun AppViewModel.askTwoReadSide(session: AskTwoSession, side: A
     } catch (_: Exception) {
         null
     }
-    if (read?.ok != true) return false
-    val over = shownStatus(pane, side.serverId).let { it == Status.IDLE || it == Status.DONE }
-    askTwoReply(com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), read.items, true), askTwoMarker(session.id), over)?.let {
-        side.answer = it
-        return true
+    if (read?.ok != true) return null
+    val over = shownStatus(pane, serverId).let { it == Status.IDLE || it == Status.DONE }
+    return askTwoReply(com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), read.items, true), marker, over)
+}
+
+/**
+ * hd232-ask-two step 4: sends both answers to [pick] — one of the two sides, or a third idle agent —
+ * and asks for the differences and which is better supported.
+ */
+internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick): AskTwoCompare? {
+    val a = session.sides.getOrNull(0)
+    val b = session.sides.getOrNull(1)
+    if (a?.answer == null || b?.answer == null) return null
+    if (pick.note != null) return null
+    if (session.compare != null) return session.compare
+    val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.agentName)
+    session.compare = c
+    viewModelScope.launch {
+        val text = askTwoCompareMessage(session.id, session.question, a.agentName, a.answer!!, b.agentName, b.answer!!)
+        askTwoSendText(pick.serverId, paneOn(pick.serverId, pick.pane.id), text)?.let { why ->
+            if (c.answer == null) {
+                c.state = AskTwoSideState.FAILED
+                c.note = why
+            }
+        }
     }
-    return false
+    return c
 }

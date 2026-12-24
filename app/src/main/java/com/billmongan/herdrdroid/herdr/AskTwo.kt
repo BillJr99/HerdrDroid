@@ -60,7 +60,13 @@ internal const val ASK_TWO_READ_MS = 10_000L
 /** One side's line under the question: waiting, answering, answered, could not be sent, or stopped on a question. */
 internal enum class AskTwoSideState { WAITING, ANSWERING, STOPPED, FAILED, ANSWERED }
 
-internal data class AskTwoSession(val id: String, val question: String, val at: Long, val sides: List<AskTwoSide>)
+internal data class AskTwoSession(
+    val id: String,
+    val question: String,
+    val at: Long,
+    val sides: List<AskTwoSide>,
+    var compare: AskTwoCompare? = null,
+)
 
 /** The state from what is known: an answer wins, then a send failure, then what the pane does now. */
 internal fun askTwoSideState(answered: Boolean, error: String?, status: Status?): Pair<AskTwoSideState, String?> = when {
@@ -73,6 +79,29 @@ internal fun askTwoSideState(answered: Boolean, error: String?, status: Status?)
 
 /** Marks the sent message so the answer is read after it. */
 internal fun askTwoMarker(id: String) = "ASK TWO $id"
+
+/** Marks the compare message, read the same way. */
+internal fun askTwoCompareMarker(id: String) = "ASK TWO $id COMPARE"
+
+/** Who the compare goes to, and what it said. */
+internal data class AskTwoCompare(
+    val serverId: String,
+    val serverLabel: String,
+    val paneId: String,
+    val agentName: String,
+    var state: AskTwoSideState = AskTwoSideState.WAITING,
+    var note: String? = null,
+    var answer: String? = null,
+    var lastReadAt: Long = 0,
+)
+
+/**
+ * The compare message: both answers, and what is asked of the third eye. Plain words, no tool tags:
+ * the question and the answers go in as quoted text.
+ */
+internal fun askTwoCompareMessage(id: String, question: String, aName: String, aAnswer: String, bName: String, bAnswer: String) =
+    "Two agents were asked: \"$question\"\n\n$aName said:\n$aAnswer\n\n$bName said:\n$bAnswer\n\n" +
+        "What are the differences, and which answer is better supported? Say which and why in a few lines.\n\n${askTwoCompareMarker(id)}"
 
 /** Cap for one kept answer, as the checking agent's. */
 internal const val ASK_TWO_ANSWER_MAX = 20_000

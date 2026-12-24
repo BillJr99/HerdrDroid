@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.askTwoCompare
 import com.billmongan.herdrdroid.askTwoPoll
 import com.billmongan.herdrdroid.askTwoSend
 import com.billmongan.herdrdroid.askTwoPanes
@@ -92,6 +93,7 @@ fun AskTwoScreen(vm: AppViewModel) {
                 asked?.let { askedId = it.id }
             }, enabled = ready, modifier = Modifier.testTag("ask-two-ask")) { Text("Ask both") }
             askedId?.let { id -> vm.askTwoLive[id]?.let { AskedSides(vm, it) } }
+            askedId?.let { id -> vm.askTwoLive[id]?.let { CompareSection(vm, picks, it) } }
         }
     }
 }
@@ -150,6 +152,46 @@ private fun AskTwoSideColumn(vm: AppViewModel, side: AskTwoSide) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(answer)); copied = true },
                 modifier = Modifier.testTag("ask-two-copy-${side.paneId}")) { Text(if (copied) "Copied" else "Copy") }
         }
+    }
+}
+
+/** Compare, once both sides answered: one of the two, or a third idle agent, gets both answers. */
+@Composable
+private fun CompareSection(vm: AppViewModel, picks: List<AskTwoPick>, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
+    val a = session.sides.getOrNull(0)
+    val b = session.sides.getOrNull(1)
+    if (a?.answer == null || b?.answer == null) return
+    var choice by rememberSaveable(session.id, "compare") { mutableStateOf<String?>(null) }
+    Text("Compare", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+    val keyA = "${a.serverId}|${a.paneId}"
+    val keyB = "${b.serverId}|${b.paneId}"
+    CompareRadio("ask-two-compare-a", a.agentName, choice == "A", { choice = "A" })
+    CompareRadio("ask-two-compare-b", b.agentName, choice == "B", { choice = "B" })
+    val third = picks.filter { "${it.serverId}|${it.pane.id}" != keyA && "${it.serverId}|${it.pane.id}" != keyB }
+    if (third.isNotEmpty()) AskTwoPicker("A third agent", third, choice?.takeIf { it != "A" && it != "B" }, "ask-two-compare-third", { choice = it }, except = null)
+    val target = when (choice) {
+        "A" -> picks.firstOrNull { "${it.serverId}|${it.pane.id}" == keyA }
+        "B" -> picks.firstOrNull { "${it.serverId}|${it.pane.id}" == keyB }
+        else -> third.firstOrNull { "${it.serverId}|${it.pane.id}" == choice && it.note == null }
+    }
+    Button(onClick = { target?.let { vm.askTwoCompare(session, it) } }, enabled = target != null && session.compare == null,
+        modifier = Modifier.testTag("ask-two-compare")) { Text("Compare") }
+    session.compare?.let { c ->
+        Text("${c.agentName} compares.", color = Palette.Muted, fontSize = 13.5.sp)
+        when (c.state) {
+            AskTwoSideState.FAILED -> Text("Could not be sent${c.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp)
+            AskTwoSideState.ANSWERED -> c.answer?.let { MarkdownText(it, 15f, Fonts.Sans, Modifier.testTag("ask-two-compare-answer")) }
+            else -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun CompareRadio(tag: String, label: String, chosen: Boolean, onPick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = chosen, role = Role.RadioButton) { onPick() }.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = chosen, onClick = null, modifier = Modifier.padding(end = 10.dp))
+        Text(label, color = Palette.Ink, fontSize = 15.sp)
     }
 }
 
