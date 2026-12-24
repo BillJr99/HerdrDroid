@@ -132,13 +132,6 @@ internal fun askTwoFromJson(raw: String): AskTwoSession? = runCatching {
         })
 }.getOrNull()
 
-/** How one send went: through, uncertain, or refused with why not. */
-internal sealed interface AskTwoPost {
-    data object Sent : AskTwoPost
-    data class Uncertain(val note: String) : AskTwoPost
-    data class Refused(val note: String) : AskTwoPost
-}
-
 /** Who the compare goes to, and what it said. */
 internal data class AskTwoCompare(
     val serverId: String,

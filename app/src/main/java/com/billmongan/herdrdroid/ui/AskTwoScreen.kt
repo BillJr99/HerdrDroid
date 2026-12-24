@@ -56,7 +56,8 @@ import com.billmongan.herdrdroid.askTwoClose
 import com.billmongan.herdrdroid.askTwoCompare
 import com.billmongan.herdrdroid.herdr.askTwoDone
 import com.billmongan.herdrdroid.askTwoEnsureHistory
-import com.billmongan.herdrdroid.askTwoOpen
+import com.billmongan.herdrdroid.askTwoHeldFor
+import com.billmongan.herdrdroid.askTwoOpenSession
 import com.billmongan.herdrdroid.askTwoPoll
 import com.billmongan.herdrdroid.askTwoRefresh
 import com.billmongan.herdrdroid.askTwoSend
@@ -123,7 +124,8 @@ fun AskTwoScreen(vm: AppViewModel) {
  */
 @Composable
 private fun ColumnScope.AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
-    LaunchedEffect(session.id) {
+    val done = askTwoDone(session)
+    LaunchedEffect(session.id, done, session.compare?.state) {
         vm.askTwoRefresh(vm.askTwoLive[session.id] ?: session)
         while (true) {
             val cur = vm.askTwoLive[session.id] ?: break
@@ -172,7 +174,10 @@ private fun AskTwoSideColumn(vm: AppViewModel, id: String, index: Int, side: Ask
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text("${side.agentName} · ${side.serverLabel}", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         when (side.state) {
-            AskTwoSideState.WAITING -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.WAITING -> {
+                Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+                if (vm.askTwoHeldFor(side)) TextButton(onClick = { vm.openAskTwoSide(side) }, modifier = Modifier.testTag("ask-two-open-${side.paneId}")) { Text("Open chat") }
+            }
             AskTwoSideState.SENT -> Text("Sent. Waiting for the answer.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
             AskTwoSideState.ANSWERING -> Text("${side.agentName} is answering.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
             AskTwoSideState.STOPPED -> {
@@ -185,7 +190,7 @@ private fun AskTwoSideColumn(vm: AppViewModel, id: String, index: Int, side: Ask
             }
             AskTwoSideState.FAILED -> {
                 Text("Not sent${side.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
-                TextButton(onClick = { vm.askTwoAskAgain(id, index) }, modifier = Modifier.testTag("ask-two-again-${side.paneId}")) { Text("Ask again") }
+                if (!side.sent) TextButton(onClick = { vm.askTwoAskAgain(id, index) }, modifier = Modifier.testTag("ask-two-again-${side.paneId}")) { Text("Ask again") }
             }
             AskTwoSideState.ANSWERED -> Text("Answered.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
         }
@@ -262,7 +267,6 @@ private fun AskTwoHistory(vm: AppViewModel, onOpen: (String) -> Unit) {
         (hist.map { byId[it.id] ?: it } + live.values.filter { v -> hist.none { it.id == v.id } })
             .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
     }
-    if (kept.isEmpty()) return
     Text("Earlier", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
     kept.forEach { s ->
         key(s.id) {
@@ -271,7 +275,7 @@ private fun AskTwoHistory(vm: AppViewModel, onOpen: (String) -> Unit) {
                     Text(s.question, color = Palette.Ink, fontSize = 15.sp, maxLines = 2)
                     Text(s.sides.joinToString(" · ") { it.agentName }, color = Palette.Muted, fontSize = 13.sp, maxLines = 1)
                 }
-                TextButton(onClick = { vm.askTwoOpen(s.id); onOpen(s.id) }, modifier = Modifier.testTag("ask-two-history-open-${s.id}")) { Text("Open") }
+                TextButton(onClick = { vm.askTwoOpenSession(s); onOpen(s.id) }, modifier = Modifier.testTag("ask-two-history-open-${s.id}")) { Text("Open") }
                 TextButton(onClick = { vm.askTwoClose(s.id) }, modifier = Modifier.testTag("ask-two-history-delete-${s.id}")) { Text("Delete") }
             }
         }

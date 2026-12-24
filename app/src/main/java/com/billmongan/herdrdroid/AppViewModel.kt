@@ -797,6 +797,14 @@ class AppViewModel internal constructor(
     internal val askTwoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     /** hd232-ask-two: when each side and compare was last read, so the page polls gently. */
     internal val askTwoReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** hd232-ask-two: by server, the connection its panes were last seen on. A missing pane fails only after a second miss on the same link. */
+    internal val askTwoConn = java.util.concurrent.ConcurrentHashMap<String, Any?>()
+    /** hd232-ask-two: which sides already missed their pane once on their current link, keyed "id/index". */
+    internal val askTwoAway = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /** hd232-ask-two: serializes sealed reads and writes, in order, through [askTwoStoreIo]. */
+    internal val askTwoStoreMutex = kotlinx.coroutines.sync.Mutex()
+    /** hd232-ask-two: the last queued sealed store op, so each op runs after the one before it. */
+    internal var askTwoStoreTail: kotlinx.coroutines.Job? = null
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
@@ -5828,7 +5836,7 @@ class AppViewModel internal constructor(
      * the occupant check on the computer ([com.billmongan.herdrdroid.herdr.Herdr.occupantCheckCommand]).
      * False when another occupant is there (read here, or found by the computer): nothing was typed.
      */
-    internal suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
+    private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
         if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false

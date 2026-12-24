@@ -114,15 +114,15 @@ class AskTwoVm232Test {
         assertEquals(session, v.askTwoLive[session.id])
     }
 
-    @Test fun aSideOnAGoneServerCouldNotBeSent() {
+    @Test fun aSideOnAGoneServerWaitsInTheQueue() {
         val v = vm(pane("p1", "claude"))
         val s = v.askTwoSend("Which is better?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
         assertNotNull(s)
         val session = s!!
-        runBlocking { v.askTwoSendSide(session, session.sides[1], "Which is better?\n\n" + askTwoMarker(session.id)) }
-        val done = v.askTwoLive[session.id] ?: session
-        assertEquals(AskTwoSideState.FAILED, done.sides[1].state)
-        assertEquals("not connected", done.sides[1].note)
+        v.askTwoRefresh(session)
+        val cur = v.askTwoLive[session.id] ?: session
+        assertEquals(AskTwoSideState.WAITING, cur.sides[1].state)
+        assertEquals("Not connected", cur.sides[1].note)
     }
 
     @Test fun anAnswerReadAfterTheMarkerShowsAsAnswered() {
@@ -155,19 +155,21 @@ class AskTwoVm232Test {
 
     @Test fun keptFiveSealedCloseAndReopen() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoStoreIo = Dispatchers.Unconfined
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         assertNotNull(s)
         val session = s!!
-        assertEquals(listOf(session.id), v.askTwoKept().map { it.id })
+        assertEquals(listOf(session.id), runBlocking { v.askTwoKept() }.map { it.id })
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
         // A fresh view model, as after the app restarted, reads the kept pair with its answers.
         val v2 = vm(pane("p1", "claude"), pane("p2", "codex"))
-        assertEquals(listOf("Use X."), v2.askTwoKept().flatMap { it.sides.mapNotNull { side -> side.answer } }.distinct())
-        assertEquals(session.id, v2.askTwoOpen(session.id)?.id)
+        v2.askTwoStoreIo = Dispatchers.Unconfined
+        assertEquals(listOf("Use X."), runBlocking { v2.askTwoKept() }.flatMap { it.sides.mapNotNull { side -> side.answer } }.distinct())
+        assertEquals(session.id, runBlocking { v2.askTwoOpen(session.id) }?.id)
         assertEquals(session.id, v2.askTwoLive[session.id]?.id)
         v2.askTwoClose(session.id)
-        assertTrue(v2.askTwoKept().isEmpty())
+        assertTrue(runBlocking { v2.askTwoKept() }.isEmpty())
         assertNull(v2.askTwoLive[session.id])
     }
 
@@ -191,7 +193,7 @@ class AskTwoVm232Test {
         runBlocking { v.askTwoPoll(session, now = 20_000) }
         val first = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
         assertNotNull(first)
-        runBlocking { v.askTwoChange(session.id) { it.copy(compare = it.compare?.copy(state = AskTwoSideState.FAILED, note = "Not sent.")) } }
+        runBlocking { v.askTwoUpdate(session.id) { it.copy(compare = it.compare?.copy(state = AskTwoSideState.FAILED, note = "Not sent.")) } }
         val again = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
         assertNotNull("a failed compare can be picked again", again)
         assertEquals(AskTwoSideState.WAITING, again.state)
@@ -205,19 +207,19 @@ class AskTwoVm232Test {
         assertEquals(listOf(s!!.id), v.askTwoHistory.value.map { it.id })
     }
 
-    @Test fun refreshFollowsWhatEachPaneDoesNow() {
+    @Test fun queuedRowsSurviveOneStaleListAndFailOnTwo() {
         val v = vm(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.NEEDS_YOU))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         assertNotNull(s)
         val session = s!!
         v.askTwoRefresh(session)
         val first = v.askTwoLive[session.id] ?: session
-        assertEquals(AskTwoSideState.ANSWERING, first.sides[0].state)
-        assertEquals(AskTwoSideState.STOPPED, first.sides[1].state)
+        assertEquals("rows wait in the queue", AskTwoSideState.WAITING, first.sides[0].state)
+        assertEquals(AskTwoSideState.WAITING, first.sides[1].state)
         state(v, "panes", listOf(pane("p1", "claude", Status.WORKING)))
         v.askTwoRefresh(session)
         val once = v.askTwoLive[session.id] ?: session
-        assertEquals("kept while the list may be stale", AskTwoSideState.STOPPED, once.sides[1].state)
+        assertEquals("kept while the list may be stale", AskTwoSideState.WAITING, once.sides[1].state)
         v.askTwoRefresh(session)
         val gone = v.askTwoLive[session.id] ?: session
         assertEquals(AskTwoSideState.FAILED, gone.sides[1].state)
@@ -244,7 +246,7 @@ class AskTwoVm232Test {
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         assertNotNull(s)
         val session = s!!
-        runBlocking { v.askTwoChange(session.id) { it.withSide(1) { side -> side.copy(sent = true, state = AskTwoSideState.SENT) } } }
+        runBlocking { v.askTwoUpdate(session.id) { it.withSide(1) { side -> side.copy(sent = true, state = AskTwoSideState.SENT) } } }
         state(v, "panes", listOf(pane("p1", "claude")))
         v.askTwoRefresh(session)
         val cur = v.askTwoLive[session.id] ?: session
@@ -316,7 +318,7 @@ class AskTwoVm232Test {
         v.askTwoHistory.value = emptyList()
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         assertNotNull(s)
-        val kept = v.askTwoKept()
+        val kept = runBlocking { v.askTwoKept() }
         assertTrue("a keep during the load must not wipe the stored pair", kept.any { it.id == "old" })
         assertTrue(kept.any { it.id == s!!.id })
     }

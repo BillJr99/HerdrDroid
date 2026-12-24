@@ -11,7 +11,6 @@ import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.Challenges
 import com.billmongan.herdrdroid.herdr.ASK_TWO_OVER
-import com.billmongan.herdrdroid.herdr.AskTwoPost
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.askTwoCompareMarker
 import com.billmongan.herdrdroid.herdr.askTwoCompareMessage
@@ -45,8 +44,9 @@ internal fun AppViewModel.askTwoPanes(): List<AskTwoPick> {
 }
 
 /**
- * hd232-ask-two step 2: asks [question] once on each side. The session starts with both sides
- * waiting; each side sends once on its own server's connection and never retries by itself.
+ * hd232-ask-two step 2: queues [question] once on each side. The session starts with both sides
+ * waiting; each side's row waits in the message queue for its pane to be idle with no question,
+ * draft or unconfirmed send, and only then goes. Nothing is typed by this page itself.
  */
 internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoPick): AskTwoSession? {
     if (question.isBlank() || !askTwoValid(a, b)) return null
@@ -57,71 +57,34 @@ internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoP
     askTwoLive[id] = session
     askTwoEnsureHistory()
     askTwoKeepSync(session)
-    viewModelScope.launch { askTwoSendSide(session, session.sides[0], text) }
-    viewModelScope.launch { askTwoSendSide(session, session.sides[1], text) }
+    askTwoEnqueueSide(id, 0, text)
+    askTwoEnqueueSide(id, 1, text)
     return session
 }
 
-/** Sends one side once and records how it went, unless its answer already arrived. */
-internal suspend fun AppViewModel.askTwoSendSide(session: AskTwoSession, side: AskTwoSide, text: String) {
-    val cur = askTwoLive[session.id] ?: return
-    val idx = cur.sides.indexOfFirst { it.serverId == side.serverId && it.paneId == side.paneId }.takeIf { it >= 0 } ?: return
-    if (cur.sides[idx].answer != null) return
-    when (val outcome = askTwoSendText(side.serverId, paneOn(side.serverId, side.paneId), text)) {
-        is AskTwoPost.Sent -> askTwoUpdate(session.id) { live ->
-            val s = live.sides.getOrNull(idx) ?: return@askTwoUpdate live
-            if (s.answer != null) return@askTwoUpdate live
-            val pane = paneOn(s.serverId, s.paneId)
-            val (state, _) = askTwoSideState(answered = false, error = null, sent = true,
-                status = pane?.let { shownStatus(it, s.serverId) })
-            live.withSide(idx) { it.copy(sent = true, state = state, note = null) }
-        }
-        is AskTwoPost.Uncertain -> askTwoUpdate(session.id) { live ->
-            val s = live.sides.getOrNull(idx) ?: return@askTwoUpdate live
-            if (s.answer != null || s.state in ASK_TWO_OVER) return@askTwoUpdate live
-            live.withSide(idx) { it.copy(state = AskTwoSideState.UNCERTAIN, note = outcome.note) }
-        }
-        is AskTwoPost.Refused -> askTwoUpdate(session.id) { live ->
-            val s = live.sides.getOrNull(idx) ?: return@askTwoUpdate live
-            if (s.answer != null || s.state in ASK_TWO_OVER) return@askTwoUpdate live
-            live.withSide(idx) { it.copy(state = AskTwoSideState.FAILED, note = outcome.note) }
-        }
+/** Queues one side's question on its own server. False only when the queue would not take it. */
+private fun AppViewModel.askTwoEnqueueSide(id: String, index: Int, text: String) {
+    val s = askTwoLive[id]?.sides?.getOrNull(index) ?: return
+    val started = paneOn(s.serverId, s.paneId)?.takeIf { it.agent != null }
+    val ok = if (s.serverId == current?.id) enqueue(s.paneId, text)
+    else enqueue(s.paneId, text, onServer = s.serverId, startedPane = started)
+    if (!ok) askTwoUpdate(id) { live ->
+        val t = live.sides.getOrNull(index) ?: return@askTwoUpdate live
+        if (t.answer != null || t.state in ASK_TWO_OVER) return@askTwoUpdate live
+        live.withSide(index) { it.copy(state = AskTwoSideState.FAILED, note = "could not be queued") }
     }
-}
-
-/** Asks a failed side again: one new tap, one send, with the same marker so its answer still counts. */
-internal fun AppViewModel.askTwoAskAgain(id: String, index: Int) {
-    val cur = askTwoLive[id] ?: return
-    val s = cur.sides.getOrNull(index) ?: return
-    if (s.answer != null || s.state != AskTwoSideState.FAILED) return
-    askTwoUpdate(id) { live -> live.withSide(index) { it.copy(sent = false, state = AskTwoSideState.WAITING, note = null) } }
-    viewModelScope.launch { askTwoSendSide(cur, s, "${cur.question}\n\n${askTwoMarker(id)}") }
 }
 
 /**
- * Sends [text] once to [pane] on [serverId]. The occupant is pinned like every bound send,
- * and nothing retries by itself.
+ * Asks a failed side again, when it never went: one new tap queues one send, with the same marker
+ * so its answer still counts.
  */
-internal suspend fun AppViewModel.askTwoSendText(serverId: String, pane: com.billmongan.herdrdroid.herdr.Pane?, text: String): AskTwoPost {
-    val h = clientFor(serverId) ?: return AskTwoPost.Refused("not connected")
-    val conn = h.connectionIdentity ?: return AskTwoPost.Refused("not connected")
-    val live = pane?.let { paneOn(serverId, it.id) } ?: return AskTwoPost.Refused("that pane is gone")
-    if (!live.sameCardOccupant(pane)) return AskTwoPost.Refused("another agent or session is in that pane now")
-    if (paneIsPrivate(serverId, live) == true) return AskTwoPost.Refused("that pane is private now")
-    val bound = AppViewModel.BoundSend(occupant = live, text = text, restoreDraft = false,
-        admitted = { paneOn(serverId, live.id)?.sameCardOccupant(live) == true })
-    val clearBashMode = runCatching { h.readStyled(live.id, sendReadLines(live.agent)) }.getOrNull()
-        .let { com.billmongan.herdrdroid.herdr.claudeEmptyBashMode(live.agent, it) }
-    try {
-        if (!sendBound(h, bound, live, text, conn, clearBashMode)) return AskTwoPost.Refused("another agent or session is in that pane now")
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
-        return AskTwoPost.Uncertain("It may have reached the agent. Check its chat.")
-    } catch (_: Exception) {
-        return AskTwoPost.Refused("could not be sent")
-    }
-    return AskTwoPost.Sent
+internal fun AppViewModel.askTwoAskAgain(id: String, index: Int) {
+    val cur = askTwoLive[id] ?: return
+    val s = cur.sides.getOrNull(index) ?: return
+    if (s.answer != null || s.state != AskTwoSideState.FAILED || s.sent) return
+    askTwoUpdate(id) { live -> live.withSide(index) { it.copy(sent = false, state = AskTwoSideState.WAITING, note = null) } }
+    askTwoEnqueueSide(id, index, "${cur.question}\n\n${askTwoMarker(id)}")
 }
 
 /**
@@ -140,11 +103,17 @@ internal fun AppViewModel.askTwoUpdate(id: String, change: (AskTwoSession) -> As
     }
 }
 
-/** Same as [askTwoUpdate]: the name the page and the tests use. */
-internal fun AppViewModel.askTwoChange(id: String, change: (AskTwoSession) -> AskTwoSession) = askTwoUpdate(id, change)
-
 /** A side held back, so its line offers its chat: a question on its screen, or a draft in its box. */
-internal fun AppViewModel.askTwoHeldFor(side: AskTwoSide): Boolean = false
+internal fun AppViewModel.askTwoHeldFor(side: AskTwoSide): Boolean {
+    val pane = paneOn(side.serverId, side.paneId) ?: return false
+    if (pane.status == Status.NEEDS_YOU) return true
+    if (side.serverId == current?.id) return pane.id in paneDrafts
+    return serverPaneDrafts[side.serverId]?.contains(pane.id) == true
+}
+
+/** The queued row carrying [marker] to [serverId]/[paneId], if it is still waiting. */
+private fun AppViewModel.askTwoRow(id: String, serverId: String, paneId: String, marker: String) =
+    queued.firstOrNull { it.serverId == serverId && it.paneId == paneId && marker in it.text }
 
 /** Polls each side without an answer yet, and the compare once asked. */
 internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long = System.currentTimeMillis()) {
@@ -217,32 +186,55 @@ internal class AskTwoStore(
 
 internal fun openAskTwo(app: Application) = sealedPrefs(app, "ask-two").let { (read, write) -> AskTwoStore(read, write) }
 
-/** Loads the kept pairs off the main thread, once. The screen reads [askTwoHistory], never sealed storage. */
+/**
+ * One sealed store op, after the one before it. Everything sealed goes through here, in order:
+ * reads and writes never overlap, so a keep during the load cannot wipe a stored pair.
+ */
+internal fun AppViewModel.askTwoStoreOp(op: suspend (AskTwoStore) -> Unit): kotlinx.coroutines.Job {
+    val prev = askTwoStoreTail
+    val next = viewModelScope.launch(askTwoStoreIo) {
+        prev?.join()
+        askTwoStoreMutex.withLock { op(askTwoStore) }
+    }
+    askTwoStoreTail = next
+    return next
+}
+
+/** Loads the kept pairs, once. The screen reads [askTwoHistory], never sealed storage. */
 internal fun AppViewModel.askTwoEnsureHistory() {
     if (askTwoHistoryLoaded) return
     askTwoHistoryLoaded = true
-    viewModelScope.launch(askTwoStoreIo) {
-        val kept = askTwoStore.get()
-        val merged = (askTwoHistory.value + kept.filter { k -> askTwoHistory.value.none { it.id == k.id } })
+    askTwoHistoryLoad = askTwoStoreOp { store ->
+        askTwoHistory.value = (askTwoHistory.value + store.get().filter { k -> askTwoHistory.value.none { it.id == k.id } })
             .sortedByDescending { it.at }.take(ASK_TWO_KEPT)
-        askTwoHistory.value = merged
     }
 }
 
 /** The kept pairs, newest first. What is on screen now wins over its kept copy. */
-internal fun AppViewModel.askTwoKept(): List<AskTwoSession> {
+internal suspend fun AppViewModel.askTwoKept(): List<AskTwoSession> {
     val live = askTwoLive.values.associateBy { it.id }
-    val base = if (askTwoHistoryLoaded) askTwoHistory.value else askTwoStore.get()
-    return (base.map { live[it.id] ?: it } + live.values.filter { v -> base.none { it.id == v.id } })
-        .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
+    val prev = askTwoStoreTail
+    return kotlinx.coroutines.withContext(askTwoStoreIo) {
+        prev?.join()
+        askTwoStoreMutex.withLock {
+            val base = askTwoStore.get()
+            (base.map { live[it.id] ?: it } + live.values.filter { v -> base.none { it.id == v.id } })
+                .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
+        }
+    }
 }
 
 /** Opens a kept pair on screen now. */
-internal fun AppViewModel.askTwoOpen(id: String): AskTwoSession? {
+internal suspend fun AppViewModel.askTwoOpen(id: String): AskTwoSession? {
     askTwoLive[id]?.let { return it }
     val kept = askTwoKept().firstOrNull { it.id == id } ?: return null
     askTwoLive[id] = kept
     return kept
+}
+
+/** Puts a kept pair on screen now. The row is already in hand, so no sealed read. */
+internal fun AppViewModel.askTwoOpenSession(s: AskTwoSession) {
+    askTwoLive[s.id] = s
 }
 
 /** Closes a pair: off the screen and out of the kept five. */
@@ -250,66 +242,121 @@ internal fun AppViewModel.askTwoClose(id: String) {
     askTwoLive.remove(id)
     askTwoLocks.remove(id)
     askTwoReadAt.keys.removeIf { it == id || it.startsWith("$id/") }
-    val rest = (if (askTwoHistoryLoaded) askTwoHistory.value else askTwoStore.get()).filter { it.id != id }
-    askTwoHistoryLoaded = true
+    askTwoAway.keys.removeIf { it == id || it.startsWith("$id/") }
+    val rest = askTwoHistory.value.filter { it.id != id }
     askTwoHistory.value = rest
-    askTwoStore.put(rest)
+    askTwoStoreOp { store -> store.put(rest) }
 }
 
 private fun AppViewModel.askTwoKeepSync(session: AskTwoSession) {
-    val rest = (if (askTwoHistoryLoaded) askTwoHistory.value else askTwoStore.get()).filter { it.id != session.id }
-    askTwoHistoryLoaded = true
-    val kept = (listOf(session) + rest).sortedByDescending { it.at }.take(ASK_TWO_KEPT)
-    askTwoHistory.value = kept
-    askTwoStore.put(kept)
+    askTwoHistory.value = (listOf(session) + askTwoHistory.value.filter { it.id != session.id }).take(ASK_TWO_KEPT)
+    askTwoStoreOp { store ->
+        val merged = (listOf(session) + store.get().filter { it.id != session.id }).take(ASK_TWO_KEPT)
+        store.put(merged)
+        askTwoHistory.value = merged
+    }
 }
 
 /**
- * Re-reads each side's line from the panes now listed: an answer wins, then a kept failure,
- * then what the pane does now. A server that is not connected keeps its state with a
- * "Not connected" line; only a fresh list from a connected server calls a missing pane gone.
+ * Re-reads each side's line: an answer wins, then a kept failure, then the queued row, then
+ * what the pane does now. A server that is not connected keeps its state with a "Not connected"
+ * line. A missing pane fails only after a second miss on the same link; a pane that closed
+ * after the question went keeps SENT with what happened.
  */
 internal fun AppViewModel.askTwoRefresh(session: AskTwoSession) {
     if (askTwoLive[session.id] == null) return
     askTwoUpdate(session.id) { live ->
         var next = live
+        val marker = askTwoMarker(live.id)
+        val compareMarker = askTwoCompareMarker(live.id)
         live.sides.forEachIndexed { i, s ->
             if (s.answer != null) {
                 next = next.withSide(i) { it.copy(state = AskTwoSideState.ANSWERED, note = null) }
                 return@forEachIndexed
             }
-            if (s.state in ASK_TWO_OVER) return@forEachIndexed
+            if (s.state == AskTwoSideState.FAILED || s.state == AskTwoSideState.UNCERTAIN) return@forEachIndexed
             val h = clientFor(s.serverId)
             if (h == null || h.connectionIdentity == null) {
                 next = next.withSide(i) { it.copy(note = "Not connected") }
                 return@forEachIndexed
             }
-            val pane = paneOn(s.serverId, s.paneId)
-            if (pane == null) {
-                next = next.withSide(i) { it.copy(state = AskTwoSideState.FAILED, note = "that pane is gone") }
+            val row = askTwoRow(live.id, s.serverId, s.paneId, marker)
+            row?.let { r ->
+                if (r.mayHaveSent) {
+                    next = next.withSide(i) { it.copy(state = AskTwoSideState.UNCERTAIN, note = r.note ?: "It may have reached the agent. Check its chat.") }
+                    return@forEachIndexed
+                }
+                if (r.needsTap) {
+                    next = next.withSide(i) { it.copy(state = AskTwoSideState.FAILED, note = r.note ?: "Not sent.") }
+                    return@forEachIndexed
+                }
+                if (r.sentAt != 0L && !s.sent) {
+                    val atPane = paneOn(s.serverId, s.paneId)
+                    val (state, _) = askTwoSideState(answered = false, error = null, sent = true,
+                        status = atPane?.let { shownStatus(it, s.serverId) })
+                    next = next.withSide(i) { it.copy(sent = true, state = state, note = null) }
+                    return@forEachIndexed
+                }
+                next = next.withSide(i) { it.copy(note = null) }
+                next = askTwoNoteGonePane(next, live.id, i, h.connectionIdentity)
                 return@forEachIndexed
             }
-            val (state, _) = askTwoSideState(answered = false, error = null, sent = s.sent, status = shownStatus(pane, s.serverId))
-            next = next.withSide(i) { it.copy(state = state, note = null) }
+            if (s.sent) {
+                next = askTwoNoteGonePane(next, live.id, i, h.connectionIdentity)
+                return@forEachIndexed
+            }
+            next = next.withSide(i) { it.copy(state = AskTwoSideState.FAILED, note = "Not sent.") }
+            next = askTwoNoteGonePane(next, live.id, i, h.connectionIdentity)
         }
         live.compare?.let { c ->
-            if (c.answer == null && c.state !in ASK_TWO_OVER) {
+            if (c.answer == null && c.state != AskTwoSideState.FAILED && c.state != AskTwoSideState.UNCERTAIN) {
                 val h = clientFor(c.serverId)
                 if (h == null || h.connectionIdentity == null) {
                     next = next.withCompare { it?.copy(note = "Not connected") }
                 } else {
-                    val pane = paneOn(c.serverId, c.paneId)
-                    if (pane == null) {
-                        next = next.withCompare { it?.copy(state = AskTwoSideState.FAILED, note = "that pane is gone") }
-                    } else {
-                        val (state, _) = askTwoSideState(answered = false, error = null, sent = c.sent, status = shownStatus(pane, c.serverId))
-                        next = next.withCompare { it?.copy(state = state, note = null) }
+                    val row = askTwoRow(live.id, c.serverId, c.paneId, compareMarker)
+                    if (row?.mayHaveSent == true) {
+                        next = next.withCompare { it?.copy(state = AskTwoSideState.UNCERTAIN, note = row.note ?: "It may have reached the agent. Check its chat.") }
+                    } else if (row != null && row.needsTap) {
+                        next = next.withCompare { it?.copy(state = AskTwoSideState.FAILED, note = row.note ?: "Not sent.") }
+                    } else if (row != null && row.sentAt != 0L && !c.sent) {
+                        val atPane = paneOn(c.serverId, c.paneId)
+                        val (state, _) = askTwoSideState(answered = false, error = null, sent = true,
+                            status = atPane?.let { shownStatus(it, c.serverId) })
+                        next = next.withCompare { it?.copy(sent = true, state = state, note = null) }
+                    } else if (row != null) {
+                        next = next.withCompare { it?.copy(note = null) }
+                    } else if (!c.sent) {
+                        next = next.withCompare { it?.copy(state = AskTwoSideState.FAILED, note = "Not sent.") }
                     }
                 }
             }
         }
         next
     }
+}
+
+/**
+ * A missing pane, after the row checks: a pane that closed after the question went keeps its
+ * note; any other pane fails only after a second miss on the same link, so a reconnect that
+ * briefly empties the list does not call it gone.
+ */
+private fun AppViewModel.askTwoNoteGonePane(next: AskTwoSession, id: String, index: Int, conn: Any?): AskTwoSession {
+    val s = next.sides.getOrNull(index) ?: return next
+    if (paneOn(s.serverId, s.paneId) != null) {
+        askTwoAway.remove("$id/$index")
+        return next
+    }
+    if (s.sent) return next.withSide(index) { it.copy(note = "The pane closed before it answered.") }
+    val key = "$id/$index"
+    if (conn !== askTwoConn[s.serverId] || key !in askTwoAway) {
+        askTwoConn[s.serverId] = conn
+        askTwoAway[key] = true
+        return next
+    }
+    askTwoAway.remove(key)
+    if (s.answer != null || s.state == AskTwoSideState.FAILED || s.state == AskTwoSideState.UNCERTAIN) return next
+    return next.withSide(index) { it.copy(state = AskTwoSideState.FAILED, note = "that pane is gone") }
 }
 
 /** Opens one side's chat, switching servers when it is elsewhere. */
@@ -348,32 +395,14 @@ internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick
     cur.compare?.let { if (it.state != AskTwoSideState.FAILED) return it }
     val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.agentName)
     askTwoUpdate(cur.id) { live -> live.withCompare { c } }
-    viewModelScope.launch {
-        val live = askTwoLive[cur.id] ?: return@launch
-        val x = live.sides.getOrNull(0)
-        val y = live.sides.getOrNull(1)
-        if (x?.answer == null || y?.answer == null) return@launch
-        val text = askTwoCompareMessage(cur.id, live.question, x.agentName, x.answer!!, y.agentName, y.answer!!)
-        when (val outcome = askTwoSendText(pick.serverId, paneOn(pick.serverId, pick.pane.id), text)) {
-            is AskTwoPost.Sent -> askTwoUpdate(cur.id) { l2 ->
-                val t = l2.compare ?: return@askTwoUpdate l2
-                if (t.answer != null) return@askTwoUpdate l2
-                val pane = paneOn(t.serverId, t.paneId)
-                val (state, _) = askTwoSideState(answered = false, error = null, sent = true,
-                    status = pane?.let { shownStatus(it, t.serverId) })
-                l2.withCompare { it?.copy(sent = true, state = state, note = null) }
-            }
-            is AskTwoPost.Uncertain -> askTwoUpdate(cur.id) { l2 ->
-                val t = l2.compare ?: return@askTwoUpdate l2
-                if (t.answer != null || t.state in ASK_TWO_OVER) return@askTwoUpdate l2
-                l2.withCompare { it?.copy(state = AskTwoSideState.UNCERTAIN, note = outcome.note) }
-            }
-            is AskTwoPost.Refused -> askTwoUpdate(cur.id) { l2 ->
-                val t = l2.compare ?: return@askTwoUpdate l2
-                if (t.answer != null || t.state in ASK_TWO_OVER) return@askTwoUpdate l2
-                l2.withCompare { it?.copy(state = AskTwoSideState.FAILED, note = outcome.note) }
-            }
-        }
+    val text = askTwoCompareMessage(cur.id, cur.question, a.agentName, a.answer!!, b.agentName, b.answer!!)
+    val started = paneOn(c.serverId, c.paneId)?.takeIf { it.agent != null }
+    val ok = if (c.serverId == current?.id) enqueue(c.paneId, text)
+    else enqueue(c.paneId, text, onServer = c.serverId, startedPane = started)
+    if (!ok) askTwoUpdate(cur.id) { live ->
+        val t = live.compare ?: return@askTwoUpdate live
+        if (t.answer != null || t.state == AskTwoSideState.FAILED || t.state == AskTwoSideState.UNCERTAIN) return@askTwoUpdate live
+        live.withCompare { it?.copy(state = AskTwoSideState.FAILED, note = "could not be queued") }
     }
     return askTwoLive[cur.id]?.compare
 }

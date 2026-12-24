@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -186,12 +185,15 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-first-p1").performClick()
         rule.onNodeWithTag("ask-two-second-p2").performClick()
         rule.onNodeWithTag("ask-two-ask").performClick()
-        // The fake wire cannot deliver, so the side fails and offers one more tap.
+        val id = rule.runOnIdle { v.askTwoLive.values.single().id }
+        // The queue drops the row, as if its pane closed: the side fails and offers one more tap.
+        rule.runOnIdle { v.queued = v.queued.filterNot { id in it.text } }
         rule.waitUntil(20_000) { rule.onAllNodes(hasText("Not sent", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("ask-two-again-p1").assertIsDisplayed()
         rule.onNodeWithTag("ask-two-again-p1").performClick()
-        // The tap sends again on its own; the fake wire fails again and the tap comes back.
-        rule.waitUntil(20_000) { rule.onAllNodesWithTag("ask-two-again-p1").fetchSemanticsNodes().isNotEmpty() }
+        // The tap queues the question again: the tap goes away and the row is back.
+        rule.onNodeWithTag("ask-two-again-p1").assertDoesNotExist()
+        rule.runOnIdle { assert(v.queued.any { id in it.text }) }
     }
 
     @Test
