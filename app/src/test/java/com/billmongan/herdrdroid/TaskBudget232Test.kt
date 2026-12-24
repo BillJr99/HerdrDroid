@@ -3,8 +3,12 @@ package com.billmongan.herdrdroid
 import com.billmongan.herdrdroid.herdr.BudgetReading
 import com.billmongan.herdrdroid.herdr.BudgetState
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.QuotaItem
+import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.TaskBudget
+import com.billmongan.herdrdroid.herdr.budgetPercent
+import com.billmongan.herdrdroid.herdr.budgetReadings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -39,6 +43,26 @@ class TaskBudget232Test {
         assertFalse(budget.due(reading(90.0, 2_000, old = "the last reading is old")))
         assertFalse("read before the newest one that counted", budget.due(reading(90.0, 999)))
         assertFalse(budget.due(reading(90.0, 2_000, window = "5h")))
+    }
+
+    @Test fun theWindowsComeFromTheAccountAndSayWhyAFigureIsOld() {
+        val now = 1_900_000_000_000L
+        val plan = QuotaReading(now, listOf(QuotaItem("Current session", 12.0, "2040-01-01T00:00:00Z"),
+            QuotaItem("Current week (all models)", 31.0, null), QuotaItem("Context window", 80.0, null)))
+        fun windows(r: QuotaReading) = budgetReadings(r, null, null, now)
+        assertEquals(listOf("5h" to 12.0, "week" to 31.0), windows(plan).map { it.window to it.percent })
+        assertTrue(windows(plan).all { it.old == null && !it.estimated })
+        assertTrue(windows(plan.copy(at = now - 3 * 3_600_000L)).all { it.old == "the last reading is old" })
+        assertTrue(windows(plan.copy(past = true)).all { it.old != null })
+        assertTrue(windows(plan.copy(offline = true)).all { it.old != null })
+        assertTrue(windows(plan.copy(from = "Studio")).all { it.old != null })
+        // Between two readings the last real figure counts; a limit the user set is only an estimate.
+        val between = windows(QuotaReading(now, listOf(QuotaItem("Current week", 44.0, null, estimated = true, realPercent = 40.0)))).single()
+        assertEquals(40.0 to false, between.percent to between.estimated)
+        val own = windows(QuotaReading(now, listOf(QuotaItem("\$10 a day", 30.0, null, realPercent = 0.0, manual = true)))).single()
+        assertEquals(30.0 to true, own.percent to own.estimated)
+        assertEquals("an estimated 30%", budgetPercent(own.percent, own.estimated))
+        assertTrue(budgetReadings(null, null, null, now).isEmpty())
     }
 
     @Test fun anEstimateStopsAndIsKeptAsAnEstimate() {

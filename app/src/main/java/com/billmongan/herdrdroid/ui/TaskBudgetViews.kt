@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 internal fun TaskBudgetCard(vm: AppViewModel, pane: Pane, onContinue: () -> Unit) {
     val budget = vm.taskBudget(pane.id)?.takeIf { it.holds(pane) } ?: return
     // A reading grows old with no other change on screen.
-    val tick by produceState(0, budget) { while (true) { delay(30_000); value++ } }
+    val tick by produceState(0, budget) { while (true) { delay(30_000); value = value + 1 } }
     val stopped = budget.state != BudgetState.ARMED
     val text = if (stopped) budgetStoppedText(budget) else {
         val reading = tick.let { vm.budgetWindows(pane).firstOrNull { r -> r.window == budget.window } }

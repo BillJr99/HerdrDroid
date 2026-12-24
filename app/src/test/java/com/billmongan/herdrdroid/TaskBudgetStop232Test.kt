@@ -34,10 +34,10 @@ class TaskBudgetStop232Test {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun SuccessiveCardAnswerTest.Fixture.reads(percent: Double, at: Long = System.currentTimeMillis(), past: Boolean = false) {
+    private fun SuccessiveCardAnswerTest.Fixture.reads(percent: Double, at: Long = System.currentTimeMillis()) {
         val field = AppViewModel::class.java.getDeclaredField("quotas\$delegate").apply { isAccessible = true }
         (field.get(vm) as MutableState<Any?>).value =
-            mapOf("claude" to QuotaReading(at, listOf(QuotaItem("Current week (all models)", percent, null)), past = past))
+            mapOf("claude" to QuotaReading(at, listOf(QuotaItem("Current week (all models)", percent, null))))
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -100,8 +100,11 @@ class TaskBudgetStop232Test {
 
     @Test fun anOldReadingNeverStops() = fixture {
         armed()
-        reads(50.0, past = true); look()
+        // As after hours away: what was last counted is older still, so only the reading's age holds it back.
+        val prefs = vm.prefs
+        TaskBudgets.put(prefs, TaskBudgets.key("fixture", "p1"), vm.taskBudget("p1")!!.copy(lastAt = 0))
         reads(50.0, at = System.currentTimeMillis() - 3 * 3_600_000L); look()
+        reads(50.0, at = System.currentTimeMillis() - 3 * 86_400_000L); look()
         assertTrue(sent.isEmpty())
         assertNotNull(vm.taskBudget("p1"))
     }
