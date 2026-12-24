@@ -168,7 +168,7 @@ class PaneReadsLows231Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
 
         private suspend fun answer(command: String): ExecResult {
-            if ("boot_id" in command) return ok("")
+            if ("boot_id" in command) return snapshot(command)
             if ("'pane' 'list'" in command) return ok("{\"result\":{\"panes\":[$paneJson]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[{\"tab_id\":\"w1:t1\",\"label\":\"grok\"}]}}")
             if ("'pane' 'get' 'w1:p1'" in command) return ok("{\"result\":{\"pane\":$paneJson}}")
             if ("'--source' 'recent'" in command) {
