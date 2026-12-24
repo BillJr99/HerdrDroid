@@ -1461,6 +1461,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.2
+
+- **Run as me no longer closes the app.** One text pattern behind the button was one that Android refuses.
+
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).
