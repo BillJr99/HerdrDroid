@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -125,18 +126,23 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("HerdrDroid", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.weight(1f))
         }
-        Button(
-            onClick = { creating = true },
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
-        Button(
-            onClick = vm::openNewTask,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
+        // One row for both, so the list below keeps its height.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { creating = true },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
+            Button(
+                onClick = vm::openNewTask,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
+        }
         WaitingBar(vm.openQuestionCount()) { vm.drawerOpen = false; vm.screen = Screen.Questions }
         val currentId = vm.current?.id
         val tmpSupported = currentId != null && (vm.tmpProbeFor(currentId) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.launcher == true
