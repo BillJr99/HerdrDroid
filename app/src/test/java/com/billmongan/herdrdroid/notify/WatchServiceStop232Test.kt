@@ -44,5 +44,10 @@ class WatchServiceStop232Test {
         assertTrue(WatchService.running)
         WatchService.stop(app)
         assertNotNull("a running service is stopped at once", shadowOf(app).nextStoppedService)
+        WatchService.start(app, "text")
+        WatchService.stop(app)
+        assertNull("started again before the old one was gone: this stop waits too", shadowOf(app).nextStoppedService)
+        service.startCommand(0, 2)
+        assertFalse(WatchService.running)
     }
 }

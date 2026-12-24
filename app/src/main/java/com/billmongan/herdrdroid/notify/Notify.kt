@@ -1311,6 +1311,7 @@ class WatchService : Service() {
 
         fun stop(ctx: Context) {
             if (starting) { stopWanted = true; return }
+            running = false // Before onDestroy says so: a start right after this one has to count as starting.
             ctx.stopService(Intent(ctx, WatchService::class.java))
         }
     }
