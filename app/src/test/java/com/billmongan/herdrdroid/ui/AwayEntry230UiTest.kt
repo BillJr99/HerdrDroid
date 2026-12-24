@@ -27,7 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.3.0: "While you were away" is a drawer entry. 2.3.1: it opens a page. */
+/** 2.3.0: "Summary" is a drawer entry. 2.3.1: it opens a page. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h800dp")
 class AwayEntry230UiTest {
@@ -38,9 +38,14 @@ class AwayEntry230UiTest {
     private fun drawer(summary: AwaySummary?, test: () -> Unit) {
         AppPrefs(app).awayCard = summary?.save().orEmpty()
         AppPrefs(app).awaySeen = 0
+        AppPrefs(app).summaryDone = ""
+        AppPrefs(app).summaryRead = 0
         val vm = AppViewModel(app)
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("servers\$delegate").apply { isAccessible = true }.get(vm) as androidx.compose.runtime.MutableState<Any?>).value =
+            listOf(com.billmongan.herdrdroid.store.Server(id = "s", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixa", herdrPath = "herdr"))
         try {
-            rule.setContent { (vm.screen as? Screen.Away)?.let { AwayScreen(vm, it.back) } ?: SessionDrawer(vm) }
+            rule.setContent { (vm.screen as? Screen.Away)?.let { SummaryScreen(vm, it.back) } ?: SessionDrawer(vm) }
             test()
         } finally { vm.clearForTest() }
     }
@@ -52,11 +57,11 @@ class AwayEntry230UiTest {
         val event = AwayEvent(AwayKind.FINISHED, "s", "Fixture", "p1", "agent 1", at, AwayWhen.EXACT)
         drawer(AwaySummary(at, at, listOf(event), emptyList())) {
             rule.onNodeWithText("agent 1 finished", substring = true).assertDoesNotExist()
-            val entry = rule.onNodeWithText("While you were away").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val entry = rule.onNodeWithText("Summary").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(entry.top < rule.onNodeWithText("Settings").getUnclippedBoundsInRoot().top)
             mark().assertIsDisplayed()
             repeat(2) {
-                rule.onNodeWithText("While you were away").performClick()
+                rule.onNodeWithText("Summary").performClick()
                 rule.onNodeWithText("agent 1 finished", substring = true).assertIsDisplayed()
                 rule.onNodeWithContentDescription("Back").performClick()
                 mark().assertDoesNotExist()
@@ -66,7 +71,7 @@ class AwayEntry230UiTest {
 
     @Test fun withNoneItSaysSoAndHasNoMark() = drawer(null) {
         mark().assertDoesNotExist()
-        rule.onNodeWithText("While you were away").performClick()
-        rule.onNodeWithText("Nothing happened while you were away.").assertIsDisplayed()
+        rule.onNodeWithText("Summary").performClick()
+        rule.onNodeWithText("Mark as read").assertDoesNotExist()
     }
 }

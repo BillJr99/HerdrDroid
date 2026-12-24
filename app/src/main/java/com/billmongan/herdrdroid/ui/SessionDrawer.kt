@@ -269,7 +269,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             item(key = "away") {
                 val there = vm.away.card.showing(needsYou) != null
-                DrawerLink("While you were away", mark = there && vm.away.unread) {
+                DrawerLink("Summary", mark = there && vm.away.unread) {
                     val back = vm.screen
                     vm.away.opened()
                     vm.drawerOpen = false

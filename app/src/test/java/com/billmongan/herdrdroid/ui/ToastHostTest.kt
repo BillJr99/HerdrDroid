@@ -85,7 +85,7 @@ class ToastHostTest {
 
     @Test fun whatsNew() = page { WhatsNewScreen(vm) }.also { assertBelow("What's new") }
 
-    @Test fun away() = page { AwayPage(null, {}, {}) }.also { assertBelow("While you were away") }
+    @Test fun summary() = page { SummaryPage(com.billmongan.herdrdroid.away.Summary(emptyList(), emptyList(), emptyList(), emptyList(), 0), {}, {}) }.also { assertBelow("Summary") }
 
     @Test
     @Config(qualifiers = "w1400dp-h420dp")

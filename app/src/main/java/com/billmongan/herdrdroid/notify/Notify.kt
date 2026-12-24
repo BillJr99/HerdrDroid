@@ -411,6 +411,8 @@ object Notify {
     const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
     /** 2.2.17: open the Questions screen (the tile and the summary notification). */
     const val EXTRA_QUESTIONS = "herdrdroid.questions"
+    /** 2.3.2: the morning summary opens the Summary page. */
+    const val EXTRA_SUMMARY = "herdrdroid.summary"
     /** 2.2.33: the home-screen widget was tapped: the list of all agents opens. */
     const val EXTRA_AGENT_LIST = "herdrdroid.agents"
     const val KEY_REPLY = "herdrdroid.reply"

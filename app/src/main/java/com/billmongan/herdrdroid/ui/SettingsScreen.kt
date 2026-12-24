@@ -185,6 +185,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 Text("The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, " +
                     "or when an agent you follow finishes. The rest waits in one silent notification. " +
                     "Notification settings you changed in Android stay as they are.", color = Palette.Muted, fontSize = 13.sp)
+                MorningSetting(vm.away::saveCounts)
             }
             Section("Quiet hours") { QuietHoursSetting() }
             Section("Connection") { KeepConnectedSetting(vm) }

@@ -10,9 +10,11 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.agentErrorNotice
+import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.lastLine
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.transcript.TranscriptRead
+import com.billmongan.herdrdroid.ui.cardLine
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +22,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /**
  * 2.2.33: keeps the [AwayLog] while the app is away and makes the card for your return. It asks no model: everything
@@ -41,6 +44,63 @@ internal class Away(private val vm: AppViewModel) {
 
     var card by mutableStateOf(readAwaySummary(prefs.awayCard))
         private set
+
+    // ---- 2.3.2: what the Summary page lists as finished, and as stopped on an error ----
+
+    /** Each agent's newest finish, from every pane list, in front or behind. Its words stay in memory, like the card's. */
+    var done by mutableStateOf(readDone(prefs.summaryDone))
+        private set
+    /** When "Mark as read" was last tapped; 0 for never. */
+    var readAt by mutableStateOf(prefs.summaryRead)
+        private set
+    /** When each server's last complete list came. */
+    var news by mutableStateOf(readNews(prefs.summaryNews))
+        private set
+    private var newsSavedAt = 0L
+
+    init { note(card?.events.orEmpty()) }
+
+    private fun keepDone(next: List<AwayEvent>) {
+        if (next == done) return
+        done = next
+        prefs.summaryDone = saveEvents(next).toString()
+    }
+
+    private fun note(events: List<AwayEvent>) {
+        val working = events.filter { latest[it.serverId]?.panes?.get(it.paneId)?.status == Status.WORKING }.toSet()
+        keepDone(done.noting(events - working, readAt, now()))
+    }
+
+    /** [prev] is the server's list before this one, or null for its first. */
+    private fun summarySeen(serverId: String, label: String, panes: List<Pane>, prev: AwayServer?) {
+        val working = panes.filter { it.status == Status.WORKING }.mapTo(HashSet()) { it.id }
+        keepDone(done.filterNot { it.serverId == serverId && it.paneId in working })
+        if (prev != null) note(AwayLog(left = prev.readAt, servers = mapOf(serverId to prev)).read(serverId, label, panes, now()).events)
+        val fresh = serverId !in news
+        news = news + (serverId to now())
+        if (fresh || now() - newsSavedAt >= SAVE_MS) saveNews()
+        saveCounts()
+    }
+
+    private fun saveNews() {
+        prefs.summaryNews = JSONObject(news).toString()
+        newsSavedAt = now()
+    }
+
+    fun markRead() {
+        readAt = now()
+        prefs.summaryRead = readAt
+        keepDone(done.filterNot { it.kind == AwayKind.FINISHED })
+        saveCounts()
+    }
+
+    /** What the morning notification says: the three counts and when they were true. Nothing while locked, which hides them. */
+    fun saveCounts() {
+        if (!prefs.morningOn || vm.locked) return
+        val at = news.values.maxOrNull() ?: return
+        val s = vm.summary(now())
+        prefs.morningCounts = SummaryCounts(s.waitingCount, s.stuck.size, s.finished.size, at).save()
+    }
 
     /** 2.3.0: when you left, of the last summary you opened. */
     private var seen by mutableStateOf(prefs.awaySeen)
@@ -68,6 +128,8 @@ internal class Away(private val vm: AppViewModel) {
 
     fun left() {
         stop()
+        saveNews()
+        saveCounts()
         // Left again before every server was read: the first leave still counts for them.
         val unread = log.servers.filterKeys { it in pending }
         keep(if (unread.isEmpty()) AwayLog(left = now(), servers = latest.toMap()) else AwayLog(log.left, 0, latest + unread, log.events))
@@ -93,7 +155,9 @@ internal class Away(private val vm: AppViewModel) {
         if (log.away || serverId in pending && serverId !in looks) within[serverId] = log.left else within -= serverId
         for (p in panes) if (p.status == Status.WORKING || p.status == Status.NEEDS_YOU) turns.merge(serverId to p.id, 1, Int::plus)
         if (!complete) return
+        val prev = latest[serverId] ?: log.servers[serverId]
         latest[serverId] = AwayLog.snapshot(label, panes, now())
+        summarySeen(serverId, label, panes, prev)
         val was = log.servers[serverId]
         if (log.away) keep(log.read(serverId, label, panes, now()))
         else if (log.back > 0 && serverId in pending && was != null && serverId !in looks) {
@@ -147,7 +211,8 @@ internal class Away(private val vm: AppViewModel) {
             val error = agentErrorNotice(screen, p.agent, p.agentName)
             keep(log.add(AwayEvent(
                 if (error != null) AwayKind.FAILED else AwayKind.FINISHED, serverId, label, p.id, p.agentName,
-                at ?: was.readAt, if (at != null) AwayWhen.EXACT else AwayWhen.AFTER, error?.summary ?: lastLine(screen, p.agent), who = p.who,
+                at ?: was.readAt, if (at != null) AwayWhen.EXACT else AwayWhen.AFTER,
+                error?.summary ?: read?.let(::saidFirst) ?: lastLine(screen, p.agent), who = p.who,
             )))
         }
     }
@@ -157,12 +222,13 @@ internal class Away(private val vm: AppViewModel) {
      * was read. By then the card may be up, so the finish is looked for there too.
      */
     fun ending(serverId: String, p: Pane): (error: String?, line: String) -> Unit {
-        val left = within[serverId] ?: return { _, _ -> }
+        val left = within[serverId]
         return { error, line ->
             fun List<AwayEvent>.told() = map { e ->
                 if (e.kind != AwayKind.FINISHED || e.serverId != serverId || e.paneId != p.id || e.who != p.who) e
                 else if (error != null) e.copy(kind = AwayKind.FAILED, text = error) else e.copy(text = line)
             }
+            keepDone(done.told())
             if (log.left == left) keep(log.copy(events = log.events.told()))
             card?.takeIf { it.left == left }?.let { put(it.copy(events = it.events.told().ordered())) }
         }
@@ -187,6 +253,7 @@ internal class Away(private val vm: AppViewModel) {
     private fun put(next: AwaySummary?) {
         card = next
         prefs.awayCard = next?.save().orEmpty()
+        note(next?.events.orEmpty())
     }
 
     /** Opens the line's pane, unless another agent has it since the line was drawn. */
@@ -204,6 +271,10 @@ internal class Away(private val vm: AppViewModel) {
         private const val LOOK_MS = 25_000L
         private const val LOOK_AT = 12
         private const val SAVE_MS = 5 * 60_000L
+
+        /** The first line of the agent's last message in its log, with secrets masked; null when the log has none. */
+        fun saidFirst(r: TranscriptRead): String? = r.items.lastOrNull { it.optString("t") == "text" }
+            ?.optString("text")?.lineSequence()?.firstNotNullOfOrNull { cardLine(it).ifBlank { null } }?.let(::redactCommandText)
 
         /** When the agent last wrote something, on the phone's clock; null without a time, or when the last word was yours. */
         fun endOf(r: TranscriptRead, now: Long): Long? {

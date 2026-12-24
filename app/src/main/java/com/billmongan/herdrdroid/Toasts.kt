@@ -40,6 +40,6 @@ internal fun AppViewModel.warn(text: String, serverId: String?, pane: Pane?) {
             toast = next
         }
     }
-    // Away from the app: it is also in "While you were away".
+    // Away from the app: it is also on the Summary page.
     if (serverId != null && pane != null) away.sendFailed(serverId, servers.firstOrNull { it.id == serverId }?.label.orEmpty(), pane.id, text)
 }

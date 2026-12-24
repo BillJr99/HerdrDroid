@@ -252,6 +252,11 @@ class MainActivity : FragmentActivity() {
             vm.screen = Screen.Questions
             return
         }
+        if (intent?.getBooleanExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SUMMARY, false) == true) {
+            intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SUMMARY)
+            if (vm.screen !is Screen.Away) vm.screen = Screen.Away(vm.screen)
+            return
+        }
         val server = intent?.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_PANE) ?: return
         intent.removeExtra(com.billmongan.herdrdroid.notify.Notify.EXTRA_SERVER)
@@ -380,7 +385,7 @@ internal fun AppScreens(vm: AppViewModel) {
             }
             is Screen.Away -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.AwayScreen(vm, s.back)
+                com.billmongan.herdrdroid.ui.SummaryScreen(vm, s.back)
             }
             is Screen.Plugins -> {
                 BackHandler { vm.screen = s.back }
