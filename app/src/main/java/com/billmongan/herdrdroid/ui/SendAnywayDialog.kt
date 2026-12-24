@@ -10,15 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.billmongan.herdrdroid.herdr.SendAnyway
+import com.billmongan.herdrdroid.herdr.SEND_ANYWAY_STALE_ON_DIALOG
 
 /**
  * 2.2.15: the one dialog a held action ends in (see herdr/RefusalPolicy.kt): what the app saw, then Send
  * anyway (the action without the check that held it), Show terminal, or Cancel. Every tap ends in sent,
  * queued with a visible status, or this choice; never a dead button.
  */
-/** hd232-place item 7: shown on the dialog when its own tap went stale, instead of a toast after it closed. */
-internal const val SEND_ANYWAY_STALE_ON_DIALOG =
-    "This choice went stale while it was open: the connection changed. Tap the action again."
 /** The connection, server or lock changed while the dialog was up. */
 internal const val SEND_ANYWAY_STALE = "Not sent: the connection changed while this was shown. Tap the action again."
 /** Final review of 2.2.15 (codex finding 1): a newer request replaced the one this button was drawn for. */

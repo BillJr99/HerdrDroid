@@ -89,6 +89,10 @@ internal data class SendAnywayAsk(
  * The one Send anyway dialog (rendered over every screen by ui/SendAnywayDialog.kt). Lives outside
  * AppViewModel so the view model stays under its size budget.
  */
+/** hd232-place item 7: shown on the dialog itself when its tap went stale, not as a toast after it closes. */
+internal const val SEND_ANYWAY_STALE_ON_DIALOG =
+    "This choice went stale while it was open: the connection changed. Tap the action again."
+
 internal object SendAnyway {
     var ask by mutableStateOf<SendAnywayAsk?>(null)
         private set
