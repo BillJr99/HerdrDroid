@@ -1,0 +1,53 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** hd232-ask-two step 1: the two pickers offer idle panes of the connected servers, never a private one. */
+class AskTwoTest {
+    private fun pane(id: String, agent: String? = "codex", status: Status = Status.IDLE) = Pane(
+        id = id, tabId = "tab", workspaceId = "w", agent = agent, status = status, title = "", cwd = "/work")
+
+    private fun state(id: String, agent: String? = "codex", status: Status = Status.IDLE, private: Boolean? = false,
+        server: String = "s1") = AskTwoPaneState(server, "Main", pane(id, agent, status), status, private)
+
+    @Test fun privateAndUnknownPanesAreNotOffered() {
+        assertTrue(askTwoPicks(listOf(state("a", private = true))).isEmpty())
+        assertTrue(askTwoPicks(listOf(state("a", private = null))).isEmpty())
+    }
+
+    @Test fun aPaneWithNoAgentOrAProbeIsNotOffered() {
+        assertTrue(askTwoPicks(listOf(state("a", agent = null))).isEmpty())
+        val probe = AskTwoPaneState("s1", "Main", pane("p").copy(tabLabel = "probe-x"), Status.IDLE, false)
+        assertTrue(askTwoPicks(listOf(probe)).isEmpty())
+    }
+
+    @Test fun idleTakesTheQuestionAndBusyIsGreyed() {
+        val picks = askTwoPicks(listOf(state("a"), state("b", status = Status.WORKING), state("c", status = Status.NEEDS_YOU)))
+        assertEquals(listOf("a", "b", "c"), picks.map { it.pane.id })
+        assertNull(picks[0].note)
+        assertEquals("busy", picks[1].note)
+        assertEquals("waiting on you", picks[2].note)
+    }
+
+    @Test fun twoDifferentReadyPanes() {
+        val picks = askTwoPicks(listOf(state("a"), state("b")))
+        assertTrue(askTwoValid(picks[0], picks[1]))
+        assertFalse("the same pane twice", askTwoValid(picks[0], picks[0]))
+        assertFalse(askTwoValid(picks[0], null))
+        assertFalse(askTwoValid(null, picks[1]))
+    }
+
+    @Test fun aGreyedPaneCannotBePicked() {
+        val picks = askTwoPicks(listOf(state("a"), state("b", status = Status.WORKING)))
+        assertFalse(askTwoValid(picks[0], picks[1]))
+    }
+
+    @Test fun theSamePaneIdOnTwoServersIsTwoPanes() {
+        val picks = askTwoPicks(listOf(state("a", server = "s1"), state("a", server = "s2")))
+        assertTrue(askTwoValid(picks[0], picks[1]))
+    }
+}
