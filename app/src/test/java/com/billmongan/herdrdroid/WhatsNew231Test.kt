@@ -155,7 +155,7 @@ class WhatsNew231Test {
         val vm = AppViewModel(context)
         state(vm, "whatsNewOffer", true)
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(fontScale = 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
                 com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
             }
         }
