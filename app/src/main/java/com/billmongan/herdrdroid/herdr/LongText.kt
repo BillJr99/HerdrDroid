@@ -57,6 +57,18 @@ internal fun isSlashCommand(text: String): Boolean = Regex("""^/[A-Za-z][A-Za-z0
 internal fun withAttachment(message: String, path: String): String =
     if (message.isBlank()) "Attached file: $path " else message.trimEnd() + " " + path + " "
 
+/** 2.3.0: all of [input], or null as soon as it is longer than [max] bytes, so a huge file is never held in memory. */
+internal fun readAtMost(input: java.io.InputStream, max: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val part = ByteArray(65_536)
+    while (true) {
+        val n = input.read(part)
+        if (n < 0) return out.toByteArray()
+        if (n > max - out.size()) return null
+        out.write(part, 0, n)
+    }
+}
+
 /**
  * 2.2.7: the text behind each file sent in place of a long message, by its path on the computer,
  * so the chat can show "sent as a file" with the original text collapsed. Memory only, a few.

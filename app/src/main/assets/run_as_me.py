@@ -1,8 +1,8 @@
 """Run as me (2.3.0): checks the user's one-time code and, in the same process, runs the commands the user was shown.
 
-The app sends this file and then one line of JSON over standard input; docs/run-as-me.md is the contract. Nothing of the
-request is on a command line, in the environment or in a file. Later lines are "go" (start the next command) and "stop".
-Each reply is one JSON object on a line of its own.
+The app sends this file and then one line of JSON over standard input; docs/run-as-me.md is the contract. The code is
+never on a command line, in the environment or in a file. A command that was shown is started as such.
+Later lines are "go" (start the next command) and "stop". Each reply is one JSON object on a line of its own.
 """
 import codecs
 import json
@@ -142,7 +142,7 @@ def run(step, shell, phone):
     text = codecs.getincrementaldecoder("utf-8")("replace")
     sent, tail, cut = 0, b"", False
     last = time.monotonic()
-    told, stopped, ended = None, None, None
+    told, stopped, ended, look = None, None, None, 0.0
     while True:
         ready = select.select([out], [], [], 0.25)[0]
         now = time.monotonic()
@@ -161,7 +161,11 @@ def run(step, shell, phone):
                 cut = cut or len(tail) + len(data) > TAIL
                 tail = (tail + data)[-TAIL:]
         elif stopped is None and child.poll() is None:
-            if told != "waits" and waits(pipe):
+            asks = False
+            if told != "waits" and now >= look:
+                asks = waits(pipe)
+                look = now + (0 if now - last < 3 else 2)  # Every process is looked at, so less often in a long silence.
+            if asks:
                 told = "waits"
                 say(waits=True)
             elif told is None and now - last > QUIET_SECONDS:

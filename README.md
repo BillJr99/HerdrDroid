@@ -1382,6 +1382,9 @@ To keep a new test class safe:
 - **While you were away** is a window you open from the menu, with a dot when there is something new.
 - **Grok can ask in a session that is not on screen.** The card says so, and **Show it** takes you to that session.
 - **A blocked agent is never silent.** When an agent waits and the app can't read its question, a card says so after about five seconds.
+- **Usage covers every server.** The screen is titled **Usage** and lists each account once, whichever servers use it.
+- **Quota figures stay current.** They are read more often. Between two readings the app shows an estimate in italics, marked "(estimated)". Holds use real readings only.
+- **Question cards appear sooner.** The app asks the server one time less before it shows a card.
 - "The question may be new" no longer asks you to start over. If the request is the same, your answer goes. If it did change, your choice stays marked and one tap sends it.
 - A Yes to one file change is never used for the next one.
 - pi: a command that pushed Yes and No off a small screen now gets its card.
@@ -1390,6 +1393,7 @@ To keep a new test class safe:
 - An automatic message between agents is no longer shown as your draft while it is on its way, and your own message waits for it, so the two are never sent as one.
 - OpenCode's own hints are no longer taken for something you typed.
 - A Codex update that worked is no longer shown as failed when its command is too long for one row. The app restarts Codex afterwards as before.
+- Attaching a file over 50 MB is refused at once. A very large one could close the app.
 - Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before. It does that with one test letter that it deletes again. If it can't confirm that the letter is gone, your message waits and says so.
 - Menu: Servers has lost its dots, Notifications moved to Settings, Plugins has its own screen only, and Waiting on you no longer lists servers that are not connected.
 

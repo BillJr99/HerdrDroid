@@ -4812,15 +4812,16 @@ class AppViewModel internal constructor(
         act(null, "Couldn't attach the file") { h ->
             var name = "attachment"
             try {
+                // 2.3.0: another app's share can name any address; only what a content provider hands over is read.
+                require(uri.scheme == "content") { "It isn't a file that another app shared." }
                 val (n, bytes) = withContext(Dispatchers.IO) {
                     val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null
                     } ?: "attachment"
-                    val b = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    val b = app.contentResolver.openInputStream(uri)?.use { com.billmongan.herdrdroid.herdr.readAtMost(it, 50 * 1024 * 1024) ?: throw IllegalArgumentException("That file is over 50 MB.") } ?: ByteArray(0)
                     n to b
                 }
                 name = n
-                if (bytes.size > 50 * 1024 * 1024) throw IllegalArgumentException("That file is over 50 MB.")
                 // 2.2.7: the message points at the file only once the computer has all of it.
                 val receipt = h.uploadVerified(name, bytes)
                 notice = "Attached $name (${com.billmongan.herdrdroid.herdr.LongText.size(receipt.size)}), " +
