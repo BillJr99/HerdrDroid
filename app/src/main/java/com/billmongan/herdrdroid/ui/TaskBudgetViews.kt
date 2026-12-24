@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -92,12 +93,12 @@ internal fun TaskBudgetDialog(vm: AppViewModel, pane: Pane, onDone: () -> Unit) 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reading == null) Text("This agent does not report its quota") else {
                     if (windows.size > 1) windows.forEach { w ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        key(w.window) { Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .selectable(selected = w.window == reading.window, role = Role.RadioButton) { chosen = w.window },
                             verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = w.window == reading.window, onClick = null)
                             Text(budgetWindowLabel(w.window), modifier = Modifier.padding(start = 8.dp))
-                        }
+                        } }
                     }
                     val name = budgetWindowLabel(reading.window)
                     Text("Now: ${budgetPercent(reading.percent, reading.estimated)} of the $name." +
