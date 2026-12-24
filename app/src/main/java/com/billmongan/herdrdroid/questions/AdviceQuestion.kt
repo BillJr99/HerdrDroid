@@ -45,9 +45,11 @@ internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?): Boolean =
         !coordinatorTab.equals(target.coordinatorTab, true) &&
         listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
 
+// A message can join a prompt directly to the next sentence or to the digits it requests.
+private const val promptEnd = """(?:\b|(?=(?-i:[A-Z0-9])))"""
 private val sensitive = Regex(
-    """(?i)\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)\b""" +
-        """|\b(?:enter|type|send|provide|paste|give|need|your|the|digit|verification|login|security|approval|access|one[- ]time)\b[^.?\n]{0,32}\bcode\b""" +
+    """(?i)\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)$promptEnd""" +
+        """|\b(?:enter|type|send|provide|paste|give|need|your|the|digit|verification|login|security|approval|access|one[- ]time)\b[^.?\n]{0,32}\bcode$promptEnd""" +
         """|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"""
 )
 

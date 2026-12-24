@@ -34,7 +34,7 @@ class AdviceQuestion231Test {
     }
 
     @Test fun noPrivateTextInQuestionOptionOrContext() {
-        for (text in listOf("Password?", "Enter your code", "What is the 6 digit code?", "TOTP?", "[redacted]", "•••")) {
+        for (text in listOf("Password?", "Password", "Enter your code", "Verification code1234", "What is the 6 digit code?", "TOTP?", "[redacted]", "•••")) {
             assertTrue(text, adviceForPrompt("a", pane, menu.copy(question = text)).isEmpty())
             assertTrue(text, adviceForPrompt("a", pane, menu.copy(choices = listOf(Choice(text, "1", true)))).isEmpty())
             assertTrue(text, adviceForProse("a", pane, prose.copy(message = text + prose.message)).isEmpty())
