@@ -84,7 +84,7 @@ class AgentUpdates2215Test {
         assertTrue("$o", o is AgentUpdates.Outcome.Succeeded && o.atShell)
         val running = whole.lines().takeWhile { !it.startsWith("==> Installing") }.joinToString("\n")
         assertSame(AgentUpdates.Outcome.Pending, AgentUpdates.outcome(codexSpec, running))
-        val failed = whole.replace(Regex("(?m)^🎉.*$"), "Error: `sh -c 's=\$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_\nINTERACTIVE=1 eval \"\$s\"'` failed with status exit status: 77")
+        val failed = whole.replace(Regex("(?m)^🎉.*$")) { "Error: `sh -c 's=\$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_\nINTERACTIVE=1 eval \"\$s\"'` failed with status exit status: 77" }
         assertTrue(AgentUpdates.outcome(codexSpec, failed) is AgentUpdates.Outcome.Failed)
     }
 
