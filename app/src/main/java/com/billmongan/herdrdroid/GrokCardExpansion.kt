@@ -20,7 +20,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Shares one guarded expansion attempt across the Chat and Questions surfaces. */
 internal class GrokCardExpansion(
@@ -98,9 +97,7 @@ internal class GrokCardExpansion(
             }
             val cInit = clientFor(server)?.takeIf { vm.serverLive(server) } ?: return GrokExpand.Retry
             gateOk(cInit)?.let { return it }
-            val release = paneDispatch.tryAcquire(key) ?: withTimeoutOrNull(vm.answerLaneWaitMs) {
-                paneDispatch.acquire(key)
-            } ?: return GrokExpand.Retry
+            val release = paneDispatch.tryAcquire(key) ?: paneDispatch.acquireWithin(key, vm.answerLaneWaitMs) ?: return GrokExpand.Retry
             try {
                 gateOk(cInit)?.let { return it }
                 val listed = vm.paneOn(server, paneId)

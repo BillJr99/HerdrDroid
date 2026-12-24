@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 2.2.17 (the user: "Please fix herdrdroid so it renders those hidden questions"): one guarded
@@ -94,9 +93,7 @@ internal class CodexQueuedReveal(
                 isCurrent(target, c)
             val cInit = clientFor(server)?.takeIf { vm.serverLive(server) } ?: return
             if (!gateOk(cInit)) return
-            val release = paneDispatch.tryAcquire(key) ?: withTimeoutOrNull(vm.answerLaneWaitMs) {
-                paneDispatch.acquire(key)
-            } ?: return
+            val release = paneDispatch.tryAcquire(key) ?: paneDispatch.acquireWithin(key, vm.answerLaneWaitMs) ?: return
             try {
                 if (!gateOk(cInit)) return
                 val listed = vm.paneOn(server, paneId)
