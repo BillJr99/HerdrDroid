@@ -1474,6 +1474,10 @@ To keep a new test class safe:
 - **The app asks about plugin updates.** If a plugin on a server is older than the one in the app, you get one question with **Update all**, **Choose** and **Not now**. See [Update and remove](#update-and-remove).
 - **Plugins shows every server at once.** You no longer choose a server first. Under each plugin is a row for every server with what it has and its own button. See [Install from the app](#install-from-the-app).
 - **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](#approval-code).
+- **The chat stays where you left it.** Unlocking keeps every chat at the row it was on, and a reconnect that changes the terminal id keeps the scroll place while the session and agent match.
+- **Back to where you were reading.** If a new question moves a chat that you had scrolled up, a **Back** button returns you to that place. It goes away when the question is over and the chat continues.
+- **A stale Send anyway tap stays on the dialog.** When the tap went stale it says so on the dialog, and **Show terminal** opens that pane.
+- **A dropped answer goes by itself.** A dropped answer with no words of yours leaves the open chat after a few seconds; typed words stay until you tap **OK**.
 
 ### 2.3.1
 

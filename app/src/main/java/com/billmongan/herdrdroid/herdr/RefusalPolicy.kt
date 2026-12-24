@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ssh.ConnectionChanged
 import com.billmongan.herdrdroid.ssh.LinkDown
+import com.billmongan.herdrdroid.ui.sendAnywayTapNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -95,7 +96,11 @@ internal object SendAnyway {
     /** A pane whose chat should open its terminal (Show terminal on the dialog). */
     var terminalFor by mutableStateOf<String?>(null)
 
-    fun offer(a: SendAnywayAsk) { ask = a }
+    /** Said on the dialog after a tap that went stale on the pane still on screen; the choice stays up. */
+    var staleNote by mutableStateOf<String?>(null)
+        private set
+
+    fun offer(a: SendAnywayAsk) { ask = a; staleNote = null }
 
     /** What a tap on the dialog did: acted, went stale (another server, the lock, a new connection), or was replaced. */
     enum class Tap { DONE, STALE, REPLACED }
@@ -105,29 +110,43 @@ internal object SendAnyway {
      * can replace the shared request before the dialog recomposes; a tap on the old dialog then finds another request
      * live and does nothing to it ([Tap.REPLACED]: the dialog says so and the newer request stays up). The match is
      * by identity, so two requests that read alike are still two requests.
+     *
+     * Item 7 (2.3.2): a stale tap on the pane still on screen ([samePane]) leaves the dialog up with
+     * the note on it instead of closing it, and the old action never fires. A stale tap anywhere else
+     * clears the dialog as before.
      */
-    fun confirm(rendered: SendAnywayAsk): Tap {
+    fun confirm(rendered: SendAnywayAsk, samePane: Boolean = false): Tap {
         val a = ask
         if (a !== rendered) return Tap.REPLACED
+        if (!a.valid()) {
+            if (!samePane) { ask = null; staleNote = null }
+            else staleNote = sendAnywayTapNote(Tap.STALE)
+            return Tap.STALE
+        }
         ask = null
-        if (!a.valid()) return Tap.STALE
+        staleNote = null
         a.onConfirm?.invoke()
         return Tap.DONE
     }
 
-    /** Show terminal for [rendered] only (see [confirm]); a replaced or stale request opens nothing. */
-    fun showTerminal(rendered: SendAnywayAsk): Tap {
+    /**
+     * Show terminal for [rendered] only (see [confirm]); a replaced request, or a stale one for a pane
+     * no longer on screen, opens nothing. Item 7 (2.3.2): a stale request for the pane still on screen
+     * still opens its terminal.
+     */
+    fun showTerminal(rendered: SendAnywayAsk, samePane: Boolean = false): Tap {
         val a = ask
         if (a !== rendered) return Tap.REPLACED
+        if (a.paneId == null || (!a.valid() && !samePane)) { ask = null; staleNote = null; return Tap.STALE }
         ask = null
-        if (a.paneId == null || !a.valid()) return Tap.STALE
+        staleNote = null
         terminalFor = a.paneId
         return Tap.DONE
     }
 
     /** Cancel closes [rendered] only; a newer request that replaced it stays up. */
-    fun dismiss(rendered: SendAnywayAsk) { if (ask === rendered) ask = null }
-    fun dismiss() { ask = null }
+    fun dismiss(rendered: SendAnywayAsk) { if (ask === rendered) { ask = null; staleNote = null } }
+    fun dismiss() { ask = null; staleNote = null }
 }
 
 // ---- messages moved out of AppViewModel.kt (its size budget) -------------------------------------------
