@@ -169,7 +169,7 @@ internal fun parsePluginInfo(response: JSONObject, id: String): PluginInfo? {
     )
 }
 
-private suspend fun Herdr.now(command: String, connection: Any, seconds: Long = 20): ExecResult =
+internal suspend fun Herdr.now(command: String, connection: Any, seconds: Long = 20): ExecResult =
     commands?.immediate(command, seconds, connection) ?: transport.execNow(command, seconds, connection)
 
 /** The parsed `herdr plugin list --json`, or null when it could not be read. */
@@ -245,8 +245,11 @@ internal sealed interface PluginState {
     data object Checking : PluginState
     /** The check did not go through: this says nothing about whether the plugin is there. */
     data class Unknown(val why: String) : PluginState
-    /** [missing]: why it can't be installed there. [less]: what it does there, when that is not all. */
-    data class Absent(val missing: String? = null, val less: String? = null) : PluginState
+    /**
+     * [missing]: why it can't be installed there. [less]: what it does there, when that is not all. [lacks]: what is
+     * missing, when the server's package manager can bring all of it.
+     */
+    data class Absent(val missing: String? = null, val less: String? = null, val lacks: List<PluginNeed> = emptyList()) : PluginState
     /**
      * [own]: the folder, when it is a copy of the user's own and not the app's. [newer]: the version of the app's copy,
      * when that can take its place. [changed]: its files are no version that this repository ever had.
@@ -355,7 +358,11 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
     val probe = async { part { now(pluginProbeCommand(), connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
     val there = probe.await()
     fun absent(p: AppPlugin): PluginState = if (there == null) PluginState.Unknown("What this server has could not be read.")
-        else PluginState.Absent(p.needs.firstOrNull { it.key !in there }?.why, p.better?.takeIf { it.key !in there }?.why)
+        else p.needs.filter { it.key !in there }.let { lacks ->
+            // What no package brings is named first: without it the rest would not help.
+            val stuck = lacks.firstOrNull { !it.packaged }
+            PluginState.Absent((stuck ?: lacks.firstOrNull())?.why, p.better?.takeIf { it.key !in there }?.why, if (stuck == null) lacks else emptyList())
+        }
     val found = AppPlugin.entries.associateWith { p ->
         when {
             p.host == PluginHost.HERMES -> {
@@ -443,7 +450,7 @@ internal fun removeFilesCommand(plugin: AppPlugin, names: Map<String, String>): 
     names.entries.joinToString("") { (name, hash) -> "t \"\$d/$name\"; [ \"\$T\" != $hash ] || rm -f \"\$d/$name\" \"\$d/.$name.old\" \"\$d/.$name.tmp\" || r=1; " } +
     "rmdir \"\$d\" 2>/dev/null; exit \$r") + " # plugin-files-remove"
 
-private fun ExecResult.said(fallback: String): String {
+internal fun ExecResult.said(fallback: String): String {
     val detail = (err + "\n" + out).lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(4).joinToString(" ").take(300)
     return if (detail.isNotBlank()) "$fallback (exit $exit): $detail" else "$fallback (exit $exit)."
 }
@@ -747,7 +754,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "Then it opens the Hermes Telegram tab in herdr.".takeIf { plugin == AppPlugin.HERMES_TELEGRAM && act == PluginAct.INSTALL },
                 "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",
-                "It uses no sudo and deletes nothing of yours.",
+                "The plugin's own install uses no sudo and deletes nothing of yours.",
             ).joinToString("\n\n") + restart
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart

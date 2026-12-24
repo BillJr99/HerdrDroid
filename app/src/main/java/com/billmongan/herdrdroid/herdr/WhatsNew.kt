@@ -22,6 +22,13 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.4",
+        listOf(
+            WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("A new server can take the approval code of another one, and that choice comes first.", WhatsNewTarget.PLUGINS),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.3",
         listOf(
             WhatsNewItem("Fixed a crash when an agent has used up its quota."),
@@ -42,23 +49,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Pull request shows checks and comments, and can merge."),
             WhatsNewItem("Terminal view keeps the rows that scrolled away."),
             WhatsNewItem("Turning the phone keeps what you typed."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.1",
-        listOf(
-            WhatsNewItem("One tap on Approve is enough, and question cards no longer move sideways.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Put a question aside with Remind me later.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The coordinator can suggest an answer to an open question.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Set up your approval code and Run as me under Plugins, with a QR code to scan.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("A server with no approval queue can install one under Plugins.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Set usage limits yourself, and see estimates and OpenCode's spending.", WhatsNewTarget.USAGE),
-            WhatsNewItem("See what an agent changed, and comment on the lines."),
-            WhatsNewItem("Undo to here brings an agent's files back to before a message."),
-            WhatsNewItem("Ask another agent to check finished work with Challenge this."),
-            WhatsNewItem("Search every chat on every server at once."),
-            WhatsNewItem("Pin agents to the top. A chat opens at the first new message."),
-            WhatsNewItem("While you were away and Your answers have pages of their own."),
         ),
     ),
 )

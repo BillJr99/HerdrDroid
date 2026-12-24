@@ -256,6 +256,17 @@ internal class FakePlugins {
     /** Null: `hermes plugins list` fails. */
     var hermes: String? = "[]"
     var there = setOf("python3", "git", "hermes", "queue")
+    /** Needs that are missing although python3 is there. */
+    var lacks = emptySet<String>()
+    /** What the look for a package manager answers, and what came of an install with it. */
+    var needsLook = "has-sudo\nsudo\nmanager-apt-get\npython 3 12\nlook-end"
+    var needsEnd = ExecResult(0, "Setting up python3\npython-at /usr/bin/python3\n", "")
+    var needsBreak = false
+    /** What an install waits for. */
+    var needsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** What an install does on the server. */
+    var onNeeds: () -> Unit = { there = there + "python3"; lacks = emptySet() }
+    val needsRan = mutableListOf<String>()
     var listWorks = false
     /** The app's own commands in ~/.local/bin, and the names that a program of the user's own has. */
     val links = mutableSetOf<String>()
@@ -295,6 +306,13 @@ internal class FakePlugins {
 
     private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
     suspend fun immediate(command: String): ExecResult? = when {
+        "# needs-look" in command -> ExecResult(0, needsLook, "")
+        "# needs-install" in command -> {
+            needsRan += command
+            needsGate?.await()
+            if (needsBreak) throw java.io.IOException("broken pipe")
+            onNeeds(); needsEnd
+        }
         "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
         "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, if (links.containsAll(linkNames(command))) "" else "link-made\n", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
@@ -319,7 +337,7 @@ internal class FakePlugins {
             }))).toString(), "")
         }
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
-        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) + links.map { "link-$it" } + theirs.map { "theirs-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
             val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)

@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,11 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,12 +49,14 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.discoverBoard
 import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.NeedsStep
 import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginClash
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
+import com.billmongan.herdrdroid.plugins.needsConfirmation
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.pluginConfirmation
 import com.billmongan.herdrdroid.store.Server
@@ -64,7 +70,7 @@ private fun replaceable(plugin: AppPlugin, s: PluginState.Installed) = s.newer !
 internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWork?): PluginButton = when {
     work?.running == true -> PluginButton("Working…", false)
     state is PluginState.Unknown -> PluginButton("Retry", true)
-    state is PluginState.Absent -> PluginButton("Install", state.missing == null, PluginAct.INSTALL)
+    state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
     state is PluginState.Installed && !state.changed && replaceable(plugin, state) -> PluginButton("Update", true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
     state is PluginState.Installed -> PluginButton("Installed", false)
@@ -75,7 +81,7 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
 internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boolean? = null): String = when (state) {
     PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
     is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
-    is PluginState.Absent -> state.missing ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
+    is PluginState.Absent -> state.missing?.let { if (state.lacks.isEmpty()) it else "$it Tap Install to add it." } ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
     is PluginState.Installed -> if (state.theirs) "Installed. This server has its own copy; the app leaves it as it is." else listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
@@ -142,7 +148,8 @@ private fun PluginBlock(vm: AppViewModel, plugin: AppPlugin, having: List<Server
         Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         checks.bundled(plugin)?.let { Text("Version $it in this app.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-version-${plugin.key}")) }
         Text(plugin.does, color = Palette.Ink, fontSize = 14.sp)
-        Text("Needs ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp)
+        // What is missing is said in the row of the server that lacks it.
+        if (!checks.needsMet(plugin)) Text("Works with: ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-works-with-${plugin.key}"))
         Text("In the app: ${plugin.shows}." + if (plugin.settings.isEmpty() && plugin != AppPlugin.APPROVAL_CODE) " It has no settings." else "", color = Palette.Muted, fontSize = 13.sp)
         checks.partialWarning(plugin)?.let { w ->
             Text("On ${w.on.joinToString(", ")} but not on ${w.missing.joinToString(", ")}.", color = Palette.OrangeInk, fontSize = 13.sp,
@@ -214,7 +221,8 @@ private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-$row")) { Text("Use the app's copy") }
-            Button(onClick = { if (signIn) vm.openServers() else if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) } else asking = button.act },
+            Button(onClick = { if (signIn) vm.openServers() else if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) }
+                    else if (button.act == PluginAct.INSTALL && (state as? PluginState.Absent)?.missing != null) checks.askNeeds(server.id, plugin) else asking = button.act },
                 enabled = button.enabled && setup?.actionable != false,
                 modifier = Modifier.testTag("plugin-button-$row").semantics { contentDescription = "${button.label}: ${plugin.label} on ${server.label}" }) { Text(button.label) }
             if (!away && state is PluginState.Installed && state.own == null && !state.theirs && plugin != AppPlugin.BOARD && work?.running != true && !(plugin.host == PluginHost.HERMES && !state.enabled))
@@ -240,12 +248,45 @@ private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
             dismissButton = { Button(onClick = { checks.keepMine(server.id, plugin) }, modifier = Modifier.testTag("plugin-clash-keep")) { Text("Keep mine") } },
         )
     }
+    when (val step = checks.needsStep(server.id, plugin)) {
+        null -> {}
+        NeedsStep.Ready -> LaunchedEffect(Unit) { checks.closeNeeds(server.id, plugin); asking = PluginAct.INSTALL }
+        is NeedsStep.Ask -> PluginConfirm("Install on ${server.label}: ${step.plan.packages.joinToString(" and ")}", "Install",
+            needsConfirmation(plugin.label, step.plan, server.label, if (step.board != null) boardSetupConfirmation(step.board, server.label, server.user)
+                else pluginConfirmation(plugin, PluginAct.INSTALL, state, server.label, server.user, checks.bundled(plugin))),
+            onConfirm = { checks.installNeeds(server.id, plugin) }, onDismiss = { checks.closeNeeds(server.id, plugin) }, dismiss = "Not now")
+        is NeedsStep.ByHand -> NeedsByHand(plugin.label, step, onCheck = { checks.askNeeds(server.id, plugin) }, onDismiss = { checks.closeNeeds(server.id, plugin) })
+    }
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
         else PluginConfirm("${act.label}: ${plugin.label}", act.label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
             onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
     }
+}
+
+/** What the app can't install itself, with the command for it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NeedsByHand(label: String, step: NeedsStep.ByHand, onCheck: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Needed for $label") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(step.why, modifier = Modifier.testTag("plugin-needs-why"))
+                step.command?.let { command ->
+                    Text(command, fontFamily = FontFamily.Monospace, fontSize = 14.sp, modifier = Modifier.testTag("plugin-needs-command"))
+                    TextButton(onClick = {
+                        runCatching { context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Command", command)) }
+                    }, modifier = Modifier.testTag("plugin-needs-copy")) { Text("Copy") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onCheck, modifier = Modifier.testTag("plugin-needs-check")) { Text("Check again") } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("plugin-needs-close")) { Text("Not now") } },
+    )
 }
 
 /** What is in the way of an install, and what would take its place. */
@@ -256,10 +297,10 @@ internal fun clashText(asks: List<PluginClash>): String = "Nothing was changed y
 
 /** The one question before a plugin is changed: all of what will run. */
 @Composable
-internal fun PluginConfirm(title: String, button: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+internal fun PluginConfirm(title: String, button: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String = "Cancel") = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Text(text, modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("plugin-confirm-text")) },
     confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("plugin-confirm")) { Text(button) } },
-    dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("plugin-cancel")) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("plugin-cancel")) { Text(dismiss) } },
 )

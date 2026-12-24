@@ -8,18 +8,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.board.BoardSetupKind
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.discoverBoard
+import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+/** How often a long install says how long it has run. */
+private const val CLOCK_MS = 30_000L
 
 private val allChecks = java.util.WeakHashMap<AppViewModel, PluginChecks>()
 
@@ -200,10 +206,104 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }
 
-    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. Null: it did not start. */
-    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false): Job? {
+    // ---- 2.3.4: what a plugin needs from the server's package manager ----
+
+    private val needs = mutableStateMapOf<Pair<String, AppPlugin>, NeedsStep>()
+    /** Servers where the app installs system software now: one at a time on each. */
+    private val busy = HashSet<String>()
+    /** What the dialog about [plugin]'s missing software shows; null: there is none. */
+    fun needsStep(server: String, plugin: AppPlugin): NeedsStep? = needs[server to plugin].takeIf { !vm.locked }
+    fun closeNeeds(server: String, plugin: AppPlugin) { needs.remove(server to plugin) }
+
+    /** Every server that was looked at has what [plugin] needs, so there is nothing to say about it. */
+    fun needsMet(plugin: AppPlugin): Boolean = vm.servers.map { previous(it.id, plugin) ?: state(it.id, plugin) }
+        .filter { it is PluginState.Installed || it is PluginState.Absent }.let { all -> all.isNotEmpty() && all.none { it is PluginState.Absent && it.missing != null } }
+
+    /** Looks again at [server], and then asks about what is missing there. It changes nothing on the server. */
+    fun askNeeds(server: String, plugin: AppPlugin): Job? {
         val key = server to plugin
+        val s = vm.servers.firstOrNull { it.id == server } ?: return null
         if (work[key]?.running == true || vm.locked) return null
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }
+        needs.remove(key)
+        work[key] = PluginWork("Looking at what is missing...", running = true)
+        return vm.viewModelScope.launch {
+            val now = check(server).await()[plugin]
+            val lacks = (now as? PluginState.Absent)?.lacks.orEmpty()
+            val step = if (lacks.isEmpty()) null else try { client.lookForNeeds(lacks, s.label, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            // Without Python the server could not say whether it has a board already.
+            if (plugin == AppPlugin.BOARD && now is PluginState.Absent && now.missing == null) vm.discoverBoard(server, manual = true)?.join()
+            work.remove(key)
+            when {
+                now is PluginState.Absent && now.missing == null -> needs[key] = NeedsStep.Ready
+                now is PluginState.Installed || now is PluginState.Absent && lacks.isEmpty() -> Unit
+                step == null -> work[key] = PluginWork("The server did not say how to install what is missing. Tap ${if (now is PluginState.Unknown) "Retry" else "Install"} to look again.", failed = true)
+                else -> needs[key] = if (step is NeedsStep.Ask && plugin == AppPlugin.BOARD) step.copy(board = vm.boardSetupRow(s).kind) else step
+            }
+        }
+    }
+
+    /** Installs what the open question names, looks at the server, and goes on with the plugin. It never runs a second time by itself. */
+    fun installNeeds(server: String, plugin: AppPlugin): Job? {
+        val key = server to plugin
+        val ask = needsStep(server, plugin) as? NeedsStep.Ask ?: return null
+        val s = vm.servers.firstOrNull { it.id == server } ?: return null
+        if (work[key]?.running == true) return null
+        needs.remove(key)
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }
+        if (!busy.add(server)) { work[key] = PluginWork("The app is installing other software on ${s.label}. Wait for that, then tap Install again.", failed = true); return null }
+        val names = ask.plan.packages.joinToString(" and ")
+        work[key] = PluginWork("Installing $names on ${s.label}. This can take some minutes.", running = true)
+        return vm.viewModelScope.launch {
+            val result = try {
+                val clock = launch {
+                    var passed = 0
+                    while (true) { delay(CLOCK_MS); passed += 30; work[key] = PluginWork("Installing $names on ${s.label}. ${if (passed < 120) "$passed seconds" else "${passed / 60} minutes"} so far.", running = true) }
+                }
+                try { client.installNeeds(ask.plan, s.label, connection) } finally { clock.cancel() }
+            } finally { busy.remove(server) }
+            if (result is NeedsResult.Refused) { work.remove(key); needs[key] = result.step; return@launch }
+            val now = if (result is NeedsResult.Unknown) null else { work[key] = PluginWork("Checking the server...", running = true); check(server).await()[plugin] }
+            val end = result as? NeedsResult.Ended
+            val lacks = (now as? PluginState.Absent)?.lacks.orEmpty()
+            when {
+                now is PluginState.Installed -> work.remove(key)
+                now is PluginState.Absent && now.missing == null -> goOn(s, plugin, ask.board)
+                now !is PluginState.Absent -> {
+                    work[key] = PluginWork("It is not known whether $names was installed on ${s.label}: the server did not answer.", failed = true)
+                    needs[key] = NeedsStep.ByHand("The connection to ${s.label} broke, or the time was up. It is not known whether $names was installed, and it may still be running. The app does not run it again by itself. Tap Check again when the server is connected.")
+                }
+                else -> work[key] = PluginWork(end?.error ?: if (PluginNeed.PYTHON_USR in lacks && end?.python != null && end.python != "/usr/bin/python3")
+                    "The package put Python at ${end.python}, and this plugin needs it at /usr/bin/python3. The plugin was not installed."
+                    else "The package manager finished, but the server still lacks something. ${now.missing}", failed = true)
+            }
+        }
+    }
+
+    /** The plugin's own install, which the same question named. The Board's setup goes on only when it still offers what was shown. */
+    private suspend fun goOn(server: Server, plugin: AppPlugin, board: BoardSetupKind?) {
+        val key = server.id to plugin
+        work.remove(key)
+        if (plugin != AppPlugin.BOARD) { start(server.id, plugin, PluginAct.INSTALL); return }
+        vm.discoverBoard(server.id, manual = true)?.join()
+        val row = vm.boardSetupRow(server)
+        if (row.actionable && row.kind == board) vm.confirmBoardSetup(row) else if (row.actionable) needs[key] = NeedsStep.Ready
+        // Behind the app's lock, or in the background, the Board is not set up.
+        else work[key] = PluginWork("What the Board needs is there now. Tap Install to go on.")
+    }
+
+    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. Null: it did not start. */
+    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false): Job? =
+        if (vm.locked) null else start(server, plugin, act, agreed, keepReadme)
+
+    /** [run], also behind the app's lock: the phone may lock itself during an install that you said yes to. */
+    private fun start(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false): Job? {
+        val key = server to plugin
+        if (work[key]?.running == true) return null
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
         if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }

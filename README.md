@@ -734,7 +734,7 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 
 | Button | What it means |
 |---|---|
-| **Install** | The plugin is not on this server. When it is grey, the line above says what the server lacks |
+| **Install** | The plugin is not on this server. If the server lacks something that its package manager has, such as Python, **Install** [offers to add it first](#when-the-server-lacks-something). When it is grey, the line above says what is missing |
 | **Installed**, grey | The plugin is there. The line above names its version |
 | **Update** | The server has an older version, which nobody changed |
 | **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
@@ -756,17 +756,33 @@ After you remove a plugin, the server's row offers **Remove leftovers**. It list
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
-The files come with the app, so the server downloads nothing. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. The app uses no `sudo` and, except for **Remove leftovers** after you confirm it, deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
+The files come with the app, so the server downloads nothing for the plugin itself. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. A plugin's own install uses no `sudo` and, except for **Remove leftovers** after you confirm it, deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
 
 An update of the Board keeps your cards and their history. A version from before December 2026 had a "todo" column. Its cards are shown in "backlog" now, and an agent that still writes "todo" gets "backlog". The app checks that the new copy opens the same board, and goes back to your own copy if it does not.
 
 The Board is set up in the same way as on the Board page: the app looks for a board that is already on the server, and keeps it. Hermes loads the bridge the next time its gateway restarts, and the app does not restart it.
 
+### When the server lacks something
+
+The line **Works with** under a plugin is its general requirement. It is hidden when every server that the app has looked at has what the plugin needs. A server that lacks something says so in its own row.
+
+**Install** on such a server opens one question. It names the server, the packages and the exact command. After **Install** the app runs the command over its SSH connection, looks at the server again and then installs the plugin by itself. **Not now** changes nothing. The app asks for each server separately, and **Update all** never installs system software.
+
+- **What it can add.** Python 3, Git and `ps`, with `apt-get`, `dnf`, `yum`, `pacman`, `zypper` or `apk`. The package names are fixed in the app. Nothing that a server says becomes part of a command.
+- **Rights.** If you sign in as root, the command runs directly. Otherwise it runs with `sudo -n`, which never asks for a password. If `sudo` needs a password, or there is no `sudo`, the app shows the command with **Copy** and **Check again**. It never asks for, types or keeps a `sudo` password.
+- **What stays as it is.** With `apt-get` the command removes nothing, restarts no service and does not upgrade the packages it names. The package list is fetched only when it is missing or out of date. The app never replaces the server's own Python and never changes which one is the default.
+- **Python for the Board.** The Board needs Python 3.12 or newer. The app offers it only when the server has no `python3` yet and the package manager has 3.12 or newer, and otherwise says why not.
+- **Python for the code and queue plugins.** They need `/usr/bin/python3`. The app checks that file after the install, and says so if the package put Python somewhere else.
+- **A long install.** It can take some minutes, and the row says how long it has run. After 15 minutes, or if the connection breaks, the app says that it does not know the result. It does not run the command again by itself: tap **Check again**.
+- **macOS, and other package managers.** The app installs nothing there and says what to install.
+
+Hermes is not installed this way, and neither is an approval queue, which is a plugin of its own.
+
 ### What an install does
 
 One tap on **Install** does the whole job on the server, with the first setup: the QR code for Approval code, the tab for Hermes Telegram. The app starts the program once and says **Installed** only when that worked.
 
-- **What it can't do.** The app never uses `sudo` and downloads nothing. If the server lacks something, such as Python, the row says so before you install. You restart Hermes yourself after a change of its bridge, because that can interrupt a conversation.
+- **What it can't do.** The plugin's own install never uses `sudo` and downloads nothing. If the server lacks something, such as Python, the row says so, and [a question of its own](#when-the-server-lacks-something) comes first. You restart Hermes yourself after a change of its bridge, because that can interrupt a conversation.
 - **What is already there.** If a file was edited, or something of yours has its place, the app writes nothing and asks once: **Keep mine** or **Replace**. **Replace** first copies your files into a folder beside them, named `backup-` and the date, and says where. A code tool or a key of yours is never replaced.
 - **When a step fails.** The app names the step and takes back the ones before it. If the connection breaks, it can't: tap **Install** again.
 
@@ -832,10 +848,10 @@ fi
 
 A server can ask for a 6-digit code from your authenticator app before it takes an approval, and **Run as me** always does. Both need the **Approval code** plugin. **Plugins > Approval code** shows for each server whether a code is set up, with the **Run as me** switch. A server has these lines when it has the plugin or a code tool of its own, or when **Run as me** is turned on. A turn of the phone keeps a half-typed code, in memory only.
 
-- **After an install.** If the server has no code yet, the setup opens by itself when you tap **Install** and the plugin is there. Several servers come one after another. If you close it, **Create** opens it again. A code that is already set up is never replaced.
+- **After an install.** If the server has no code yet, the setup opens by itself when you tap **Install** and the plugin is there. Several servers come one after another. If the app was locked meanwhile, the setup opens after you unlock it. If you close it, **Set up a code** opens it again. A code that is already set up is never replaced.
 - **A server with its own copy.** The row says **Installed**. The app uses that code tool and leaves it as it is.
-- **Create.** Tap **Create**, then **Create a new code**, and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
-- **Use the code from another server.** If another connected server has a code from this plugin, the setup also offers **Use the code from** that server. Type a current code of that server and open the phone's lock. The app takes the key from there to the new server, in memory only and over the SSH connections that it has already. Then type the next code, which the new server checks. One entry in your authenticator then works for both. A server that already has a code takes no other, and a server's own code tool can't take part. Both servers need version 1.1.0 of the plugin. Know what a shared key means: whoever steals it from one server can open both, and a code that you used on one still works on the other until it runs out. See [One key on several servers](plugins/approval-code/README.md#one-key-on-several-servers).
+- **A new code.** Tap **Set up a code**, then **Create a new code**, and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Use the code from another server.** If another connected server has a code from this plugin, the setup shows **Use the code from** that server first, marked as recommended, and a new code second. If a server that may have a code is not connected, the setup names it: connect to it, then tap **Look again**. Type a current code of that server and open the phone's lock. The app takes the key from there to the new server, in memory only and over the SSH connections that it has already. Then type the next code, which the new server checks. One entry in your authenticator then works for both. A server that already has a code takes no other, and a server's own code tool can't take part. Both servers need version 1.1.0 of the plugin. Know what a shared key means: whoever steals it from one server can open both, and a code that you used on one still works on the other until it runs out. See [One key on several servers](plugins/approval-code/README.md#one-key-on-several-servers).
 - **Replace.** This needs a current code first. The old key works until the new one is confirmed. The app can't show a key again.
 - **Lost phone.** Remove the key in a terminal on the server, then create a new one.
 - **The tools.** The app looks for `user-ask-queue` and `user-totp`, then for the same names without `user-`, then for programs in `~/.local/bin` or `~/bin` that end in `-ask-queue` or `-totp`. There is no name to set.
@@ -1482,6 +1498,12 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.3.4
+
+- **Install adds what a plugin needs.** If a server lacks Python, Git or `ps`, **Install** shows the command for the server's package manager and asks once. Then it runs the command, checks the result and goes on with the plugin. It never asks for a `sudo` password: where one is needed, you get the command to run yourself. See [When the server lacks something](#when-the-server-lacks-something).
+- **The approval code of another server comes first.** The setup on a server without a code now recommends the code of a connected server that has one. You still type a current code and open the phone's lock. If that server is not connected, the setup names it. See [Approval code](#approval-code).
+- **Works with.** The general line about what a plugin needs no longer reads as if something were missing. It is hidden when every server has it, and a server that lacks something says so in its own row.
 
 ### 2.3.3
 

@@ -150,7 +150,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
         if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
             Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
         if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
-        if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
+        if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Set up a code") }
         if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
     }
 }
@@ -167,6 +167,8 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     var problem by remember(setup) { mutableStateOf(setup.error) }
     KeepOffScreenshots()
     val ready = code.typed.length == 6
+    val usable = code.sources.filter { it.note == null }
+    val copyFirst = setup.step == CodeStep.START && setup.from == null && !setup.replace && usable.isNotEmpty()
     fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(code.typed) else code.create(code.typed) } }
     fun confirm() { if (ready) { val c = code.typed; code.typed = ""; code.confirm(c) } }
     val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
@@ -185,11 +187,24 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         Text("If somebody steals the key from one of them, it opens both. A code that you used on one still works on the other until it runs out.")
                         field("Current 6-digit code of ${setup.from.label}") { if (ready) start() }
                     } else {
+                        if (code.looking) Text("Looking for a code on your other servers…", Modifier.polite(), color = Palette.Muted, fontSize = 13.sp)
+                        if (copyFirst) {
+                            Text("Your authenticator app already has a code for ${usable.first().server.label}. ${setup.server.label} can use the same one.")
+                            usable.forEachIndexed { i, s -> androidx.compose.runtime.key(s.server.id) {
+                                val from: @Composable () -> Unit = { Text("Use the code from ${s.server.label}" + if (i == 0) " (recommended)" else "") }
+                                val tag = Modifier.testTag("code-from-${s.server.id}")
+                                if (i == 0) Button(onClick = { code.use(s.server) }, modifier = tag) { from() } else TextButton(onClick = { code.use(s.server) }, modifier = tag) { from() }
+                            } }
+                            Text("Or create a new code.")
+                        }
                         Text("${setup.server.label} makes a new key. You add it to your authenticator app, then type one code.")
                         Text(if (setup.replace) "The old key works until the new code is accepted." else "Nothing is active until that code is accepted.")
                         if (setup.replace) field("Current 6-digit code") { if (ready) start() }
                         for (s in code.sources) if (s.note != null) Text(s.note, color = Palette.Muted, fontSize = 13.sp)
-                            else TextButton(onClick = { code.use(s.server) }, modifier = Modifier.testTag("code-from-${s.server.id}")) { Text("Use the code from ${s.server.label}") }
+                        if (!setup.replace && !copyFirst && code.away.isNotEmpty()) {
+                            Text("Not connected: ${code.away.joinToString(", ") { it.label }}. To use a code from there, connect to that server first, then look again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-away"))
+                            TextButton(onClick = { code.begin(setup.server) }, modifier = Modifier.testTag("code-look-again")) { Text("Look again") }
+                        }
                     }
                     CodeStep.WORKING -> Text("Asking the server…", Modifier.polite())
                     CodeStep.KEY -> if (setup.from != null) {
@@ -217,7 +232,9 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         },
         confirmButton = {
             when (setup.step) {
-                CodeStep.START -> Button(enabled = !setup.replace && setup.from == null || ready, onClick = ::start, modifier = Modifier.testTag("code-make")) {
+                // The copy is the first choice then, so this one is the quiet button.
+                CodeStep.START -> if (copyFirst) TextButton(onClick = ::start, modifier = Modifier.testTag("code-make")) { Text("Create a new code") }
+                else Button(enabled = !setup.replace && setup.from == null || ready, onClick = ::start, modifier = Modifier.testTag("code-make")) {
                     Text(if (setup.replace) "Replace" else if (setup.from != null) "Copy" else "Create a new code")
                 }
                 CodeStep.KEY -> Button(enabled = ready, onClick = ::confirm, modifier = Modifier.testTag("code-confirm")) { Text("Turn on") }

@@ -3,10 +3,12 @@ package com.billmongan.herdrdroid.questions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.CancellationException
@@ -16,6 +18,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -89,6 +92,13 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** The other servers whose code the open setup could use, once they have answered. */
     var sources by mutableStateOf<List<CodeSource>>(emptyList())
         private set
+    /** 2.3.4: the other servers are being asked for a code that this one could use. */
+    var looking by mutableStateOf(false)
+        private set
+    /** Servers that may have a code and did not answer, because they are not connected. */
+    var away by mutableStateOf<List<Server>>(emptyList())
+        private set
+    private var search: Job? = null
     /** The call that has the other server's key in its hands. */
     private var copying: Job? = null
     /** The code that the other server just took. It would still pass on this one, and prove nothing new. */
@@ -147,6 +157,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** After an install on [server]: opens the setup when the server says that it has no code. A code that is there is left alone. */
     suspend fun offer(server: Server) {
         if (check(server.id).state != CodeState.NONE) return
+        // The phone may have locked itself during a long install: the setup opens after the unlock.
+        if (vm.locked) snapshotFlow { vm.locked }.first { !it }
         if (open == null) begin(server) else if (open?.server?.id != server.id && next.none { it.id == server.id }) next.add(server)
     }
 
@@ -154,12 +166,18 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val state = status[server.id]?.state
         if (vm.locked || state != CodeState.SET && state != CodeState.NONE) return
         open = CodeSetup(server, replace = state == CodeState.SET)
-        sources = emptyList()
-        if (state == CodeState.NONE) vm.viewModelScope.launch {
+        search?.cancel()
+        sources = emptyList(); away = emptyList(); looking = state == CodeState.NONE
+        if (state == CodeState.NONE) search = vm.viewModelScope.launch {
             val found = findSources(server)
-            if (open?.server?.id == server.id) sources = found
+            sources = found
+            // A server that was never looked at may have one too.
+            away = vm.servers.filter { it.id != server.id && !answered(it.id) && vm.pluginChecks.known(it.id, AppPlugin.APPROVAL_CODE) != false }
+            looking = false
         }
     }
+
+    private fun answered(serverId: String) = vm.serverLive(serverId) && status[serverId]?.state.let { it != null && it != CodeState.AWAY }
 
     private enum class Copies { YES, OLD, NO }
 

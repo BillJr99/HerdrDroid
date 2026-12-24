@@ -1,5 +1,10 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.pluginChecks
+import kotlinx.coroutines.launch
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.questions.CODE_NOT_TAKEN
 import com.billmongan.herdrdroid.questions.CODE_USED_THERE
@@ -87,6 +92,34 @@ class ApprovalCodeCopy232Test {
     @Test fun aServerWithoutACodeOrAConnectionIsNoSource() = rig {
         from.active = null; begin(); assertTrue(code.sources.isEmpty())
         from.active = "s3"; b.connection = null; begin(); assertTrue(code.sources.isEmpty())
+    }
+
+    /** 2.3.4: a server that may have a code is named, so that the user can connect it first. */
+    @Test fun aServerThatIsNotConnectedIsNamedAndUsedOnceItIs() = rig {
+        seed(error = "Connection refused"); begin()
+        assertTrue(code.sources.isEmpty()); assertFalse(code.looking)
+        assertEquals(listOf(b.server.id), code.away.map { it.id })
+        seed(error = null); code.begin(a.server); idle()
+        assertTrue(code.away.isEmpty()); assertEquals(b.server.id, code.sources.single().server.id)
+        assertEquals("nothing was asked for its key", 0, ran(from, "export"))
+    }
+
+    @Test fun aServerWithoutThePluginAtTheLastLookIsNotNamed() = rig {
+        b.plugins.listWorks = true
+        val look = vm.pluginChecks.check(b.server.id)
+        repeat(500) { idle(); if (!look.isCompleted) Thread.sleep(10) }
+        assertEquals(false, vm.pluginChecks.known(b.server.id, AppPlugin.APPROVAL_CODE))
+        seed(error = "Connection refused"); begin()
+        assertTrue(code.away.isEmpty())
+    }
+
+    @Test fun anInstallThatEndsBehindTheLockOpensTheSetupAfterIt() = rig {
+        state("locked", true)
+        val job = vm.viewModelScope.launch { code.offer(a.server) }; idle()
+        assertFalse(job.isCompleted); assertNull(code.setup)
+        state("locked", false); Snapshot.sendApplyNotifications(); idle()
+        assertTrue(job.isCompleted); assertEquals(a.server.id, code.setup?.server?.id)
+        assertEquals(b.server.id, code.sources.single().server.id)
     }
 
     @Test fun cancelLeavesNoKeyOnTheOtherServer() = rig {

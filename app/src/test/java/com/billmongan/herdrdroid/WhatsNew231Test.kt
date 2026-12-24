@@ -97,7 +97,7 @@ class WhatsNew231Test {
         prefs.whatsNewFirstVersion = "2.3.0"
         val store = WhatsNewStore(prefs)
         assertFalse("the installed version is not offered", store.shouldOffer("2.3.0"))
-        assertTrue("a newer version is offered", store.shouldOffer("2.3.1"))
+        assertTrue("a newer version is offered", store.shouldOffer(WHAT_NEW.last().version))
     }
 
     @Test fun everyButtonTargetOpensAKnownScreen() {

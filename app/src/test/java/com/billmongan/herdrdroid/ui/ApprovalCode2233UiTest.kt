@@ -138,6 +138,10 @@ class ApprovalCode2233UiTest {
         from.active = "s3"
         tapOwn("code-create")
         rule.onNodeWithTag("code-make").assertTextEquals("Create a new code")
+        rule.onNodeWithTag("code-from-${b.server.id}").assertTextEquals("Use the code from ${b.server.label} (recommended)")
+        assertTrue("above a new code", rule.onNodeWithTag("code-from-${b.server.id}").getUnclippedBoundsInRoot().bottom <=
+            rule.onNodeWithText("makes a new key", substring = true).getUnclippedBoundsInRoot().top)
+        picture("approval-code-choice")
         tap("code-from-${b.server.id}")
         rule.onNodeWithText("If somebody steals the key", substring = true).assertExists()
         rule.onNodeWithTag("code-make").assertTextEquals("Copy").assertIsNotEnabled()
@@ -151,6 +155,19 @@ class ApprovalCode2233UiTest {
         assertEquals("c1", to.active)
         rule.onNodeWithText("They are the same as for ${b.server.label}.", substring = true).assertExists()
         press("code-done")
+    }
+
+    @Test fun aServerToConnectFirstIsNamedAndLookedAtAgain() = settings {
+        b.codeTool.active = "s3"
+        rule.runOnUiThread { seed(error = "Connection refused") }
+        tapOwn("code-create")
+        rule.onNodeWithTag("code-from-${b.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("code-away").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Not connected: ${b.server.label}.", substring = true).assertExists()
+        rule.runOnUiThread { seed(error = null) }
+        tap("code-look-again")
+        rule.onNodeWithTag("code-away").assertDoesNotExist()
+        rule.onNodeWithTag("code-from-${b.server.id}").assertExists()
     }
 
     @Test fun replaceAsksForACurrentCodeFirst() {
