@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.rowsAboveAsk
 import com.billmongan.herdrdroid.herdr.sameAskInstance
 import com.billmongan.herdrdroid.ui.armRawAnswerIfRefusal
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -75,6 +76,8 @@ internal class HeldAnswer(
     var ended: ((Boolean) -> Unit)? = null
     fun end(went: Boolean) { ended.also { ended = null }?.invoke(went) }
     var job: Job? = null
+    /** 2.3.2: the timer that dismisses a dropped tap with no words of his own. */
+    var autoDismiss: Job? = null
     val choice: Choice? get() = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> null }
 }
 
@@ -365,6 +368,7 @@ private fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
 
 private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     if (went) record(a, Arrival.ARRIVED)
+    a.autoDismiss?.cancel()
     a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
@@ -396,6 +400,19 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(why)
+    // 2.3.2: a dropped tap with no words of his own goes by itself after a few seconds on the open chat,
+    // the way OK dismisses it. Typed words, and anything that may have gone, stay until he taps OK, and
+    // so does a drop found on another pane, which is the case the line's own comment is about.
+    a.autoDismiss?.cancel()
+    if (a.act !is AnswerAct.Typed && !a.mayHaveGone) {
+        a.autoDismiss = viewModelScope.launch {
+            delay(5_000)
+            if (a.phase != AnswerPhase.DROPPED || a.act is AnswerAct.Typed || a.mayHaveGone ||
+                heldAnswers[a.server to a.pane.id] !== a) return@launch
+            if (a.server != current?.id || (screen as? Screen.Agent)?.paneId != a.pane.id) return@launch
+            forget(a)
+        }
+    }
     // 2.2.19's way out of a refusal, on the pane it happened in; not where this question is no longer the one asked.
     if (a.server == current?.id && why !in OVER) armRawAnswerIfRefusal(why, a.pane.id)
 }
