@@ -377,6 +377,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watchOthers", true)
         set(v) = prefs.edit().putBoolean("watchOthers", v).apply()
 
+    /** 2.3.1: the version this install first ran, so a first install never offers What's new. */
+    var whatsNewFirstVersion: String?
+        get() = prefs.getString("whatsNewFirstVersion", null)
+        set(v) = prefs.edit().putString("whatsNewFirstVersion", v).apply()
+
+    /** 2.3.1: versions whose What's new line the user has seen. */
+    var whatsNewSeen: Set<String>
+        get() = prefs.getStringSet("whatsNewSeen", emptySet()) ?: emptySet()
+        set(v) = prefs.edit().putStringSet("whatsNewSeen", v).apply()
+
     /** Models seen in each agent's panes, newest first: {"claude": ["claude-opus-5-5", ...]}. */
     var seenModels: String
         get() = prefs.getString("seenModels", "{}") ?: "{}"
