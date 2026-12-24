@@ -14181,10 +14181,22 @@ class AppViewModel internal constructor(
         o.keys().asSequence().associateWith { o.optLong(it) }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
+    private var seenSave: Job? = null
+
     private fun saveSeen() {
-        val cutoff = System.currentTimeMillis() - 7L * 86_400_000
-        fun json(m: Map<String, Long>) = org.json.JSONObject(m.filterValues { it >= cutoff })
-        runCatching { prefs.seenPanes = org.json.JSONObject().put("done", json(doneSince)).put("seen", json(seenInApp)).toString() }
+        if (seenSave?.isActive == true) return
+        seenSave = viewModelScope.launch {
+            delay(50)
+            // Snapshot on Main. Later taps can queue another write on the same serial dispatcher.
+            val done = doneSince.toMap()
+            val seen = seenInApp.toMap()
+            seenSave = null
+            withContext(chatSaveDispatcher) {
+                val cutoff = System.currentTimeMillis() - 7L * 86_400_000
+                fun json(m: Map<String, Long>) = org.json.JSONObject(m.filterValues { it >= cutoff })
+                runCatching { prefs.seenPanes = org.json.JSONObject().put("done", json(done)).put("seen", json(seen)).toString() }
+            }
+        }
     }
 
     suspend fun refreshWork(paneId: String) {

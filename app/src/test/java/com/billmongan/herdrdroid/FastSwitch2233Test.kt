@@ -65,6 +65,18 @@ class FastSwitch2233Test {
         vm = model().apply { pendingOpen = "w1:p5" } // as a start does, from the last agent
     }
 
+    @Test fun switchesDeferTheWriteAndKeepBothSeenMarkers() {
+        open()
+        vm.prefs.seenPanes = "{}"
+        vm.openPane("w1:p4")
+        vm.openPane("w1:p5")
+        assertEquals("{}", vm.prefs.seenPanes)
+        until("both seen markers") {
+            val seen = org.json.JSONObject(vm.prefs.seenPanes).optJSONObject("seen")
+            seen?.has("${far.server.id}|w1:p4") == true && seen.has("${far.server.id}|w1:p5")
+        }
+    }
+
     @Test fun aStartShowsTheLastPaneBeforeTheServerAnswers() {
         open()
         restart()

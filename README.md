@@ -1461,6 +1461,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.2
+
+- **Switching chats.** The app marks each chat as seen right away and saves recent visits together in the background.
+
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).
