@@ -95,7 +95,8 @@ internal fun addsUp(p: Prompt): Boolean = p.multi || p.claudeCheckboxAction != n
 
 /** Notes of an answer whose Enter went, though nothing on the screen confirmed it. */
 internal fun unsure(said: String): Boolean = said == CARD_MAY_HAVE_SENT || said == ANSWER_UNCONFIRMED ||
-    said == ANSWER_PANE_UNCHECKED || said == FREE_TEXT_NO_RECEIPT || said == FREE_TEXT_STILL_SHOWN
+    said == ANSWER_PANE_UNCHECKED || said == FREE_TEXT_NO_RECEIPT || said == FREE_TEXT_STILL_SHOWN ||
+    said == CLAUDE_ANSWER_UNCONFIRMED || said == CODEX_ANSWER_UNCONFIRMED || said == com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.UNCONFIRMED
 
 /** From here on a tap on the same card is taken again ([AppViewModel.recentAnswerAge]). */
 private const val TAP_TAKEN_MS = 8_000L

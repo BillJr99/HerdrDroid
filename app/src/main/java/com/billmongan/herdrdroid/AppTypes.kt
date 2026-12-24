@@ -121,6 +121,9 @@ internal const val FREE_TEXT_NOT_READ_BACK = "Not submitted. The typed text coul
 internal const val FREE_TEXT_NO_RECEIPT = "Sent. The question moved on, but the agent's receipt was not seen; check the terminal."
 internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question."
 internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
+/** An answer's Enter went, but the screen did not confirm it. */
+internal const val CLAUDE_ANSWER_UNCONFIRMED = "The terminal did not confirm the answer. Check it before sending again."
+internal const val CODEX_ANSWER_UNCONFIRMED = "Answer unconfirmed. Check the live question before trying again."
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 /** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
 internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Send it again, or use the agent's keys in the chat."

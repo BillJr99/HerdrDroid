@@ -1167,7 +1167,9 @@ class SuccessiveCardAnswerTest {
             var delivered = false
             sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
             assertEquals(listOf("down down down", "text:purple", "enter"), sent)
-            assertFalse("the old receipt is not this answer's", delivered)
+            // 2.3.1: Enter went, so the answer is spent all the same; only the note says that nothing confirmed it.
+            assertTrue(delivered)
+            assertEquals("the old receipt is not this answer's", CLAUDE_ANSWER_UNCONFIRMED, vm.notice)
         }
 
     @Test fun aNewReceiptBelowAnOlderMatchingOneConfirmsTheAnswerOnce() =
