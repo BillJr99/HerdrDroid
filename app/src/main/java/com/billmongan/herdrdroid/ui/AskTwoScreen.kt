@@ -75,6 +75,14 @@ fun AskTwoScreen(vm: AppViewModel) {
         HorizontalDivider(color = Palette.Line)
         ScreenToast()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val open = askedId?.let { vm.askTwoLive[it] }
+            if (open != null) {
+                Text(open.question, color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.semantics { heading() })
+                AskedSides(vm, open)
+                CompareSection(vm, picks, open)
+                TextButton(onClick = { vm.askTwoClose(open.id); askedId = null }, modifier = Modifier.testTag("ask-two-close")) { Text("Close") }
+                return@Column
+            }
             if (picks.isEmpty()) {
                 Text("No idle agent is connected. Connect a server first.", color = Palette.Muted, fontSize = 15.sp)
                 return@Column
@@ -92,8 +100,7 @@ fun AskTwoScreen(vm: AppViewModel) {
                 val asked = a?.let { x -> b?.let { y -> vm.askTwoSend(question, x, y) } }
                 asked?.let { askedId = it.id }
             }, enabled = ready, modifier = Modifier.testTag("ask-two-ask")) { Text("Ask both") }
-            askedId?.let { id -> vm.askTwoLive[id]?.let { AskedSides(vm, it) } }
-            askedId?.let { id -> vm.askTwoLive[id]?.let { CompareSection(vm, picks, it) } }
+            AskTwoHistory(vm, onOpen = { askedId = it })
         }
     }
 }
@@ -192,6 +199,24 @@ private fun CompareRadio(tag: String, label: String, chosen: Boolean, onPick: ()
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = chosen, onClick = null, modifier = Modifier.padding(end = 10.dp))
         Text(label, color = Palette.Ink, fontSize = 15.sp)
+    }
+}
+
+/** Earlier pairs on this phone, newest first: open one again, or delete it. */
+@Composable
+private fun AskTwoHistory(vm: AppViewModel, onOpen: (String) -> Unit) {
+    val kept = remember(vm.askTwoLive.size) { vm.askTwoKept() }
+    if (kept.isEmpty()) return
+    Text("Earlier", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+    kept.forEach { s ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(s.question, color = Palette.Ink, fontSize = 15.sp, maxLines = 2)
+                Text(s.sides.joinToString(" · ") { it.agentName }, color = Palette.Muted, fontSize = 13.sp, maxLines = 1)
+            }
+            TextButton(onClick = { vm.askTwoOpen(s.id); onOpen(s.id) }, modifier = Modifier.testTag("ask-two-history-open-${s.id}")) { Text("Open") }
+            TextButton(onClick = { vm.askTwoClose(s.id) }, modifier = Modifier.testTag("ask-two-history-delete-${s.id}")) { Text("Delete") }
+        }
     }
 }
 

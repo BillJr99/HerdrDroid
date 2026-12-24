@@ -943,6 +943,8 @@ class AppViewModel internal constructor(
     internal val changeComments by lazy { openChangeComments(getApplication()) }
     internal val chatSearch by lazy { ChatSearchState(getApplication()) }
     internal val doneWhen by lazy { openDoneWhen(getApplication()) }
+    /** hd232-ask-two: the last asked pairs on this phone, sealed as typed answers are. */
+    internal val askTwoStore by lazy { openAskTwo(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }

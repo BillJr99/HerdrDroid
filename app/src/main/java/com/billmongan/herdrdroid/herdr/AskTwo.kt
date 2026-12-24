@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * hd232-ask-two: ask two agents the same question and compare their answers side by side.
@@ -82,6 +84,35 @@ internal fun askTwoMarker(id: String) = "ASK TWO $id"
 
 /** Marks the compare message, read the same way. */
 internal fun askTwoCompareMarker(id: String) = "ASK TWO $id COMPARE"
+
+/** The last sessions, newest first. */
+internal fun askTwoToJson(s: AskTwoSession): String = JSONObject()
+    .put("id", s.id).put("question", s.question).put("at", s.at)
+    .put("sides", JSONArray(s.sides.map { side ->
+        JSONObject().put("server", side.serverId).put("label", side.serverLabel).put("pane", side.paneId)
+            .put("agent", side.agentName).put("state", side.state.name).put("note", side.note).put("answer", side.answer)
+    }))
+    .put("compare", s.compare?.let { c ->
+        JSONObject().put("server", c.serverId).put("label", c.serverLabel).put("pane", c.paneId)
+            .put("agent", c.agentName).put("state", c.state.name).put("note", c.note).put("answer", c.answer)
+    }).toString()
+
+internal fun askTwoFromJson(raw: String): AskTwoSession? = runCatching {
+    val o = JSONObject(raw)
+    fun side(q: JSONObject) = AskTwoSide(
+        q.getString("server"), q.getString("label"), q.getString("pane"), q.getString("agent"),
+        AskTwoSideState.valueOf(q.optString("state", "WAITING")),
+        q.optString("note").ifEmpty { null }, q.optString("answer").ifEmpty { null })
+    val sides = mutableListOf<AskTwoSide>()
+    val all = o.getJSONArray("sides")
+    for (i in 0 until all.length()) sides += side(all.getJSONObject(i))
+    AskTwoSession(o.getString("id"), o.getString("question"), o.getLong("at"), sides,
+        if (o.isNull("compare")) null else o.getJSONObject("compare").let { q ->
+            AskTwoCompare(q.getString("server"), q.getString("label"), q.getString("pane"), q.getString("agent"),
+                AskTwoSideState.valueOf(q.optString("state", "WAITING")),
+                q.optString("note").ifEmpty { null }, q.optString("answer").ifEmpty { null })
+        })
+}.getOrNull()
 
 /** Who the compare goes to, and what it said. */
 internal data class AskTwoCompare(

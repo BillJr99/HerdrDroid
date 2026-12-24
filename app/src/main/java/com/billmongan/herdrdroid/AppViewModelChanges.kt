@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** 2.3.1: the settings file [name] with every text sealed on the phone, as unsent messages are: how to read one and how to write or drop one. */
-private fun sealedPrefs(app: Application, name: String): Pair<(String) -> String?, (String, String?) -> Unit> {
+internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> String?, (String, String?) -> Unit> {
     val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
     return Pair(
         { place -> prefs.getString(place, null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } },

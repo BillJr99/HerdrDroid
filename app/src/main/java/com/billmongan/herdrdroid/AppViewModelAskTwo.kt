@@ -1,7 +1,9 @@
 package com.billmongan.herdrdroid
 
+import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.AskTwoCompare
+import org.json.JSONArray
 import com.billmongan.herdrdroid.herdr.AskTwoPaneState
 import com.billmongan.herdrdroid.herdr.AskTwoPick
 import com.billmongan.herdrdroid.herdr.AskTwoSession
@@ -10,7 +12,9 @@ import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.Challenges
 import com.billmongan.herdrdroid.herdr.askTwoCompareMarker
 import com.billmongan.herdrdroid.herdr.askTwoCompareMessage
+import com.billmongan.herdrdroid.herdr.askTwoFromJson
 import com.billmongan.herdrdroid.herdr.askTwoMarker
+import com.billmongan.herdrdroid.herdr.askTwoToJson
 import com.billmongan.herdrdroid.herdr.askTwoPicks
 import com.billmongan.herdrdroid.herdr.askTwoSideState
 import com.billmongan.herdrdroid.herdr.askTwoValid
@@ -45,6 +49,7 @@ internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoP
     fun side(p: AskTwoPick) = AskTwoSide(p.serverId, p.serverLabel, p.pane.id, p.pane.agentName)
     val session = AskTwoSession(id, question.trim(), System.currentTimeMillis(), listOf(side(a), side(b)))
     askTwoLive[id] = session
+    askTwoKeep(session)
     viewModelScope.launch { askTwoSendSide(session, session.sides[0], text) }
     viewModelScope.launch { askTwoSendSide(session, session.sides[1], text) }
     return session
@@ -96,6 +101,7 @@ internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long =
             side.answer = it
             side.state = AskTwoSideState.ANSWERED
             side.note = null
+            askTwoKeep(session)
         }
     }
     session.compare?.let { c ->
@@ -106,8 +112,59 @@ internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long =
             c.answer = it
             c.state = AskTwoSideState.ANSWERED
             c.note = null
+            askTwoKeep(session)
         }
     }
+}
+
+/** How many asked pairs this phone keeps. */
+internal const val ASK_TWO_KEPT = 5
+
+internal class AskTwoStore(
+    private val read: () -> String?,
+    private val write: (String?) -> Unit,
+) {
+    fun get(): List<AskTwoSession> = runCatching {
+        val raw = read() ?: return emptyList()
+        val all = JSONArray(raw)
+        (0 until all.length()).mapNotNull { askTwoFromJson(all.getString(it)) }
+    }.getOrDefault(emptyList())
+
+    fun put(sessions: List<AskTwoSession>) {
+        val kept = sessions.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
+        write(JSONArray(kept.map { askTwoToJson(it) }).toString())
+    }
+}
+
+internal fun openAskTwo(app: Application): AskTwoStore? {
+    val (read, write) = sealedPrefs(app, "ask-two")
+    return AskTwoStore(read, write)
+}
+
+/** The kept pairs, newest first. What is on screen now wins over its kept copy. */
+internal fun AppViewModel.askTwoKept(): List<AskTwoSession> {
+    val live = askTwoLive.values.associateBy { it.id }
+    val kept = askTwoStore?.get().orEmpty()
+    return (kept.map { live[it.id] ?: it } + live.values.filter { v -> kept.none { it.id == v.id } })
+        .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
+}
+
+/** Opens a kept pair on screen now. */
+internal fun AppViewModel.askTwoOpen(id: String): AskTwoSession? {
+    askTwoLive[id]?.let { return it }
+    val kept = askTwoKept().firstOrNull { it.id == id } ?: return null
+    askTwoLive[id] = kept
+    return kept
+}
+
+/** Closes a pair: off the screen and out of the kept five. */
+internal fun AppViewModel.askTwoClose(id: String) {
+    askTwoLive.remove(id)
+    askTwoStore?.let { store -> store.put(store.get().filter { it.id != id }) }
+}
+
+private fun AppViewModel.askTwoKeep(session: AskTwoSession) {
+    askTwoStore?.let { store -> store.put(store.get().filter { it.id != session.id } + session) }
 }
 
 /** Re-reads each side's line from the panes now listed: an answer wins, then a send failure, then what the pane does. */
@@ -165,6 +222,7 @@ internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick
     if (session.compare != null) return session.compare
     val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.agentName)
     session.compare = c
+    askTwoKeep(session)
     viewModelScope.launch {
         val text = askTwoCompareMessage(session.id, session.question, a.agentName, a.answer!!, b.agentName, b.answer!!)
         askTwoSendText(pick.serverId, paneOn(pick.serverId, pick.pane.id), text)?.let { why ->
