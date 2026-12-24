@@ -52,7 +52,7 @@ class ToastHostTest {
      *  A drawer or menu may name the same page lower down; the title is the topmost node with those words. */
     private fun assertBelow(title: String) {
         val toast = rule.onNodeWithTag("toast").fetchSemanticsNode().boundsInRoot
-        val bar = rule.onAllNodesWithText(title).fetchSemanticsNodes().minByOrNull { it.top }?.boundsInRoot
+        val bar = rule.onAllNodesWithText(title).fetchSemanticsNodes().minByOrNull { it.boundsInRoot.top }?.boundsInRoot
             ?: error("no title named $title")
         assertTrue("toast $toast crosses the title \"$title\" ending at ${bar.bottom}", toast.top >= bar.bottom - 1f)
     }
