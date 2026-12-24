@@ -28,7 +28,8 @@ class ViewPlaces2220Test {
         val b = places.of("srv", "a", pane("a", session = "s2"))
         assertNotSame(a, b)
         // hd232-place item 16: a replaced terminal id on the same session and agent keeps the place.
-        assertSame(b, places.of("srv", "a", pane("a", terminal = "t2", session = "s2")))
+        assertSame("item 16: same session, the terminal changed", b,
+            places.of("srv", "a", pane("a", terminal = "t2", session = "s2")))
     }
 
     @Test fun anotherAgentInTheSameTerminalStartsAfresh() {
@@ -53,16 +54,16 @@ class ViewPlaces2220Test {
     /** hd232-place item 16: a reconnect that replaces a known terminal id is still this pane, so the place is kept. */
     @Test fun aChangedTerminalKeepsThePlaceWhenPaneSessionAndAgentAreUnchanged() {
         val a = places.of("srv", "a", pane("a", terminal = "t1"))
-        assertSame(a, places.of("srv", "a", pane("a", terminal = "t2")),
-            "same pane, session and agent: a replaced terminal id must not throw away where you scrolled")
+        assertSame("same pane, session and agent: a replaced terminal id must not throw away where you scrolled",
+            a, places.of("srv", "a", pane("a", terminal = "t2")))
     }
 
     @Test fun aChangedTerminalStillResetsWhenTheSessionOrAgentChanged() {
         val a = places.of("srv", "a", pane("a", terminal = "t1", session = "s1", agent = "codex"))
-        assertNotSame(a, places.of("srv", "a", pane("a", terminal = "t2", session = "s2", agent = "codex")),
-            "a new session is a different conversation, however the terminal changed")
-        assertNotSame(a, places.of("srv", "a", pane("a", terminal = "t2", session = "s1", agent = "grok")),
-            "a different agent is a different place")
+        assertNotSame("a new session is a different conversation, however the terminal changed",
+            a, places.of("srv", "a", pane("a", terminal = "t2", session = "s2", agent = "codex")))
+        assertNotSame("a different agent is a different place",
+            a, places.of("srv", "a", pane("a", terminal = "t2", session = "s1", agent = "grok")))
     }
 
     @Test fun aRemovedServerIsForgotten() {
