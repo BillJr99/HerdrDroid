@@ -813,7 +813,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) {
+    val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
         if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
@@ -903,7 +903,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         }
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)
-    } }
+    } } }
 
     // 2.2.7: Send now on a queued message to a working Claude Code with no background hint: the
     // 2.2.2 Force Send question. Only Send anyway sends; Cancel or a tap outside keeps it queued.
@@ -2738,6 +2738,7 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            val advice = LocalQuestionAdvice.current?.menu(p)
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
@@ -2884,7 +2885,7 @@ internal fun PromptCard(
                         }
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).then(
+                    val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).adviceMark(advice, c.label).then(
                         if (selectedBox == null) Modifier
                         else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
                     )
@@ -2957,6 +2958,7 @@ internal fun PromptCard(
                 color = Palette.Muted,
                 fontSize = 12.sp,
             )
+            if (advice != null) QuestionAdviceLines(advice, p.choices.map { it.label })
         }
     } }
 }

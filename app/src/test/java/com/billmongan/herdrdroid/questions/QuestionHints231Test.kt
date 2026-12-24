@@ -1,0 +1,54 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class QuestionHints231Test {
+    private val worker = Pane("worker", "t1", "w", "agent", Status.NEEDS_YOU, "", "/work", tabLabel = "builder")
+    private val first = AdviceQuestion("a".repeat(32), "b".repeat(64), worker, "Which?", listOf("Red", "Blue"), "Pick a colour.")
+    private val other = first.copy(id = "c".repeat(32), question = "What next?", options = emptyList(), digest = "d".repeat(64))
+    private fun reply(q: AdviceQuestion, value: Any, reason: String = "It matches.") =
+        "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
+            .put("answer", value).put("reason", reason).put("by", "lead")
+
+    @Test fun waitTwentySecondsAndForgetAnsweredQuestions() {
+        val clock = AdviceClock()
+        val pair = listOf(first, other)
+        assertTrue(clock.ready(pair, 500).isEmpty())
+        assertTrue(clock.ready(pair, 20_499).isEmpty())
+        assertEquals(listOf(other), clock.ready(listOf(other), 20_500))
+        assertEquals(listOf(other), clock.ready(pair, 20_501))
+        assertTrue(clock.ready(listOf(first.copy(digest = other.digest)), 40_502).isEmpty())
+    }
+
+    @Test fun oneNoticeForTheGroupAndOnlyNewDigests() {
+        val pair = listOf(first, other)
+        val lead = worker.copy(id = "lead", tabId = "t2", status = Status.IDLE, tabLabel = "lead")
+        val batch = checkNotNull(questionNotice(lead, pair, emptySet()))
+        assertEquals(2, batch.keys.size)
+        for (text in listOf(first.question, "Blue", other.question, "builder", first.digest, first.context, first.id))
+            assertTrue(text, text in batch.notice)
+        assertNull(questionNotice(lead, pair, batch.keys))
+        assertNull(questionNotice(worker, pair, emptySet()))
+        assertNotNull(questionNotice(lead, listOf(first.copy(digest = other.digest)), batch.keys))
+    }
+
+    @Test fun acceptOnlyMatchingCoordinatorFilesWithPlainAnswers() {
+        fun read(q: AdviceQuestion, line: String) = readQuestionHints(line, listOf(q), "lead")[q]
+        assertEquals("Blue", read(first, reply(first, "Blue"))?.answer)
+        assertEquals("Try again", read(other, reply(other, "Try again"))?.answer)
+        assertEquals(first.options, read(first, reply(first, JSONArray(first.options)))?.answers)
+        assertNull(read(first, reply(first, "Blue").removePrefix("coordinator/")))
+        assertNull(read(first, reply(first, "Blue").replace("lead", "other")))
+        assertNull(read(first, reply(first, "Blue").replace(first.digest, other.digest)))
+        assertNull(read(first, reply(first, "Red", "hidden\u202econtrol")))
+        assertNull(read(first, reply(first, "Blue\nRed")))
+        assertNull(read(first, reply(first, JSONArray(listOf("Blue", "Blue")))))
+        assertNull(read(first, reply(first, JSONArray(listOf("Blue", "Green")))))
+        assertNull(read(other, reply(other, "x".repeat(501))))
+    }
+}

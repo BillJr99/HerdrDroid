@@ -255,7 +255,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } } }
         },
         bang = vm.bangCardsShown().filterNot { mine(it.serverId, it.paneId) },
-        entryScope = { e, card -> ReportScope(vm, e.source.serverId, e.source.pane.id, card) },
+        entryScope = { server, pane, card -> ReportScope(vm, server, pane) { WithQuestionAdvice(vm, server, pane, card) } },
         bangCard = { card -> ReportScope(vm, card.serverId, card.paneId) {
             Column(Modifier.padding(horizontal = 12.dp)) {
                 BangCommandCardFor(vm, card)
@@ -379,8 +379,8 @@ internal fun QuestionsList(
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
     bang: List<com.billmongan.herdrdroid.questions.BangCard> = emptyList(),
     bangCard: @Composable (com.billmongan.herdrdroid.questions.BangCard) -> Unit = {},
-    /** 2.2.33: wraps each entry's card, so Report this knows its pane ([ReportScope]). */
-    entryScope: @Composable (QuestionEntry, @Composable () -> Unit) -> Unit = { _, card -> card() },
+    /** Report this and coordinator advice both use this entry's server and pane. */
+    entryScope: @Composable (String, String, @Composable () -> Unit) -> Unit = { _, _, card -> card() },
     /** 2.2.17 timed default: ms until [entry] is due (null when never), for the countdown line. */
     timedRemainingMs: (QuestionEntry) -> Long? = { null },
     /** Vetoes [entry] from the timed default ("Keep waiting"). */
@@ -449,7 +449,7 @@ internal fun QuestionsList(
                 })
             }
             add(Slot(w.key) { when (w) {
-                is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e) {
+                is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e),
                         onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
@@ -466,8 +466,10 @@ internal fun QuestionsList(
                     HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
-                is Waiting.Prose -> ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
-                    onSend = { onProseSend(w.wait, it) }, failed = proseFailed(w.wait))
+                is Waiting.Prose -> entryScope(w.wait.serverId, w.wait.pane.id) {
+                    ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
+                        onSend = { onProseSend(w.wait, it) }, failed = proseFailed(w.wait))
+                }
                 is Waiting.Approval -> askCard(w.row)
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
@@ -485,7 +487,7 @@ internal fun QuestionsList(
     KeepWaitingPlace(place, listState, slots.map { it.key })
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
     val cards = rememberCardPlace(listState)
-    HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).watchAdvicePress(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(slots, key = { it.key }) { slot ->
             Column {
                 slot.content()

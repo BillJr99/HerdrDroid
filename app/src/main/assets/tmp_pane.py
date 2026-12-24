@@ -233,6 +233,14 @@ def default_model(cmd_line):
     return None
 
 
+def op_privacy(_args):
+    """Read the sharing policy without listing sessions or running a launcher for each agent."""
+    cfg = load_config()
+    if cfg.get("private", False) is not False:
+        raise Fail("privacy", "private server", 2)
+    return {"ok": True, "agents": [], "tmp": [], "private": sorted(never_open(cfg))}
+
+
 def op_probe(_args):
     cfg = load_config()
     tabs = live_tabs()
@@ -511,6 +519,7 @@ def command_tab():
 
 OPS = {
     "probe": (op_probe, ()),
+    "privacy": (op_privacy, ()),
     "status": (op_status, ("label",)),
     "open": (op_open, ("agent", "model", "owner", "card", "workspace")),
     "close": (op_close, ("tab", "label")),
@@ -534,7 +543,7 @@ def main(argv):
         global SHOW_TIMEOUT
         SHOW_TIMEOUT = parse_show_timeout()
         if not argv or argv[0] not in OPS:
-            raise Fail("args", "usage: probe|open|close|status", 2)
+            raise Fail("args", "usage: probe|privacy|open|close|status", 2)
         fn, allowed = OPS[argv[0]]
         res = fn(parse_args(argv[1:], allowed))
         print(json.dumps(res))

@@ -1,0 +1,168 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.cogload.coordinatorLabel
+import com.billmongan.herdrdroid.cogload.coordinatorTab
+import com.billmongan.herdrdroid.diag.Redact
+import com.billmongan.herdrdroid.herdr.LoggedQuestion
+import com.billmongan.herdrdroid.herdr.OmpAsk
+import com.billmongan.herdrdroid.herdr.OmpAskWhole
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
+import com.billmongan.herdrdroid.herdr.loggedAskOf
+import com.billmongan.herdrdroid.herdr.redactCommandText
+import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.herdr.sha256Hex
+import com.billmongan.herdrdroid.herdr.shownChoices
+import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.QState
+import com.billmongan.herdrdroid.transcript.QuestionLog
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
+import com.billmongan.herdrdroid.ui.TextQuestion
+
+/** Only the question and its choices and context go to the coordinator. The card stays on the phone. */
+internal data class AdviceQuestion(
+    val id: String, val digest: String, val pane: Pane, val question: String,
+    val options: List<String>, val context: String, val serverId: String = "",
+    private val card: Prompt? = null, private val prose: TextQuestion? = null,
+) {
+    fun matches(serverId: String, paneId: String, prompt: Prompt) =
+        this.serverId == serverId && pane.id == paneId && card != null && card == prompt.copy(selected = null)
+
+    fun matches(serverId: String, paneId: String, question: TextQuestion) =
+        this.serverId == serverId && pane.id == paneId && prose == question
+}
+
+internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?): Boolean =
+    privatePane == false && coordinatorLabel.matches(agent.orEmpty()) && coordinatorLabel.matches(coordinatorTab) &&
+        !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe && id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
+        !coordinatorTab.equals(target.coordinatorTab, true) &&
+        listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
+
+private val sensitive = Regex(
+    """(?i)\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)\b""" +
+        """|\b(?:enter|type|send|provide|paste|give|need|your|the|digit|verification|login|security|approval|access|one[- ]time)\b[^.?\n]{0,32}\bcode\b""" +
+        """|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"""
+)
+
+private fun unsafe(text: String): Boolean = sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
+    redactCommandText(text) != text
+
+private fun hashFields(fields: List<String>) =
+    sha256Hex(fields.joinToString("") { "${it.length}:$it" }.toByteArray())
+
+private fun candidate(
+    server: String, pane: Pane, instance: String, step: Int, question: String, options: List<String>,
+    context: String, card: Prompt? = null, prose: TextQuestion? = null,
+): AdviceQuestion {
+    val digest = hashFields(listOf(question) + options)
+    val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
+        instance, step.toString(), digest)).take(32)
+    return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server, card?.copy(selected = null), prose)
+}
+
+internal fun adviceForProse(server: String, pane: Pane, q: TextQuestion, mark: String = q.message): List<AdviceQuestion> {
+    if (!q.waits || unsafe(q.message) || q.questions.any(::unsafe) || q.choices.any { unsafe(it.label) || unsafe(it.send) }) return emptyList()
+    return listOf(candidate(server, pane, "prose:$mark", 0, q.questions.joinToString("\n"), q.choices.map { it.label }, q.message, prose = q))
+}
+
+private val askTools = setOf("AskUserQuestion", "ask", "question", "ask_user", "request_user_input", "request_user_input_async")
+private val number = Regex("""^\d+\.\s+""")
+private fun String.words() = removePrefix("[ ] ").removePrefix("[x] ").replaceFirst(number, "").filterNot(Char::isWhitespace)
+
+/** Match the open card before using the other steps of a call from the same session. */
+private fun ToolItem.steps(prompt: Prompt, shown: LoggedQuestion): List<LoggedQuestion>? {
+    val steps = loggedAskOf(input)?.questions ?: OmpAskWhole.ofLog(input)?.questions?.map {
+        LoggedQuestion(null, it.text, it.boxes, it.options.filterNot(::isTypedAnswerChoice))
+    } ?: return null
+    val heading = prompt.parts?.heading ?: prompt.question
+    val matching = steps.indices.filter { i ->
+        val q = steps[i]
+        (q.question.words() == heading.words() || q.question.words() == shown.question.words()) &&
+            q.labels.map { it.words() } == shown.labels.map { it.words() }
+    }
+    val active = prompt.currentStep() ?: matching.singleOrNull()
+    return steps.takeIf { active != null && active in matching }
+}
+
+private fun Prompt.currentStep(): Int? = ompAsk?.openAt ?: compactAsk?.index ?: grokStep?.first?.minus(1)
+    ?: parts?.tabs?.indexOfFirst { it.current && !it.submit }?.takeIf { it >= 0 }
+
+internal fun adviceForPrompt(
+    server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
+): List<AdviceQuestion> {
+    if (p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
+        p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
+        p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
+    val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
+    val context = turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty()
+    if (unsafe(context) || unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
+        p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
+
+    val tool = turn.filterIsInstance<ToolItem>()
+        .firstOrNull { it.name in askTools }?.takeIf { it.state == ToolState.RUNNING || it.name.endsWith("_async") }
+    val options = shownChoices(p.choices, p.copilotAsk).filterNot { isTypedAnswerChoice(it.label) || it.keys == OmpAsk.SUBMIT || it.label == OmpAsk.CANCEL_LABEL }
+    val shown = p.compactAsk?.question ?: LoggedQuestion(null, p.question, p.multi, options.map { it.label }, options.map { it.description.orEmpty() })
+    val logged = tool?.steps(p, shown)
+    val ask = p.ompAsk
+    val steps = logged ?: ask?.questions?.mapIndexed { i, text ->
+        if (i == ask?.openAt) shown else LoggedQuestion(null, text, false, emptyList())
+    } ?: listOf(shown)
+    val at = if (steps.size == 1) 0 else p.currentStep() ?: steps.indices.singleOrNull {
+        steps[it].question.words() == (p.parts?.heading ?: p.question).words()
+    }
+    if (steps.any { unsafe(it.header.orEmpty()) || unsafe(it.question) || it.labels.any(::unsafe) || it.descriptions.any(::unsafe) }) return emptyList()
+    val key = if (logged != null) tool?.key.orEmpty() else instance
+    return steps.mapIndexed { i, step ->
+        val details = step.labels.mapIndexedNotNull { j, label ->
+            step.descriptions.getOrNull(j)?.takeIf { it.isNotBlank() }?.let { "$label: $it" }
+        }
+        val note = (listOf(context) + details).joinToString("\n")
+        candidate(server, pane, "card:$key", if (steps.size == 1) p.currentStep() ?: 0 else i,
+            step.question, step.labels, note, card = p.takeIf { i == at })
+    }
+}
+
+internal fun AppViewModel.hasAdviceQuestions(server: String): Boolean = !locked && (
+    visibleQuestions().any { it.source.serverId == server && it.state == EntryState.READY } ||
+        prose.waitingOn(server) > 0 ||
+        sessions().any { it.server.id == server && cardCache.get(server, it.pane.id, it.pane) != null }
+    )
+
+/** A confirmed card can stay open in chat while the list is hidden. Never take text from the raw terminal. */
+internal fun AppViewModel.adviceQuestions(
+    server: String, target: Pane, probe: TmpProbeResult? = tmpProbeFor(server),
+): List<AdviceQuestion> {
+    if (locked || !coordinatorAdviceEnabled(server)) return emptyList()
+    fun allowed(pane: Pane): Boolean {
+        val live = paneOn(server, pane.id) ?: return false
+        fun shareable(p: Pane) = p.canShareAdvice(target, paneIsPrivate(server, p, probe)) &&
+            (p.serverTabLabel == null || paneIsPrivate(server, p.copy(tabLabel = p.coordinatorTab), probe) == false)
+        return sameOccupant(live, pane) && shareable(pane) && shareable(live) && !answerInFlight(server, pane.id)
+    }
+    val entries = visibleQuestions().filter { it.source.serverId == server }.associateBy { it.source.pane.id }
+    return buildList {
+        for (s in sessions()) {
+            if (s.server.id != server) continue
+            val entry = entries[s.pane.id]
+            if (entry != null && entry.state != EntryState.READY) continue
+            val cached = cardCache.get(server, s.pane.id, s.pane)
+            val prompt = entry?.prompt ?: cached?.prompt ?: continue
+            val pane = entry?.source?.pane ?: cached?.pane ?: continue
+            if (!allowed(pane) || recentAnswerAge(server, pane.id) { it == prompt } != null) continue
+            val open = if (server == current?.id) questionsFor(pane.id).lastOrNull()?.takeIf {
+                it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
+            } else null
+            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), open?.key.orEmpty()))
+        }
+        for (wait in prose.open()) {
+            if (wait.serverId == server && allowed(wait.pane)) addAll(adviceForProse(server, wait.pane, wait.question, wait.mark))
+        }
+    }
+}

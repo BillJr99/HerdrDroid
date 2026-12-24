@@ -594,9 +594,9 @@ internal class TmpOpener {
  * and the S2 status read. The reply keeps its three outcomes distinct: a clean supported reply, the
  * server's no-launcher refusal (unsupported), and anything else (unknown). Nothing is sent as a write.
  */
-internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray): TmpProbeResult {
+internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray, privacyOnly: Boolean = false): TmpProbeResult {
     checkNotNull(connectionIdentity)
-    val command = "HERDR_BIN_PATH=$herdr $PY -I -B - probe"
+    val command = "HERDR_BIN_PATH=$herdr $PY -I -B - " + if (privacyOnly) "privacy" else "probe"
     val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 30, connection)
     return parseTmpProbeResult(result.out, result.exit)
 }

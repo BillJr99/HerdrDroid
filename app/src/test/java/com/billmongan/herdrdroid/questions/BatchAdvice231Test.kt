@@ -1,0 +1,44 @@
+package com.billmongan.herdrdroid.questions
+
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BatchAdvice231Test {
+    private val first = Choice("Run locally", "1", true)
+    private val second = Choice("Run remotely", "2", true)
+    private val menu = Prompt("Which runner?", listOf(first, second), selected = "1", claudeAsk = true)
+    private fun advice(vararg labels: String) = QuestionAdvice(labels.toList(), "The local runner is idle.")
+
+    @Test fun onlyAnExactSingleChoiceWithIndependentSelectionQualifies() {
+        val local = advice(first.label)
+        assertEquals(first, batchChoice(menu, local))
+        assertNull(batchChoice(menu, null))
+        assertNull(batchChoice(menu, advice("Run")))
+        assertNull(batchChoice(menu, advice(first.label, second.label)))
+        assertNull(batchChoice(menu.copy(choices = listOf(first, second.copy(label = first.label))), local))
+        assertNull(batchChoice(menu.copy(selected = null), local))
+        assertNull(batchChoice(menu.copy(selectedAssumed = true), local))
+        assertNull(batchChoice(menu.copy(selected = "2"), local))
+        assertEquals(first, batchChoice(menu.copy(selected = null, appOwned = true), local))
+    }
+
+    @Test fun conflictingAdviceNeverFallsBackToTheAgentsMarker() {
+        val marked = first.copy(label = "Run locally (Recommended)")
+        val prompt = menu.copy(choices = listOf(marked, second))
+        assertEquals(marked, batchChoice(prompt, null))
+        assertNull(batchChoice(prompt, advice(second.label)))
+    }
+
+    @Test fun adviceCannotBypassTheSingleTapChecks() {
+        for (prompt in listOf(menu.copy(multi = true), menu.copy(clipped = true), menu.copy(terminalReview = true),
+            menu.copy(unreadQuestion = true), menu.copy(claudeAsk = false))) {
+            assertNull(batchChoice(prompt, advice(first.label)))
+        }
+        for (label in listOf("Type something.", "Yes, allow all edits during this session", "Buy more credits")) {
+            assertNull(label, batchChoice(menu.copy(choices = listOf(first.copy(label = label), second)), advice(label)))
+        }
+    }
+}

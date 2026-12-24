@@ -430,6 +430,22 @@ class Close(unittest.TestCase):
 
 
 class ProbeStatus(unittest.TestCase):
+    def test_question_privacy_without_starting_launchers(self):
+        e = Env()
+        path = e.home / ".config/herdr/agent-startup.json"
+        cfg = json.loads(path.read_text())
+        rc, reply = e.run("privacy")
+        self.assertEqual(rc, 0)
+        self.assertIn("opencode-private", reply["private"])
+        self.assertEqual(reply["agents"], [])
+        for value in (True, "yes", None):
+            cfg["private"] = value
+            path.write_text(json.dumps(cfg))
+            rc, reply = e.run("privacy")
+            self.assertNotEqual(rc, 0)
+            self.assertNotIn("private", reply)
+
+
     def test_probe(self):
         e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}],
                 rows=["pi-tmp1\tw2:t50\tclaude\tc\twhen\n", "omp-tmp1\tw2:t99\tclaude\tc\twhen\n"])
