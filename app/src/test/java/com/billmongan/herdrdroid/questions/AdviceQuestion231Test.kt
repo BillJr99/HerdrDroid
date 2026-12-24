@@ -44,6 +44,14 @@ class AdviceQuestion231Test {
         assertTrue(adviceForPrompt("a", pane, menu.copy(readingQuestion = true)).isEmpty())
     }
 
+    /** OpenCode asks "Permission required" for every command, so advice on one would fit the next. */
+    @Test fun aPermissionNeverGoesToTheCoordinator() {
+        val permission = Prompt("Permission required", listOf(Choice("Allow once", "1", true), Choice("Reject", "2", true)),
+            openCodePermission = true, approvalIdentity = "ls")
+        assertTrue(adviceForPrompt("a", pane, permission).isEmpty())
+        assertTrue(adviceForPrompt("a", pane, permission.copy(openCodePermission = false, approvalIdentity = null)).isEmpty())
+    }
+
     @Test fun matchesOnlyThisServerPaneAndQuestionAndIgnoresHighlight() {
         val q = adviceForPrompt("a", pane, menu).single()
         assertTrue(q.id.matches(Regex("[0-9a-f]{32}")))

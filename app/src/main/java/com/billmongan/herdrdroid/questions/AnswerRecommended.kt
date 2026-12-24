@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.addsUp
+import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.giveAnswer
 import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.herdr.ApprovalScope
@@ -56,7 +57,7 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
 }
 
 /**
- * Null where a second look is needed: a permission that lasts or one the app can't name, a request not wholly in view,
+ * Null where a second look is needed: a yes that looks risky, a permission that lasts or one the app can't name, a request not wholly in view,
  * a form with several ticks, or words to type.
  */
 internal fun batchChoice(p: Prompt, advice: QuestionAdvice?): Choice? {
@@ -72,6 +73,7 @@ internal fun batchChoice(p: Prompt, advice: QuestionAdvice?): Choice? {
     }
     val scope = c.approvalScope()
     if (scope == ApprovalScope.STANDING || !isMenu(p) && scope != ApprovalScope.ONCE && scope != ApprovalScope.REFUSAL) return null
+    if (scope != ApprovalScope.REFUSAL && (asksPermission(p) && advice != null || riskOf(p) == Risk.HIGH)) return null
     if (isTypedAnswerChoice(c.label) || cardChoiceBlockedReason(p, c) != null || approveAllAsk(p, c) != null) return null
     return c
 }

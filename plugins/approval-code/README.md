@@ -60,6 +60,7 @@ tool. Such a program can:
 
 - read the key file and work out codes itself,
 - replace the program or its link, and see the codes you type,
+- give five wrong codes and so lock the tool for ten minutes, again and again,
 - open an SSH login of its own, if it can use one of your SSH keys.
 
 If you need protection from that, run the tool and keep its key under another user.

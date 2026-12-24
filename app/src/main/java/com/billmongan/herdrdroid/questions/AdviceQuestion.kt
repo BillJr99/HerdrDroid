@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.cogload.coordinatorLabel
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.diag.Redact
@@ -99,7 +100,8 @@ private fun Prompt.currentStep(): Int? = ompAsk?.openAt ?: compactAsk?.index ?: 
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
 ): List<AdviceQuestion> {
-    if (p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
+    // Some agents word every permission alike, so advice on one command would also fit the next one.
+    if (asksPermission(p) || p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
         p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
         p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }

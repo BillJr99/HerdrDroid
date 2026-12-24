@@ -41,7 +41,7 @@ SECRET_NAME = re.compile(
 SECRET_FOLDER = re.compile(r"(?i)(^|/)\.(ssh|a[w]s|gnupg|kube|docker|secrets?)/")
 EXAMPLE_NAME = re.compile(r"(?i)^(\.env[-_.](example|sample|template|dist)|.*[-_.](example|sample|template)(\.\w+)?)$")
 # Not seen on a screen, or able to turn a line round so that it reads as another one.
-UNSEEN = "[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
+UNSEEN = "[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\U000e0000-\U000e007f]"
 
 
 class Trouble(Exception):
@@ -103,7 +103,8 @@ class Repo:
         env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1",
                    GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="none")
         command = ["git", "--no-pager", "-C", self.root]
-        for setting in ("core.fsmonitor=false", "core.hooksPath=/dev/null", "core.untrackedCache=false", "core.bigFileThreshold=20m",
+        for setting in ("core.fsmonitor=false", "core.hooksPath=/dev/null", "hook.post-index-change.enabled=false",
+                        "core.untrackedCache=false", "core.bigFileThreshold=20m",
                         "diff.autoRefreshIndex=false", "diff.suppressBlankEmpty=false", "log.showSignature=false",
                         "diff.orderFile=/dev/null"):
             command += ["-c", setting]

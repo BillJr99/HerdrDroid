@@ -32,6 +32,24 @@ class BatchAdvice231Test {
         assertNull(batchChoice(prompt, advice(second.label)))
     }
 
+    private val once = Choice("Allow once", "1", true)
+    private val permission = Prompt("Permission required", listOf(once, Choice("Reject", "2", true)), selected = "1",
+        openCodePermission = true, approvalIdentity = "rm -rf build ../data")
+
+    @Test fun adviceNeverApprovesAPermissionInTheBatch() {
+        assertNull(batchChoice(permission, advice("Allow once")))
+        assertNull(batchChoice(permission.copy(question = "Run this?"), advice("Allow once")))
+        assertEquals("Reject", batchChoice(permission.copy(selected = "2"), advice("Reject"))?.label)
+    }
+
+    @Test fun aRiskyYesIsLeftOutWhoeverRecommendsIt() {
+        val yes = first.copy(label = "Yes (Recommended)")
+        val risky = menu.copy(question = "Delete the old data?", choices = listOf(yes, second))
+        assertNull(batchChoice(risky, null))
+        assertNull(batchChoice(risky, advice(yes.label)))
+        assertEquals(yes, batchChoice(risky.copy(question = "Keep the old data?"), null))
+    }
+
     @Test fun adviceCannotBypassTheSingleTapChecks() {
         for (prompt in listOf(menu.copy(multi = true), menu.copy(clipped = true), menu.copy(terminalReview = true),
             menu.copy(unreadQuestion = true), menu.copy(claudeAsk = false))) {

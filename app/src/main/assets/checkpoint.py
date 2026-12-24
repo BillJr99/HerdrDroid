@@ -27,7 +27,8 @@ MAX_NEW = 300 * 1024 * 1024
 LIST_MAX = 200
 
 # No hook, no file watcher, no fetch, no reflog and no split index, whatever the repository's config says.
-GIT = ["git"] + [a for o in ("core.hooksPath=/dev/null", "core.fsmonitor=false", "core.logAllRefUpdates=false",
+GIT = ["git"] + [a for o in ("core.hooksPath=/dev/null", "hook.reference-transaction.enabled=false",
+                             "hook.post-index-change.enabled=false", "core.fsmonitor=false", "core.logAllRefUpdates=false",
                              "core.splitIndex=false", "core.protectNTFS=false", "core.protectHFS=false",
                              "core.quotePath=false", "protocol.allow=never", "gc.auto=0") for a in ("-c", o)]
 

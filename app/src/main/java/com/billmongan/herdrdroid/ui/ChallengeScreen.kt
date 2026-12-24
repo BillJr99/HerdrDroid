@@ -72,6 +72,7 @@ import com.billmongan.herdrdroid.readWork
 import com.billmongan.herdrdroid.sendChallenge
 import com.billmongan.herdrdroid.sendReviewed
 import com.billmongan.herdrdroid.workBegan
+import com.billmongan.herdrdroid.questions.inert
 import kotlinx.coroutines.launch
 
 /** A message on its way to be shown: [to] gets it or nobody does. For a check, [id] and [criteria] are what it asks. */
@@ -171,10 +172,12 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         if (next != null) { vm.keepDoneWhen(s.paneId, next); picked = next.id }
     }
     showing?.let { m ->
-        MessageReview(m.to.agentName, m.text, refused, onClose = { showing = null }) {
-            refused = if (m.id == null) vm.sendReviewed(m.to, m.text, "Not sent. The message is still here.")
+        // Characters that do not show are written out: what is sent is what was read.
+        val text = inert(m.text)
+        MessageReview(m.to.agentName, text, refused, onClose = { showing = null }) {
+            refused = if (m.id == null) vm.sendReviewed(m.to, text, "Not sent. The message is still here.")
             else if (pane == null) "That pane is gone."
-            else vm.sendChallenge(pane, m.about, m.id, m.criteria, m.to, m.text)
+            else vm.sendChallenge(pane, m.about, m.id, m.criteria, m.to, text)
             if (refused == null) { showing = null; if (m.id == null) vm.screen = Screen.Agent(s.paneId) }
         }
     }
