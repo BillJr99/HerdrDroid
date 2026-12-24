@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -112,7 +113,8 @@ class ReadBeforeYes230UiTest {
         show(approval(long))
         rule.onNodeWithTag("card-body-more").performScrollTo().performClick() // to its start
         rule.waitForIdle()
-        rule.onNodeWithTag("card-headline").performScrollTo() // and the list, which opens at its end too
+        rule.onNodeWithText("Claude asks").performScrollTo() // and the list, which opens at its end too
+        rule.onNodeWithTag("card-headline").assertIsDisplayed()
         rule.waitForIdle()
         repeat(30) {
             if (range().value() < range().maxValue()) { rule.onNodeWithTag("card-body-more").performScrollTo().performClick(); rule.waitForIdle() }

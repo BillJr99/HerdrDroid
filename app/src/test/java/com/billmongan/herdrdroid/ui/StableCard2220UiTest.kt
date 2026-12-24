@@ -35,6 +35,8 @@ import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
@@ -143,8 +145,9 @@ class StableCard2220UiTest {
     @Test fun inTheQuestionsView() {
         grows = false
         questionsView()
-        rule.onNodeWithTag("card-headline").performScrollTo()
+        rule.onNodeWithText("Claude asks").performScrollTo() // It is outside the card's own scroll, so the list moves.
         rule.waitForIdle()
+        rule.onNodeWithTag("card-headline").assertIsDisplayed()
         rule.onNodeWithTag("questions-list").performTouchInput { swipeUp() }
         staysPut()
     }
