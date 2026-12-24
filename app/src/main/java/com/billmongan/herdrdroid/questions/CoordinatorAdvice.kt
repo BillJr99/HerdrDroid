@@ -55,7 +55,7 @@ internal fun adviceReady(pane: Pane, clear: Boolean): Boolean =
         else -> false
     }
 
-/** Says where a notice comes from: a coordinator took one without it for a pasted text that nobody meant, and left it. */
+/** Says where a notice comes from: a coordinator took one without it for a pasted text that nobody meant, and left it. The chat knows such a message as automatic by its first words. */
 internal const val ADVICE_FROM = "From the user's HerdrDroid app, by its setting \"Ask the coordinator for a recommendation\": the user would like your advice on what waits below. " +
     "It is separate from your current work, which goes on after it. "
 
@@ -103,7 +103,7 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
         val row = open.singleOrNull { it.item.id == item.opt("id") && it.item.digest == item.opt("digest") } ?: return null
         if (row.item.asksAs(target) || !keys.add(row.key)) return null
     }
-    return AdviceBatch(target, keys, notice, requests = true)
+    return AdviceBatch(target, keys, ADVICE_FROM + notice, requests = true)
 }
 
 /** One attempt per server at a time. The next queue refresh retries a hold, never an uncertain write. */

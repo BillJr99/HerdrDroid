@@ -25,6 +25,7 @@ class CoordinatorAdviceTest {
     @Test fun onlyTheSameTwoOpenRequestsCanStillGo() {
         val batch = checkNotNull(adviceBatch(reply(), requests, listOf(pane)))
         assertEquals(requests.map { it.key }.toSet(), batch.keys)
+        assertEquals("the plugin's notice says who sends it too", ADVICE_FROM + "Recommend only.", batch.notice)
         assertTrue(batch.current(requests))
         assertFalse(batch.current(requests.drop(1)))
         assertNull(adviceBatch(reply(), requests.drop(1), listOf(pane)))

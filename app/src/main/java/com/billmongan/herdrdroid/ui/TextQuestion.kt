@@ -398,7 +398,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val SAID_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\S""")
         private val MAIL_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\[(?:FROM|TO):""")
         /** Another agent's message, a notice, a slash or "!" command. */
-        private val NOT_AN_ANSWER = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+(?:\[(?:FROM|TO|SYSTEM NOTIFICATION|budget notice)\b|HerdrDroid notice, for|Recommend only\. Never|<[a-z]+-|[/!])""")
+        private val NOT_AN_ANSWER = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+(?:\[(?:FROM|TO|SYSTEM NOTIFICATION|budget notice)\b|HerdrDroid notice, for|From the user's HerdrDroid app,|Recommend only\. Never|<[a-z]+-|[/!])""")
         private const val WORDS_MAX = 90
         private val SAID_AFTER = Regex("""^\s*[●⏺❯]""")
 

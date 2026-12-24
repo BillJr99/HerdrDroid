@@ -441,7 +441,8 @@ class ProseQuestions2233Test {
         assertEquals("t1", last.item)
         val notices = listOf("[FROM:north] the hose is mended", "[TO:south] done", "[SYSTEM NOTIFICATION - NOT USER INPUT] a task ended", "<task-notification>x</task-notification>",
             "<agent-message from=\"a1\">done</agent-message>", "<system-reminder>x</system-reminder>", "This session is being continued from a previous conversation that ran out of context.", "! make",
-            com.billmongan.herdrdroid.herdr.ApprovalNotice.QUESTIONS, "Recommend only. Never answer a request or ask for or use a code. x")
+            com.billmongan.herdrdroid.herdr.ApprovalNotice.QUESTIONS, "Recommend only. Never answer a request or ask for or use a code. x",
+            com.billmongan.herdrdroid.questions.ADVICE_FROM + "Recommend only.")
         for (n in notices) {
             val q = open(UserItem("u2", n), tool, TextItem("t2", "The hose is mended."))
             assertEquals(n, "Want me to plant the beans now?", q?.question?.question)
