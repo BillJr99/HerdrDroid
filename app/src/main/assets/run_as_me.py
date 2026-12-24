@@ -92,9 +92,14 @@ def check(tool, code):
 
 def waits(pipe):
     """Whether a program waits for something typed. Known on Linux only."""
+    me = os.geteuid()
     try:
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
+                # Another user's processes are none of this tool's business: skip them
+                # before touching their file descriptors.
+                if os.stat("/proc/%s" % pid).st_uid != me:
+                    continue
                 at = os.stat("/proc/%s/fd/0" % pid)
                 if (at.st_dev, at.st_ino) == (pipe.st_dev, pipe.st_ino):
                     with open("/proc/%s/syscall" % pid, encoding="ascii") as f:

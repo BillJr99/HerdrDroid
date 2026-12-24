@@ -251,6 +251,60 @@ class RunAsMe(unittest.TestCase):
     def test_letters_are_not_torn_between_two_pieces(self):
         self.assertEqual("é" * 3 + "\n", self.out(self.run_all("printf '\\303'; sleep 0.3; printf '\\251éé\\n'")))
 
+    def test_waits_skips_processes_of_other_users(self):
+        import re
+        with open(PROGRAM) as fh:
+            src = fh.read()
+        m = re.search(r"(?ms)^def waits\(pipe\):.*?(?=^def |\Z)", src)
+        self.assertIsNotNone(m, "waits() moved; update this test")
+        import unittest.mock as mock
+        ns = {"os": os, "READ": "0"}
+        exec(compile(m.group(0), PROGRAM, "exec"), ns)
+        waits = ns["waits"]
+        real_stat = os.stat
+        real_listdir = os.listdir
+        real_open = open
+
+        class FakeStat:
+            def __init__(self, dev, ino, uid):
+                self.st_dev = dev
+                self.st_ino = ino
+                self.st_uid = uid
+
+        me = os.geteuid()
+        pipe_dev, pipe_ino = 99, 100
+        others = {"1": me + 1 if me + 1 < 60000 else me - 1, "2": me}
+
+        def fake_listdir(path):
+            if path == "/proc":
+                return list(others)
+            return real_listdir(path)
+
+        def fake_stat(path):
+            if path == "/proc/1":
+                return FakeStat(0, 0, others["1"])
+            if path == "/proc/2":
+                return FakeStat(0, 0, others["2"])
+            if path == "/proc/1/fd/0":
+                return FakeStat(pipe_dev, pipe_ino, others["1"])
+            if path == "/proc/2/fd/0":
+                return FakeStat(7, 8, others["2"])
+            return real_stat(path)
+
+        def fail_syscall(path, *args, **kwargs):
+            if "syscall" in str(path):
+                raise AssertionError("syscall file of another user must not be read")
+            return real_open(path, *args, **kwargs)
+
+        class Pipe:
+            st_dev = pipe_dev
+            st_ino = pipe_ino
+
+        with mock.patch("os.listdir", side_effect=fake_listdir), \
+                mock.patch("os.stat", side_effect=fake_stat), \
+                mock.patch("builtins.open", side_effect=fail_syscall):
+            self.assertFalse(waits(Pipe()))
+
 
 if __name__ == "__main__":
     unittest.main()
