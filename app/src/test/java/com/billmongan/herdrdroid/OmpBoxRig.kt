@@ -13,6 +13,9 @@ import java.io.File
  * 2.3.0: one idle Oh My Pi pane on this machine: a small `herdr` program that keeps the box in files, so the app's real
  * commands, the checks on the computer included, run against a box that behaves as Oh My Pi's. An empty box shows
  * [suggest] in the suggestion colour; typed text takes its place. All text is invented.
+ * Files that make it misbehave: `swap` (another terminal is in the pane from that read on), `list` (a completion list
+ * under the box while the probe's letter is in it), `send` ("lost": the letter goes in and the command still fails,
+ * "refused": it fails and nothing goes in), `stuck` (Backspace fails).
  */
 internal class OmpBoxRig(suggest: String = SUGGESTION, typed: String = "", grey: Boolean = false) : Herdr.Commands, AutoCloseable {
     private val dir = kotlin.io.path.createTempDirectory("omp-box").toFile()
@@ -84,9 +87,10 @@ internal class OmpBoxRig(suggest: String = SUGGESTION, typed: String = "", grey:
             args = sys.argv[1:]
             verb = args[1] if len(args) > 1 else ''
             typed = get('typed')
+            swapped = get('swap') and int(get('reads') or 0) >= int(get('swap'))
             if verb == 'get':
                 print(json.dumps({'result': {'pane': {'pane_id': 'w1:p1', 'tab_id': 'w1:t1', 'workspace_id': 'w1', 'agent': 'omp',
-                    'agent_status': get('status'), 'cwd': '/work/sample', 'terminal_id': 't1', 'scroll': {'offset_from_bottom': 0}}}}))
+                    'agent_status': get('status'), 'cwd': '/work/sample', 'terminal_id': 't2' if swapped else 't1', 'scroll': {'offset_from_bottom': 0}}}}))
             elif verb == 'read':
                 blank = int(get('blank') or 0)
                 if blank and get('writes'):
@@ -101,11 +105,16 @@ internal class OmpBoxRig(suggest: String = SUGGESTION, typed: String = "", grey:
                     ' The sample checks ran; one of them failed.', '',
                     MUTED + '12s \u00b7 1.2K tok this turn' + OFF, '',
                     ' \u03c0 > \u2b22 sample-model > \U0001f4c1 ~/work/sample \u25b6\u2500\u2500\u2500\u250024%\u2500\u2500\u2500\u2500\u2503\u2500\u2500\u25001M\u2500',
-                    MUTED + '\u2570\u2500 ' + OFF + text]))
+                    MUTED + '\u2570\u2500 ' + OFF + text] + (['/zoom  a completion'] if get('list') and typed.endswith('z') else [])))
             elif verb in ('send-text', 'send-keys'):
                 put('writes', args[3] + '\n', 'a')
                 if verb == 'send-text':
-                    put('typed', typed + args[3])
+                    if get('send') != 'refused':
+                        put('typed', typed + args[3])
+                    if get('send'):
+                        sys.exit(1)
+                elif args[3] == 'backspace' and get('stuck'):
+                    sys.exit(1)
                 elif args[3] == 'backspace':
                     put('typed', typed[:-1])
                 elif args[3] == 'ctrl+u':

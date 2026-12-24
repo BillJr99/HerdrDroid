@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -736,81 +737,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val heldForDraft = vm.isPaneDraftHold(sendNotice) || unsent.any { vm.isPaneDraftHold(it.held) }
     val queuedForDraft = idleQueue.any { vm.isPaneDraftHold(it.note) }
     val showChatDraft = !fullTerminal && !live
-    val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     val bangScrolledUp by rememberUpdatedState { if (structured) !chatFollow.stick.value else !termFollow }
     val bangPlaces = remember(paneId) { BangPlaces { bangScrolledUp() } }
-    // The question and its answers.
-    val questionCardBody: @Composable (Prompt) -> Unit = { p ->
-
-            // The transcript already shows prose and attachments. The parsed question has no
-            // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
-            // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
-            // 2.2.2: none for the card that is still reading its question, so no screen text shows in it.
-            val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
-            val stepHandler: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? =
-                if (shownTarget != null && openingPreview == null &&
-                    com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane?.agent, p)) { i, t ->
-                    if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
-                } else null
-            // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-            PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
-            Spacer(Modifier.height(10.dp))
-            val canRescan = pane != null && openingPreview == null
-            // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
-            // a card that is not yet the whole, answerable question (a review card, "Reading it...", the couldn't-read
-            // card) is read again by itself, a fresh live read with no keys, on a bounded backoff ([QuestionAutoRead]:
-            // 1, 2, 4, 8, 15, 30, 30, 30 s). A read that confirms the question changes the card, which ends the reads.
-            // Refresh question shows only after the first reads, as a secondary fallback; after the last read the
-            // card says the app stopped reading by itself.
-            val autoReadWanted = QuestionAutoRead.wanted(p)
-            val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && openingPreview == null) {
-                vm.readPane(paneId, forceLive = true)
-            }
-            androidx.compose.runtime.key(paneId) { PromptCard(
-                p,
-                agent = pane?.agentName ?: "The agent",
-                agentId = pane?.agent,
-                optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
-                updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
-                carried = vm.carriedAnswerFor(paneId, p),
-                sending = vm.answerInFlight(paneId),
-                held = vm.heldCard(vm.current?.id, paneId),
-                checking = instant != null,
-                scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
-                scanNote = vm.questionRescanNote(vm.current?.id, paneId),
-                autoReads = if (autoReadWanted && openingPreview == null) autoReads else null,
-                onRefreshQuestion = if (canRescan && QuestionAutoRead.refreshOffered(autoReads)) ({
-                    if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
-                    else questionScope.launch { vm.readPane(paneId, forceLive = true) }
-                }) else null,
-                readOnlyPreview = openingPreview != null ||
-                    ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && instant == null && !p.terminalReview),
-                // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
-                autoExpand = shownTarget != null && openingPreview == null &&
-                    pane?.agent.equals("grok", true) && p.clipped,
-                onChoice = { c -> vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
-                onKey = { k ->
-                    val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
-                    // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
-                    if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, k)) vm.sendCardReviewKey(paneId, p, k, shownTarget?.pane)
-                    else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
-                    else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
-                },
-                onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, answerDraft?.text.orEmpty())) },
-                // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
-                onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
-                    answerDraft?.text ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
-                        p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
-                onStep = stepHandler,
-                onBack = if (shownTarget != null && openingPreview == null &&
-                    pane?.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) ({
-                    if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
-                }) else null,
-                // Terminal navigation is explicit and separate from the answer controls.
-                onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
-                onShowOther = shownTarget?.takeIf { p.grokElsewhere }?.let { t -> { vm.showGrokQuestion(t) } },
-            ) }
-    }
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) {
@@ -825,7 +753,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Spacer(Modifier.height(10.dp))
         }
         prompt?.let { p ->
-          QuestionPlace(reading = p.readingQuestion) { questionCardBody(p) }
+          QuestionPlace(reading = p.readingQuestion) {
+              QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget, preview = openingPreview != null, screenText,
+                  answerDraft?.text, { setAnswerDraft(it) }) { hermesLive = false; fullTerminal = true; termFollow = true }
+          }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text("OpenCode's background drawer is open. Close it in Terminal to resume chat.", color = Palette.Muted)
@@ -2319,17 +2250,115 @@ private fun ModifierKey(label: String, state: Hold, onChange: (Hold) -> Unit, mo
 // ---- The prompt card --------------------------------------------------------------------------
 
 /**
+ * The open question of a pane's chat: its text, and the card with its answers. 2.3.0: a function of its own, because
+ * AgentScreen has no dex register to spare (tools/dex-register-check.sh); keep new state of the card in here.
+ */
+@Composable
+private fun QuestionCardBlock(
+    vm: AppViewModel, paneId: String, pane: com.billmongan.herdrdroid.herdr.Pane?, p: Prompt,
+    instant: com.billmongan.herdrdroid.CachedCard?, shownTarget: AppViewModel.CardTarget?,
+    /** Drawn from the preview the pane opened with, before its first live read. */
+    preview: Boolean,
+    screenText: String,
+    /** What is typed in the answer field so far. */
+    typed: String?, setAnswerDraft: (AppViewModel.ChatAnswerDraft?) -> Unit,
+    onShowTerminal: () -> Unit,
+) {
+    val bodyRead = rememberBodyRead(paneId, p)
+    val questionScope = androidx.compose.runtime.rememberCoroutineScope()
+    // The transcript already shows prose and attachments. The parsed question has no
+    // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
+    // The screen the card was read from, for its layout only (2.1.1); never while a read failed.
+    // 2.2.2: none for the card that is still reading its question, so no screen text shows in it.
+    val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
+    val stepHandler: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? =
+        if (shownTarget != null && !preview &&
+            com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane?.agent, p)) { i, t ->
+            if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
+        } else null
+    // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
+    PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler, read = bodyRead)
+    Spacer(Modifier.height(10.dp))
+    val canRescan = pane != null && !preview
+    // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
+    // a card that is not yet the whole, answerable question (a review card, "Reading it...", the couldn't-read
+    // card) is read again by itself, a fresh live read with no keys, on a bounded backoff ([QuestionAutoRead]:
+    // 1, 2, 4, 8, 15, 30, 30, 30 s). A read that confirms the question changes the card, which ends the reads.
+    // Refresh question shows only after the first reads, as a secondary fallback; after the last read the
+    // card says the app stopped reading by itself.
+    val autoReadWanted = QuestionAutoRead.wanted(p)
+    val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && !preview) {
+        vm.readPane(paneId, forceLive = true)
+    }
+    androidx.compose.runtime.key(paneId) { PromptCard(
+        p,
+        agent = pane?.agentName ?: "The agent",
+        agentId = pane?.agent,
+        optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
+        updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
+        carried = vm.carriedAnswerFor(paneId, p),
+        sending = vm.answerInFlight(paneId),
+        held = vm.heldCard(vm.current?.id, paneId),
+        checking = instant != null,
+        scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
+        scanNote = vm.questionRescanNote(vm.current?.id, paneId),
+        autoReads = if (autoReadWanted && !preview) autoReads else null,
+        onRefreshQuestion = if (canRescan && QuestionAutoRead.refreshOffered(autoReads)) ({
+            if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
+            else questionScope.launch { vm.readPane(paneId, forceLive = true) }
+        }) else null,
+        readOnlyPreview = preview ||
+            ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && instant == null && !p.terminalReview),
+        // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
+        autoExpand = shownTarget != null && !preview &&
+            pane?.agent.equals("grok", true) && p.clipped,
+        onChoice = { c ->
+            if (bodyRead.allows(c)) vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
+            // Nothing brings the chat back down meanwhile.
+            else vm.viewPlaces.of(vm.current?.id, paneId, pane).let { it.chatFollow.stick.value = false; it.terminalFollow.following = false }
+        },
+        onKey = { k ->
+            val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
+            // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
+            if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, k)) vm.sendCardReviewKey(paneId, p, k, shownTarget?.pane)
+            else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
+            else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
+        },
+        onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, typed.orEmpty())) },
+        // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
+        onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
+            typed ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
+                p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
+        onStep = stepHandler,
+        onBack = if (shownTarget != null && !preview &&
+            pane?.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) ({
+            if (!vm.answerInFlight(paneId)) vm.stepBackFromClippedSubmit(shownTarget, p)
+        }) else null,
+        // Terminal navigation is explicit and separate from the answer controls.
+        onShowTerminal = onShowTerminal,
+        onShowOther = shownTarget?.takeIf { p.grokElsewhere }?.let { t -> { vm.showGrokQuestion(t) } },
+    ) }
+}
+
+/**
  * The agent's question as part of the conversation (1.2.8): what it said just before (an edit's
  * diff, a plan, its last words) and the question itself, selectable and scrolling with the chat or
  * terminal. The orange [PromptCard] below it holds only the answers.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
     /** 2.2.0: a tap on a question pill, when the agent's dialog can move there ([QuestionPills]); null shows them for display only. */
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
+    /** 2.3.0: what of its text has been on the screen, for the gate on its answers. */
+    read: BodyRead? = null,
 ) {
-    Column(Modifier.fillMaxWidth().pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$agent asks", color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    val top = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val head = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(top).pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Above the text, where the first tap leads, and in a row that is there anyway.
+        Text("$agent asks" + if (read?.asked == true) ". $READ_FIRST" else "", modifier = Modifier.polite(),
+            color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
         val parts = p.shownParts()
         if (parts.tabs.isNotEmpty()) QuestionSteps(parts, onStep)
@@ -2338,7 +2367,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review })
+        CardBody(parts, screen.takeUnless { review }, read) { top.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, head)) }
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

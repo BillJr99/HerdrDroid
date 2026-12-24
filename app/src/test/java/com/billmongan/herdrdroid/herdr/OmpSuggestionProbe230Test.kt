@@ -83,15 +83,65 @@ class OmpSuggestionProbe230Test {
         }
     }
 
-    @Test fun `a character that is never seen gets no blind key, and the pane is left alone`() = runBlocking {
+    @Test fun `a character that is never seen is deleted all the same, and the pane is left alone`() = runBlocking {
         OmpBoxRig().use { rig ->
             rig.set("blank", "1000")
             val before = rig.screen()
             rig.client.withoutProvenSuggestion(rig.pane(), before, rig.connection) { true }.let { assertEquals(before, it) }
-            assertEquals(listOf("z"), rig.writes)
-            rig.set("blank", "0"); rig.set("typed", "")
+            assertEquals(listOf("z", "backspace"), rig.writes)
+            assertEquals("", rig.typed)
+            assertNotNull("no read proved the box clean", rig.client.probeLetters.note("w1:p1", OmpBoxRig.SUGGESTION))
+            rig.set("blank", "0")
             assertEquals("held, not probed", before, rig.settle())
             assertEquals(1, rig.probes)
+        }
+    }
+
+    @Test fun `a completion list the character opened does not keep the character`() = runBlocking {
+        OmpBoxRig().use { rig ->
+            rig.set("list", "1")
+            val before = rig.screen()
+            assertEquals("the character was never read, so nothing is proven", before, rig.settle())
+            assertEquals(listOf("z", "backspace"), rig.writes)
+            assertEquals("", rig.typed)
+            assertNull("the box was read clean", rig.client.probeLetters.note("w1:p1", OmpBoxRig.SUGGESTION))
+        }
+    }
+
+    @Test fun `a send that failed after the character went in is taken back`() = runBlocking {
+        OmpBoxRig(typed = "a draft", grey = true).use { rig ->
+            rig.set("send", "lost")
+            assertEquals(rig.screen(), rig.settle())
+            assertEquals(listOf("z", "backspace"), rig.writes)
+            assertEquals("a draft", rig.typed)
+        }
+    }
+
+    @Test fun `a refused send into a box with text gets no Backspace, which would eat that text`() = runBlocking {
+        OmpBoxRig(typed = "a draft", grey = true).use { rig ->
+            rig.set("send", "refused")
+            assertEquals(rig.screen(), rig.settle())
+            assertEquals(listOf("z"), rig.writes)
+            assertEquals("a draft", rig.typed)
+            assertNull(rig.client.probeLetters.note("w1:p1", "a draft"))
+        }
+    }
+
+    @Test fun `a character that could not be deleted is said to be there`() = runBlocking {
+        OmpBoxRig().use { rig ->
+            rig.set("stuck", "1")
+            rig.settle()
+            assertEquals("z", rig.typed)
+            assertTrue(checkNotNull(rig.client.probeLetters.note("w1:p1", "z")).contains("\"z\""))
+        }
+    }
+
+    @Test fun `another terminal that came into the pane during the checks gets nothing`() = runBlocking {
+        OmpBoxRig().use { rig ->
+            rig.set("swap", "4") // two reads here, the probe's first look, and its last one
+            assertEquals(rig.screen(), rig.settle())
+            assertEquals(1, rig.probes)
+            assertTrue(rig.writes.isEmpty())
         }
     }
 

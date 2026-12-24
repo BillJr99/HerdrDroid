@@ -1370,7 +1370,7 @@ To keep a new test class safe:
 - **Everything that waits on you is on one page.** **Waiting on you** shows every open question of every agent on every connected server at once, each with its answers. There are no pages to turn. The sheet over a chat shows the same.
 - **One tap for each question.** A tap on an answer to a request in the approval queue sends it. A yes that can't be undone or looks risky takes a second tap, and one code still covers all your answers to a server. Answering the last of an agent's several questions sends them all.
 - **Nothing to confirm after an answer went through.** The result shows for a few seconds and goes by itself. If an answer did not go through, the card says why and stays until you answer again or the question is gone.
-- **Question cards open at their answers.** A card taller than the screen opens at its bottom, in chat and when it is the only question in **Waiting on you**. Scroll up to read the rest; the card then stays where you leave it.
+- **Question cards open at their answers.** A card taller than the screen opens at its bottom, in chat and when it is the only question in **Waiting on you**. Scroll up to read the rest; the card then stays where you leave it. If a card asks to run a command, change a file or use a permission and its whole text has not been on the screen, the first tap on a yes sends nothing. It takes you to the start, and the next tap sends. A no always goes with one tap.
 - **Long messages start short.** In chat, a long message shows its first lines and about how many more there are. Tap that line, or long-press the message and choose **Expand message** or **Collapse message**. The newest reply stays whole until you write again. Find in chat, question cards, Copy, Share, Save and exports always use the whole text, and Find opens the message at the match.
 - **Answer all as recommended.** With two or more recommendations, **Waiting on you** shows each request with the answer it would get. One button under them sends those whose whole text has been on the screen.
 - **The coordinator recommends.** The app can ask your coordinator which answer it recommends for a request in the approval queue. You can turn this off for each server on the Plugins screen.
@@ -1388,7 +1388,7 @@ To keep a new test class safe:
 - An automatic message between agents is no longer shown as your draft while it is on its way, and your own message waits for it, so the two are never sent as one.
 - OpenCode's own hints are no longer taken for something you typed.
 - A Codex update that worked is no longer shown as failed when its command is too long for one row. The app restarts Codex afterwards as before.
-- Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before.
+- Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before. It does that with one test letter that it deletes again. If it can't confirm that the letter is gone, your message waits and says so.
 - Menu: Servers has lost its dots, Notifications moved to Settings, Plugins has its own screen only, and Waiting on you no longer lists servers that are not connected.
 
 ### 2.2.33

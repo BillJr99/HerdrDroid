@@ -1191,6 +1191,8 @@ class Herdr internal constructor(
     /** Per pane: the text a probe did not prove a suggestion (null: any text), and until when it is not probed again. */
     private val probedUntil = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Long>>()
 
+    internal val probeLetters = ProbeLetters()
+
     /**
      * 2.3.0: the screen a send's guards judge. It is [screen] itself, unless Oh My Pi's box holds only suggestion-coloured
      * text and a probe ([SUGGESTION_PROBE]) just proved that nothing is typed there: then the same screen with that box
@@ -1209,7 +1211,7 @@ class Herdr internal constructor(
             val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return screen
             if (occupant == null || !sameOccupant(pane, live) || live.status == Status.NEEDS_YOU || live.status == Status.UNKNOWN) return screen
             val command = occupantCheckCommand(pane.id, occupant) + " && " +
-                "$PY -c ${shq(SUGGESTION_PROBE)} $herdr ${shq(pane.id)} ${shq(key.toString())} ${probeDigest(box)}"
+                "$PY -c ${shq(SUGGESTION_PROBE)} $herdr ${shq(pane.id)} ${shq(key.toString())} ${probeDigest(box)} $occupant"
             val permit = WritePermit(allowed)
             // Not marked as the action's write: a send that fails after this has not typed its message.
             val r = commands?.let { permit.admit(); it.immediate(command, PROBE_SECONDS, connection) }
@@ -1219,13 +1221,14 @@ class Herdr internal constructor(
             fun part(name: String) = read?.opt(name) as? String
             val verdict = judgeProbe(box, key, part("seen"), part("after"))
             if (verdict == ProbeVerdict.SUGGESTION) return AgentComposers.withoutSuggestion(screen)
-            // A lost answer (a negative exit) says nothing about the character: the probe went on and deleted it.
+            // A lost answer (a negative exit) proves nothing either, but the probe went on and pressed its Backspace.
+            if (verdict == ProbeVerdict.UNSURE) probeLetters.left(pane.id, key)
             probedUntil[pane.id] = if (verdict == ProbeVerdict.UNSURE && r.exit == 0) null to System.currentTimeMillis() + PROBE_LEFT_MS
                 else box to System.currentTimeMillis() + PROBE_AGAIN_MS
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (_: Exception) {
-            // Not proven. The probe deletes its own character on the computer, whatever happened to the link.
+            // Not proven. The probe presses its Backspace on the computer, whatever happened to the link.
         }
         return screen
     }

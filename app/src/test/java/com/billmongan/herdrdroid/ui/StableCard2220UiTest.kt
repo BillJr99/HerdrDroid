@@ -35,6 +35,10 @@ import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,10 +60,11 @@ class StableCard2220UiTest {
 
     private var n by mutableIntStateOf(0)
     private val picked = mutableListOf<String>()
-    private val labels = listOf("Yes", "Yes, for this session", "No")
+    private var labels = listOf("Yes", "Yes, for this session", "No")
+    private var grows = true
 
     /** The same question each time: a tick on another row, a description that comes and goes, more of its text. */
-    private fun prompt(n: Int) = Prompt("Run npm test?" + if (n > 10) " It runs every test of the project and takes about a minute." else "",
+    private fun prompt(n: Int) = Prompt("Run npm test?" + if (grows && n > 10) " It runs every test of the project and takes about a minute." else "",
         labels.mapIndexed { i, l -> Choice(l, "${i + 1}", false, description = if (i == 0 && n % 3 == 1) "Runs the command once, in the folder the agent works in, and shows its output." else null) },
         selected = "${n % 3 + 1}")
 
@@ -136,7 +141,24 @@ class StableCard2220UiTest {
         staysPut()
     }
 
+    /** An approval has to be read first (2.3.0), and one whose text grew again: here it is read, and stays the same. */
     @Test fun inTheQuestionsView() {
+        grows = false
+        questionsView()
+        rule.onNodeWithText("Claude asks").performScrollTo() // It is outside the card's own scroll, so the list moves.
+        rule.waitForIdle()
+        rule.onNodeWithTag("card-headline").assertIsDisplayed()
+        rule.onNodeWithTag("questions-list").performTouchInput { swipeUp() }
+        staysPut()
+    }
+
+    @Test fun inTheQuestionsViewWhileItsTextGrows() {
+        labels = listOf("Green", "Green, for the garden", "Red")
+        questionsView()
+        staysPut()
+    }
+
+    private fun questionsView() {
         fun entry(id: String, p: Prompt) = QuestionEntry(QuestionSource("laptop", "Laptop", true,
             Pane(id, "tab-$id", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = id, terminalId = "t-$id")), EntryState.READY, 1L, prompt = p, target = Any())
         rule.setContent {
@@ -145,6 +167,5 @@ class StableCard2220UiTest {
                     now = 240_000L + n * 60_000L, sending = { false }, onReconnect = {}, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, c -> picked += c.label }, onKey = { _, _, _ -> }, onType = { _, _, _ -> })
             }
         }
-        staysPut()
     }
 }
