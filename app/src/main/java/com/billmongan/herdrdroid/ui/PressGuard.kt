@@ -593,7 +593,7 @@ internal class PressGuard(private val slop: Float) {
     /** The finger [c] went down: true when its tap counts. */
     private fun down(c: PointerInputChange): Boolean {
         val p = frame?.takeIf { it.isAttached }?.localToRoot(c.position) ?: return false
-        val on = spots.entries.firstOrNull { it.key != SWIPE && it.value.covers(p) }
+        val on = spots.entries.firstOrNull { it.value.covers(p) }
         return counts(p, on?.value).also { presses[c.id] = Press(it, p, on?.key) }
     }
 
