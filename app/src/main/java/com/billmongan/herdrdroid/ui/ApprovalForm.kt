@@ -206,7 +206,6 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own)
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
-            else if (hint.approve && pick == null) Text("Approve is suggested but not chosen for you here. Read the command and choose yourself.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-not-marked"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
         }
         if (private) Text("The command is not shown, because the pane is private.", color = Palette.Muted, fontSize = 13.sp)
@@ -282,9 +281,9 @@ private fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listO
 internal fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, hint.coordinator, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
-private const val NO_HINT = "No recommendation. Read the command and decide."
+private const val NO_HINT = "No recommendation."
 internal const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
-private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones. Read it closely."
+private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones."
 
 @Composable
 private fun WhereText(row: AskRow, tag: String) = Text(

@@ -463,7 +463,7 @@ class QueueCards2233UiTest {
         show()
         rule.onNodeWithTag("ask-question").assertTextEquals("May Claude run this once on fixture-a?")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation. Read the command and decide.")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation.")
         rule.onNodeWithText("It may run this once").assertIsDisplayed()
         rule.onNodeWithText("It is not run").assertIsDisplayed()
         rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()

@@ -147,7 +147,7 @@ The app reads these files over its own connection each time it reads the queue, 
 
 A suggestion only marks a choice. Your own choice always comes first, also when the suggestion arrives later. The mark sends nothing: you tap that answer or another one.
 
-**Approve** is marked only for a short, plain command that the card shows whole: not for a long or shortened command, one with a hidden part, or one with characters that can't be seen or that look like others. It is also not marked when the command can't be undone, or when it looks risky and the server can't tell. The card then shows the suggestion and you choose yourself.
+**Approve** is marked only for a short, plain command that the card shows whole: not for a long or shortened command, one with a hidden part, or one with characters that can't be seen or that look like others. It is also not marked when the command can't be undone, or when it looks risky and the server can't tell. The card then shows the suggestion, and neither answer is marked.
 
 The name in the file is what the writer says it is. Every agent that runs as your user can write any name, so the card says that the app can't check it. When the name is that of the agent, pane or tab that filed the request, the card says "Suggested by the agent that asks".
 
