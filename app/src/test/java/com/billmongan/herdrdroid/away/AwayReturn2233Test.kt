@@ -116,7 +116,8 @@ class AwayReturn2233Test {
         assertEquals(AwayKind.FINISHED, e.kind)
         assertEquals(AwayWhen.EXACT, e.on)
         assertEquals(end, e.at)
-        assertTrue(e.text, e.text.contains("12 tests passed"))
+        // 2.3.2: the first line of its last message in the log, not the last line on the screen.
+        assertEquals("done", e.text)
     }
 
     @Test fun anErrorOnTheScreenMakesItAFailure() {

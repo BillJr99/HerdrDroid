@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /** 2.3.0: "Summary" is a drawer entry. 2.3.1: it opens a page. */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w360dp-h800dp")
+@Config(qualifiers = "w360dp-h1000dp")
 class AwayEntry230UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
