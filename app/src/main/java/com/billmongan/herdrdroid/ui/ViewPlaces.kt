@@ -32,8 +32,11 @@ internal class ViewPlaces {
 
     fun of(server: String?, paneId: String, pane: Pane?): ViewPlace {
         val key = "$server|$paneId"
+        // A session or an agent change is a different conversation, so that starts afresh. A terminal id changing is
+        // not: it is one reconnect of the same pane (hd232-place item 16), and throwing the place away jumps the chat
+        // or terminal you had scrolled up to the bottom.
         fun other(a: String?, b: String?) = a != null && b != null && a != b
-        val h = held.remove(key)?.takeUnless { other(it.terminal, pane?.terminalId) || other(it.session, pane?.sessionId) || other(it.agent, pane?.agent) }
+        val h = held.remove(key)?.takeUnless { other(it.session, pane?.sessionId) || other(it.agent, pane?.agent) }
             ?: Held(null, null, null, ViewPlace())
         // An id not known yet (a reconnect, a session just starting) is filled in, and is no change.
         h.terminal = pane?.terminalId ?: h.terminal
