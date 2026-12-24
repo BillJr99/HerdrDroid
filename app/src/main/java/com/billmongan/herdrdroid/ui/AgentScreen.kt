@@ -133,6 +133,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.grokOtherSession
 import com.billmongan.herdrdroid.showGrokQuestion
+import com.billmongan.herdrdroid.prTarget
 import com.billmongan.herdrdroid.cancelPaneDraft
 import com.billmongan.herdrdroid.closeAgentMenu
 import com.billmongan.herdrdroid.controlRows
@@ -1032,6 +1033,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 // Only an offer verified for the session currently on screen is shown or clickable;
                 // a stale offer from a previous server or pane never renders for the new one.
                 val offerNow = registeredTmp?.takeIf { it.matches(offerServerId, offerPane) }
+                val gitFolder by androidx.compose.runtime.produceState(false, menu, offerServerId, paneId, pane?.cwd, offerOccupant) {
+                    value = false
+                    val target = if (menu) vm.prTarget(paneId) else null
+                    if (target != null) try {
+                        val result = target.run("git rev-parse --is-inside-work-tree")
+                        value = result.exit == 0 && result.out.trim() == "true" && target.matches(vm)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        value = false
+                    }
+                }
                 val menuItems = chatMenuItems(ChatMenuState(
                     live = live, fullTerminal = fullTerminal, hasPane = pane != null, hasAgent = pane?.agent != null,
                     canFind = structured && vm.transcriptItems.isNotEmpty(),
@@ -1043,6 +1056,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     modeMenus = chatMenuModeMenus(pane?.agent, liveScreenText),
                     warningDetails = pane != null && vm.rawWarningFor(pane) != null && vm.warningFor(pane) == null,
                     warningsHidden = pane != null && vm.warningsHidden(pane),
+                    gitFolder = gitFolder,
                     registeredTmp = offerNow,
                     noModelChange = pane?.takeIf { com.billmongan.herdrdroid.herdr.ModelSwitch.support(it.agent) == null }?.let { it.agent },
                 ))
@@ -1053,6 +1067,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
+                        ChatMenuKeys.PULL -> vm.screen = Screen.Pull(paneId, Screen.Agent(paneId))
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
                         ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId, ask = true)
                         ChatMenuKeys.MODEL -> choosingModel = true

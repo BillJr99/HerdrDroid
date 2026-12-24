@@ -50,6 +50,7 @@ internal object ChatMenuKeys {
     const val FIND = "find"
     const val HISTORY = "history"
     const val FILES = "files"
+    const val PULL = "pull-request"
     const val CHANGES = "changes"
     const val CHALLENGE = "challenge"
     const val MODEL = "model"
@@ -83,6 +84,7 @@ internal data class ChatMenuState(
     val registeredTmp: TmpCloseOffer? = null,
     /** The agent's name when it has no model change in [com.billmongan.herdrdroid.herdr.ModelSwitch]; null when it has one. */
     val noModelChange: String? = null,
+    val gitFolder: Boolean = false,
 )
 
 internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
@@ -92,6 +94,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.CHANGES, "Changes", 1))
+    if (s.hasPane && s.gitFolder) add(ChatMenuItem(ChatMenuKeys.PULL, "Pull request", 1))
     if (!s.live && s.hasAgent) add(ChatMenuItem(ChatMenuKeys.CHALLENGE, SECOND_OPINION, 1, note = "Another agent checks this work"))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
     // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
