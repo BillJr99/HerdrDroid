@@ -257,6 +257,8 @@ import com.billmongan.herdrdroid.store.ServerStore
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.ui.ReadingFont
 import com.billmongan.herdrdroid.ui.ThemeMode
+import com.billmongan.herdrdroid.ui.startServer
+import com.billmongan.herdrdroid.questions.KeptAnswer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -11978,11 +11980,15 @@ class AppViewModel internal constructor(
 
     /**
      * Switches to another server from the machine menu: straight away when it signs in without
-     * asking, otherwise back to the server list to sign in there.
+     * asking, otherwise the server list opens over this server with [s]'s sign-in.
      */
     fun switchServer(s: Server) {
-        if (canSignInSilently(s) && s.fingerprint != null) switchTo(s.id, null)
-        else disconnect(byUser = false)
+        if (canSignInSilently(s) && s.fingerprint != null) { switchTo(s.id, null); return }
+        // 2.3.2: the open server stays connected under the list; a sign-in that succeeds replaces it.
+        cancelConnect()
+        signInPane = null
+        openServers()
+        startServer(s)
     }
 
     /** Switches to another watched server from the "needs you" list. */
