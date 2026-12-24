@@ -1180,9 +1180,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.19: nor while the raw-key panel shows that question's own rows.
         val cardUp = questionCard != null && !questionCard.claudeBackground || rawAnswerWanted && promptOnScreen
         // Placed again when item times or the clock offset change, not only the items (1.4.3, from review).
-        val chatItems = remember(vm.transcriptItems, questionsNow, cardUp, questionCard, vm.transcriptTimes, vm.transcriptSeen, vm.hostOffsets) {
-            com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen)
-                .filterNot { cardUp && com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull()) }
+        val offsetMs = vm.hostOffsetMs()
+        val merged = remember(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.transcriptSeen, offsetMs) {
+            com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, offsetMs, vm.transcriptSeen)
+        }
+        val chatItems = remember(merged, cardUp, questionCard, questionsNow.lastOrNull()) {
+            if (!cardUp) merged else merged.filterNot {
+                com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull())
+            }
         }
         val undoMarks = remember(vm.undoHere.marks, chatItems, vm.transcriptLogTimes, vm.transcriptShown) {
             Checkpoints.match(vm.undoHere.of(vm.current?.id, paneId), chatItems, vm.chatTimes)
