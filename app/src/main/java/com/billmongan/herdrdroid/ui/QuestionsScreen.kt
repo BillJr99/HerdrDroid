@@ -176,6 +176,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     LaunchedEffect(front) { if (!front) typing = null }
     CommandOutput(vm)
     OverChat(vm.notice, onDismiss = { vm.notice = null })
+    ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
     val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }

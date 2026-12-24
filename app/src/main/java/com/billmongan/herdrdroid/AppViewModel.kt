@@ -5555,6 +5555,8 @@ class AppViewModel internal constructor(
     var toast by mutableStateOf<String?>(null)
         internal set
     internal var toastJob: kotlinx.coroutines.Job? = null
+    /** Notes replaced before their own five seconds; each waits for a full turn, the oldest first. */
+    internal val toastWaiting = ArrayDeque<String>()
     /** For tests: [toast] is gone again after a few seconds. */
     internal var lastToast: String? = null
 

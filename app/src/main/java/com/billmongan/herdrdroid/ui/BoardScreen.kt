@@ -206,6 +206,7 @@ internal fun BoardScreen(
             }
         }
 
+        ScreenToast()
         if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,

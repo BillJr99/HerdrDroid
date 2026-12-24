@@ -89,6 +89,7 @@ fun SearchScreen(vm: AppViewModel) {
             Text("Past conversations", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         OutlinedTextField(
             query, { query = it }, singleLine = true,
             label = { Text("Words to find") },
@@ -159,6 +160,7 @@ private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
             if (!loaded.isNullOrEmpty()) TextButton(onClick = { vm.exportMarkdown(context, hit.title ?: "conversation", name, loaded) }) { Text("Export", softWrap = false) }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         val list = content
         when {
             problem != null -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))

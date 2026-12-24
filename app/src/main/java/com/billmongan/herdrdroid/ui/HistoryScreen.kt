@@ -72,6 +72,7 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
             }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         if (session == null) {
             SessionList(vm, paneId)
             return@Column

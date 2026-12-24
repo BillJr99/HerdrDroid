@@ -1079,6 +1079,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        if (!vm.waitingSheet) ScreenToast()
         WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         OthersLine(vm, pane, liveSession)
         ServerBanners(vm)

@@ -42,6 +42,7 @@ internal fun GlanceScreen(vm: AppViewModel, g: Glance, onServers: () -> Unit) {
             }
             TextButton(onClick = onServers) { Text("Servers") }
         }
+        ScreenToast()
         val font = vm.readingFont.family
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val chat = g.chat

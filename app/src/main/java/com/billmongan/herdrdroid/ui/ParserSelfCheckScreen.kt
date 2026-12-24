@@ -69,6 +69,7 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
                 Text("Parser self-check", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
             }
         }
+        ScreenToast()
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
