@@ -27,16 +27,17 @@ internal class ViewPlace {
 
 /** 2.2.20: each pane's [ViewPlace], so coming back to a pane shows it where it was left. Memory only; a new session or agent starts afresh. */
 internal class ViewPlaces {
-    private class Held(var terminal: String?, var session: String?, var agent: String?, val place: ViewPlace)
+    private class Held(var session: String?, var agent: String?, val place: ViewPlace)
     private val held = LinkedHashMap<String, Held>()
 
     fun of(server: String?, paneId: String, pane: Pane?): ViewPlace {
         val key = "$server|$paneId"
         fun other(a: String?, b: String?) = a != null && b != null && a != b
-        val h = held.remove(key)?.takeUnless { other(it.terminal, pane?.terminalId) || other(it.session, pane?.sessionId) || other(it.agent, pane?.agent) }
-            ?: Held(null, null, null, ViewPlace())
+        // 2.3.2: a new terminal id is the same place while the session and the agent are unchanged;
+        // a reconnect mints terminal ids. A changed session or agent still starts afresh, as before.
+        val h = held.remove(key)?.takeUnless { other(it.session, pane?.sessionId) || other(it.agent, pane?.agent) }
+            ?: Held(null, null, ViewPlace())
         // An id not known yet (a reconnect, a session just starting) is filled in, and is no change.
-        h.terminal = pane?.terminalId ?: h.terminal
         h.session = pane?.sessionId ?: h.session
         h.agent = pane?.agent ?: h.agent
         held[key] = h
