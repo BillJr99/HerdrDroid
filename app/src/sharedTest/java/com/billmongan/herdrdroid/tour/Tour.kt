@@ -99,7 +99,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().forEach {
             app.getSharedPreferences(it.name.removeSuffix(".xml"), Context.MODE_PRIVATE).edit().clear().commit()
         }
-        (app.filesDir.listFiles().orEmpty() + app.noBackupFilesDir.listFiles().orEmpty()).forEach { if (it.name in setOf("chats", "crash", "reports", "pane-reads")) it.deleteRecursively() }
+        listOf(app.filesDir, app.noBackupFilesDir).flatMap { it.listFiles().orEmpty().toList() }.forEach { if (it.name in setOf("chats", "crash", "reports", "pane-reads")) it.deleteRecursively() }
         app.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putBoolean("dailyCheck", false).commit()
     }
 
