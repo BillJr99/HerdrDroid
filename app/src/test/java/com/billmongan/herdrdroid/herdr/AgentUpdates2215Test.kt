@@ -77,6 +77,24 @@ class AgentUpdates2215Test {
         assertTrue(o.lines.any { it.contains("Update ran successfully") })
     }
 
+    /** 2.3.0 (the user: "saying codex update failed but it succeeded"): 0.180's longer command takes two rows. */
+    @Test fun aCommandThatTakesTwoRowsIsStillTheStartOfTheUpdate() {
+        val whole = codex("success-0.180-wrapped")
+        val o = AgentUpdates.outcome(codexSpec, whole)
+        assertTrue("$o", o is AgentUpdates.Outcome.Succeeded && o.atShell)
+        val running = whole.lines().takeWhile { !it.startsWith("==> Installing") }.joinToString("\n")
+        assertSame(AgentUpdates.Outcome.Pending, AgentUpdates.outcome(codexSpec, running))
+        val failed = whole.replace(Regex("(?m)^🎉.*$"), "Error: `sh -c 's=\$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_\nINTERACTIVE=1 eval \"\$s\"'` failed with status exit status: 77")
+        assertTrue(AgentUpdates.outcome(codexSpec, failed) is AgentUpdates.Outcome.Failed)
+    }
+
+    @Test fun aSuccessWhoseStartScrolledAwayCountsOnlyRightAboveThePrompt() {
+        val rows = codex("success-0.180-wrapped").trimEnd().lines()
+        assertTrue(AgentUpdates.outcome(codexSpec, rows.takeLast(6).joinToString("\n")) is AgentUpdates.Outcome.Succeeded)
+        val older = rows + List(4) { "something else $it" } + rows.last()
+        assertTrue(AgentUpdates.outcome(codexSpec, older.takeLast(10).joinToString("\n")) is AgentUpdates.Outcome.Failed)
+    }
+
     @Test fun codexQuittingWithoutAnyResultIsAFailureNeverASilentWait() {
         val o = AgentUpdates.outcome(codexSpec, codex("quit-no-result"))
         assertTrue(o is AgentUpdates.Outcome.Failed)

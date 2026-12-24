@@ -1,0 +1,17 @@
+[agent-startup] codex: fresh: fresh session requested explicitly
+
+Updating Codex via `sh -c 's=$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_
+INTERACTIVE=1 eval "$s"'`...
+==> Updating Codex CLI from 0.179.0 to 0.180.0
+==> Detected platform: Linux (x64)
+==> Resolved version: 0.180.0
+==> Downloading Codex CLI
+==> Installing standalone package to /home/user/.codex/packages/standalone/releases/0.180.0-x
+86_64-unknown-linux-musl
+==> /home/user/.local/bin is already on PATH
+==> Current terminal: codex
+==> Future terminals: open a new terminal and run: codex
+Codex CLI 0.180.0 installed successfully.
+
+🎉 Update ran successfully! Please restart Codex.
+user@example:~/work$
