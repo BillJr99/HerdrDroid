@@ -19,6 +19,8 @@ import com.billmongan.herdrdroid.*
 import com.billmongan.herdrdroid.herdr.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
@@ -28,6 +30,7 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val browser = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     suspend fun refresh() {
         if (busy || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         busy = true
@@ -41,7 +44,7 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            card = null
+            // Keep the last successful read and any open confirmation. The write always reads again.
             error = if (e is IllegalStateException) e.message else "Could not read the pull request. Refresh to try again."
         } finally {
             busy = false
@@ -93,7 +96,14 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                         Text("Ask the agent to resolve the conflicts")
                     }
                 }
-                if (pr.state == "OPEN" && !pr.draft) item { MergeButton(vm, target, pr) }
+                if (pr.state == "OPEN" && !pr.draft) item(key = "merge") {
+                    MergeButton(vm, target, pr) {
+                        scope.launch {
+                            snapshotFlow { busy }.first { !it }
+                            if (target.matches(vm)) refresh()
+                        }
+                    }
+                }
                 if (pr.checks.isEmpty()) item { Text("No checks", color = Palette.Ink) }
                 pr.checks.groupBy { it.group }.forEach { (group, checks) ->
                     item { Text("$group checks", color = Palette.Ink) }
@@ -104,8 +114,8 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                             runCatching { browser.openUri(link) }.onFailure { error = "Could not open the check link." }
                         }) { Text(check.name) }
                         if (group == CheckGroup.Failed) TextButton(onClick = {
-                            draft(listOfNotNull(check.name.replace(Regex("[\\p{Cntrl}]"), " "), link,
-                                "Fix this check, then push.").joinToString("\n"))
+                            val name = check.name.replace(Regex("[\\p{Cntrl}]"), " ")
+                            draft(listOfNotNull("Fix this check in pull request #${pr.number}, then push: $name", link).joinToString("\n"))
                         }) { Text("Ask the agent to fix it") }
                     }
                 }
@@ -125,19 +135,20 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
 }
 
 @Composable
-private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
-    val key = vm.prMerges.key(target, pr)
-    val result = vm.prMerges.results[key]
+private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest, onAccepted: () -> Unit) {
+    val id = vm.prMerges.key(target, pr)
+    val result = vm.prMerges.results[id]
     if (result != null) {
-        Text(result, color = Palette.Ink)
-        return
+        Text(result.message, color = Palette.Ink)
+        if (!result.canRetry) return
     }
-    var asked by remember(pr) { mutableStateOf(false) }
-    var options by remember(pr) { mutableStateOf<MergePlan?>(null) }
-    var problem by remember(pr) { mutableStateOf<String?>(null) }
-    if (asked) LaunchedEffect(pr, target) {
+    var asked by remember(id) { mutableStateOf(false) }
+    var options by remember(id) { mutableStateOf<MergePlan?>(null) }
+    var problem by remember(id) { mutableStateOf<String?>(null) }
+    val bound = remember(id, asked) { target }
+    if (asked) LaunchedEffect(id) {
         try {
-            options = target.options(pr)
+            options = bound.options(pr)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -146,10 +157,13 @@ private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
             asked = false
         }
     }
-    TextButton(enabled = !asked, onClick = { problem = null; asked = true }) { Text("Merge when green") }
+    val warning = pr.autoProblem
+    if (warning != null) Text(warning, color = Palette.Ink)
+    else TextButton(enabled = !asked, onClick = { problem = null; asked = true }) { Text("Merge when green") }
     problem?.let { Text(it, color = Palette.Ink) }
     val plan = options ?: return
-    var choice by remember(plan) { mutableStateOf(plan.methods.singleOrNull()) }
+    val canConfirm = warning == null && pr.sameTarget(plan.pr) && bound.matches(vm) && (plan.auto || pr.green)
+    var choice by remember(id) { mutableStateOf(plan.methods.singleOrNull()) }
     fun close() { asked = false; options = null }
     AlertDialog(
         onDismissRequest = { close() },
@@ -159,11 +173,13 @@ private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
                 Text(redactSecrets(pr.repo))
                 Text("Into ${pr.base}")
                 Text("Head commit ${pr.head}")
-                if (!plan.auto) {
+                if (!bound.matches(vm) || !pr.sameTarget(plan.pr)) Text("The target changed. Close and refresh.")
+                else if (warning != null) Text(warning)
+                else if (!plan.auto) {
                     Text("This repository does not allow auto-merge.")
-                    if (!pr.green) Text("Merge now needs at least one check, all checks passing and no conflicts.")
-                }
-                if (plan.auto || pr.green) {
+                    if (!pr.green) Text("Merge now needs a passing check, no failed or running checks and no conflicts.")
+                } else if (!pr.green) Text("GitHub waits only for the checks this repository requires.")
+                if (canConfirm) {
                     if (plan.methods.size == 1) Text("Method: ${plan.methods.single()}")
                     else plan.methods.forEach { method -> key(method) {
                         TextButton(onClick = { choice = method }) {
@@ -174,8 +190,8 @@ private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
             }
         },
         confirmButton = {
-            if (plan.auto || pr.green) TextButton(enabled = choice != null, onClick = {
-                choice?.let { vm.mergePull(target, plan, it) }
+            if (canConfirm) TextButton(enabled = choice != null, onClick = {
+                choice?.let { vm.mergePull(bound, plan, it, onAccepted) }
                 close()
             }) { Text(plan.label) }
         },

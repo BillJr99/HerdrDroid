@@ -4,13 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PullRequest232Test {
-    private val head = "a".repeat(40)
+    private val head = "8913fc60971b505260ac17f781e3b1b35cc91089"
     private val ok = """{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}"""
     private val failed = """{"context":"lint","state":"FAILURE","targetUrl":"https://example.org/log"}"""
-    private fun read(checks: String, conflicts: String = "MERGEABLE", comments: String = "") =
+    private fun read(checks: String, conflicts: String = "MERGEABLE", comments: String = "", status: String = "CLEAN") =
         PullRequest.parse("""{"number":7,"title":"Example","state":"OPEN","isDraft":false,
             "url":"https://example.org/team/demo/pull/7","headRefName":"topic","baseRefName":"main",
-            "headRefOid":"$head","mergeable":"$conflicts","statusCheckRollup":[$checks],"comments":[$comments]}""")
+            "headRefOid":"$head","mergeable":"$conflicts","mergeStateStatus":"$status","statusCheckRollup":[$checks],"comments":[$comments]}""")
+
+    @Test fun autoNeverAsksForAnImmediateMergeWithUnfinishedOrFailedChecks() {
+        val running = """{"name":"build","status":"IN_PROGRESS"}"""
+        fun auto(checks: String, status: String) = runCatching {
+            MergePlan(read(checks, status = status), true, listOf(MergeMethod.Merge)).command(MergeMethod.Merge)
+        }
+        for (status in listOf("UNSTABLE", "CLEAN", "HAS_HOOKS", "UNKNOWN", "")) {
+            assertTrue(auto(failed, status).isFailure)
+            assertTrue(auto(running, status).isFailure)
+        }
+        for (status in listOf("BLOCKED", "BEHIND")) assertTrue(auto(running, status).getOrThrow().contains("--auto"))
+        assertTrue(auto(ok, "CLEAN").getOrThrow().contains("--auto"))
+    }
 
     @Test fun bothCheckFormatsAndUnknownResults() {
         val pr = read("""$ok,{"name":"test","status":"IN_PROGRESS"},$failed""")
@@ -21,7 +34,12 @@ class PullRequest232Test {
         assertFalse(read("").green)
         assertFalse(read(ok,"UNKNOWN").green)
         assertFalse(read(ok,"CONFLICTING").green)
-        assertFalse(read("""{"name":"skip","conclusion":"SKIPPED"}""").green)
+        for (result in listOf("SKIPPED", "NEUTRAL")) {
+            val skipped = """{"name":"skip","conclusion":"$result"}"""
+            assertFalse(read(skipped).green)
+            assertTrue(read("$skipped,$ok").green)
+            assertEquals(CheckGroup.Skipped, read("$skipped,$ok").checks.last().group)
+        }
     }
 
     @Test fun latestTwenty() {

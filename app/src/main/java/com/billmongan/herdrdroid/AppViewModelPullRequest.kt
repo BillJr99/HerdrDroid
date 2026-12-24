@@ -60,27 +60,37 @@ internal suspend fun PrTarget.options(pr: PullRequest): MergePlan = withContext(
 internal class PrMerges {
     data class Key(val server: String, val repo: String, val number: Int, val head: String)
     fun key(target: PrTarget, pr: PullRequest) = Key(target.server, pr.repo, pr.number, pr.head)
-    val results = mutableStateMapOf<Key, String>()
+    data class Outcome(val message: String, val canRetry: Boolean = false)
+    val results = mutableStateMapOf<Key, Outcome>()
 }
 
-internal fun AppViewModel.mergePull(target: PrTarget, plan: MergePlan, method: MergeMethod) {
+internal fun AppViewModel.mergePull(
+    target: PrTarget, plan: MergePlan, method: MergeMethod, onAccepted: () -> Unit = {},
+) {
     val key = prMerges.key(target, plan.pr)
     val results = prMerges.results
-    if (key in results) return
-    results[key] = "Checking the pull request again…"
+    if (results[key]?.canRetry == false) return
+    results[key] = PrMerges.Outcome("Checking the pull request again…")
     val permit = WritePermit { target.matches(this) }
     viewModelScope.launch {
-        results[key] = try {
+        val r = try {
             check(target.matches(this@mergePull))
+            val allowed = target.options(plan.pr)
+            check(allowed.auto == plan.auto && method in plan.methods && method in allowed.methods)
             val fresh = target.pullRequest()
-            check(fresh == plan.pr && target.options(fresh) == plan && target.matches(this@mergePull))
-            val r = target.run(plan.command(method), permit)
-            if (r.exit == 0) "GitHub accepted the merge request."
-            else redactSecrets(r.err.ifBlank { r.out }).ifBlank { "The server refused the merge." }
+            check(fresh.sameTarget(plan.pr) && target.matches(this@mergePull))
+            target.run(allowed.copy(pr = fresh).command(method), permit)
         } catch (e: Exception) {
-            if (permit.submitted && !writeRefusedBeforeInput(e))
-                "It may have merged or scheduled the merge. Check GitHub before trying again."
-            else "Nothing sent. Check the server and refresh the pull request."
+            results[key] = if (permit.submitted && !writeRefusedBeforeInput(e))
+                PrMerges.Outcome("It may have merged or scheduled the merge. Check GitHub before trying again.")
+            else PrMerges.Outcome("Nothing sent. Check the server and refresh the pull request.", canRetry = true)
+            return@launch
+        }
+        if (r.exit == 0) {
+            results[key] = PrMerges.Outcome(if (plan.auto) "Set to merge when the required checks pass." else "GitHub accepted the merge request.")
+            onAccepted()
+        } else {
+            results[key] = PrMerges.Outcome(redactSecrets(r.err.ifBlank { r.out }).ifBlank { "The server refused the merge." }, canRetry = true)
         }
     }
 }

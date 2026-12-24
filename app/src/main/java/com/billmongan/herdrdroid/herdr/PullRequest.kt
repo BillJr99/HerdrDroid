@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import java.net.URI
 import org.json.JSONObject
 
-internal enum class CheckGroup { Failed, Running, Passed }
+internal enum class CheckGroup { Failed, Running, Passed, Skipped }
 internal data class PrCheck(val name: String, val url: String?, val group: CheckGroup)
 internal data class PrComment(val date: String, val author: String, val body: String)
 
@@ -15,9 +15,21 @@ private fun JSONObject.rows(key: String) = optJSONArray(key)?.let { a ->
 internal data class PullRequest(
     val repo: String, val number: Int, val title: String, val state: String, val draft: Boolean,
     val branch: String, val head: String, val base: String, val conflicts: Boolean?,
-    val decision: String, val checks: List<PrCheck>, val comments: List<PrComment>,
+    val decision: String, val checks: List<PrCheck>, val comments: List<PrComment>, val mergeStateStatus: String,
 ) {
-    val green get() = conflicts == false && checks.isNotEmpty() && checks.all { it.group == CheckGroup.Passed }
+    val green get() = conflicts == false && checks.any { it.group == CheckGroup.Passed } &&
+        checks.none { it.group == CheckGroup.Failed || it.group == CheckGroup.Running }
+
+    // gh can turn --auto into an immediate merge even with failing optional checks.
+    val autoProblem: String? get() = when {
+        mergeStateStatus in listOf("BLOCKED", "BEHIND") -> null
+        mergeStateStatus !in listOf("CLEAN", "HAS_HOOKS", "UNSTABLE") -> "GitHub is still working this out. Refresh."
+        green -> null
+        else -> "GitHub would merge now because no check is required here. Wait until the checks pass."
+    }
+
+    fun sameTarget(other: PullRequest) = repo == other.repo && number == other.number && head == other.head &&
+        base == other.base && state == other.state && draft == other.draft
 
     companion object {
         const val VIEW = "gh pr view --json number,title,url,state,isDraft,mergeable,mergeStateStatus,headRefName,headRefOid,baseRefName,statusCheckRollup,reviewDecision,comments,reviews"
@@ -32,6 +44,7 @@ internal data class PullRequest(
                 val result = c.text("state").ifBlank { c.text("conclusion") }
                 val group = when (result) {
                     "SUCCESS" -> CheckGroup.Passed
+                    "SKIPPED", "NEUTRAL" -> CheckGroup.Skipped
                     "PENDING", "EXPECTED" -> CheckGroup.Running
                     "" -> if (c.text("status") in listOf("QUEUED","IN_PROGRESS","PENDING","WAITING","REQUESTED"))
                         CheckGroup.Running else CheckGroup.Failed
@@ -51,7 +64,8 @@ internal data class PullRequest(
                 else -> null
             }
             PullRequest(url.host + path, number, text("title"), text("state"), optBoolean("isDraft", true),
-                text("headRefName"), text("headRefOid"), text("baseRefName"), conflicts, text("reviewDecision"), checks, comments)
+                text("headRefName"), text("headRefOid"), text("baseRefName"), conflicts, text("reviewDecision"), checks, comments,
+                text("mergeStateStatus"))
         }
     }
 }
@@ -67,7 +81,7 @@ internal data class MergePlan(val pr: PullRequest, val auto: Boolean, val method
 
     fun command(method: MergeMethod): String {
         require(pr.state == "OPEN" && !pr.draft && pr.head.matches(Regex("[0-9a-f]{40}")) && pr.base.isNotBlank())
-        require(method in methods && (auto || pr.green))
+        require(method in methods && (if (auto) pr.autoProblem == null else pr.green))
         val mode = if (auto) " --auto" else ""
         return "gh pr merge ${pr.number}$mode --match-head-commit ${pr.head} ${method.flag} --repo ${shq(pr.repo)}"
     }

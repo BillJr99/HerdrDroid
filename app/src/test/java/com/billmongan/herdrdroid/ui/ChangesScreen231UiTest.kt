@@ -77,6 +77,9 @@ class ChangesScreen231UiTest {
     private class Shell : Herdr.Commands {
         val merges = mutableListOf<String>()
         var drop = false
+        var status = "BLOCKED"
+        var checkState = "FAILURE"
+        var comments = ""
         var head = "a".repeat(40)
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
@@ -85,12 +88,14 @@ class ChangesScreen231UiTest {
                 "gh pr merge" in command -> {
                     merges += command
                     if (drop) throw java.io.IOException()
-                    ExecResult(1, "", "Server policy refused the merge.")
+                    if (checkState == "SUCCESS") ExecResult(0, "", "")
+                    else ExecResult(1, "", "Server policy refused the merge.")
                 }
                 "gh repo view" in command -> ExecResult(0, """{"mergeCommitAllowed":true}""", "")
                 "gh api" in command -> ExecResult(0, "true", "")
                 "gh pr view" in command -> ExecResult(0, """{"number":7,"headRefOid":"$head","state":"OPEN","isDraft":false,"baseRefName":"main","title":"Example","url":"https://example.org/team/demo/pull/7",
-                "statusCheckRollup":[{"name":"build","state":"FAILURE","targetUrl":"https://example.org/log"}]}""", "")
+                "mergeStateStatus":"$status","mergeable":"MERGEABLE","comments":[$comments],
+                "statusCheckRollup":[{"name":"/clear","state":"$checkState","targetUrl":"https://example.org/log"}]}""", "")
                 else -> ExecResult(0, "", "")
             }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -226,23 +231,43 @@ class ChangesScreen231UiTest {
     }
 
     @Test fun mergeIsBoundToTheHeadAndNeverRetried() {
-        for (mode in listOf("refused", "dropped", "changed")) {
+        for (mode in listOf("refused", "dropped", "changed", "passed", "unstable")) {
             val v = vm(repo())
             val fake = v.herdr!!.commands as Shell
             val target = rule.runOnUiThread { checkNotNull(v.prTarget("p1")) }
+            if (mode == "passed") fake.checkState = "PENDING"
             val plan = kotlinx.coroutines.runBlocking { target.options(target.pullRequest()) }
+            if (mode == "passed") {
+                fake.checkState = "SUCCESS"
+                fake.status = "CLEAN"
+                fake.comments = """{"body":"New comment"}"""
+            }
+            if (mode == "unstable") fake.status = "UNSTABLE"
             fake.drop = mode == "dropped"
             if (mode == "changed") fake.head = "b".repeat(40)
             val key = v.prMerges.key(target, plan.pr)
-            rule.runOnIdle { repeat(2) { v.mergePull(target, plan, plan.methods.single()) } }
-            rule.waitUntil(10_000) { v.prMerges.results[key]?.startsWith("Checking") == false }
-            val message = v.prMerges.results.getValue(key)
+            var refreshes = 0
+            fun submit() {
+                rule.runOnIdle { v.mergePull(target, plan, plan.methods.single()) { refreshes++ } }
+                rule.waitUntil(10_000) { v.prMerges.results[key]?.message?.startsWith("Checking") == false }
+            }
+            submit()
+            val outcome = v.prMerges.results.getValue(key)
+            val message = outcome.message
             when (mode) {
                 "refused" -> assertEquals("Server policy refused the merge.", message)
                 "dropped" -> assertTrue(message.startsWith("It may have"))
-                "changed" -> assertTrue(message.startsWith("Nothing sent"))
+                "changed", "unstable" -> assertTrue(message.startsWith("Nothing sent"))
+                "passed" -> assertTrue(message.startsWith("Set to merge"))
             }
-            assertEquals(if (mode == "changed") 0 else 1, fake.merges.size)
+            assertEquals(mode !in listOf("passed", "dropped"), outcome.canRetry)
+            assertEquals(if (mode in listOf("changed", "unstable")) 0 else 1, fake.merges.size)
+            fake.head = plan.pr.head
+            fake.status = "BLOCKED"
+            fake.checkState = "SUCCESS"
+            submit()
+            assertEquals(if (mode == "refused") 2 else 1, fake.merges.size)
+            assertEquals(if (mode == "dropped") 0 else 1, refreshes)
         }
     }
 
@@ -254,7 +279,7 @@ class ChangesScreen231UiTest {
         waitForText("Failed checks")
         rule.onNodeWithText("Ask the agent to fix it").performClick()
         rule.runOnIdle {
-            assertEquals("Keep this\nbuild\nhttps://example.org/log\nFix this check, then push.", v.composerDraft("p1"))
+            assertEquals("Keep this\nFix this check in pull request #7, then push: /clear\nhttps://example.org/log", v.composerDraft("p1"))
             assertEquals(Screen.Agent("p1"), v.screen)
         }
     }
