@@ -174,6 +174,20 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-answer-p1").assertIsDisplayed()
     }
 
+    @Test fun aFailedSideOffersAskAgain() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        show(v)
+        rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
+        rule.onNodeWithTag("ask-two-first-p1").performClick()
+        rule.onNodeWithTag("ask-two-second-p2").performClick()
+        rule.onNodeWithTag("ask-two-ask").performClick()
+        // The fake wire cannot deliver, so the side fails and offers one more tap.
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Could not be sent.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-again-p1").assertIsDisplayed()
+        rule.onNodeWithTag("ask-two-again-p1").performClick()
+        rule.onNodeWithTag("ask-two-again-p1").assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "w800dp-h2000dp")
     fun answersShowSideBySideWhenWide() {

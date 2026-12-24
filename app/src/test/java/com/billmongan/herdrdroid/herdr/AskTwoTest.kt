@@ -61,13 +61,22 @@ class AskTwoTest {
             TextItem("k2", "Codex is better."),
             TextItem("k3", "It reasons more."),
         )
-        assertEquals("Codex is better.\nIt reasons more.", askTwoReply(items, m, over = false))
+        assertEquals("Codex is better.\nIt reasons more.", askTwoReply(items, m, over = true))
     }
 
-    @Test fun nothingAfterTheMarkerIsNothingYet() {
+    @Test fun nothingCountsWhileTheAgentWorks() {
         val m = askTwoMarker("abc")
-        assertNull(askTwoReply(listOf(TextItem("k0", "old")), m, over = false))
-        assertNull(askTwoReply(listOf(UserItem("k1", "Which?\n\n$m")), m, over = false))
+        val items = listOf(
+            UserItem("k1", "Which?\n\n$m"),
+            TextItem("k2", "Let me look at the files."),
+        )
+        assertNull("first words are not the answer", askTwoReply(items, m, over = false))
+        assertNull(askTwoReply(listOf(TextItem("k0", "old")), m, over = true))
+        assertNull(askTwoReply(listOf(UserItem("k1", "Which?\n\n$m")), m, over = true))
+    }
+
+    @Test fun blankAnswerCountsWhenDone() {
+        val m = askTwoMarker("abc")
         val blank = listOf(UserItem("k1", "Which?\n\n$m"), TextItem("k2", "  "))
         assertNull("still typing", askTwoReply(blank, m, over = false))
         assertEquals("answered with nothing", "", askTwoReply(blank, m, over = true))
@@ -81,21 +90,41 @@ class AskTwoTest {
         assertTrue(m, "differ" in m)
     }
 
+    @Test fun compareMessageShortensLongAnswersAndSaysSo() {
+        val long = "x".repeat(ASK_TWO_COMPARE_MAX + 10)
+        val m = askTwoCompareMessage("s1", "Which?", "Claude", long, "Codex", "Use Y.")
+        assertTrue(m, "shortened" in m)
+        assertTrue(m, "Use Y." in m)
+        assertFalse("cut answer is not all there", long in m)
+    }
+
     @Test fun keptSessionsRoundTrip() {
         val s = AskTwoSession("id1", "Which?", 123L, listOf(
-            AskTwoSide("s1", "Main", "p1", "Claude", AskTwoSideState.ANSWERED, null, "Use X."),
-            AskTwoSide("s1", "Main", "p2", "Codex", AskTwoSideState.FAILED, "gone", null),
-        ), AskTwoCompare("s1", "Main", "p3", "Grok", AskTwoSideState.ANSWERED, null, "X wins."))
+            AskTwoSide("s1", "Main", "p1", "Claude", AskTwoSideState.ANSWERED, true, null, "Use X."),
+            AskTwoSide("s1", "Main", "p2", "Codex", AskTwoSideState.FAILED, true, "gone", null),
+        ), AskTwoCompare("s1", "Main", "p3", "Grok", AskTwoSideState.ANSWERED, true, null, "X wins."))
         assertEquals(s, askTwoFromJson(askTwoToJson(s)))
         assertNull(askTwoFromJson("junk"))
     }
 
     @Test fun sideStates() {
-        assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, status = Status.WORKING))
-        assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", status = Status.IDLE))
-        assertEquals(AskTwoSideState.ANSWERING to null, askTwoSideState(answered = false, error = null, status = Status.WORKING))
-        assertEquals(AskTwoSideState.STOPPED to null, askTwoSideState(answered = false, error = null, status = Status.NEEDS_YOU))
-        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, status = Status.IDLE))
-        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, status = null))
+        assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, sent = true, status = Status.WORKING))
+        assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", sent = false, status = Status.IDLE))
+        assertEquals(AskTwoSideState.ANSWERING to null, askTwoSideState(answered = false, error = null, sent = true, status = Status.WORKING))
+        assertEquals(AskTwoSideState.STOPPED to null, askTwoSideState(answered = false, error = null, sent = true, status = Status.NEEDS_YOU))
+        assertEquals(AskTwoSideState.SENT to null, askTwoSideState(answered = false, error = null, sent = true, status = Status.IDLE))
+        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, sent = false, status = Status.IDLE))
+        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, sent = false, status = null))
+    }
+
+    @Test fun doneWhenEveryLineIsOver() {
+        fun side(state: AskTwoSideState) = AskTwoSide("s", "Main", "p", "A", state)
+        val open = AskTwoSession("id", "Which?", 1L, listOf(side(AskTwoSideState.WAITING), side(AskTwoSideState.ANSWERED)))
+        assertFalse(askTwoDone(open))
+        val done = AskTwoSession("id", "Which?", 1L, listOf(side(AskTwoSideState.ANSWERED), side(AskTwoSideState.FAILED)))
+        assertTrue(askTwoDone(done))
+        val comparing = AskTwoSession("id", "Which?", 1L, listOf(side(AskTwoSideState.ANSWERED), side(AskTwoSideState.ANSWERED)),
+            AskTwoCompare("s", "Main", "p", "A", AskTwoSideState.WAITING))
+        assertFalse("the compare is still out", askTwoDone(comparing))
     }
 }

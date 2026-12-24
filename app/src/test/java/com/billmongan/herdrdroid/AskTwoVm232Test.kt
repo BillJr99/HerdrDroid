@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -146,6 +147,36 @@ class AskTwoVm232Test {
         v2.askTwoClose(session.id)
         assertTrue(v2.askTwoKept().isEmpty())
         assertNull(v2.askTwoLive[session.id])
+    }
+
+    @Test fun aSideOnADroppedServerKeepsItsStateWithANotConnectedLine() {
+        val v = vm(pane("p1", "claude"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
+        val session = assertNotNull(s)
+        v.askTwoRefresh(session)
+        assertEquals("state is kept, not failed", AskTwoSideState.WAITING, session.sides[1].state)
+        assertEquals("Not connected", session.sides[1].note)
+    }
+
+    @Test fun aFailedCompareCanBePickedAgain() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        val session = assertNotNull(s)
+        log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
+        runBlocking { v.askTwoPoll(session, now = 20_000) }
+        val first = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
+        assertNotNull(first)
+        runBlocking { v.askTwoChange(session.id) { it.copy(compare = it.compare?.copy(state = AskTwoSideState.FAILED, note = "Not sent.")) } }
+        val again = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
+        assertNotNull("a failed compare can be picked again", again)
+        assertEquals(AskTwoSideState.WAITING, again.state)
+    }
+
+    @Test fun historyIsKeptAsState() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoStoreIo = Dispatchers.Unconfined
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertEquals(listOf(assertNotNull(s).id), v.askTwoHistory.map { it.id })
     }
 
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
