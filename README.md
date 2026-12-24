@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Long chats.** As you scroll, the app looks ahead only to the next message to decide where to show reply actions.
 - **Board.** The list and columns now check pending edits once per server, even on boards with hundreds of cards.
 - **Sending to a busy pane.** If a wait times out or you cancel it, the next message can still go through.
 - **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
