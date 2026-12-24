@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+"""A stand-in gh for the app tour: it never reaches GitHub. It answers from ~/.tour-gh.json and writes down what it was asked to do."""
+import json
+import os
+import sys
+import time
+
+args = sys.argv[1:]
+said = "" if sys.stdin.isatty() or "--input" not in args else sys.stdin.read()
+with open(os.path.expanduser("~/.tour/received.jsonl"), "a", encoding="utf-8") as f:
+    f.write(json.dumps({"at": round(time.time(), 2), "kind": "gh", "text": " ".join(args), "input": said}, ensure_ascii=False) + "\n")
+if "issues" in " ".join(args):
+    print("https://github.com/example/demo/issues/12")
+    sys.exit(0)
+try:
+    with open(os.path.expanduser("~/.tour-gh.json"), encoding="utf-8") as f:
+        answers = json.load(f)
+except FileNotFoundError:
+    sys.exit("no pull requests found for branch \"main\"")
+for start, answer in answers.items():
+    if " ".join(args).startswith(start):
+        print(answer if isinstance(answer, str) else json.dumps(answer))
+        sys.exit(0)
+sys.exit("unknown request")

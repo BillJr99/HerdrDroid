@@ -1,0 +1,354 @@
+#!/usr/bin/python3
+"""A stand-in herdr for the app tour (docs/tour.md). It runs no agent: it shows the screens that a scene gave it, writes
+down everything that reaches a pane, and changes a pane's screen when the scene says so.
+
+  herdr reset < SCENE.json   starts a scene (tool of the tour, not of herdr)
+  herdr received             prints what arrived since then, one JSON object a line
+  herdr serve                the socket that the app's pane stream reads
+Everything else answers as herdr's own commands do. The scene and the record are in ~/.tour.
+"""
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import socketserver
+import subprocess
+import sys
+import time
+import tomllib
+from datetime import datetime, timedelta, timezone
+
+HOME = os.path.expanduser("~")
+HERE = HOME + "/.tour"
+STATE, RECORD, LOCK = HERE + "/state.json", HERE + "/received.jsonl", HERE + "/lock"
+SCREENS = "/screens/"
+SOCKET = HOME + "/.config/herdr/herdr.sock"
+
+
+class Refused(Exception):
+    pass
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"panes": [], "plugins": {}}
+
+
+class changing:
+    """The state, alone, and saved again at the end."""
+
+    def __enter__(self):
+        os.makedirs(HERE, exist_ok=True)
+        self.lock = open(LOCK, "w")
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        self.state = load()
+        return self.state
+
+    def __exit__(self, kind, *_):
+        if kind is None:
+            with open(STATE + ".new", "w", encoding="utf-8") as f:
+                json.dump(self.state, f)
+            os.replace(STATE + ".new", STATE)
+        self.lock.close()
+
+
+def record(**what):
+    with open(RECORD, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": round(time.time(), 2), **what}, ensure_ascii=False) + "\n")
+
+
+def pane_of(state, pane):
+    for p in state["panes"]:
+        if p["id"] == pane:
+            return p
+    raise Refused("pane not found: " + pane)
+
+
+def screen_of(p):
+    text = p.get("screen", "")
+    if text.endswith((".ansi", ".txt")) and "\n" not in text:
+        with open(SCREENS + text, encoding="utf-8") as f:
+            text = f.read()
+    return text
+
+
+def shown(p):
+    """The status and screen now: a pane whose turn has ended goes on to what the scene put after it."""
+    later = p.get("later")
+    if later and time.time() >= later["at"]:
+        p.update({k: v for k, v in later.items() if k != "at"}, later=None)
+        if p.get("say"):
+            say(p, p.pop("say"))
+    return p
+
+
+def public(p):
+    out = {"pane_id": p["id"], "tab_id": p["tab"], "workspace_id": "w1", "terminal_id": "term-" + p["id"].replace(":", "-"),
+           "agent": p.get("agent"), "agent_status": p.get("status", "idle") if p.get("agent") else "unknown",
+           "cwd": p.get("cwd", HOME), "foreground_cwd": p.get("cwd", HOME), "focused": False, "terminal_title_stripped": p.get("title", ""),
+           "scroll": {"offset_from_bottom": 0}}
+    if p.get("agent") and p.get("session"):
+        out["agent_session"] = {"agent": p["agent"], "kind": "id", "value": p["session"]}
+    if p.get("nickname"):
+        out["label"] = p["nickname"]
+    return out
+
+
+def log_path(p):
+    return "%s/.claude/projects/%s/%s.jsonl" % (HOME, re.sub(r"[^A-Za-z0-9]", "-", p["cwd"]), p["session"])
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def say(p, items, at=None):
+    """Adds to the pane's Claude log: ["user", text], ["text", text] or ["tool", name, arguments, output]."""
+    if p.get("agent") != "claude" or not p.get("session"):
+        return
+    path = log_path(p)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    at = at or time.time()
+    with open(path, "a", encoding="utf-8") as f:
+        def put(kind, content, **more):
+            put.n += 1
+            f.write(json.dumps({"type": kind, "sessionId": p["session"], "cwd": p["cwd"], "timestamp": iso(at + put.n), "uuid": "u%d-%f" % (put.n, at),
+                                "message": {"role": kind, "content": content, "model": "claude-sonnet-4-5", **more}}, ensure_ascii=False) + "\n")
+        put.n = 0
+        for i, item in enumerate(items):
+            if item[0] == "user":
+                put("user", item[1])
+            elif item[0] == "text":
+                put("assistant", [{"type": "text", "text": item[1]}], stop_reason="end_turn")
+            else:
+                ref = "tool-%d-%d" % (int(at), i)
+                put("assistant", [{"type": "tool_use", "id": ref, "name": item[1], "input": item[2]}])
+                put("user", [{"type": "tool_result", "tool_use_id": ref, "content": item[3], "is_error": False}])
+
+
+def arrived(pane, kind, text):
+    """One key, text or message at a pane. The scene's "then" says what the agent does next."""
+    record(pane=pane, kind=kind, text=text)
+    with changing() as state:
+        p = shown(pane_of(state, pane))
+        for i, step in enumerate(p.get("then", [])):
+            if step.get("on") in (None, text, kind):
+                del p["then"][i]
+                p.update({k: v for k, v in step.items() if k in ("screen", "status", "later")})
+                if p.get("later"):
+                    p["later"]["at"] = time.time() + p["later"].pop("after", 2)
+                say(p, step.get("say", []))
+                return
+        if kind == "message" and p.get("agent"):
+            # Any other message gets a short turn and an answer.
+            say(p, [["user", text]])
+            p["later"] = {"at": time.time() + p.get("turn", 3), "status": "idle", "say": [["text", p.get("reply", "Done. The change is in place and the tests pass.")]]}
+            p["status"] = "working"
+
+
+def reset():
+    scene = json.load(sys.stdin)
+    for d in os.listdir(HOME):
+        if d not in (".ssh", ".profile", ".bashrc", ".config"):
+            path = HOME + "/" + d
+            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+    subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "tour-child"], check=False)
+    os.makedirs(HERE)
+    os.makedirs(HOME + "/.local/bin")
+    for name in scene.get("agents", []):
+        with open("%s/.local/bin/%s" % (HOME, name), "w") as f:
+            f.write("#!/bin/sh\necho 1.0.0\n")
+        os.chmod(f.name, 0o755)
+    now = time.time()
+    for p in scene["panes"]:
+        p["cwd"] = p.get("cwd", "~").replace("~", HOME)
+        os.makedirs(p["cwd"], exist_ok=True)
+        say(p, p.pop("chat", []), now - 600)
+    for path, text in scene.get("files", {}).items():
+        path = path.replace("~", HOME)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    with changing() as state:
+        state.clear()
+        state.update(panes=scene["panes"], plugins=scene.get("plugins", {}), made=0)
+    open(RECORD, "w").close()
+    for line in scene.get("run", []):
+        done = subprocess.run(["bash", "-lc", line], cwd=HOME, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if done.returncode:
+            sys.exit("the scene's own command failed: %s\n%s" % (line, done.stdout))
+    print("ready")
+
+
+def option(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def result(**what):
+    print(json.dumps({"id": "cli", "result": what}, ensure_ascii=False))
+
+
+def plugin(args):
+    what, rest = args[0], args[1:]
+    with changing() as state:
+        have = state["plugins"]
+        if what == "list":
+            return result(plugins=[{"plugin_id": i, **p, "actions": manifest(p["plugin_root"]).get("actions", [])} for i, p in have.items()])
+        if what == "link":
+            root = os.path.realpath(rest[0])
+            m = manifest(root)
+            have[m["id"]] = {"plugin_root": root, "version": m["version"], "enabled": True, "name": m["name"]}
+        elif what == "unlink":
+            have.pop(rest[0], None)
+        elif what in ("enable", "disable"):
+            have[rest[0]]["enabled"] = what == "enable"
+        elif what == "config-dir":
+            path = "%s/.config/herdr/plugins/config/%s" % (HOME, rest[0])
+            os.makedirs(path, exist_ok=True)
+            return print(path)
+        elif what != "action":
+            raise Refused("unknown plugin command")
+    record(kind="plugin", text=" ".join(args))
+    if what == "action":
+        name = option(args, "--plugin")
+        p = have[name]
+        action = next(a for a in manifest(p["plugin_root"])["actions"] if a["id"] == rest[1])
+        env = {**os.environ, "HERDR_PLUGIN_ID": name, "HERDR_PLUGIN_CONFIG_DIR": "%s/.config/herdr/plugins/config/%s" % (HOME, name),
+               "HERDR_PLUGIN_STATE_DIR": "%s/.local/state/herdr/plugins/%s" % (HOME, name)}
+        for d in ("HERDR_PLUGIN_CONFIG_DIR", "HERDR_PLUGIN_STATE_DIR"):
+            os.makedirs(env[d], exist_ok=True)
+        sys.exit(subprocess.run(action["command"], cwd=p["plugin_root"], env=env, check=False).returncode)
+    result(plugin={})
+
+
+def manifest(root):
+    with open(root + "/herdr-plugin.toml", "rb") as f:
+        return tomllib.load(f)
+
+
+def wait(pane, done, timeout):
+    end = time.time() + timeout / 1000
+    while time.time() < end:
+        with changing() as state:
+            if done(shown(pane_of(state, pane))):
+                return
+        time.sleep(0.4)
+    raise Refused("timed out")
+
+
+def main(args):
+    two, rest = args[:2], args[2:]
+    if args[0] == "--version":
+        print("herdr 0.9.6")
+    elif args[0] == "reset":
+        reset()
+    elif args[0] == "received":
+        with open(RECORD, encoding="utf-8") as f:
+            sys.stdout.write(f.read())
+    elif args[0] == "serve":
+        serve()
+    elif two == ["status", "server"]:
+        print("status: running")
+    elif args[0] == "plugin":
+        plugin(args[1:])
+    elif two == ["workspace", "list"]:
+        result(workspaces=[{"workspace_id": "w1", "label": "main"}])
+    elif two == ["pane", "list"]:
+        with changing() as state:
+            result(panes=[public(shown(p)) for p in state["panes"]])
+    elif two == ["tab", "list"]:
+        result(tabs=[{"tab_id": i, "workspace_id": "w1", "label": label} for i, label in {p["tab"]: p.get("label", "") for p in load()["panes"]}.items()])
+    elif two == ["pane", "get"]:
+        with changing() as state:
+            result(pane=public(shown(pane_of(state, rest[0]))))
+    elif two == ["pane", "read"]:
+        with changing() as state:
+            text = screen_of(shown(pane_of(state, rest[0])))
+        rows = int(option(rest, "--lines", "0"))
+        sys.stdout.write("\n".join(text.split("\n")[-rows:]) if rows else text)
+    elif two == ["pane", "send-keys"]:
+        for key in rest[1:]:
+            arrived(rest[0], "key", key)
+    elif two == ["pane", "send-text"]:
+        arrived(rest[0], "text", rest[1])
+    elif two in (["agent", "prompt"], ["pane", "run"]):
+        arrived(rest[0], "message", rest[1])
+    elif two in (["pane", "rename"], ["tab", "rename"]):
+        record(kind=" ".join(two), text=" ".join(rest))
+        with changing() as state:
+            for p in state["panes"]:
+                if p["tab"] == rest[0]:
+                    p["label"] = rest[1]
+                elif p["id"] == rest[0]:
+                    p["nickname"] = rest[1]
+        result()
+    elif two == ["tab", "close"]:
+        record(kind="tab close", text=rest[0])
+        with changing() as state:
+            state["panes"] = [p for p in state["panes"] if p["tab"] != rest[0]]
+        result()
+    elif two == ["tab", "create"]:
+        label = option(rest, "--label", "")
+        record(kind="tab create", text=label, cwd=option(rest, "--cwd"))
+        with changing() as state:
+            state["made"] += 1
+            p = {"id": "w1:n%d" % state["made"], "tab": "new%d" % state["made"], "label": label, "cwd": option(rest, "--cwd", HOME), "screen": "$ "}
+            state["panes"].append(p)
+        result(tab={"tab_id": p["tab"], "label": label}, root_pane=public(p))
+    elif two == ["agent", "start"]:
+        kind, pane = option(rest, "--kind"), option(rest, "--pane")
+        record(kind="agent start", text=kind, pane=pane)
+        with changing() as state:
+            pane_of(state, pane).update(agent=kind, status="idle", session="new-" + pane.replace(":", "-"), screen="claude/idle.ansi" if kind == "claude" else "codex/idle.ansi")
+        result(agent={"pane_id": pane})
+    elif two == ["agent", "wait"]:
+        until = [rest[i + 1] for i, a in enumerate(rest) if a == "--until"]
+        wait(rest[0], lambda p: p.get("status") in until, int(option(rest, "--timeout", "30000")))
+        result()
+    elif two == ["pane", "wait-output"]:
+        wait(rest[-1], lambda p: re.search(option(rest, "--regex"), screen_of(p)), int(option(rest, "--timeout", "30000")))
+        result()
+    else:
+        raise Refused("unknown command: " + " ".join(args[:3]))
+
+
+class Ask(socketserver.StreamRequestHandler):
+    def handle(self):
+        q = json.loads(self.rfile.readline())
+        try:
+            with changing() as state:
+                if q["method"] == "pane.list":
+                    r = {"panes": [public(shown(p)) for p in state["panes"]]}
+                elif q["method"] == "pane.read":
+                    r = {"read": {"text": "\n".join(screen_of(shown(pane_of(state, q["params"]["pane_id"]))).split("\n")[-q["params"].get("lines", 200):])}}
+                else:
+                    raise Refused("no such method")
+            answer = {"id": q["id"], "result": r}
+        except Refused as e:
+            answer = {"id": q["id"], "error": {"code": "not_found", "message": str(e)}}
+        self.wfile.write((json.dumps(answer, ensure_ascii=False) + "\n").encode())
+
+
+def serve():
+    os.makedirs(os.path.dirname(SOCKET), exist_ok=True)
+    if os.path.exists(SOCKET):
+        os.remove(SOCKET)
+
+    class Server(socketserver.ThreadingUnixStreamServer):
+        daemon_threads = True
+    Server(SOCKET, Ask).serve_forever()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    try:
+        main(sys.argv[1:])
+    except Refused as why:
+        if sys.argv[1:2] != ["agent"] or sys.argv[2:3] != ["wait"]:
+            record(kind="refused", text=" ".join(sys.argv[1:4]))
+        sys.exit("herdr: %s" % why)

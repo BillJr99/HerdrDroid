@@ -1,0 +1,31 @@
+"""python3 -I tools/tour/test_index.py"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+class Index(unittest.TestCase):
+    def test_every_picture_and_failure_is_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            part = Path(d, "parts", "tour-1", "device")
+            part.mkdir(parents=True)
+            (part / "chat-01.png").write_bytes(b"picture")
+            base = {"scene": "chat", "part": "send", "size": "411dp", "dark": False, "font": 1.0}
+            (part / "chat.jsonl").write_text("".join(json.dumps({**base, **x}) + "\n" for x in (
+                {"kind": "picture", "text": "sent", "file": "chat-01.png", "looks": ["target 40x40 dp: a|b"]},
+                {"kind": "failed", "text": "two\nlines"}, {"kind": "arrived", "text": "the message"})))
+            subprocess.run([sys.executable, "-I", HERE / "index.py", Path(d, "parts"), Path(d, "out")], check=True)
+            index = Path(d, "out", "INDEX.md").read_text()
+            self.assertIn("1 pictures of 1 scenes", index)
+            self.assertIn("- chat, send (411dp, 1.0): two lines", index)
+            self.assertIn("| chat-01.png | chat | send | sent | 411dp | light | 1.0 | target 40x40 dp: a/b |", index)
+            self.assertEqual(b"picture", Path(d, "out", "chat-01.png").read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()
