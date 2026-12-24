@@ -15,6 +15,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 @Composable
 internal fun atEnd(text: String, set: (String) -> Unit): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    val shown = if (field.text == text) field else TextFieldValue(text, TextRange(text.length))
-    return shown to { next -> field = next; if (next.text != text) set(next.text) }
+    if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
+    // Only a change of the words is reported, each once: the keyboard also reports moves of the cursor, and the sixth
+    // digit of a code must not be sent a second time, to the next server.
+    return field to { next -> val changed = next.text != field.text; field = next; if (changed) set(next.text) }
 }
