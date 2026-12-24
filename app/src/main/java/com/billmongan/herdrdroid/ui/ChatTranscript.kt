@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -229,6 +230,9 @@ fun TranscriptChat(
     }
     var unseen by remember { mutableStateOf(0) }
     var lastCount by remember { mutableStateOf(rows.size) }
+    // hd232-place item 10: where you were reading when a new question card pulled the chat down, so one tap brings
+    // it back instead of leaving you at the bottom with no way up.
+    var backKey by remember { mutableStateOf<Any?>(null) }
     var first by follow.first
     val lastKey = rows.lastOrNull()?.key
     val lastSig = rows.lastOrNull()?.let { r -> if (r is ActivityRow) r.items.size.toString() + r.running else (r as OneRow).item.hashCode().toString() }
@@ -335,6 +339,8 @@ fun TranscriptChat(
         val waited = fresh && place.pressed
         if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
         if (fresh && !first && (!place.stands || waited && !place.whole)) {
+            // Remember the row you were on first, but only if it is still there after the jump.
+            backKey = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.takeIf { it != "_tail" }
             stick = true
             state.animateScrollToItem(total - 1)
             // The new card can be taller than the view: its end (the answers) must come into view too.
@@ -484,6 +490,37 @@ fun TranscriptChat(
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }
+        }
+        // hd232-place item 10: a question card that pulled the chat down leaves this behind, labelled Back, so the
+        // place you were reading is one tap away. It goes once that row is gone or you have come back.
+        val backAt = backKey
+        val backGone = backAt != null && !rows.any { it.key == backAt }
+        LaunchedEffect(backGone) { if (backGone) backKey = null }
+        AnimatedVisibility(
+            backAt != null && !backGone,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Palette.Card,
+                border = BorderStroke(1.dp, Palette.Line),
+                shadowElevation = 4.dp,
+                modifier = Modifier.clickable {
+                    val k = backKey
+                    backKey = null
+                    stick = false   // stop following: you are going back to read, not to the end
+                    if (k != null) scope.launch {
+                        val i = rows.indexOfFirst { it.key == k }
+                        if (i >= 0) state.animateScrollToItem(i)
+                    }
+                },
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Back to where you were", tint = Palette.Blue, modifier = Modifier.size(18.dp))
+                    Text(" Back", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
         AnimatedVisibility(
             !place.fills && !atBottom && rows.isNotEmpty() && !(stick && place.owner != null && place.whole),
