@@ -56,9 +56,9 @@ internal object BangCommands {
 
     /**
      * 2.2.20: messages the agent's log keeps as the user's, though nobody typed them: another agent's line or report, a
-     * task's end note, a compacted session's summary. They do not answer a request.
+     * task's end note, a compacted session's summary, a notice this app sent (2.3.0). They do not answer a request.
      */
-    private val AUTOMATIC = Regex("""^\s*(?:\[(?:FROM|TO):|\[SYSTEM NOTIFICATION\b|\[budget notice\b|<[a-z]+(?:-[a-z]+)+[ >]|This session is being continued from a previous conversation|(?:Stop|SubagentStop) hook feedback)""")
+    private val AUTOMATIC = Regex("""^\s*(?:\[(?:FROM|TO):|\[SYSTEM NOTIFICATION\b|\[budget notice\b|HerdrDroid notice, for information only|Recommend only\. Never answer a request|<[a-z]+(?:-[a-z]+)+[ >]|This session is being continued from a previous conversation|(?:Stop|SubagentStop) hook feedback)""")
 
     /** A message in the agent's log that you did not write: another agent's, or a notice of the agent's own program. */
     internal fun cameByItself(text: String): Boolean = AUTOMATIC.containsMatchIn(text)
