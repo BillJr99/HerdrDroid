@@ -16,6 +16,9 @@ import com.billmongan.herdrdroid.herdr.SendAnyway
  * anyway (the action without the check that held it), Show terminal, or Cancel. Every tap ends in sent,
  * queued with a visible status, or this choice; never a dead button.
  */
+/** hd232-place item 7: shown on the dialog when its own tap went stale, instead of a toast after it closed. */
+internal const val SEND_ANYWAY_STALE_ON_DIALOG =
+    "This choice went stale while it was open: the connection changed. Tap the action again."
 /** The connection, server or lock changed while the dialog was up. */
 internal const val SEND_ANYWAY_STALE = "Not sent: the connection changed while this was shown. Tap the action again."
 /** Final review of 2.2.15 (codex finding 1): a newer request replaced the one this button was drawn for. */
@@ -35,7 +38,13 @@ internal fun SendAnywayPrompt() {
     // A choice for another server, or while locked, is never shown (and never acts: see SendAnyway.confirm).
     if (!ask.valid()) return
     // Each button is bound to the request it was drawn for (codex finding 1), never to whatever is live at the tap.
-    fun note(t: SendAnyway.Tap) = sendAnywayTapNote(t)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+    // hd232-place item 7: a stale tap leaves this dialog up and shows its note on it; only a replaced request
+    // (a newer dialog has taken its place) still tells you in a toast.
+    fun note(t: SendAnyway.Tap) {
+        if (t == SendAnyway.Tap.REPLACED) {
+            sendAnywayTapNote(t)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     AlertDialog(
         onDismissRequest = { SendAnyway.dismiss(ask) },
         modifier = Modifier.semantics { contentDescription = "Send anyway" },
@@ -44,6 +53,8 @@ internal fun SendAnywayPrompt() {
             Column {
                 Text("What the app saw:", color = Palette.Ink)
                 ask.readings.forEach { Text("• $it", color = Palette.Ink) }
+                // hd232-place item 7: a tap that went stale leaves this dialog up and says so here.
+                SendAnyway.staleNote?.let { Text(it, color = Palette.OrangeInk) }
             }
         },
         confirmButton = {

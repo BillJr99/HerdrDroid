@@ -95,10 +95,24 @@ internal object SendAnyway {
     /** A pane whose chat should open its terminal (Show terminal on the dialog). */
     var terminalFor by mutableStateOf<String?>(null)
 
-    fun offer(a: SendAnywayAsk) { ask = a }
+    fun offer(a: SendAnywayAsk) { ask = a; staleNote = null }
 
     /** What a tap on the dialog did: acted, went stale (another server, the lock, a new connection), or was replaced. */
     enum class Tap { DONE, STALE, REPLACED }
+
+    /**
+     * hd232-place item 7: a tap that went stale keeps this dialog up and shows its note here, instead of closing the
+     * dialog and firing a toast you may never read. Cleared when a fresh request is offered.
+     */
+    var staleNote by mutableStateOf<String?>(null)
+        private set
+
+    fun clearStaleNote() { staleNote = null }
+
+    private fun markStale(t: Tap): Tap {
+        if (t == Tap.STALE) staleNote = SEND_ANYWAY_STALE_ON_DIALOG
+        return t
+    }
 
     /**
      * Final review of 2.2.15 (codex finding 1): a tap acts only on [rendered], the request its dialog showed. [offer]
@@ -108,9 +122,9 @@ internal object SendAnyway {
      */
     fun confirm(rendered: SendAnywayAsk): Tap {
         val a = ask
-        if (a !== rendered) return Tap.REPLACED
+        if (a !== rendered) return markStale(Tap.REPLACED)
+        if (!a.valid()) return markStale(Tap.STALE).also { }
         ask = null
-        if (!a.valid()) return Tap.STALE
         a.onConfirm?.invoke()
         return Tap.DONE
     }
@@ -118,9 +132,9 @@ internal object SendAnyway {
     /** Show terminal for [rendered] only (see [confirm]); a replaced or stale request opens nothing. */
     fun showTerminal(rendered: SendAnywayAsk): Tap {
         val a = ask
-        if (a !== rendered) return Tap.REPLACED
+        if (a !== rendered) return markStale(Tap.REPLACED)
+        if (a.paneId == null || !a.valid()) return markStale(Tap.STALE).also { }
         ask = null
-        if (a.paneId == null || !a.valid()) return Tap.STALE
         terminalFor = a.paneId
         return Tap.DONE
     }
