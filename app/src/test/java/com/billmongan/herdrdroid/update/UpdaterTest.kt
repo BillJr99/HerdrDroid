@@ -191,6 +191,13 @@ class UpdaterTest {
         updater.update()
     }
 
+    // 2.3.2: once Android's installer is on screen, the app's own dialog has nothing more to say.
+    @Test fun theDialogClosesWhenAndroidsInstallerOpens() = runBlocking {
+        offerAndUpdate()
+        updater.installResult(android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION, null)
+        assertNull(updater.dialog)
+    }
+
     @Test fun aVerifiedApkGoesToTheInstallerAndLeavesNoCachedFile() = runBlocking {
         offerAndUpdate()
         assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)

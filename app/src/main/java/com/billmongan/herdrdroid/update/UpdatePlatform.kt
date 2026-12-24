@@ -145,7 +145,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
             val opened = confirm != null && runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-            if (!opened) UpdateEvents.post(PackageInstaller.STATUS_FAILURE, "Android's installer didn't open.")
+            if (opened) UpdateEvents.post(status, null)
+            else UpdateEvents.post(PackageInstaller.STATUS_FAILURE, "Android's installer didn't open.")
             return
         }
         UpdateEvents.post(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

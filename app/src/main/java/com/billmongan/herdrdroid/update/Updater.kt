@@ -220,6 +220,8 @@ class Updater(
     /** From Android's installer. A success replaces this app, so it rarely arrives. */
     fun installResult(status: Int, message: String?) {
         dialog = when (status) {
+            // 2.3.2: Android's installer is on screen, so ours has nothing more to say.
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> dialog.takeUnless { it is UpdateDialogState.Installing }
             PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> null
             else -> UpdateDialogState.Failed("The update wasn't installed" + (message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."))
         }

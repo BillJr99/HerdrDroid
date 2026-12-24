@@ -12,6 +12,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -101,19 +102,19 @@ fun UpdateDialog(
             text = { Text("The update passed its checks. Confirm it in Android's installer.") },
             confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
         )
-        is UpdateDialogState.Failed -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text("Update not installed") },
-            text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
-        )
+        // 2.3.2: a failure is a note that clears by itself ([UpdatePrompt]), not a dialog.
+        is UpdateDialogState.Failed -> {}
     }
 }
 
 /** The dialog for the app's updater, shown over any screen. */
 @Composable
-fun UpdatePrompt(updater: Updater) {
+fun UpdatePrompt(updater: Updater, failed: (String) -> Unit) {
     val state = updater.dialog ?: return
+    if (state is UpdateDialogState.Failed) {
+        LaunchedEffect(state) { failed("Update not installed. ${state.message}"); updater.dismiss() }
+        return
+    }
     UpdateDialog(
         state,
         onUpdate = updater::update,
