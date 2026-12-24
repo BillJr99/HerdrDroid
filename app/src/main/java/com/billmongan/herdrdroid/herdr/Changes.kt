@@ -107,8 +107,8 @@ object Changes {
                 ChangedFile(part, f.optString("code"), f.getString("id"), redactSecrets(f.getString("path")), f.text("from"),
                     f.text("was")?.let(::redactSecrets), f.text("repo"), f.text("kind"), f.count("add"), f.count("del"),
                     f.optBoolean("secret"), f.optBoolean("filter"))
-            },
-            more = o.optBoolean("more"), notes = o.optJSONArray("notes").map { a, i -> redactSecrets(a.getString(i)) },
+            }.distinctBy { it.key }, // 2.3.2: the screen's rows must differ; a folder named twice in .gitmodules is sent twice.
+            more = o.optBoolean("more"), notes = o.optJSONArray("notes").map { a, i -> redactSecrets(a.getString(i)) }.distinct(),
         )
     }
 
