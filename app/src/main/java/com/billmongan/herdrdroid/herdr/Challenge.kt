@@ -122,8 +122,15 @@ object Challenges {
     private const val ANSWER_MAX = 20_000
     private const val EVIDENCE_MAX = 1500
 
-    /** The whole message to the checking agent. It says nothing of what the first agent reported. */
-    fun message(id: String, criteria: List<Criterion>, work: WorkFacts): String {
+    /** What is checked when "Done when..." was skipped: the message itself, quoted at the end. */
+    const val MESSAGE_CRITERION = "The work does everything that the message quoted at the end asks for."
+    private const val MESSAGE_MAX = 4000
+
+    /**
+     * The whole message to the checking agent. It says nothing of what the first agent reported. [asked]: the message the work
+     * is for, quoted line by line, so that no "Done when" in it counts as one for the checking agent.
+     */
+    fun message(id: String, criteria: List<Criterion>, work: WorkFacts, asked: String? = null): String {
         val commits = when {
             work.commits == null -> "not known"
             work.commits.isEmpty() -> if (work.moreCommits) "not known" else "none"
@@ -153,7 +160,10 @@ object Challenges {
             |
             |CHECK $id
             |${form.replace("\n", "\n|")}
-            """.trimMargin(),
+            """.trimMargin() + asked?.let { m ->
+                "\n\nThe message the other agent was given:\n" + (if (m.length > MESSAGE_MAX) m.take(MESSAGE_MAX) + "…" else m)
+                    .lines().joinToString("\n") { "> $it" }
+            }.orEmpty(),
         )
     }
 

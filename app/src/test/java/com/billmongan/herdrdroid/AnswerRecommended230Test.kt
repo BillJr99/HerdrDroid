@@ -183,7 +183,7 @@ class AnswerRecommended230Test {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("Answer 2 as recommended").assertExists()
+        rule.onNodeWithText("Answer 2 as the agents recommend").assertExists()
         rule.onNodeWithTag("answer-recommended").assertIsEnabled()
         rule.onAllNodesWithText("Scroll to the end", substring = true).assertCountEquals(0)
     }

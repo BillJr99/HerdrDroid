@@ -1046,7 +1046,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
-                        ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId)
+                        ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId, ask = true)
                         ChatMenuKeys.MODEL -> choosingModel = true
                         ChatMenuKeys.SESSIONS -> choosingSession = true
                         ChatMenuKeys.THINKING -> choosingThinking = true
@@ -3005,7 +3005,7 @@ internal fun PromptCard(
                 color = Palette.Muted,
                 fontSize = 12.sp,
             )
-            if (advice != null) QuestionAdviceLines(advice, p.choices.map { it.label })
+            QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p))
         }
     } }
 }
