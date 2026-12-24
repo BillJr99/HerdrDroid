@@ -517,7 +517,7 @@ private suspend fun install(
     var kept: String? = null
     if (changed || clashes.any { it.file != null }) {
         onProgress("Keeping a copy of the changed files...")
-        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done; echo \"\$b\"", connection)
+        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] && [ ! -L \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done; echo \"\$b\"", connection)
         if (copy.exit != 0) return failed("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
         kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
