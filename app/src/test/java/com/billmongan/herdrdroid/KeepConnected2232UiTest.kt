@@ -68,7 +68,7 @@ class KeepConnected2232UiTest {
                 .joinToString("\n") { (t, st) -> "$t ${st.firstOrNull()}" }
             throw AssertionError(
                 "cache size wait '$wait' timed out; shown=$shown\nworkers:\n$workers\n" +
-                    "diag log:\n" + com.billmongan.herdrdroid.diag.DiagLog.text().lineSequence().takeLast(8).joinToString("\n"),
+                    "diag log:\n" + com.billmongan.herdrdroid.diag.DiagLog.text().lines().takeLast(8).joinToString("\n"),
                 e,
             )
         }
