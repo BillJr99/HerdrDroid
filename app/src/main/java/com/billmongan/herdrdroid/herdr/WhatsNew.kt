@@ -22,6 +22,12 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.3",
+        listOf(
+            WhatsNewItem("Fixed a crash when an agent has used up its quota."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.2",
         listOf(
             WhatsNewItem("Answer everything at once with what the coordinator recommends.", WhatsNewTarget.QUESTIONS),
@@ -53,17 +59,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Search every chat on every server at once."),
             WhatsNewItem("Pin agents to the top. A chat opens at the first new message."),
             WhatsNewItem("While you were away and Your answers have pages of their own."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.0",
-        listOf(
-            WhatsNewItem("Everything that waits on you is on one page.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Usage covers every server and every account.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Plugins install, update and remove on each server.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Run as me runs a command with your own login.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("The coordinator recommends an answer to an approval.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Question cards appear sooner."),
         ),
     ),
 )

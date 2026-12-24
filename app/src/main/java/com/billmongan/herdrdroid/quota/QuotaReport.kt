@@ -40,6 +40,8 @@ private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, now
             return item.copy(usedPercent = 0.0, estimated = true, realPercent = real)
         }
     }
+    // 2.3.3: at 99% or more there is nothing left to estimate, and a range from 100 to 99 crashed the app.
+    if (real >= ESTIMATE_MAX_PERCENT) return item
     val before = previous ?: return item
     // A reading just read is still the real figure: wait a minute before showing it as an estimate.
     // Whole-number percents need a base of at least ten minutes or the rate is noise.
@@ -47,10 +49,13 @@ private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, now
         nowMs - at < ESTIMATE_MIN_AGE_MS || nowMs - at > ESTIMATE_MAX_AGE_MS) return item
     val prior = before.items.firstOrNull { b -> b.label == item.label && sameResetTime(b.resets, before.at, item.resets, at) } ?: return item
     val rate = (real - prior.realUsedPercent()) / (at - before.at)
-    val value = (real + rate * (nowMs - at)).coerceIn(real, 99.0)
+    val value = (real + rate * (nowMs - at)).coerceIn(real, ESTIMATE_MAX_PERCENT)
     if (value <= real) return item
     return item.copy(usedPercent = value, estimated = true, realPercent = real)
 }
+
+/** An estimate never says more than this: only a real reading may show a plan as used up. */
+internal const val ESTIMATE_MAX_PERCENT = 99.0
 
 /** The estimate is only worth showing within two hours of a real reading. */
 internal const val ESTIMATE_MAX_AGE_MS = 2 * 3_600_000L

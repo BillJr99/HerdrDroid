@@ -1483,6 +1483,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.3
+
+- **A crash when a quota is used up.** With an agent at more than 99% of its plan, the app could close when the drawer or a chat showed that figure. It now shows the real figure. The crash reports added in 2.3.2 found this.
+
 ### 2.3.2
 
 - **Summary.** The drawer's **Summary** shows what waits on you, what is stuck and what finished, on every server, and can send one quiet **Morning summary** notification a day. It replaces **While you were away**.

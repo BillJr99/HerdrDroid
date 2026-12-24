@@ -38,6 +38,15 @@ class QuotaEstimate230Test {
         assertEquals(99.0, ceiling.tightest!!.usedPercent, 1e-6)
     }
 
+    /** 2.3.3: a plan read above 99% crashed the drawer, because the estimate's range ran from 100 down to 99. */
+    @Test fun aPlanAtOrAbove99StaysTheRealReading() {
+        for (real in listOf(99.0, 99.5, 100.0, 104.0)) for (before in listOf(20.0, 98.0, real)) {
+            val shown = estimateQuota(reading(0L, before), reading(10 * 60_000L, real), 20 * 60_000L)!!
+            assertFalse("$before to $real", shown.estimated)
+            assertEquals(real, shown.tightest!!.usedPercent, 1e-6)
+        }
+    }
+
     @Test fun flatHistoryStaysAPlainReading() {
         val shown = estimateQuota(reading(0L, 40.0), reading(10 * 60_000L, 40.0), 20 * 60_000L)
         assertFalse(shown!!.estimated)
