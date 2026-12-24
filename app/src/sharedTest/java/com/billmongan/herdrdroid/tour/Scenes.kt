@@ -94,6 +94,113 @@ internal val SCENES: List<Scene> = listOf(
         part("the card in the chat") { openPane("w1:p4"); picture("asks") }
         part("answer it") { tap("Yes"); arrived("one Enter", test = key("w1:p4", "enter")); picture("answered") }
     },
+    Scene("cards-claude", mapOf(HARBOR to scene(*CLAUDE_CARDS.mapIndexed { i, n -> pane("w1:p$i", n, status = "blocked", screen = "claude/captured-2.1.332-$n/screen.ansi",
+        chat = listOf(user("Go on with the garden plan.")),
+        then = listOf(after("enter", "claude/idle.ansi", "idle", says("Thank you. I go on.")), after("esc", "claude/idle.ansi", "idle"))) }.toTypedArray()))) {
+        part("sign in") { signIn() }
+        CLAUDE_CARDS.forEachIndexed { i, n -> part(n) { openPane("w1:p$i"); pages("card", 3) } }
+        part("nothing went out by itself") { check(received().none { it.optString("kind") == "key" }) { "a key went out before a tap: ${received()}" } }
+        part("refuse") { openPane("w1:p7"); go("No"); settle(2_500); picture("after No"); check(received().any { it.optString("pane") == "w1:p7" }) { "nothing arrived" } }
+    },
+    Scene("cards-others", mapOf(HARBOR to scene(*OTHERS.mapIndexed { i, (agent, screen) -> pane("w1:p$i", "$agent asks", agent = agent, status = "blocked", screen = screen,
+        then = listOf(after("enter", "claude/idle.ansi", "idle"))) }.toTypedArray(), agents = OTHERS.map { it.first }))) {
+        part("sign in") { signIn() }
+        OTHERS.forEachIndexed { i, (agent, _) -> part(agent) { openPane("w1:p$i"); pages("card", 2) } }
+        part("all of them waiting") { fromDrawer("Waiting on you"); settle(3_000); pages("list", 14) }
+    },
+    Scene("waiting", mapOf(
+        HARBOR to scene(
+            pane("w1:p1", "garden", chat = listOf(user("Prepare the beds."), says("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them (recommended)\n2. No, wait for rain"))),
+            pane("w1:p2", "kitchen", chat = listOf(user("Update the recipes."), says("The recipes are ready. Run this command yourself:\n\n```sh\nls -l notes.txt\n```"))),
+            pane("w1:p4", "approver", status = "blocked", screen = "claude/captured-2.1.332-bash-approval/screen.ansi", chat = listOf(user("Show the folder.")),
+                then = listOf(after("enter", "claude/idle.ansi", "idle", says("The folder is empty.")))),
+            files = mapOf("~/demo/notes.txt" to "beans\n")),
+        MEADOW to scene(pane("w1:p1", "orchard", chat = listOf(user("Count the trees."), says("There are 12 trees. Do you want me to number them?")))),
+    )) {
+        part("sign in") { signIn() }
+        part("the list") { fromDrawer("Waiting on you"); settle(5_000); pages("waiting", 5) }
+        part("remind me later") { goTag("remind-later"); picture("when"); goTag("remind-cancel") }
+        part("report a card") { goTag("card-menu"); picture("menu"); go("Report this card"); settle(1_500); pages("report", 3); dismiss() }
+        part("answer a question in a message") { at(Screen.Questions); settle(1_000); go("Yes, plant them"); picture("tapped"); arrived("the answer", test = message("w1:p1", "Yes")); settle(1_500); picture("answered") }
+        part("answer on the other server") { go("Yes"); arrived("the answer", MEADOW, test = message("w1:p1", "Yes")) }
+        part("your answers") { goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
+        part("run a command") { goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
+        part("in the chat") { openPane("w1:p1"); picture("garden"); openPane("w1:p2"); picture("kitchen") }
+    },
+    Scene("start-work", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
+        part("sign in") { signIn() }
+        part("new session") {
+            fromDrawer("New session"); pages("empty", 2); type("Name", "herbs"); picture("filled in"); go("Create")
+            arrived("a new tab", test = { it.optString("kind") == "tab create" && it.optString("text") == "herbs" }); settle(4_000); picture("made")
+        }
+        part("new task") { fromDrawer("New task"); pages("empty", 3); type("Goal", "Write the planting calendar"); type("Done when", "The calendar has all twelve months"); pages("filled in", 3) }
+        part("check the task") { go("Review"); settle(5_000); pages("plan", 3) }
+        part("start the task") {
+            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" }); settle(6_000); pages("running", 3)
+            arrived("the goal", test = { it.optString("kind") in setOf("message", "text") && "planting calendar" in it.optString("text") }); picture("started")
+        }
+    },
+    Scene("ask-two", mapOf(HARBOR to scene(pane("w1:p1", "garden", more = { put("reply", "Plant the beans in **May**, after the last frost.") }),
+        pane("w1:p2", "kitchen", more = { put("reply", "April is fine if you cover them at night.") }), pane("w1:p3", "helper", agent = "codex")))) {
+        part("sign in") { signIn() }
+        part("the page") { fromDrawer("Ask two agents"); pages("empty", 3) }
+        part("ask") {
+            type("ask-two-question", "When do I plant beans?"); goTag("ask-two-first-w1:p1"); goTag("ask-two-second-w1:p2"); pages("picked", 2); goTag("ask-two-ask")
+            arrived("the question at the first", test = message("w1:p1", "When do I plant beans?")); arrived("the question at the second", test = message("w1:p2", "When do I plant beans?"))
+            settle(6_000); pages("answers", 4)
+        }
+    },
+    Scene("pages", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard", chat = CHAT)))) {
+        part("sign in") { signIn(); settle(4_000) }
+        for (entry in listOf("Usage", "What's new", "Servers", "Coordinator", "Summary", "Plugins")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
+        part("search chats") { fromDrawer("Search chats"); picture("empty"); type("search-all-box", "dark theme"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
+        part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
+    },
+    Scene("settings", mapOf(HARBOR to scene(*AGENTS))) {
+        part("sign in") { signIn() }
+        part("every section") { fromDrawer("Settings"); pages("settings", 24) }
+        part("bench mode") { fromDrawer("Settings"); go("Bench mode"); settle(1_500); pages("bench", 3) }
+        part("crash reports") { fromDrawer("Settings"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
+        part("dark") { fromDrawer("Settings"); go("Dark"); settle(1_000); pages("settings", 4); openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
+    },
+    Scene("agent-menu", mapOf(HARBOR to scene(*AGENTS, run = REPO + "cd ~/demo && echo 'new line' >> notes.txt && echo 'more' > new.txt"))) {
+        part("sign in") { signIn() }
+        for (entry in listOf("Find in chat", "History", "Files", "Changes", "Pull request", "Another agent checks this work", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
+            part(entry) { dismiss(); openPane("w1:p1"); more(entry); settle(3_000); pages("open", 3) }
+        part("a file") { dismiss(); openPane("w1:p1"); more("Files"); go("notes.txt"); settle(2_000); picture("open") }
+    },
+    Scene("drawer-hold", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard")))) {
+        part("sign in") { signIn(); settle(3_000) }
+        part("hold an agent") { drawer(); hold("website"); picture("menu") }
+        part("rename") { go("Rename"); picture("dialog"); type("Name", "shop", replace = true); go("Save"); arrived("the new name", test = { "rename" in it.optString("kind") && "shop" in it.optString("text") }); settle(2_500); drawer(); picture("renamed") }
+        part("pin") { drawer(); hold("builder"); go("Pin to the top"); settle(1_000); drawer(); picture("pinned") }
+        part("tell me when it finishes") { drawer(); hold("builder"); go("Tell me when it finishes"); settle(1_000); drawer(); picture("followed") }
+        part("close while it works") { drawer(); hold("builder"); go("Close session…"); picture("asks"); go("Close session"); settle(800); picture("asks again"); go("Keep"); check(received().none { it.optString("kind") == "tab close" }) { "it was closed" } }
+        part("close an idle one") { drawer(); hold("helper"); go("Close session…"); picture("asks"); go("Close session"); arrived("one close", test = { it.optString("kind") == "tab close" && it.optString("text") == "t-w1:p3" }); settle(2_000); drawer(); picture("gone") }
+        part("an agent on the other server") { drawer(); hold("orchard"); picture("menu"); go("Send prompt…"); settle(800); picture("dialog") }
+    },
+    Scene("trouble", mapOf(HARBOR to scene(
+        pane("w1:p1", "website", chat = CHAT, then = listOf(after("message", "claude/working.ansi", "working"))),
+        pane("w1:p6", "unreadable", status = "blocked", screen = "Something new\n\n  Pick a colour with the mouse\n"),
+    ), MEADOW to scene())) {
+        part("sign in") { signIn(); settle(3_000) }
+        part("a server without agents") { drawer(); picture("drawer") }
+        part("a question it can't read") { openPane("w1:p6"); picture("chat"); at(Screen.Questions); settle(3_000); picture("waiting") }
+        part("the connection breaks") {
+            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); draft("Written while it was away."); send(" Go."); picture("sent while offline")
+            arrived("the message, once", test = message("w1:p1", "Written while it was away.")); picture("back")
+        }
+    },
 )
 
 internal fun Tour.at(screen: Screen) = onScreen { vm.drawerOpen = false; vm.screen = screen }
+
+private val CLAUDE_CARDS = listOf("single", "single-described", "single-long-question", "multiselect", "plan-exit", "edit-approval", "mcp-approval", "bash-approval")
+
+private val OTHERS = listOf("codex" to "codex/question.ansi", "agy" to "agy/question.ansi", "copilot" to "copilot/question.ansi", "grok" to "grok/question.ansi",
+    "opencode" to "opencode/question.ansi", "vibe" to "vibe/question.ansi", "omp" to "omp/live-2026-11-30-approval/commit-approval.ansi", "hermes" to "hermes/derived-2.2.7/approval-modern.txt")
+
+private val REPO = listOf("mkdir -p ~/demo && cd ~/demo && git init -q && printf 'beans\\nrecipes\\n' > notes.txt && git add -A && git commit -qm 'First notes'")
+
+/** The computer's connections break, again and again for [seconds]. */
+private fun Tour.outage(seconds: Int) { atComputer(HARBOR, "setsid bash -c 'for i in $(seq ${seconds * 2}); do pkill -u harbor sshd; sleep 0.5; done' >/dev/null 2>&1 </dev/null & sleep 0.1") }

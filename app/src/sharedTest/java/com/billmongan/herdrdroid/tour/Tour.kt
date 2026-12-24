@@ -180,9 +180,22 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     /** Taps [label] after bringing it on the screen. */
     fun go(label: String) { reveal(label); tap(label) }
 
+    /** Taps the first control with the test tag [tag] after bringing it on the screen. */
+    fun goTag(tag: String) {
+        reveal(tag, hasTestTag(tag))
+        untilShown(tag) { check(on(hasTestTag(tag)).isNotEmpty()) { "not on the screen" } }
+        val id = on(hasTestTag(tag)).first().id
+        press { rule.onNode(SemanticsMatcher(tag) { it.id == id }) }
+        settle(500)
+    }
+
+    /** Goes back until no window lies over the app's own screen. */
+    fun dismiss() {
+        repeat(4) { if (rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes(false).size > 1) back() }
+    }
+
     /** Scrolls a list that draws only its visible rows until [text] is there. */
-    fun reveal(text: String) {
-        val want = hasText(text, substring = true)
+    fun reveal(text: String, want: SemanticsMatcher = hasText(text, substring = true)) {
         repeat(8) {
             if (on(want).isNotEmpty() || on(SemanticsMatcher("says $text") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { text in it } }).isNotEmpty()) return
             val lists = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
