@@ -51,6 +51,26 @@ class AskTwoTest {
         assertTrue(askTwoValid(picks[0], picks[1]))
     }
 
+    @Test fun replyIsWhatWasSaidAfterTheMarker() {
+        val m = askTwoMarker("abc")
+        val items = listOf(
+            TextItem("k0", "an older answer"),
+            UserItem("k1", "Which is better?\n\n$m"),
+            TextItem("k2", "Codex is better."),
+            TextItem("k3", "It reasons more."),
+        )
+        assertEquals("Codex is better.\nIt reasons more.", askTwoReply(items, m, over = false))
+    }
+
+    @Test fun nothingAfterTheMarkerIsNothingYet() {
+        val m = askTwoMarker("abc")
+        assertNull(askTwoReply(listOf(TextItem("k0", "old")), m, over = false))
+        assertNull(askTwoReply(listOf(UserItem("k1", "Which?\n\n$m")), m, over = false))
+        val blank = listOf(UserItem("k1", "Which?\n\n$m"), TextItem("k2", "  "))
+        assertNull("still typing", askTwoReply(blank, m, over = false))
+        assertEquals("answered with nothing", "", askTwoReply(blank, m, over = true))
+    }
+
     @Test fun sideStates() {
         assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, status = Status.WORKING))
         assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", status = Status.IDLE))

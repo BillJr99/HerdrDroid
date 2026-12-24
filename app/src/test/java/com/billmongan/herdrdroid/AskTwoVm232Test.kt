@@ -18,6 +18,8 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -39,11 +41,18 @@ class AskTwoVm232Test {
     @Before fun plainSeal() { DraftSeal.seal = { it }; DraftSeal.open = { it } }
     @After fun close() { made.forEach { it.clearForTest() } }
 
+    /** What the panes' logs hold. */
+    private var log: List<Pair<String, String>> = emptyListOf()
+
     private inner class Computer : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, "", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("\"pane\"" !in command) return ExecResult(0, "", "")
+            val items = JSONArray(log.mapIndexed { i, (kind, text) -> JSONObject().put("k", "i$i").put("t", kind).put("text", text) })
+            return ExecResult(0, JSONObject().put("ok", true).put("cur", JSONObject()).put("items", items).toString(), "")
+        }
     }
 
     private fun pane(id: String, agent: String, status: Status = Status.IDLE) =
@@ -94,6 +103,16 @@ class AskTwoVm232Test {
         runBlocking { v.askTwoSendSide(session, session.sides[1], "Which is better?\n\n" + askTwoMarker(session.id)) }
         assertEquals(AskTwoSideState.FAILED, session.sides[1].state)
         assertEquals("not connected", session.sides[1].note)
+    }
+
+    @Test fun anAnswerReadAfterTheMarkerShowsAsAnswered() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        val session = assertNotNull(s)
+        log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Codex wins.")
+        runBlocking { v.askTwoPoll(session, now = 20_000) }
+        assertEquals("Codex wins.", session.sides[0].answer)
+        assertEquals(AskTwoSideState.ANSWERED, session.sides[0].state)
     }
 
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
