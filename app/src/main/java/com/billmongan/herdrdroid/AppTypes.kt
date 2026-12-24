@@ -26,6 +26,8 @@ sealed interface Screen {
     /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
     data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
+    /** 2.3.1: "While you were away". */
+    data class Away(val back: Screen) : Screen
     /**
      * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or
      * "task", one subagent's conversation or one task's output ([file]), read-only.

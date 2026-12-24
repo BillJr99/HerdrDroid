@@ -147,7 +147,6 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
     var askingLeftovers by remember { mutableStateOf(false) }
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
-    var seePartial by remember { mutableStateOf(false) }
     var showSaves by remember { mutableStateOf(false) }
     // After this page's own remove finishes, offer the leftover paths once. Read straight
     // off the work so no effect can miss it: any other work replaces it and hides the offer.
@@ -163,15 +162,7 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
         warning?.let { w ->
             Text("On ${w.on.joinToString(", ")} but not on ${w.missing.joinToString(", ")}.", color = Palette.OrangeInk, fontSize = 13.sp,
                 modifier = Modifier.testTag("plugin-partial-${plugin.key}"))
-            if (seePartial) (w.on + w.missing).forEach {
-                Text(it, color = Palette.Muted, fontSize = 13.sp)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { seePartial = !seePartial }, modifier = Modifier.testTag("plugin-partial-see-${plugin.key}")) {
-                    Text(if (seePartial) "Hide" else "See")
-                }
-                TextButton(onClick = { checks.dismissPartial(plugin) }, modifier = Modifier.testTag("plugin-partial-dismiss-${plugin.key}")) { Text("Dismiss") }
-            }
+            TextButton(onClick = { checks.dismissPartial(plugin) }, modifier = Modifier.testTag("plugin-partial-dismiss-${plugin.key}")) { Text("Dismiss") }
         }
         (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state, checks.known(server.id, plugin))).let {
             Text(it, color = if (state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-${plugin.key}"))

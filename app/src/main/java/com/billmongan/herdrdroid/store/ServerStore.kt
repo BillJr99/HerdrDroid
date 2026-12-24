@@ -411,10 +411,20 @@ class AppPrefs(context: Context) {
         get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()
 
-    /** Pinned sessions, one "serverId|tab label" per line, kept at the top of their group. */
+    /** Pinned sessions ([Pins]), one per line, in the order pinned. */
     var pinnedSessions: String
         get() = prefs.getString("pinnedSessions", "") ?: ""
         set(v) = prefs.edit().putString("pinnedSessions", v).apply()
+
+    /** The servers whose "Temporary" line is open. */
+    var openTemporary: Set<String>
+        get() = prefs.getStringSet("openTemporary", null).orEmpty()
+        set(v) = prefs.edit().putStringSet("openTemporary", v).apply()
+
+    /** The last message read in each chat ([com.billmongan.herdrdroid.transcript.ReadMarks]). */
+    var readMarks: String
+        get() = prefs.getString("readMarks", "") ?: ""
+        set(v) = prefs.edit().putString("readMarks", v).apply()
 
     /** When each pane turned done and when it was last open in the app: {"done": {...}, "seen": {...}}. */
     var seenPanes: String
