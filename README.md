@@ -6,7 +6,7 @@ The app signs in to the computer over SSH, the way you would from a laptop, and 
 
 HerdrDroid is for people who already run agents under herdr on a computer they can reach (at home, at work, or in the cloud) and want to keep those agents moving from a phone: approving a command, answering a question, or checking whether a long job finished.
 
-> **Experimental software.** HerdrDroid is experimental and provided as is, with no warranty of any kind. It can type into and approve actions in the agents on your computer, so review what you send and use it at your own risk.
+> **Disclaimer: experimental software, use at your own risk.** HerdrDroid is experimental. It is provided as is, without warranty of any kind, and is not warranted to be fit for any purpose. It can type into and approve actions in the agents on your computer, so review what you send. You use it entirely at your own risk. The author accepts no liability for any damage, loss of data, cost or other harm that comes from using it or from not being able to use it.
 
 ## Contents
 
@@ -1904,4 +1904,4 @@ When you change the Robolectric version in `app/build.gradle.kts`, the cache key
 
 ## License
 
-HerdrDroid is experimental software, released under the MIT License with no warranty; use it at your own risk. See [LICENSE](LICENSE). The bundled fonts are under the SIL Open Font License; their texts are in `app/src/main/assets/licenses/`.
+HerdrDroid is experimental software, released under the MIT License. It is not warranted for any purpose, you use it at your own risk, and the author accepts no liability for its use. See [LICENSE](LICENSE). The bundled fonts are under the SIL Open Font License; their texts are in `app/src/main/assets/licenses/`.
