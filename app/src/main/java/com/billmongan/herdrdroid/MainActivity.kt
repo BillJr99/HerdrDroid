@@ -386,6 +386,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.WorkScreen(vm, s)
             }
+            is Screen.Changes -> {
+                BackHandler { vm.screen = if (s.file != null) Screen.Changes(s.paneId) else Screen.Agent(s.paneId) }
+                com.billmongan.herdrdroid.ui.ChangesScreen(vm, s)
+            }
             is Screen.History -> {
                 BackHandler { vm.screen = if (s.session != null) Screen.History(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session)

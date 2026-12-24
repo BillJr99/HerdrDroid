@@ -94,7 +94,7 @@ object ChatCodec {
             .putOpt("patch", item.patch)
             .putOpt("out", item.out?.let { if (it.length > MAX_OUT) it.take(MAX_OUT) + "\n…" else it })
             .put("state", when (item.state) { ToolState.OK -> "ok"; ToolState.ERROR -> "err"; ToolState.RUNNING -> "run" })
-            .putOpt("path", item.path).putOpt("image", item.image)
+            .putOpt("path", item.path).putOpt("image", item.image).putOpt("tests", item.tests).putOpt("exit", item.exit)
             .putOpt("attach", item.attach.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
     }
 
