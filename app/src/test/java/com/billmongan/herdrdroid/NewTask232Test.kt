@@ -1,0 +1,146 @@
+package com.billmongan.herdrdroid
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.ssh.ConnectionChanged
+import com.billmongan.herdrdroid.ssh.ExecResult
+import java.io.IOException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** 2.3.2 New task through the view model, against a fake server. */
+@RunWith(AndroidJUnit4::class)
+class NewTask232Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private fun rig(test: NewTaskRig.() -> Unit) {
+        val r = NewTaskRig()
+        try {
+            r.test()
+        } finally {
+            r.vm.clearForTest()
+        }
+    }
+
+    private fun NewTaskRig.states() = vm.newTask.steps.map { it.state }
+
+    @Test fun theReviewShowsWhatWillHappenAndChangesNothing() = rig {
+        fill()
+        review()
+        val plan = checkNotNull(vm.newTask.plan)
+        assertEquals("/home/demo/fix-the-login", plan.copy!!.path)
+        assertEquals("fix-the-login", plan.label)
+        assertEquals("Fix the login\nDone when: tests pass\nSay so when it is done.", plan.message)
+        assertEquals("Fix the login", plan.cardTitle)
+        assertNotNull(plan.board)
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test fun aDoubleTapStartsOneTaskWithEachStepOnceInOrder() = rig {
+        fill()
+        review()
+        vm.startNewTask()
+        vm.startNewTask()
+        idle()
+        vm.startNewTask()
+        idle()
+        assertEquals(listOf("copy", "folder", "tab", "agent", "card"), writes)
+        assertEquals(List(4) { StepState.DONE }, states())
+        val row = vm.queued.single()
+        assertEquals("fixture", row.serverId)
+        assertEquals("p9", row.paneId)
+        assertEquals("Fix the login\nDone when: tests pass\nSay so when it is done.", row.text)
+        assertTrue(cards.single(), "tests pass" in cards.single())
+        assertTrue(commands.single { "'tab' 'create'" in it }, "'/home/demo/fix-the-login'" in commands.single { "'tab' 'create'" in it })
+    }
+
+    @Test fun withoutACopyOrCardTheAgentStartsInTheFolderItself() = rig {
+        fill()
+        vm.newTask.separate = false
+        vm.newTask.makeCard = false
+        vm.newTask.folder = "/home/demo/my folder's"
+        review()
+        start()
+        assertEquals(listOf("folder", "tab", "agent"), writes)
+        assertEquals("mkdir -p '/home/demo/my folder'\"'\"'s'", commands.first { it.startsWith("mkdir") })
+    }
+
+    @Test fun aConnectionReplacedAfterTheReviewStartsNothing() = rig {
+        fill()
+        review()
+        connection = Any()
+        start()
+        assertEquals(emptyList<String>(), writes)
+        assertNull(vm.newTask.plan)
+        assertTrue(vm.newTask.problem!!, "Review again" in vm.newTask.problem!!)
+    }
+
+    @Test fun aLinkLostDuringTheCopyMayHaveHappenedAndIsNotRepeated() = rig {
+        fill()
+        review()
+        fail["copy"] = { throw IOException("gone") }
+        start()
+        idle()
+        assertEquals(listOf("copy"), writes)
+        assertEquals(listOf(StepState.UNKNOWN, StepState.WAITING, StepState.WAITING, StepState.WAITING), states())
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    @Test fun aConnectionReplacedBeforeTheCommandIsAPlainFailure() = rig {
+        fill()
+        review()
+        fail["copy"] = { throw ConnectionChanged() }
+        start()
+        assertEquals(StepState.FAILED, states().first())
+    }
+
+    @Test fun aRefusedCopyStopsAndSaysWhy() = rig {
+        fill()
+        review()
+        fail["copy"] = { ExecResult(3, "", "Something is already at that path.\n") }
+        start()
+        assertEquals(listOf("copy"), writes)
+        assertEquals(StepState.FAILED, states().first())
+        assertEquals("Something is already at that path.", vm.newTask.steps.first().detail)
+    }
+
+    @Test fun anAgentThatFailsInItsTabSaysWhatWasAlreadyMade() = rig {
+        fill()
+        review()
+        fail["agent"] = { ExecResult(1, "", "agent start timed out") }
+        start()
+        assertEquals(listOf(StepState.DONE, StepState.UNKNOWN, StepState.WAITING, StepState.WAITING), states())
+        val made = vm.newTask.made!!
+        assertTrue(made, "/home/demo/fix-the-login" in made && "the tab fix-the-login" in made && "deleted nothing" in made)
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(cards.isEmpty())
+    }
+
+    @Test fun aCardTheBoardRefusesStopsTheFirstMessage() = rig {
+        fill()
+        review()
+        fail["card"] = { ExecResult(1, """{"ok":false,"error":{"code":"frozen","message":"The board is frozen."}}""", "") }
+        start()
+        assertEquals(listOf(StepState.DONE, StepState.DONE, StepState.FAILED, StepState.WAITING), states())
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    @Test fun whatWasTypedAndRunIsKeptOutsideTheScreen() = rig {
+        fill()
+        vm.newTask.open = false
+        vm.openNewTask()
+        assertEquals("Fix the login", vm.newTask.goal)
+        review()
+        fail["card"] = { throw IOException("gone") }
+        start()
+        vm.backNewTask()
+        assertEquals(false, vm.newTask.open)
+        // Kept after a stop.
+        assertEquals("Fix the login", vm.newTask.goal)
+        assertTrue(vm.newTask.steps.isEmpty())
+    }
+}

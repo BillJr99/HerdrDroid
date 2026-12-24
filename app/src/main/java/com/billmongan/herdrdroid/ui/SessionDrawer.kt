@@ -57,6 +57,7 @@ import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.arrangePanes
 import com.billmongan.herdrdroid.quota.QuotaReport
+import com.billmongan.herdrdroid.openNewTask
 import com.billmongan.herdrdroid.store.Server
 
 /**
@@ -130,6 +131,12 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
+        Button(
+            onClick = vm::openNewTask,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
         WaitingBar(vm.openQuestionCount()) { vm.drawerOpen = false; vm.screen = Screen.Questions }
         val currentId = vm.current?.id
         val tmpSupported = currentId != null && (vm.tmpProbeFor(currentId) as? com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported)?.probe?.launcher == true
@@ -326,6 +333,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         ) }
     }
     if (creating) NewSessionDialog(vm) { creating = false }
+    if (vm.newTask.open) NewTaskSheet(vm)
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
     closing?.let { s -> CloseSessionDialog(s, onDismiss = { closing = null }) { closing = null; vm.closeSession(s.server.id, s.pane) } }
     fixtureSession?.let { ScreenFixtureDialog(vm, it) { fixtureSession = null } }
@@ -499,51 +507,18 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("~") }
     var first by remember { mutableStateOf("") }
-    var pickServer by remember { mutableStateOf(false) }
-    var pickAgent by remember { mutableStateOf(false) }
     LaunchedEffect(server?.id) {
         agents = null; kind = null
         server?.let { s -> agents = vm.installedAgents(s.id).also { kind = it.firstOrNull() } }
     }
-    val recent = vm.sessions().filter { it.server.id == server?.id }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(5)
     FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") })
-                Box {
-                    OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
-                        trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
-                    DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
-                        reachable.forEach { s ->
-                            androidx.compose.runtime.key(s.id) {
-                                DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; server = s })
-                            }
-                        }
-                    }
-                }
-                Box {
-                    OutlinedTextField(
-                        kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") },
-                        trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
-                    )
-                    DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
-                        agents.orEmpty().forEach { a ->
-                            androidx.compose.runtime.key(server?.id, a) {
-                                DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; kind = a })
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(folder, { folder = it }, singleLine = true, label = { Text("Folder") })
-                if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    recent.take(3).forEach { r ->
-                        androidx.compose.runtime.key(server?.id, r) {
-                            ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { folder = r }
-                        }
-                    }
-                }
+                ServerAndAgentFields(reachable, server, { server = it }, agents, kind) { kind = it }
+                FolderField(vm, server?.id, folder) { folder = it }
                 OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4)
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)
             }
@@ -556,4 +531,51 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The server and agent fields of New session and New task. */
+@Composable
+internal fun ServerAndAgentFields(
+    reachable: List<Server>, server: Server?, onServer: (Server) -> Unit, agents: List<String>?, kind: String?, onKind: (String) -> Unit,
+) {
+    var pickServer by remember { mutableStateOf(false) }
+    var pickAgent by remember { mutableStateOf(false) }
+    Box {
+        OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
+            trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
+        DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
+            reachable.forEach { s ->
+                androidx.compose.runtime.key(s.id) {
+                    DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; onServer(s) })
+                }
+            }
+        }
+    }
+    Box {
+        OutlinedTextField(
+            kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") },
+            trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
+        )
+        DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
+            agents.orEmpty().forEach { a ->
+                androidx.compose.runtime.key(server?.id, a) {
+                    DropdownMenuItem(text = { Text(a) }, onClick = { pickAgent = false; onKind(a) })
+                }
+            }
+        }
+    }
+}
+
+/** The folder field of New session and New task, with the server's recent folders. */
+@Composable
+internal fun FolderField(vm: AppViewModel, serverId: String?, folder: String, onFolder: (String) -> Unit) {
+    val recent = vm.sessions().filter { it.server.id == serverId }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(3)
+    OutlinedTextField(folder, onFolder, singleLine = true, label = { Text("Folder") })
+    if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        recent.forEach { r ->
+            androidx.compose.runtime.key(serverId, r) {
+                ComposerChip(r.substringAfterLast('/').ifBlank { r }, folder == r) { onFolder(r) }
+            }
+        }
+    }
 }

@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.diag.benchCardDraft
 import com.billmongan.herdrdroid.diag.findBenchCard
 import com.billmongan.herdrdroid.diag.parseBenchFailures
 import com.billmongan.herdrdroid.diag.safeBenchEvidence
+import com.billmongan.herdrdroid.herdr.startAgent
 import com.billmongan.herdrdroid.herdr.AgentErrorNotice
 import com.billmongan.herdrdroid.herdr.AgentUpdates
 import com.billmongan.herdrdroid.herdr.BackgroundStep
@@ -12296,7 +12297,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             try {
                 val h = clientFor(serverId) ?: run { error = "Not connected to that server yet."; return@launch }
-                val name = label.lowercase().replace(Regex("[^a-z0-9_-]"), "-").trim('-').take(32).let { if (it.firstOrNull()?.isLetter() == true) it else "a$it" }
+                val name = agentStartName(label)
                 val ws = if (serverId == current?.id) mainWorkspace() else null
                 val pane = h.startAgent(kind, folder.ifBlank { "~" }, label, name, ws)
                 DiagLog.log("session", "started $kind")
@@ -12318,7 +12319,14 @@ class AppViewModel internal constructor(
         getApplication<Application>().assets.open("tmp_pane.py").use { it.readBytes() }
     }
 
-    private fun mainWorkspace(): String? = panes.groupingBy { it.workspaceId }.eachCount().maxByOrNull { it.value }?.key
+    /** The name `herdr agent start` takes, from a session's label. */
+    internal fun agentStartName(label: String): String = label.lowercase().replace(Regex("[^a-z0-9_-]"), "-").trim('-').take(32)
+        .let { if (it.firstOrNull()?.isLetter() == true) it else "a$it" }
+
+    /** 2.3.2: the New task sheet, kept here so turning the phone or a refresh keeps what was typed and what is running. */
+    internal val newTask = NewTaskForm()
+
+    internal fun mainWorkspace(): String? = panes.groupingBy { it.workspaceId }.eachCount().maxByOrNull { it.value }?.key
 
     /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
     /** Closes a session's tab (ending its agent). Its folder and files are never touched. */
@@ -12696,11 +12704,14 @@ class AppViewModel internal constructor(
         displayedPane: Pane? = null,
         displayedServer: String? = null,
         command: Boolean = false,
+        /** 2.3.2: a message for a pane just started, perhaps on a server that is not open yet, and that pane as listed. */
+        onServer: String? = null,
+        startedPane: Pane? = null,
     ): Boolean {
-        val serverId = current?.id ?: return false
+        val serverId = onServer ?: current?.id ?: return false
         if (text.isBlank()) return false
-        if (refuseUnconfirmedSend(paneId, text)) return false
-        val now = pane(paneId)
+        if (serverId == current?.id && refuseUnconfirmedSend(paneId, text)) return false
+        val now = if (onServer == null) pane(paneId) else startedPane
         if (behindQuestion && (displayedServer != serverId || displayedPane == null ||
                 (displayedPane.terminalId.isNullOrBlank() && displayedPane.sessionId.isNullOrBlank()) ||
                 now?.sameCardOccupant(displayedPane) != true)) {
