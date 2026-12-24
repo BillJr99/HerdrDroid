@@ -7,13 +7,18 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
@@ -52,11 +57,18 @@ class AskTwo232UiTest {
     @Before fun plainSeal() { DraftSeal.seal = { it }; DraftSeal.open = { it } }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
+    /** What the panes' logs hold. */
+    private var log: List<Pair<String, String>> = emptyList()
+
     private inner class Computer : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, "", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("\"pane\"" !in command) return ExecResult(0, "", "")
+            val items = JSONArray(log.mapIndexed { i, (kind, text) -> JSONObject().put("k", "i$i").put("t", kind).put("text", text) })
+            return ExecResult(0, JSONObject().put("ok", true).put("cur", JSONObject()).put("items", items).toString(), "")
+        }
     }
 
     private fun pane(id: String, agent: String, status: Status = Status.IDLE, tab: String = "") =
@@ -106,5 +118,39 @@ class AskTwo232UiTest {
     @Test fun noConnectedAgentSaysSo() {
         show(vm())
         rule.onNodeWithText("No idle agent is connected.", substring = true).assertIsDisplayed()
+    }
+
+    private fun AppViewModel.sent() = askTwoLive.values.flatMap { it.sides.map { s -> s.paneId } }
+
+    @Test fun answersShowAsTabsCopyPerSide() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        show(v)
+        rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
+        rule.onNodeWithTag("ask-two-first-p1").performClick()
+        rule.onNodeWithTag("ask-two-second-p2").performClick()
+        rule.onNodeWithTag("ask-two-ask").performClick()
+        rule.runOnIdle { assertEquals(listOf("p1", "p2"), v.sent()) }
+        // The fake wire cannot deliver, but the log holds both answers after the marked question.
+        val id = v.askTwoLive.values.single().id
+        log = listOf("user" to "Which is better?\n\nASK TWO $id", "text" to "Codex wins.")
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Codex wins.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-answer-p1").assertIsDisplayed()
+        rule.onNodeWithTag("ask-two-copy-p1").assertIsDisplayed()
+        rule.onNodeWithTag("ask-two-tab-p2").performClick()
+        rule.onNodeWithTag("ask-two-answer-p2").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h2000dp")
+    fun answersShowSideBySideWhenWide() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        show(v)
+        rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
+        rule.onNodeWithTag("ask-two-first-p1").performClick()
+        rule.onNodeWithTag("ask-two-second-p2").performClick()
+        rule.onNodeWithTag("ask-two-ask").performClick()
+        val id = rule.runOnIdle { v.askTwoLive.values.single().id }
+        log = listOf("user" to "Which is better?\n\nASK TWO $id", "text" to "Codex wins.")
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Codex wins.", substring = true)).fetchSemanticsNodes().size == 2 }
     }
 }
