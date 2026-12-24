@@ -450,7 +450,7 @@ fun TranscriptChat(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (grokQueue || pending.size > 1 || working) {
                             Text(
-                                if (grokQueue) "Queued in Grok · not yet in the conversation"
+                                if (grokQueue) actions.queuedNote ?: "Queued in Grok · not yet in the conversation"
                                 else if (working) actions.queuedNote ?: "${pending.size} waiting for ${agentName}"
                                 else "${pending.size} on the way",
                                 color = Palette.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),

@@ -228,7 +228,32 @@ private fun claudeTurnShown(screen: String): Boolean {
 internal const val CLAUDE_BOX_TEXT = "Claude's input box has text in it. Clear it first"
 
 /** The queue part of [backgroundCheckPasses]: messages held, and a turn running. */
-internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).isNotEmpty() && claudeTurnShown(screen)
+internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).isNotEmpty() && claudeQueueIsLive(screen) && claudeTurnShown(screen)
+
+/**
+ * 2.3.2: whether the queue on [screen] is Claude's own, right over its input box: only its spinner, with the tip or task
+ * list under that, may stand between. A Queued row further up, or under a prompt that is not muted, is text in the chat.
+ */
+private fun claudeQueueIsLive(screen: String): Boolean {
+    val raw = screen.replace("\r", "").split("\n")
+    val rows = raw.map { stripAnsi(it).trimEnd() }
+    val box = rows.indexOfLast { it.trimStart().startsWith("❯") }
+    if (box < 1 || !COMPOSER_RULE.containsMatchIn(rows[box - 1].trimStart())) return false
+    val at = (box - 2 downTo 0).firstOrNull { CLAUDE_QUEUED_ROW.matches(rows[it].trim()) || bareSendNowRow(rows, it) != null } ?: return false
+    val top = (at downTo 0).firstOrNull { rows[it].startsWith("❯ ") || rows[it].startsWith(CLAUDE_HELPER_MESSAGE) } ?: return false
+    if ('\u001B' in screen && rows[top].startsWith("❯ ") && !mutedPromptRow(raw[top])) return false
+    return rows.subList(at + 1, box - 1).all { it.isEmpty() || it.startsWith("  ") || CLAUDE_SPINNER_ROW.matches(it) || it.startsWith(CLAUDE_HELPER_MESSAGE) }
+}
+
+/**
+ * 2.3.2: whether Claude holds [text] now, by its live [screen]: the text over its Queued row, or, when no such row can be
+ * read, the hint that Claude puts in its own input box while it holds messages (cut in a narrow pane).
+ */
+internal fun claudeHoldsNow(screen: String, text: String): Boolean {
+    val hint = "Press up to edit queued" in stripAnsi(claudeComposerRegion(screen) ?: return false)
+    val queue = if (claudeQueueIsLive(screen)) claudeQueuedMessages(screen) else emptyList()
+    return if (queue.isEmpty()) hint else (hint || claudeTurnShown(screen)) && queue.any { sameMessage(it, text) }
+}
 
 /**
  * Whether Background / Ctrl+Enter is offered on [screen] (a fresh read). [draftHold] is the pane's draft check on
@@ -264,7 +289,7 @@ internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: 
     if (dialogOpen) return ClaudeOffer.Refused("a question, approval or panel is open in Claude. Answer it first")
     if (draftHold != null) return ClaudeOffer.Refused(CLAUDE_BOX_TEXT)
     val queued = claudeQueuedMessages(screen)
-    if (queued.isEmpty()) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
+    if (queued.isEmpty() || !claudeQueueIsLive(screen)) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
     if (!claudeTurnShown(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
     val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
     return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)

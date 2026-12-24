@@ -161,7 +161,9 @@ class PaneScreens2220Test {
         assertEquals((1..50).map { "row $it" }, s.get("srv", "p")!!.rows)
         // Another page with some rows in the same place is still another page.
         s.take("srv", whole((1..10).map { if (it < 4) "row ${40 + it}" else "other $it" }, "dx"), 99)
-        assertEquals(50 + 1 + 10, s.get("srv", "p")!!.rows.size)
+        val rows = s.get("srv", "p")!!.rows
+        assertEquals("rows 41 to 43 still show, so (2.3.2) they are not repeated above", 47 + 1 + 10, rows.size)
+        assertEquals((1..50).map { "row $it" }.toSet() + PANE_ROWS_GAP, rows.filter { "other" !in it }.toSet())
     }
 
     @Test fun serversAreApartAndTheOldestPaneGoesFirst() {

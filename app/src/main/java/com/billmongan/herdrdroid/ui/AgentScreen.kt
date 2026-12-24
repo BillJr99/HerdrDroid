@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.heldRowsMark
 import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
+import com.billmongan.herdrdroid.sentNoteFor
 import com.billmongan.herdrdroid.sendKeyOnceLive
 import com.billmongan.herdrdroid.herdr.Checkpoints
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
@@ -401,7 +402,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
     }
     androidx.compose.runtime.DisposableEffect(vm, paneId, draftServer, terminalControls) {
-        onDispose { vm.clearTerminalFrame() }
+        onDispose { vm.clearTerminalFrame(keepHistory = !place.terminalFollow.following) }
     }
     val terminalFrame = vm.terminalFrame(paneId)
     val follow = place.terminalFollow
@@ -691,7 +692,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val h = vm.terminalHistory(paneId)
                 // Page numbers that moved at the computer start it over: only a new scroll to the top reads again then.
                 val startedOver = h != null && h.seq > 0 && !h.scrollback.loaded
-                (scroll.maxValue > 0 && scroll.value < scroll.viewportSize && !follow.following && !startedOver) to (h?.seq ?: 0)
+                val nearTop = scroll.maxValue > 0 && scroll.value < scroll.viewportSize && !follow.following
+                // 2.3.2: a full-screen agent's few rows can fit whole, with nothing to scroll: what is above them is read at once.
+                val fits = scroll.maxValue == 0 && scroll.viewportSize > 0 && h?.scrollback?.loaded != true && h?.problem == null
+                ((nearTop || fits) && !startedOver && vm.terminalFrame(paneId) != null) to (h?.seq ?: 0)
             }.collect { (nearTop, _) -> if (nearTop) vm.loadTerminalHistory(paneId, older = true) }
         }
         val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { (liveSize * 0.88f * 1.35f).sp.toPx() }
@@ -1373,7 +1377,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 actions = ChatActions(
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
-                    queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
+                    queuedNote = vm.sentNoteFor(paneId),
                     heldNote = vm.heldNoteFor(paneId),
                     pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
                     onOpen = { t -> opened = t },
@@ -2484,7 +2488,8 @@ internal fun TerminalView(
                     .then(press),
             )
         }
-        val above = shown?.rows.orEmpty().ifEmpty { if (sb?.noScrollback == true) seenAbove else emptyList() }
+        val read = remember(shown) { shown?.rows?.ifEmpty { null }?.let { com.billmongan.herdrdroid.herdr.redactSecrets(it.joinToString("\n")).lines() } }
+        val above = read ?: if (sb?.noScrollback == true) seenAbove else emptyList()
         when {
             above.isEmpty() -> TerminalText(text)
             shown?.gap == true -> {
@@ -2504,9 +2509,9 @@ internal fun TerminalView(
 private fun TerminalHistoryTop(sb: com.billmongan.herdrdroid.herdr.TerminalScrollback?, loading: Boolean, problem: String?, onOlder: () -> Unit, seen: Boolean = false) {
     val note = when {
         sb?.noScrollback == true && seen ->
-            "This program's terminal keeps no earlier rows. These are the ones the app has seen; all of its earlier output is in the chat view."
+            "The terminal keeps no earlier rows of this program. The app saw the rows below itself; rows from before those are not available here. All of its earlier output is in the chat view."
         sb?.noScrollback == true ->
-            "This program draws on the terminal's alternate screen, where the terminal keeps no scrollback. Its earlier output is in the chat view."
+            "Earlier rows are not available: the terminal keeps none for a full-screen program (alternate screen), and the app has seen none yet. An agent's earlier output is in the chat view."
         sb != null && !sb.olderAvailable -> "Start of this pane's history (herdr keeps ${sb.total} lines)"
         else -> null
     }

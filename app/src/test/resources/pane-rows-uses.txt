@@ -101,7 +101,7 @@ ui/AgentScreen.kt: preview = openingPreview != null, steer = steer, terminalAnsw
 ui/AgentScreen.kt: seenAbove = seenAbove,
 ui/AgentScreen.kt: seenAbove: List<String> = emptyList(),
 ui/AgentScreen.kt: target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
-ui/AgentScreen.kt: val above = shown?.rows.orEmpty().ifEmpty { if (sb?.noScrollback == true) seenAbove else emptyList() }
+ui/AgentScreen.kt: val above = read ?: if (sb?.noScrollback == true) seenAbove else emptyList()
 ui/AgentScreen.kt: val backgroundDrawer = vm.paneReadProblem == null && openCodeBackgroundDrawer(pane?.agent, screenText)
 ui/AgentScreen.kt: val cardScreen = if (instant != null) instant.screen else screenText.takeIf { vm.paneReadProblem == null && !p.readingQuestion }
 ui/AgentScreen.kt: val errorNotice = remember(screenText, pane?.agent) {

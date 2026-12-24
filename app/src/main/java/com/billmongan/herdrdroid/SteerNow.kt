@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.claudeKeySentText
 import com.billmongan.herdrdroid.herdr.claudeQueuedIdentity
 import com.billmongan.herdrdroid.herdr.claudeQueuedMessages
+import com.billmongan.herdrdroid.herdr.sameMessage
 import com.billmongan.herdrdroid.herdr.steerableText
 import com.billmongan.herdrdroid.herdr.steersWhileWorking
 import kotlinx.coroutines.delay
@@ -36,7 +37,7 @@ internal fun AppViewModel.queueFromMenu(pane: Pane, text: String, server: String
 private const val QUEUE_READS = 6
 private const val KEY_WAITS = 30
 
-private const val IN_CLAUDES_QUEUE = "The message is in Claude's own queue. Claude reads it after its current step."
+internal const val IN_CLAUDES_QUEUE = "The message is in Claude's own queue. Claude reads it after its current step."
 
 /**
  * 2.2.32: [text] was just typed into a working Claude, which keeps it in its own queue. Once a fresh read shows it there,
@@ -91,10 +92,4 @@ internal fun AppViewModel.steerClaude(target: Pane, text: String) {
             return@launch
         }
     }
-}
-
-/** Claude wraps and indents a queued message, so only its letters and digits are compared. */
-private fun sameMessage(shown: String, text: String): Boolean {
-    fun key(t: String) = t.filter { it.isLetterOrDigit() }.ifEmpty { t.filterNot { it.isWhitespace() || it == '❯' } }
-    return key(shown) == key(text)
 }
