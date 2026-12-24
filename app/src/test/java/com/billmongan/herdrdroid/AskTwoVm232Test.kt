@@ -4,9 +4,17 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.DraftSeal
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.AskTwoPick
+import com.billmongan.herdrdroid.herdr.AskTwoSession
+import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.askTwoMarker
+import com.billmongan.herdrdroid.herdr.withSide
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -15,6 +23,7 @@ import com.billmongan.herdrdroid.herdr.TmpProbe
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,13 +55,17 @@ class AskTwoVm232Test {
     @After fun close() { made.forEach { it.clearForTest() } }
 
     /** What the panes' logs hold. */
-    private var log: List<Pair<String, String>> = emptyListOf()
+    private var log: List<Pair<String, String>> = emptyList()
+
+    /** Every wire command the fake computer was asked to run. */
+    private val wire = mutableListOf<String>()
 
     private inner class Computer : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "").also { wire += command }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            wire += command + "\n" + input.decodeToString()
             if ("\"pane\"" !in command) return ExecResult(0, "", "")
             val items = JSONArray(log.mapIndexed { i, (kind, text) -> JSONObject().put("k", "i$i").put("t", kind).put("text", text) })
             return ExecResult(0, JSONObject().put("ok", true).put("cur", JSONObject()).put("items", items).toString(), "")
@@ -94,7 +108,8 @@ class AskTwoVm232Test {
     @Test fun aSessionStartsWithBothSidesWaiting() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         val s = v.askTwoSend("Which is better?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         assertEquals(listOf(AskTwoSideState.WAITING, AskTwoSideState.WAITING), session.sides.map { it.state })
         assertEquals(session, v.askTwoLive[session.id])
     }
@@ -102,7 +117,8 @@ class AskTwoVm232Test {
     @Test fun aSideOnAGoneServerCouldNotBeSent() {
         val v = vm(pane("p1", "claude"))
         val s = v.askTwoSend("Which is better?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         runBlocking { v.askTwoSendSide(session, session.sides[1], "Which is better?\n\n" + askTwoMarker(session.id)) }
         val done = v.askTwoLive[session.id] ?: session
         assertEquals(AskTwoSideState.FAILED, done.sides[1].state)
@@ -112,7 +128,8 @@ class AskTwoVm232Test {
     @Test fun anAnswerReadAfterTheMarkerShowsAsAnswered() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Codex wins.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
         val done = v.askTwoLive[session.id] ?: session
@@ -123,7 +140,8 @@ class AskTwoVm232Test {
     @Test fun compareSendsBothAnswersToAPickedThird() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
         val c = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
@@ -138,7 +156,8 @@ class AskTwoVm232Test {
     @Test fun keptFiveSealedCloseAndReopen() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         assertEquals(listOf(session.id), v.askTwoKept().map { it.id })
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
@@ -155,7 +174,8 @@ class AskTwoVm232Test {
     @Test fun aSideOnADroppedServerKeepsItsStateWithANotConnectedLine() {
         val v = vm(pane("p1", "claude"))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         v.askTwoRefresh(session)
         val kept = v.askTwoLive[session.id] ?: session
         assertEquals("state is kept, not failed", AskTwoSideState.WAITING, kept.sides[1].state)
@@ -165,7 +185,8 @@ class AskTwoVm232Test {
     @Test fun aFailedCompareCanBePickedAgain() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
         val first = v.askTwoCompare(session, pick("asktwo232", pane("p3", "grok")))
@@ -180,21 +201,123 @@ class AskTwoVm232Test {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         v.askTwoStoreIo = Dispatchers.Unconfined
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        assertEquals(listOf(assertNotNull(s).id), v.askTwoHistory.value.map { it.id })
+        assertNotNull(s)
+        assertEquals(listOf(s!!.id), v.askTwoHistory.value.map { it.id })
     }
 
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
         val v = vm(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.NEEDS_YOU))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        val session = assertNotNull(s)
+        assertNotNull(s)
+        val session = s!!
         v.askTwoRefresh(session)
         val first = v.askTwoLive[session.id] ?: session
         assertEquals(AskTwoSideState.ANSWERING, first.sides[0].state)
         assertEquals(AskTwoSideState.STOPPED, first.sides[1].state)
         state(v, "panes", listOf(pane("p1", "claude", Status.WORKING)))
         v.askTwoRefresh(session)
+        val once = v.askTwoLive[session.id] ?: session
+        assertEquals("kept while the list may be stale", AskTwoSideState.STOPPED, once.sides[1].state)
+        v.askTwoRefresh(session)
         val gone = v.askTwoLive[session.id] ?: session
         assertEquals(AskTwoSideState.FAILED, gone.sides[1].state)
         assertEquals("that pane is gone", gone.sides[1].note)
+    }
+
+    @Test fun aNewLinkForgetsAnEarlierMiss() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        v.askTwoRefresh(session)
+        state(v, "panes", listOf(pane("p1", "claude")))
+        v.askTwoRefresh(session)
+        AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
+            .set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, Computer()))
+        v.askTwoRefresh(session)
+        val cur = v.askTwoLive[session.id] ?: session
+        assertEquals("the fresh link has not missed it yet", AskTwoSideState.WAITING, cur.sides[1].state)
+    }
+
+    @Test fun aSentSideWhosePaneClosedSaysSoWithNoAskAgain() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        runBlocking { v.askTwoChange(session.id) { it.withSide(1) { side -> side.copy(sent = true, state = AskTwoSideState.SENT) } } }
+        state(v, "panes", listOf(pane("p1", "claude")))
+        v.askTwoRefresh(session)
+        val cur = v.askTwoLive[session.id] ?: session
+        assertEquals("The pane closed before it answered.", cur.sides[1].note)
+        v.askTwoAskAgain(session.id, 1)
+        assertEquals(AskTwoSideState.SENT, (v.askTwoLive[session.id] ?: session).sides[1].state)
+    }
+
+    @Test fun askedQuestionsWaitInTheQueueAndTypeNothing() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        val marker = askTwoMarker(session.id)
+        assertEquals(2, v.queued.count { marker in it.text })
+        assertTrue("nothing typed itself", wire.none { marker in it })
+        val cur = v.askTwoLive[session.id] ?: session
+        assertEquals(listOf(AskTwoSideState.WAITING, AskTwoSideState.WAITING), cur.sides.map { it.state })
+    }
+
+    @Test fun aQuestionOnScreenHoldsTheRow() {
+        val v = vm(pane("p1", "claude", Status.NEEDS_YOU), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        v.queuePass()
+        val marker = askTwoMarker(session.id)
+        assertTrue("held for the question", v.queued.any { marker in it.text && it.paneId == "p1" })
+        assertTrue("nothing typed", wire.none { marker in it })
+    }
+
+    @Test fun aPaneOnTheSecondServerQueuesToo() {
+        val v = vm(pane("p1", "claude"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("other", pane("p9", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        val marker = askTwoMarker(session.id)
+        assertTrue(v.queued.any { marker in it.text && it.serverId == "other" })
+        assertTrue("nothing typed itself", wire.none { marker in it })
+    }
+
+    @Test fun aHeldSideOffersItsChat() {
+        val v = vm(pane("p1", "claude", Status.NEEDS_YOU), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        val cur = v.askTwoLive[session.id] ?: session
+        assertTrue(v.askTwoHeldFor(cur.sides[0]))
+        assertFalse(v.askTwoHeldFor(cur.sides[1]))
+    }
+
+    @Test fun aDraftInTheBoxHoldsTheRow() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        state(v, "paneDrafts", setOf("p1"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val session = s!!
+        val cur = v.askTwoLive[session.id] ?: session
+        assertTrue(v.askTwoHeldFor(cur.sides[0]))
+    }
+
+    @Test fun keptPairsSurviveALoadInFlight() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val old = AskTwoSession("old", "Old?", 1L, listOf(
+            AskTwoSide("asktwo232", "Main", "p1", "claude", AskTwoSideState.ANSWERED, true, null, "Old answer"),
+            AskTwoSide("asktwo232", "Main", "p2", "codex", AskTwoSideState.ANSWERED, true, null, "Old too.")))
+        v.askTwoStore.put(listOf(old))
+        v.askTwoHistoryLoaded = true
+        v.askTwoHistory.value = emptyList()
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        assertNotNull(s)
+        val kept = v.askTwoKept()
+        assertTrue("a keep during the load must not wipe the stored pair", kept.any { it.id == "old" })
+        assertTrue(kept.any { it.id == s!!.id })
     }
 }

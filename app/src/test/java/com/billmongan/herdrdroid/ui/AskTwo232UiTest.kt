@@ -125,6 +125,7 @@ class AskTwo232UiTest {
 
     @Test fun answersShowAsTabsCopyPerSide() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoReadMs = 0L
         show(v)
         rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
         rule.onNodeWithTag("ask-two-first-p1").performClick()
@@ -143,6 +144,7 @@ class AskTwo232UiTest {
 
     @Test fun compareAsksAThirdAndShowsItsVerdict() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "grok"))
+        v.askTwoReadMs = 0L
         show(v)
         rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
         rule.onNodeWithTag("ask-two-first-p1").performClick()
@@ -160,6 +162,7 @@ class AskTwo232UiTest {
 
     @Test fun closedPairStaysInEarlierAndOpensAgain() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoReadMs = 0L
         show(v)
         rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
         rule.onNodeWithTag("ask-two-first-p1").performClick()
@@ -177,6 +180,7 @@ class AskTwo232UiTest {
 
     @Test fun aFailedSideOffersAskAgain() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoReadMs = 0L
         show(v)
         rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
         rule.onNodeWithTag("ask-two-first-p1").performClick()
@@ -194,6 +198,7 @@ class AskTwo232UiTest {
     @Config(qualifiers = "w800dp-h2000dp")
     fun answersShowSideBySideWhenWide() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoReadMs = 0L
         show(v)
         rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
         rule.onNodeWithTag("ask-two-first-p1").performClick()

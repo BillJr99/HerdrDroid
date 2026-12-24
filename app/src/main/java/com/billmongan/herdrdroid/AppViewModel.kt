@@ -789,6 +789,10 @@ class AppViewModel internal constructor(
     internal var askTwoHistoryLoaded = false
     /** hd232-ask-two: where the kept pairs load. Tests run it unconfined; the app keeps IO off the main thread. */
     internal var askTwoStoreIo: CoroutineDispatcher = Dispatchers.IO
+    /** hd232-ask-two: how often an unanswered side is reread. Tests set it to zero so every poll reads. */
+    internal var askTwoReadMs: Long = com.billmongan.herdrdroid.herdr.ASK_TWO_READ_MS
+    /** hd232-ask-two: the kept-pairs load, so a test can wait for it. */
+    internal var askTwoHistoryLoad: kotlinx.coroutines.Job? = null
     /** hd232-ask-two: one guard per session, so the two sides never write over each other. */
     internal val askTwoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     /** hd232-ask-two: when each side and compare was last read, so the page polls gently. */

@@ -11,7 +11,6 @@ import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.Challenges
 import com.billmongan.herdrdroid.herdr.ASK_TWO_OVER
-import com.billmongan.herdrdroid.herdr.ASK_TWO_READ_MS
 import com.billmongan.herdrdroid.herdr.AskTwoPost
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.askTwoCompareMarker
@@ -144,6 +143,9 @@ internal fun AppViewModel.askTwoUpdate(id: String, change: (AskTwoSession) -> As
 /** Same as [askTwoUpdate]: the name the page and the tests use. */
 internal fun AppViewModel.askTwoChange(id: String, change: (AskTwoSession) -> AskTwoSession) = askTwoUpdate(id, change)
 
+/** A side held back, so its line offers its chat: a question on its screen, or a draft in its box. */
+internal fun AppViewModel.askTwoHeldFor(side: AskTwoSide): Boolean = false
+
 /** Polls each side without an answer yet, and the compare once asked. */
 internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long = System.currentTimeMillis()) {
     askTwoRefresh(session)
@@ -151,7 +153,7 @@ internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long =
     cur.sides.forEachIndexed { i, side ->
         if (side.answer != null) return@forEachIndexed
         val key = "${session.id}/$i"
-        if (now - (askTwoReadAt[key] ?: 0) < ASK_TWO_READ_MS) return@forEachIndexed
+        if (now - (askTwoReadAt[key] ?: 0) < askTwoReadMs) return@forEachIndexed
         askTwoReadAt[key] = now
         val answer = askTwoReadAnswer(side.serverId, side.paneId, askTwoMarker(session.id)) ?: return@forEachIndexed
         askTwoUpdate(session.id) { live ->
@@ -163,7 +165,7 @@ internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long =
     val cmp = askTwoLive[session.id]?.compare ?: return
     if (cmp.answer != null) return
     val key = "${session.id}/compare"
-    if (now - (askTwoReadAt[key] ?: 0) < ASK_TWO_READ_MS) return
+    if (now - (askTwoReadAt[key] ?: 0) < askTwoReadMs) return
     askTwoReadAt[key] = now
     val answer = askTwoReadAnswer(cmp.serverId, cmp.paneId, askTwoCompareMarker(session.id)) ?: return
     askTwoUpdate(session.id) { live ->
