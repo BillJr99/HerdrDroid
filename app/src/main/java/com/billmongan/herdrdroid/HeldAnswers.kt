@@ -68,6 +68,8 @@ internal class HeldAnswer(
     }
     /** What is different in the question that is on the screen instead. */
     var changed: String? = null
+    /** The same for the log: the kind of difference and which copy was partly read, never the question's words. */
+    var stopped: String? = null
     val tappedAt = android.os.SystemClock.elapsedRealtime()
     var crossedLock = false
     var phase by mutableStateOf(AnswerPhase.SENDING)
@@ -255,11 +257,11 @@ private fun HeldAnswer.fitsReplacement(live: Prompt): Boolean {
     val c = (act as? AnswerAct.Pick)?.choice ?: return false
     val scope = c.approvalScope()
     if (scope == ApprovalScope.STANDING || c !in prompt.choices || c !in live.choices || !cardAnswerStillFits(prompt, live)) return false
+    // The same options under the same text: nothing is approved here, so a part of the text is enough.
+    if (scope == ApprovalScope.REFUSAL || isMenu(prompt)) return true
     if (prompt.clipped || live.clipped || prompt.topOffScreen || live.topOffScreen ||
         prompt.recoveredClippedApproval || live.recoveredClippedApproval || prompt.unreadQuestion || live.unreadQuestion) return false
-    if (isMenu(prompt)) return true
     if (prompt.parts != live.parts || prompt.question != live.question) return false
-    if (scope == ApprovalScope.REFUSAL) return true
     val parts = prompt.parts ?: return false
     return scope == ApprovalScope.ONCE && !changesFiles(prompt) && (!parts.command.isNullOrBlank() || parts.details.any { it.isNotBlank() })
 }
@@ -393,9 +395,17 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
 
+/** Says in the log why [a] stopped, and has the list read its pane again at once, so the card shows the question as it is now. */
+private fun AppViewModel.noteStop(a: HeldAnswer, what: String) {
+    com.billmongan.herdrdroid.diag.DiagLog.log("answer",
+        "${a.pane.id}: $what from ${if (a.fromQuestions) "Waiting on you" else "the chat"}; ${a.stopped ?: "the question was not compared"}", a.server)
+    if (a.fromQuestions) questionsFeed.reread("${a.server}|${a.pane.id}")
+}
+
 private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false) {
     record(a, if (a.mayHaveGone) Arrival.UNCONFIRMED else Arrival.NOT_SENT)
     a.note = why
+    noteStop(a, if (a.mayHaveGone) "not confirmed" else "not sent")
     val typed = a.act as? AnswerAct.Typed
     val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
     // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
@@ -428,7 +438,8 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
             delay(5_000)
             if (a.phase != AnswerPhase.DROPPED || a.act is AnswerAct.Typed || a.mayHaveGone ||
                 heldAnswers[a.server to a.pane.id] !== a) return@launch
-            if (a.server != current?.id || (screen as? Screen.Agent)?.paneId != a.pane.id) return@launch
+            if (a.fromQuestions && listOnScreen) questionsFeed.clearNote("${a.server}|${a.pane.id}")
+            else if (a.server != current?.id || (screen as? Screen.Agent)?.paneId != a.pane.id) return@launch
             forget(a)
         }
     }
@@ -469,17 +480,19 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 if (t.committed || t.delivered) return sent(a, t)
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
-                if (why == CURRENT_CARD_NOTE) {
-                    val live = t.live
+                if (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE && t.live?.let(::partlyRead) == true) {
+                    // Only a part of it is on the screen: read it whole, as its card is read.
+                    val live = t.live?.let { if (!t.wrote && partlyRead(it)) wholeCard(a.server, a.pane.id) ?: it else it }
                     if (live != null && !t.wrote && a.follow(live)) {
                         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${a.pane.id}: the same question is drawn anew; going on with it", a.server)
                         clearCarry(a.server, a.pane.id)
                         continue
                     }
                     a.changed = live?.let { whatChanged(a.prompt, it) }
+                    a.stopped = stopReason(a.prompt, live, a.act)
                 }
                 val stop = stopOf(why, t, a, serverLive(a.server))
-                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) forget(a) else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) { noteStop(a, "marked on the new card"); forget(a) } else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
                 // The question was not there, or not whole: a later one with its words needs proof.
                 if (stop == AnswerStop.SETTLE) a.strict = true
                 if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS

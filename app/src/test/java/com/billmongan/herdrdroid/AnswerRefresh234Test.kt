@@ -148,7 +148,7 @@ class AnswerRefresh234Test {
     @Test fun theAnswerIsFoundByItsWords() {
         assertEquals("2", place(permission(), permission(choices = moved), yes))
         assertEquals("1", place(permission(), permission(choices = moved), no))
-        assertNull("one that lasts is asked again", place(permission(), permission(choices = moved), always))
+        assertEquals("one that lasts too: it names what it allows, and its command is the same", "3", place(permission(), permission(choices = moved), always))
         assertNull("a key means a place", followAnswer(permission(), permission(choices = moved), AnswerAct.Key("enter")))
         assertNull("only the highlight moved: there is nothing to follow", place(permission(), permission().copy(selected = "3"), yes))
     }
@@ -158,7 +158,7 @@ class AnswerRefresh234Test {
         val narrow = permission(about = "Runs  the\ntests", identity = "│ Bash command │\n│ make test │\n│ Runs the │\n│ tests │\n  1. Yes")
         assertEquals("1", place(wide, narrow, yes))
         assertNull("other rows", place(wide, narrow.copy(approvalIdentity = "Bash command\nmake all\nRuns the tests\n1. Yes"), yes))
-        assertNull("rows on one side only", place(wide, narrow.copy(approvalIdentity = null), yes))
+        assertEquals("rows on one side only: its words decide", "1", place(wide, narrow.copy(approvalIdentity = null), yes))
         assertNull("a line break in a command may be a real one", place(permission("make test"), permission("make\ntest"), yes))
     }
 
@@ -185,7 +185,9 @@ class AnswerRefresh234Test {
         assertEquals("1", place(menu, now, menu.choices[1]))
         assertEquals(AnswerAct.Typed(now.choices[2], "Green"), followAnswer(menu, now, AnswerAct.Typed(menu.choices[2], "Green")))
         assertNull(place(menu, now.copy(question = "Which two?"), menu.choices[1]))
-        assertNull("a preview belongs to the highlighted row", place(menu.copy(preview = "a"), now.copy(preview = "a"), menu.choices[1]))
+        fun seen(p: Prompt, row: String, text: String) = p.copy(preview = text, selected = row)
+        assertEquals("a preview belongs to the highlighted row", "1", place(seen(menu, "1", "a"), seen(now, "2", "b"), menu.choices[1]))
+        assertNull("another one for the same row", place(seen(menu, "1", "a"), seen(now, "1", "b"), menu.choices[1]))
     }
 
     @Test fun theDifferenceIsNamedInPlainWords() {

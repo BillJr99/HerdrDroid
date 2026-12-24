@@ -299,7 +299,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || sameRequest(row.item, it.item) }
 
     /** Says what is different in [row]'s request since it was on screen. */
-    private fun changed(row: AskRow): String = current(row)?.let { whatChanged(row.item, it.item) }?.let { "$it $READ_AGAIN" } ?: ASK_CHANGED
+    private fun changed(row: AskRow): String = current(row).also { now ->
+        com.billmongan.herdrdroid.diag.DiagLog.log("ask", "${row.item.id}: not sent; ${now?.let { whatChanged(row.item, it.item)?.substringBefore(" is ") } ?: "nothing shown"} changed; " +
+            "cut ${row.item.cut} ${now?.item?.cut}, masked ${row.item.masked} ${now?.item?.masked}", row.serverId)
+    }?.let { whatChanged(row.item, it.item) }?.let { "$it $READ_AGAIN" } ?: ASK_CHANGED
     fun changedAway(row: AskRow): String = listOfNotNull(current(row)?.let { whatChanged(row.item, it.item) }, ASK_CHANGED_AWAY).joinToString(" ")
 
     // ---- what is listed ----

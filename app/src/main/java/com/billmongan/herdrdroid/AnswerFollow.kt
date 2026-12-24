@@ -1,11 +1,14 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.ApprovalScope
+import com.billmongan.herdrdroid.herdr.CLIPPED_TOP_UNAVAILABLE_NOTE
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QUESTION_CONTINUES_ABOVE_NOTE
 import com.billmongan.herdrdroid.herdr.approvalScope
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.volatileFree
 import com.billmongan.herdrdroid.herdr.volatileFreeRow
 import com.billmongan.herdrdroid.herdr.withoutVolatileRows
 
@@ -40,53 +43,113 @@ private val HASH = Regex("[0-9a-f]{64}")
  */
 private fun sameRows(a: String?, b: String?): Boolean {
     if (a == b) return true
-    if (a == null || b == null) return false
+    // A copy without these rows adds nothing to the comparison.
+    if (a == null || b == null) return true
     if (HASH.matches(a) && HASH.matches(b)) return true
     fun rows(t: String) = t.lines().map { row -> words(volatileFreeRow(row).filterNot { it in '\u2500'..'\u257f' }.replace(ROW_START, "")) }.filter { it.isNotEmpty() }
     val (x, y) = rows(a) to rows(b)
     return x.joinToString(" ") == y.joinToString(" ") || x.sorted() == y.sorted()
 }
 
-private fun partlyRead(p: Prompt): Boolean = p.terminalReview || p.historyReviewOnly || p.readingQuestion || p.unreadQuestion || p.clipped ||
-    p.topOffScreen || p.rebuiltTallDialog || p.recoveredClippedApproval || p.preview != null || p.choices.isEmpty()
+/** A card that shows a part of its question, because the rest was off the screen or cut by the agent. */
+internal fun partlyRead(p: Prompt): Boolean = p.terminalReview || p.readingQuestion || p.unreadQuestion || p.clipped || p.topOffScreen || p.choices.isEmpty()
 
-/**
- * [act], an answer to [shown], as the same answer to [live]; null unless that is surely the same question, drawn in another way.
- * The option is found by its words. A yes needs the whole command on both, and never one that lasts or that changes a
- * file which the card only names.
- */
-internal fun followAnswer(shown: Prompt, live: Prompt, act: AnswerAct): AnswerAct? {
-    val was = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> return null }
-    if (cardAnswerStillFits(shown, live) || partlyRead(shown) || partlyRead(live)) return null
-    if (meaning(shown) != meaning(live) || commands(shown) != commands(live) || texts(shown) != texts(live) ||
-        shown.shownParts().tabs.map { it.copy(title = words(it.title)) } != live.shownParts().tabs.map { it.copy(title = words(it.title)) } ||
-        !sameRows(shown.approvalIdentity, live.approvalIdentity) || !sameRows(shown.openCodeQuestionFrame, live.openCodeQuestionFrame)) return null
-    fun places(p: Prompt) = p.choices.associate { said(it).label to it.keys }
-    val (old, now) = places(shown) to places(live)
-    if (old.size != shown.choices.size || now.size != live.choices.size) return null
-    // Only a number is a place in the list. A letter or a typed command can belong to one request.
-    if (old != now && (old.values + now.values).any { key -> key.isEmpty() || !key.all { it in '0'..'9' } }) return null
-    if (was == null) return act.takeIf { isMenu(shown) }
-    if (was !in shown.choices) return null
-    val same = live.choices.singleOrNull { said(it) == said(was) } ?: return null
-    if (!isMenu(shown)) when (was.approvalScope()) {
-        ApprovalScope.REFUSAL -> Unit
-        ApprovalScope.ONCE -> if (commands(shown).none { it.isNotBlank() } || changesFiles(shown)) return null
-        else -> return null
-    }
-    return if (act is AnswerAct.Typed) act.copy(choice = same) else AnswerAct.Pick(same)
+/** Read whole, but put together from more than the screen. The same question can be whole on a taller screen. */
+private fun rebuilt(p: Prompt): Boolean = p.rebuiltTallDialog || p.recoveredClaudeAsk || p.recoveredClippedApproval
+
+private fun solid(text: String): String = volatileFree(text).filterNot { it.isWhitespace() || it in '\u2500'..'\u257f' || it in "❯›" }
+private val NOTES = setOf(CLIPPED_TOP_UNAVAILABLE_NOTE, QUESTION_CONTINUES_ABOVE_NOTE).map(::solid)
+private const val WORDS_NEEDED = 40
+private val OPTION_ROW = Regex("""^[\s❯›▶>]*1[.)]\s+\S.*""")
+
+/** Whether everything that [part] shows stands in [whole], in the same order, and its command is the end of the whole one. */
+private fun fitsInside(part: Prompt, whole: Prompt): Boolean {
+    val tail = commands(part).joinToString("", transform = ::solid)
+    if (!commands(whole).joinToString("", transform = ::solid).endsWith(tail)) return false
+    val (tabs, all) = part.shownParts().tabs.map { solid(it.title) to it.current } to whole.shownParts().tabs.map { solid(it.title) to it.current }
+    if (tabs.isNotEmpty() && all.isNotEmpty() && tabs != all) return false
+    val shown = part.shownParts().blocks.takeWhile { it.kind == QKind.COMMAND || !OPTION_ROW.matches(it.text) }
+        .map { solid(it.text) }.filter { it.isNotEmpty() && it !in NOTES }
+    // Every permission ends in the same few words, which prove nothing without some of its command or its reason.
+    if (shown.isEmpty() || tail.isEmpty() && !isMenu(whole) && shown.sumOf { it.length } < WORDS_NEEDED) return false
+    val text = whole.shownParts().blocks.joinToString("") { solid(it.text) }
+    var at = 0
+    for (block in shown) at = text.indexOf(block, at).also { if (it < 0) return false } + block.length
+    return true
 }
 
-/** What is different between two questions, in plain words; null when the app can't name it. */
-internal fun whatChanged(shown: Prompt, live: Prompt): String? {
+/** The same question with nothing cut off: every word, and what kind of dialog it is. */
+private fun sameWhole(shown: Prompt, live: Prompt): Boolean {
+    fun bare(p: Prompt) = meaning(p).copy(region = null, preview = null, rebuiltTallDialog = false, recoveredClaudeAsk = false, recoveredClippedApproval = false)
+    // A preview belongs to the highlighted option.
+    if (shown.selected == live.selected && words(shown.preview) != words(live.preview) || (shown.preview == null) != (live.preview == null)) return false
+    return bare(shown) == bare(live) && commands(shown) == commands(live) && texts(shown) == texts(live) &&
+        shown.shownParts().tabs.map { it.copy(title = words(it.title)) } == live.shownParts().tabs.map { it.copy(title = words(it.title)) } &&
+        (rebuilt(shown) || rebuilt(live) || sameRows(shown.approvalIdentity, live.approvalIdentity)) &&
+        sameRows(shown.openCodeQuestionFrame, live.openCodeQuestionFrame)
+}
+
+/** What an answer to one question is worth for the question on the screen now: [act] when it can go to it, else [why] not (for the log). */
+internal class Follow(val act: AnswerAct?, val why: String)
+
+/**
+ * [act], an answer to [shown], as the same answer to [live]; null unless that is surely the same question, drawn or read in
+ * another way. The option is found by its words. A yes needs the whole command on the card and in the pane, and never
+ * goes to a change of a file that the card only names.
+ */
+internal fun follow(shown: Prompt, live: Prompt, act: AnswerAct): Follow {
+    fun no(why: String) = Follow(null, why)
+    val was = when (act) { is AnswerAct.Pick -> act.choice; is AnswerAct.Typed -> act.choice; is AnswerAct.Key -> return no("a key") }
+    if (cardAnswerStillFits(shown, live)) return no("the same card")
+    for (p in listOf(shown, live)) if (p.terminalReview || p.readingQuestion || p.unreadQuestion || p.clipped || p.choices.isEmpty()) return no("not readable")
+    val partly = partlyRead(shown) || partlyRead(live)
+    fun labels(p: Prompt) = p.choices.map { said(it).label }
+    if (labels(shown).toSet().size != shown.choices.size || labels(live).toSet() != labels(shown).toSet() || live.choices.size != shown.choices.size ||
+        shown.multi != live.multi) return no("options")
+    if (if (partly) !fitsInside(shown, live) && !fitsInside(live, shown) else !sameWhole(shown, live)) return no(difference(shown, live) ?: "layout")
+    val places = listOf(shown, live).map { p -> p.choices.associate { said(it).label to it.keys } }
+    // Only a number is a place in the list. A letter or a typed command can belong to one request.
+    if (places[0] != places[1] && places.any { p -> p.values.any { key -> key.isEmpty() || !key.all { it in '0'..'9' } } }) return no("option keys")
+    val menu = isMenu(shown) || isMenu(live)
+    if (was == null) return if (menu) Follow(act, "") else no("typed answer")
+    if (was !in shown.choices) return no("options")
+    val same = live.choices.singleOrNull { said(it).label == said(was).label } ?: return no("options")
+    if (!menu && was.approvalScope() != ApprovalScope.REFUSAL) {
+        val command = commands(live)
+        if (partly && (partlyRead(live) || command.none { it.isNotBlank() } || commands(shown) != command)) return no("command not shown in full")
+        // The name of a file says nothing about the change to it, unless the change is there too.
+        if (changesFiles(shown) && command.none { '\n' in it.trim() }) return no("file change")
+        if (was.approvalScope() != ApprovalScope.UNKNOWN && command.none { it.isNotBlank() }) return no("no command")
+    }
+    return Follow(if (act is AnswerAct.Typed) act.copy(choice = same) else AnswerAct.Pick(same), "")
+}
+
+internal fun followAnswer(shown: Prompt, live: Prompt, act: AnswerAct): AnswerAct? = follow(shown, live, act).act
+
+private fun difference(shown: Prompt, live: Prompt): String? {
     val (old, now) = commands(shown) to commands(live)
     fun labels(p: Prompt) = p.choices.map { said(it).label }.sorted()
     return when {
-        old.isNotEmpty() && now.isNotEmpty() && old != now -> "The command is different now."
-        words(shown.question) != words(live.question) || texts(shown) != texts(live) -> "The question is different now."
-        labels(shown) != labels(live) -> "The options are different now."
+        old.isNotEmpty() && now.isNotEmpty() && old != now -> "command"
+        words(shown.question) != words(live.question) || texts(shown) != texts(live) -> "question"
+        labels(shown) != labels(live) -> "options"
         else -> null
     }
+}
+
+/** What is different between two questions, in plain words; null when the app can't name it. */
+internal fun whatChanged(shown: Prompt, live: Prompt): String? = when {
+    // The card had only a part of it: not another question, but there is more to read.
+    partlyRead(shown) && !live.terminalReview && live.choices.map { said(it).label } == shown.choices.map { said(it).label } && fitsInside(shown, live) ->
+        if (commands(live).any { it.isNotBlank() }) "The command is longer than the card showed." else "The question is longer than the card showed."
+    else -> difference(shown, live)?.let { "The $it ${if (it == "options") "are" else "is"} different now." }
+}
+
+/** For the log, and so for a report: what stopped an answer, without a word of the question. */
+internal fun stopReason(shown: Prompt, live: Prompt?, act: AnswerAct): String {
+    fun read(p: Prompt) = when { partlyRead(p) -> "partly read"; rebuilt(p) -> "whole, from the scrollback"; else -> "whole" }
+    return if (live == null) "card ${read(shown)}; no question read in the pane"
+        else "different: ${follow(shown, live, act).why}; card ${read(shown)}; pane ${read(live)}"
 }
 
 /** [note] with what [changed] in it, where it is about a question that changed. */

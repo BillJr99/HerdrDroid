@@ -8063,6 +8063,12 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** 2.3.4: the question of a pane read whole, through the same reader as the list's cards; null when it could not be. */
+    internal suspend fun wholeCard(serverId: String, paneId: String): Prompt? =
+        sessions().firstOrNull { it.server.id == serverId && it.pane.id == paneId }?.let {
+            readQuestionSource(com.billmongan.herdrdroid.questions.QuestionSource(serverId, it.server.label, it.current, it.pane))?.prompt
+        }
+
     /**
      * 2.2.22: the card kept for [src]'s pane, drawn without reading the pane again. Null when the pane's
      * occupant or status changed (the cache's own check) or the server is not live. The answer path still
@@ -8070,7 +8076,8 @@ class AppViewModel internal constructor(
      */
     private fun cachedQuestionRead(src: com.billmongan.herdrdroid.questions.QuestionSource): QuestionRead? {
         if (timedDefaultEnabled || locked || !serverLive(src.serverId)) return null
-        val card = cardCache.get(src.serverId, src.pane.id, src.pane) ?: return null
+        // A part of a question is read whole at once, before it is tapped.
+        val card = cardCache.get(src.serverId, src.pane.id, src.pane)?.takeUnless { partlyRead(it.prompt) } ?: return null
         // Claude can change tabs or finish a step without changing pane status.
         if (card.prompt.claudeAsk || card.prompt.recoveredClaudeAsk ||
             com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(card.prompt)) return null
@@ -8359,7 +8366,11 @@ class AppViewModel internal constructor(
         fun unrebuilt(): Pair<Prompt, CardGuard?>? {
             val there = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             if (there == null) onGone()
-            else if (!there.terminalReview && !there.clipped && !there.topOffScreen && !cardAnswerStillFits(shown, there)) onReplaced()
+            else if (!partlyRead(there) && !fits(shown, there)) {
+                // Whole on the screen now: another question, or this one on a taller screen ([HeldAnswer.follow]).
+                answerAttempt.get()?.live = there
+                onReplaced()
+            }
             return null
         }
         val live = if (pane.agent == "pi" && h.backend == Backend.TUI) {
@@ -9460,7 +9471,8 @@ class AppViewModel internal constructor(
         }
         val agentName = paneOn(target?.server, paneId)?.agentName ?: "the agent"
         DiagLog.log("answer", "$paneId: tapped choice ${prompt.choices.indexOf(choice) + 1}", target?.server)
-        val nativeChat = voiceAllowed == null && target?.questionsVisit == -1L &&
+        // 2.3.4: an answer from the list goes by the same rules as one from the chat.
+        val nativeChat = voiceAllowed == null && (target?.questionsVisit == -1L || target?.held == true) &&
             prompt.hasNativeClaudeChatAnswer()
         // A held answer's carry belongs to the screen showing its card, when one does (2.2.20).
         val onScreen = if (target?.held != true) target else (cardTarget(paneId) ?: questionsCardTarget(paneId, target.server))

@@ -166,6 +166,8 @@ class QuestionsAggregator internal constructor(
     /** Shows [text] on the entry (why an answer wasn't sent); a new question in it clears it. */
     fun note(key: String, text: String) { byKey[key]?.let { byKey[key] = it.copy(note = text) } }
 
+    fun clearNote(key: String) { byKey[key]?.let { byKey[key] = it.copy(note = null) } }
+
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
     fun reread(key: String) { byKey[key]?.let { byKey[key] = it.copy(readAt = 0L) } }
 
