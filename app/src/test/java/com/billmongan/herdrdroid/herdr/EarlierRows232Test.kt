@@ -34,7 +34,7 @@ class EarlierRows232Test {
         show(lines(1..10))
         val next = listOf("line k10") + lines(40..48)
         show(next, from = 9, keep = 1)
-        assertEquals(lines(1..10) + PANE_ROWS_GAP + next, rows())
+        assertEquals("the row that still shows is not repeated", lines(1..9) + PANE_ROWS_GAP + next, rows())
     }
 
     @Test fun aListThatOpensAndClosesAgainAndAgainIsKeptOnce() {
