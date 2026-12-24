@@ -10908,8 +10908,7 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             servers.filter { s -> s.id != current?.id }.map { s ->
                 launch { runCatching { fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }?.let { h ->
-                    readServerQuotas(s, h, serverPanes[s.id].orEmpty())
-                    readOpenCodeUse(s.id, h, serverPanes[s.id].orEmpty(), soon = true)
+                    readServerQuotas(s, h, serverPanes[s.id].orEmpty(), soon = true)
                 } } }
             }.joinAll()
         }

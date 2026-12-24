@@ -15,6 +15,8 @@ import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** 2.3.0: the server's saved quota report is re-read at least this often while the app is in front. */
 internal const val REPORT_READ_EVERY_MS = 5 * 60_000L
@@ -44,7 +46,9 @@ internal fun AppViewModel.rememberQuotaPrevious(serverId: String, key: String, o
 }
 
 /** Reads what is due of [s]'s usage on [h], a connection the app already has, and keeps whatever is newer than what is shown. */
-internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>) {
+internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>, soon: Boolean = false) = coroutineScope {
+    // The report and passive profiles share a polling lock. OpenCode has a separate input channel.
+    if (s.id != current?.id) launch { readOpenCodeUse(s.id, h, fresh, soon) }
     val stored = prefs.quotas(s.id).toMutableMap()
     val previousStored = stored.toMap()
     val now = System.currentTimeMillis()
@@ -82,7 +86,6 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
     // 2.3.0: every server keeps the reading a newer one replaced, for estimates of its own figures.
     for ((key, r) in stored) rememberQuotaPrevious(s.id, key, previousStored[key], r)
-    if (s.id != current?.id) readOpenCodeUse(s.id, h, fresh)
     // The open server's cards take the new readings at once.
     if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
 }
