@@ -342,7 +342,12 @@ private fun approvalLabel(c: String) = when (c) {
 }
 
 @Composable
-private fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
+internal fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
+    var confirming by remember(a) { mutableStateOf(false) }
+    fun choose(choice: String) {
+        confirming = choice == "always"
+        if (!confirming) onChoice(choice)
+    }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,17 +360,24 @@ private fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
             choices.forEachIndexed { i, c ->
                 if (i == 0) {
                     Button(
-                        onClick = { onChoice(c) }, shape = RoundedCornerShape(14.dp),
+                        onClick = { choose(c) }, shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text(approvalLabel(c), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 } else {
-                    OutlinedButton(onClick = { onChoice(c) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    OutlinedButton(onClick = { choose(c) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(approvalLabel(c), color = Palette.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }
-            TextButton(onClick = { onChoice("deny") }, modifier = Modifier.fillMaxWidth()) { Text("Deny", color = Palette.OrangeInk) }
+            TextButton(onClick = { choose("deny") }, modifier = Modifier.fillMaxWidth()) { Text("Deny", color = Palette.OrangeInk) }
+            if (confirming) {
+                ApprovalConfirmation("always", a, com.billmongan.herdrdroid.hermes.gatewayChoiceWarning("always", ""),
+                    canAnswer = true, onCancel = { confirming = false }) {
+                    confirming = false
+                    onChoice("always")
+                }
+            }
         }
     }
 }

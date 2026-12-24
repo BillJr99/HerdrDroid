@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Hermes chat.** Always allow now asks you to type a confirmation phrase. Allow once, Allow for this session and Deny still take one tap.
 - **Saving files.** The app writes attachments in the background so you can keep using the screen.
 - **Downloads.** You can rotate the screen while choosing where to save an attachment.
 - **Pane updates.** When the app replaces a busy connection, it lets the current stream finish.
