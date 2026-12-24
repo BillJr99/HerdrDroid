@@ -76,7 +76,8 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     Text(inert(t.text).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
                 }
-                if (t.running) OutlinedTextField(t.line, { t.line = it }, singleLine = true, label = { Text("Type what it asks for") },
+                val (value, change) = atEnd(t.line) { t.line = it }
+                if (t.running) OutlinedTextField(value, change, singleLine = true, label = { Text("Type what it asks for") },
                     modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
                 else Text("The terminal has ended. Close it and look at the card.", color = Palette.Muted, fontSize = 13.sp)
             }

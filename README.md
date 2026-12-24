@@ -546,13 +546,13 @@ HerdrDroid checks each connected server for the [Herdr Board plugin](plugins/boa
 When it finds the plugin, that server has its own Board view and appears in **All**. The drawer
 shows **Board** when at least one server provides a board or offers to set one up.
 
-- **Board columns (2.2.13, 2.2.14).** The Board now shows one column per state (backlog, doing, review, A turn of the phone keeps the open card and a note you are writing (2.3.2).
+- **Board columns (2.2.13, 2.2.14).** The Board now shows one column per state (backlog, doing, review,
   waiting, waiting on user, blocked, done), side by side. Swipe sideways to move between columns; the next
   column peeks in at the edge. Each column scrolls up and down and its header shows the state and how many
   cards it holds. Each card shows its title (two lines), owner, next step (two lines, muted), when it was
   updated, and a Blocked or Waiting badge. Tap a card to open it. **List view** in the filter row switches
   back to the plain list, and the app remembers your choice. Filters, server tabs, pending edits, setup
-  rows and pull to refresh work as before.
+  rows and pull to refresh work as before. A turn of the phone keeps the open card and a note you are writing (2.3.2).
 - **Counts name what they count (2.2.17).** A column header reads "1 card" or "3 cards", a card's waiting chip reads "Waiting on 2 cards: ...", and a screen reader hears the same, with the right singular and plural.
 
 - **Waiting on user (2.2.13).** The Board uses **waiting-on-user**. Cards and

@@ -139,32 +139,26 @@ private fun SecretForm(
     hermesNote: String?,
     openPane: ((List<SecretTarget>) -> SecretTarget?)?,
 ) {
-    var asFile by draft::asFile
-    var secret by draft::secret
     var shown by remember { mutableStateOf(false) }
-    var label by draft::label
-    var file by draft::file
     // 2.2.13: two drop-downs, Agent then Session. The destination the user chose is kept as that exact target (its
     // connection and occupant). A refreshed list never retargets it: when it vanishes or is replaced (a reconnect, a
     // reused pane id) Save is off and the user must choose again (codex REVIEW2213SD BLOCK 1).
-    remember(draft) { if (draft.chosen == null && draft.agentChoice == null) { draft.agentChoice = initial?.agentLabel; draft.chosen = initial } }
-    var agentChoice by draft::agentChoice
-    var chosen by draft::chosen
-    val picks = secretPicks(targets, agentChoice, chosen)
+    remember(draft) { draft.apply { if (chosen == null && agentChoice == null) { agentChoice = initial?.agentLabel; chosen = initial } } }
+    val picks = secretPicks(targets, draft.agentChoice, draft.chosen)
     // 2.2.17: opened from a pane, nothing but that pane (or the user's own pick) is ever the destination.
-    val target = picks.target.takeIf { chosen != null || openPane == null }
+    val target = picks.target.takeIf { draft.chosen != null || openPane == null }
     // The first listing with nothing chosen yet pins its destination, once: the open pane when opened from one.
     LaunchedEffect(targets, picks.target) {
-        if (chosen != null) return@LaunchedEffect
+        if (draft.chosen != null) return@LaunchedEffect
         val pin = if (openPane != null) openPane(targets) else picks.target
-        if (pin != null) { chosen = pin; agentChoice = pin.agentLabel }
+        if (pin != null) { draft.chosen = pin; draft.agentChoice = pin.agentLabel }
     }
     var choosingAgent by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
     var noPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) file = uri to (displayName(context, uri) ?: "the chosen file")
+        if (uri != null) draft.file = uri to (displayName(context, uri) ?: "the chosen file")
     }
     // The screen behind is secured too (the recents thumbnail is the whole task), and set back after.
     DisposableEffect(Unit) {
@@ -173,12 +167,11 @@ private fun SecretForm(
         if (window != null && !had) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    val close = { secret = ""; onDismiss() }
+    val close = { draft.secret = ""; onDismiss() }
     // 2.2.17 (the user, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
     // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
     // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
-    var hidden by draft::hidden
-    if (hidden) {
+    if (draft.hidden) {
         androidx.compose.ui.window.Popup(
             alignment = androidx.compose.ui.Alignment.BottomCenter,
             properties = androidx.compose.ui.window.PopupProperties(focusable = false),
@@ -189,7 +182,7 @@ private fun SecretForm(
             ) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
                     Text(SECRET_HIDDEN_TEXT, fontSize = 13.sp)
-                    TextButton(onClick = { hidden = false }) { Text("Show") }
+                    TextButton(onClick = { draft.hidden = false }) { Text("Show") }
                     TextButton(onClick = close) { Text("Cancel") }
                 }
             }
@@ -213,13 +206,14 @@ private fun SecretForm(
                 Text("Saved in ~/.herdrdroid/secrets on the computer, readable only by your account. Only its path is sent, as one message to the pane (or, for Hermes (Telegram), as a reply).",
                     color = Palette.Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !asFile, onClick = { asFile = false }, label = { Text("Text") })
-                    FilterChip(selected = asFile, onClick = { asFile = true; secret = "" }, label = { Text("File") })
+                    FilterChip(selected = !draft.asFile, onClick = { draft.asFile = false }, label = { Text("Text") })
+                    FilterChip(selected = draft.asFile, onClick = { draft.asFile = true; draft.secret = "" }, label = { Text("File") })
                 }
-                if (!asFile) {
+                if (!draft.asFile) {
+                    val (value, change) = atEnd(draft.secret) { draft.secret = it }
                     OutlinedTextField(
-                        value = secret,
-                        onValueChange = { secret = it },
+                        value = value,
+                        onValueChange = change,
                         label = { Text("Secret") },
                         singleLine = false,
                         maxLines = 4,
@@ -237,14 +231,15 @@ private fun SecretForm(
                     Row {
                         TextButton(onClick = {
                             noPicker = try { picker.launch(arrayOf("*/*")); false } catch (_: ActivityNotFoundException) { true }
-                        }) { Text(if (file == null) "Choose a file" else "Choose another") }
+                        }) { Text(if (draft.file == null) "Choose a file" else "Choose another") }
                     }
                     if (noPicker) Text(NO_FILE_PICKER_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    file?.let { Text("Chosen: ${it.second}", color = Palette.Ink, fontSize = 13.sp) }
+                    draft.file?.let { Text("Chosen: ${it.second}", color = Palette.Ink, fontSize = 13.sp) }
                 }
+                val (named, rename) = atEnd(draft.label) { draft.label = it.take(60) }
                 OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it.take(60) },
+                    value = named,
+                    onValueChange = rename,
                     label = { Text("Label (optional)") },
                     supportingText = { Text("Used in the file name, not the secret.") },
                     singleLine = true,
@@ -263,7 +258,7 @@ private fun SecretForm(
                 // 2.2.20: an open list keeps the rows it opened with, each in its place; one that has gone is grey.
                 if (choosingAgent) rememberSteadyRows(picks.agents.filter { it != picks.agent }, id = { it }).forEach { (a, here) -> key(a) {
                     TextButton(enabled = here, onClick = {
-                        agentChoice = a; chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
+                        draft.agentChoice = a; draft.chosen = targets.firstOrNull { it.agentLabel == a }; choosingAgent = false
                     }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (here) a else "$a (no longer available)", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -275,11 +270,11 @@ private fun SecretForm(
                     Text("Session: " + (target?.let { secretSessionLine(it) } ?: if (picks.lost) "no longer available" else "none open") + if (secretSessionMenuEnabled(picks)) (if (choosingSession) "  \u25b4" else "  \u25be") else "")
                 }
                 if (choosingSession) rememberSteadyRows(picks.sessions.filter { it.key != target?.key }, id = { it.key }) { a, b -> a.isSameDestination(b) }.forEach { (t, here) -> key(t.key) {
-                    TextButton(enabled = here, onClick = { chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(enabled = here, onClick = { draft.chosen = t; choosingSession = false }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (here) secretSessionLine(t) else "No longer available: ${secretSessionLine(t)}", modifier = Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } }
-                if (openPane != null && chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
+                if (openPane != null && draft.chosen == null && picks.agents.isNotEmpty()) Text(SECRET_OPEN_PANE_WAIT_TEXT, color = Palette.Muted, fontSize = 13.sp)
                 if (picks.lost) Text(SECRET_DESTINATION_LOST_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 if (picks.agents.isEmpty()) Text(NO_SECRET_DESTINATION_TEXT, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                 hermesNote?.let { Text(it, color = Palette.Muted, fontSize = 13.sp) }
@@ -288,19 +283,19 @@ private fun SecretForm(
         confirmButton = {
             val t = target
             TextButton(
-                enabled = t != null && !busy && (if (asFile) file != null else secret.isNotEmpty()),
+                enabled = t != null && !busy && (if (draft.asFile) draft.file != null else draft.secret.isNotEmpty()),
                 onClick = {
                     if (t == null) return@TextButton
-                    val l = label.trim().ifBlank { null }
-                    val taken = if (asFile) file?.let { onSendFile(t, l, it.first) } == true
-                    else onSendText(t, l, secret.toByteArray(Charsets.UTF_8)).also { if (it) secret = "" }
+                    val l = draft.label.trim().ifBlank { null }
+                    val taken = if (draft.asFile) draft.file?.let { onSendFile(t, l, it.first) } == true
+                    else onSendText(t, l, draft.secret.toByteArray(Charsets.UTF_8)).also { if (it) draft.secret = "" }
                     if (taken) onDismiss()
                 },
             ) { Text(if (busy) SECRET_BUSY_BUTTON else "Save on server") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { hidden = true }) { Text("Hide to scroll") }
+                TextButton(onClick = { draft.hidden = true }) { Text("Hide to scroll") }
                 TextButton(onClick = close) { Text("Cancel") }
             }
         },

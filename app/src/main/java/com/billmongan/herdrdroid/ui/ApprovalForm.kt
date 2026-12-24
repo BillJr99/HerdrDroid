@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -313,7 +315,8 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
         if (others) " You can answer the others for $server first: one code sends them all." else "", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("code-note")) }
     BasicTextField(
-        digits, onDigits,
+        // 2.3.2: the cursor after the last digit, also when the field comes back with some.
+        TextFieldValue(digits, TextRange(digits.length)), { onDigits(it.text) },
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag("code-field"),

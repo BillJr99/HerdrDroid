@@ -231,12 +231,14 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
 
 /** Where a 6-digit code is typed. The caller keeps it in memory only. */
 @Composable
-internal fun CodeField(label: String, typed: String, tag: String, onTyped: (String) -> Unit, onDone: () -> Unit) =
-    OutlinedTextField(typed, { onTyped(it.filter { c -> c in '0'..'9' }.take(6)) }, label = { Text(label) }, singleLine = true,
+internal fun CodeField(label: String, typed: String, tag: String, onTyped: (String) -> Unit, onDone: () -> Unit) {
+    val (value, change) = atEnd(typed) { onTyped(it.filter { c -> c in '0'..'9' }.take(6)) }
+    OutlinedTextField(value, change, label = { Text(label) }, singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
             imeAction = androidx.compose.ui.text.input.ImeAction.Done),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
         modifier = Modifier.fillMaxWidth().testTag(tag))
+}
 
 /** Black on white in both themes, with the quiet edge that scanners need. */
 @Composable

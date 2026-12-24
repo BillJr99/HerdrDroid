@@ -133,6 +133,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.PaneKept
 import com.billmongan.herdrdroid.grokOtherSession
 import com.billmongan.herdrdroid.showGrokQuestion
 import com.billmongan.herdrdroid.cancelPaneDraft
@@ -255,13 +256,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (draftServer != null && vm.tmpProbeFor(draftServer) !is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported) vm.refreshTmpProbe(draftServer)
     }
     var hermesMenu by remember { mutableStateOf(false) }
-    /** The agent's own model menu, read off its screen, while it is open. */
-    var readingPicker by kept::reading
-    var pickerMenu by kept::menu
-    /** 2.2.0: which picker is being read ("model" or "session"), and the mode, thinking and sessions dialogs. */
-    var pickerWhat by kept::what
-    /** 2.2.15: the question of the picker step just answered, while the next step is read. */
-    var pickerStep by kept::step
+    /** 2.2.0: the mode, thinking and sessions dialogs. */
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
@@ -269,8 +264,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var finding by rememberSaveable(paneId) { mutableStateOf(false) }
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
     var findAt by remember(paneId) { mutableStateOf(0) }
-    /** A message open full screen. */
-    var opened by kept::opened
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
     val context = LocalContext.current
     val textSize = vm.current?.textSize ?: 12.5f
@@ -1391,7 +1384,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     queuedNote = vm.sentNoteFor(paneId),
                     heldNote = vm.heldNoteFor(paneId),
                     pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
-                    onOpen = { t -> opened = t },
+                    onOpen = { t -> kept.opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
@@ -1701,7 +1694,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     AgentScreenPart {
         if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
         UndoSheetHost(vm, paneId)
-        kept.secret?.let { SendSecretDialog(vm, paneId, it) { kept.secret = null } }
+        SecretHost(vm, paneId, kept)
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
                 vm = vm,
@@ -1726,8 +1719,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         if (showDoneWhen) DoneWhenForMessage(message, onClose = { showDoneWhen = false }) { editMessage(it) }
 
-        opened?.let { t ->
-            FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })
+        kept.opened?.let { t ->
+            FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); kept.opened = null }, onClose = { kept.opened = null })
         }
 
 
@@ -1745,7 +1738,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
         ControlStopDialogs(vm, paneId)
         if (choosingModel && pane != null) AgentModelDialog(vm, paneId, pane, status,
-            onClose = { choosingModel = false }, onPicker = { pickerWhat = "model"; readingPicker = true })
+            onClose = { choosingModel = false }, onPicker = { kept.what = "model"; kept.reading = true })
 
         if (choosingMode != null && pane != null) com.billmongan.herdrdroid.herdr.PaneControls.modeMenus(pane.agent).firstOrNull { it.title == choosingMode }?.let { spec ->
             ModeDialog(pane.agentName, spec, spec.read(liveScreenText),
@@ -1757,32 +1750,32 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         if (choosingSession && pane != null) com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane.agent)?.let { spec ->
             AgentSessionsDialog(vm, paneId, pane, spec, status, onClose = { choosingSession = false },
-                onPickerRead = { pickerWhat = "session"; readingPicker = true }, onGatewayLive = { hermesLive = true })
+                onPickerRead = { kept.what = "session"; kept.reading = true }, onGatewayLive = { hermesLive = true })
         }
 
         // After "Open the picker": read the agent's menu off its screen for a few seconds and list it.
         // If no menu can be read, fall back to the terminal view and the keys.
-        LaunchedEffect(readingPicker) {
-            if (!readingPicker) return@LaunchedEffect
+        LaunchedEffect(kept.reading) {
+            if (!kept.reading) return@LaunchedEffect
             var found: Prompt? = null
-            val after = pickerStep
+            val after = kept.step
             repeat(12) {
                 kotlinx.coroutines.delay(500)
                 if (found != null) return@repeat
                 vm.guardScreenRead(paneId) { vm.readPane(paneId) }
                 found = nextPickerMenu(vm.paneText, after, pane?.agent)
             }
-            readingPicker = false
-            pickerStep = null
+            kept.reading = false
+            kept.step = null
             // 2.2.15: after a step of a picker with more than one (Hermes: provider, then model), the next menu
             // is listed the same way; when none follows, the choice was the last step and nothing else opens.
-            if (found != null) pickerMenu = found else if (after == null) { fullTerminal = true; vm.setKeysShown(true) }
+            if (found != null) kept.menu = found else if (after == null) { fullTerminal = true; vm.setKeysShown(true) }
         }
-        pickerMenu?.let { menuNow ->
+        kept.menu?.let { menuNow ->
             AlertDialog(
                 // 2.2.33: left without a choice, the agent's own list is closed in the pane too.
-                onDismissRequest = { pickerMenu = null; vm.closeAgentMenu(paneId) },
-                title = { Text(menuNow.question.lines().firstOrNull()?.take(80)?.ifBlank { null } ?: if (pickerWhat == "session") "Choose a session" else "Choose a model") },
+                onDismissRequest = { kept.menu = null; vm.closeAgentMenu(paneId) },
+                title = { Text(menuNow.question.lines().firstOrNull()?.take(80)?.ifBlank { null } ?: if (kept.what == "session") "Choose a session" else "Choose a model") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         menuNow.choices.forEach { c ->
@@ -1792,9 +1785,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                                     shape = RoundedCornerShape(12.dp), color = if (now) Palette.BlueSoft else Palette.Card,
                                     border = BorderStroke(1.dp, if (now) Palette.Blue else Palette.Line),
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        pickerMenu = null
+                                        kept.menu = null
                                         vm.answerChoice(paneId, menuNow, c)
-                                        if (pickerWhat == "model" && pickerHasNextStep(menuNow)) { pickerStep = menuNow.question; readingPicker = true }
+                                        if (kept.what == "model" && pickerHasNextStep(menuNow)) { kept.step = menuNow.question; kept.reading = true }
                                     },
                                 ) {
                                     Text(c.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
@@ -1804,16 +1797,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                 },
                 confirmButton = {},
-                dismissButton = { TextButton(onClick = { pickerMenu = null; fullTerminal = true; vm.setKeysShown(true) }) { Text("Show terminal") } },
+                dismissButton = { TextButton(onClick = { kept.menu = null; fullTerminal = true; vm.setKeysShown(true) }) { Text("Show terminal") } },
             )
         }
-        if (readingPicker) {
-            // 2.3.2: Cancel and Back stop the wait and close the list the command opened in the pane.
-            val cancel = { readingPicker = false; pickerStep = null; vm.closeAgentMenu(paneId) }
-            AlertDialog(onDismissRequest = cancel, properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false), title = { Text(if (pickerWhat == "session") "Reading the session picker…" else "Reading the model menu…") },
-                text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") },
-                confirmButton = {}, dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
-        }
+        if (kept.reading) ReadingPicker(vm, paneId, kept, pane?.agent)
 
 
         if (confirmCtrlC) {
@@ -1828,6 +1815,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         }
     }
+}
+
+/** 2.3.2: in functions of their own, as the other dialogs: AgentScreen is near what Android's verifier takes. */
+@Composable
+private fun SecretHost(vm: AppViewModel, paneId: String, kept: PaneKept) {
+    kept.secret?.let { SendSecretDialog(vm, paneId, it) { kept.secret = null } }
+}
+
+/** 2.3.2: Cancel and Back stop the wait and close the list the command opened in the pane. */
+@Composable
+private fun ReadingPicker(vm: AppViewModel, paneId: String, kept: PaneKept, agent: String?) {
+    val cancel = { kept.reading = false; kept.step = null; vm.closeAgentMenu(paneId) }
+    val session = kept.what == "session"
+    AlertDialog(onDismissRequest = cancel, properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
+        title = { Text(if (session) "Reading the session picker…" else "Reading the model menu…") },
+        text = { Text(if (session) "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(agent)}.") },
+        confirmButton = {}, dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
 }
 
 // ---- Keys -------------------------------------------------------------------------------------

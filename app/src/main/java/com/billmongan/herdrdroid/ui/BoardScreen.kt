@@ -470,9 +470,10 @@ private fun BoardCardDetail(
     val original = card?.takeIf { noting }
     if (original != null && !replaced) {
         var text by rememberSaveable(original.id) { mutableStateOf("") }
+        val (value, change) = atEnd(text) { text = it }
         FieldDialog(
             onDismissRequest = { noting = false }, title = { Text("Add note") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
+            text = { OutlinedTextField(value, change, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(onClick = { onNote(original, text); noting = false }, enabled = text.isNotBlank()) { Text("Save") } },
             dismissButton = { TextButton(onClick = { noting = false }) { Text("Cancel") } },
         )
