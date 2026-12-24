@@ -127,8 +127,10 @@ private fun AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herd
             Column(Modifier.fillMaxWidth()) {
                 TabRow(selectedTabIndex = tab) {
                     session.sides.forEachIndexed { i, side ->
-                        Tab(selected = i == tab, onClick = { tab = i }, text = { Text(side.agentName) },
-                            modifier = Modifier.testTag("ask-two-tab-${side.paneId}"))
+                        key(side.serverId, side.paneId) {
+                            Tab(selected = i == tab, onClick = { tab = i }, text = { Text(side.agentName) },
+                                modifier = Modifier.testTag("ask-two-tab-${side.paneId}"))
+                        }
                     }
                 }
                 AskTwoSideColumn(vm, session.sides[tab])
