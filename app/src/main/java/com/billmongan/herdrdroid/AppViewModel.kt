@@ -945,6 +945,8 @@ class AppViewModel internal constructor(
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
     }
+    /** 2.3.1: a checkpoint of the folder before each message, and the way back (AppViewModelUndo.kt). */
+    internal val undoHere = UndoHere(this)
     internal val paneStreamScript: ByteArray by lazy {
         getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
     }
@@ -4064,7 +4066,7 @@ class AppViewModel internal constructor(
     }
 
     /** Now on the open server's computer clock: the app's own time for items its log gives none (1.4.3). */
-    private fun seenNow(): Long = System.currentTimeMillis() - hostOffsetMs()
+    internal fun seenNow(): Long = System.currentTimeMillis() - hostOffsetMs()
     /** Each server's last previews and models, so its cards show at once when it's opened again. */
     private val previewCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     private val modelCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
@@ -5867,6 +5869,7 @@ class AppViewModel internal constructor(
             val verifyHermes = pane.agent == "hermes" && h.backend == Backend.TUI
             var openCodeRead: OpenCodeSendRead? = null
             var clearBashMode = false
+            var checkpoint: com.billmongan.herdrdroid.herdr.UndoMark? = null
             // 2.1.4: a usage command opens a dialog that only Esc closes, so it goes only to an idle
             // agent with an empty input box, and never through a held retry that types it later.
             // 2.1.4: so does Claude's /btw, whose side answer is read into the chat and then closed.
@@ -5878,6 +5881,8 @@ class AppViewModel internal constructor(
                 // A usage dialog the app left open is closed first (2.1.4); the send waits for that.
                 val leftOpen = usageLeftOpen(pane.id)
                 if (leftOpen) closeAppUsage(pane.id, "a send was waiting", automatic = false)
+                // 2.3.1: before the pane is read, so what the read says is not old when the message is typed.
+                if (!earlier && !leftOpen && !opensUsage) checkpoint = undoHere.before(h, serverId, pane(pane.id) ?: pane, text)
                 // Read with its styles (1.4.6), so an agent's dim placeholder isn't taken for typing.
                 suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
                     else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
@@ -6012,6 +6017,7 @@ class AppViewModel internal constructor(
                 }
                 DiagLog.log("send", "to ${pane.id}: delivered to herdr (${h.lastSendRoute})", serverId)
                 acknowledge()
+                undoHere.sent(checkpoint)
                 // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
             } catch (e: Exception) {
@@ -6242,6 +6248,8 @@ class AppViewModel internal constructor(
         fun forOtherAgent(now: Pane?) = p.bound == null && now != null && !p.recipient?.agent.isNullOrBlank() && (p.recipient.otherHarness(now) || sessionReplaced(p, now))
         var openCodeRead: OpenCodeSendRead? = null
         var clearBashMode = false
+        var checkpoint: com.billmongan.herdrdroid.herdr.UndoMark? = null
+        var checkpointAt = 0L
         // 2.2.15: each window after the first checks more slowly, and the send waits on instead of giving up.
         val round = (heldRounds[p.id] ?: 0) + 1
         heldRounds[p.id] = round
@@ -6319,7 +6327,14 @@ class AppViewModel internal constructor(
                             openCodeBackgroundDrawer(after.agent, screen) -> "its background drawer is open; close it in Terminal"
                             checkedSendBlocked(after, screen, checked) -> "a question is open in it; answer it first"
                             pn.agent == "hermes" && com.billmongan.herdrdroid.herdr.inputLineOf(screen, "hermes") == null -> "Hermes's composer isn't visible yet"
-                            else -> holdReason(p.paneId, screen)
+                            else -> holdReason(p.paneId, screen) ?: run {
+                                // 2.3.1: it would go now. A checkpoint that took a while makes the read above old, so the pane is read once more.
+                                val began = android.os.SystemClock.elapsedRealtime()
+                                if (checkpoint != null && began - checkpointAt < 10_000L) return@run null
+                                checkpoint = undoHere.before(h, server, after, p.text)
+                                checkpointAt = android.os.SystemClock.elapsedRealtime()
+                                CHECKPOINT_HOLD.takeIf { checkpointAt - began > 300L }
+                            }
                         }
                     }
                 }
@@ -6327,6 +6342,7 @@ class AppViewModel internal constructor(
             send = {
                 busy = true
                 deliverHeld(p, clearBashMode)
+                undoHere.sent(checkpoint)
                 log("delivered to herdr (${herdr?.lastSendRoute})")
             },
             log = log,
@@ -12955,8 +12971,10 @@ class AppViewModel internal constructor(
                         connection, permit, shellOnly = server in noPython3)
                 }
             }
+            val checkpoint = undoHere.before(h, server, target, item.text)
             val result = localPromptSend.send(server, Occupant.of(target),
                 item.text, ::allowed, port, allowWorking = true)
+            if (result.outcome == LocalPromptSend.Outcome.SENT) undoHere.sent(checkpoint)
             (result.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
             if (!ownsRow()) return@launch
             when (result.outcome) {

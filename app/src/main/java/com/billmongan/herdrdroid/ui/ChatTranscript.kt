@@ -139,6 +139,8 @@ class ChatActions(
     val sendPendingNowNote: String? = null,
     /** 2.2.19: what one greyed message's Send immediately is doing now (being sent again), by its text and time, or null. */
     val sendPendingNowBusy: ((String, Long) -> String?)? = null,
+    /** 2.3.1: "Undo to here" on one of your messages, by its key; null where there is no pane to undo in. */
+    val undo: ((String) -> UndoOffer)? = null,
 )
 
 /**
@@ -462,7 +464,8 @@ fun TranscriptChat(
 @Composable
 private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontFamily, actions: ChatActions, itemTimes: Map<String, Long>) {
     when (item) {
-        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key)
+        is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key,
+            undo = if (item.sending) null else actions.undo?.invoke(item.key))
         is TextItem -> {
             val idx = rows.indexOfFirst { it.key == item.key }
             // The reply's actions sit under the last piece of the agent's text in a turn.
@@ -622,6 +625,7 @@ fun UserBubble(
     onRemove: (() -> Unit)? = null, removeOff: String? = null,
     /** 2.3.0: "Find in chat" is on it, so it is shown whole. */
     found: Boolean = false,
+    undo: UndoOffer? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -673,7 +677,7 @@ fun UserBubble(
                 expanded = if (cut == null && file == null) null else expanded, onExpand = { opened = it },
                 sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote,
-                remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff)
+                remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff, undo = undo)
         }
     }
 }
@@ -683,6 +687,7 @@ private fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
+    undo: UndoOffer? = null,
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
@@ -705,6 +710,7 @@ private fun MessageMenu(
         DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
         DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
         SaveMessageItem(text, onDismiss)
+        if (undo != null) UndoItems(undo, onDismiss)
         if (remove != null) DropdownMenuItem(
             text = {
                 androidx.compose.foundation.layout.Column {

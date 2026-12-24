@@ -183,6 +183,11 @@ jobs:
       - name: Run as me program tests
         run: python3 -I tools/run-as-me/test_run_as_me.py
 
+      - name: Undo to here program tests
+        run: |
+          python3 -I tools/checkpoint/test_checkpoint.py
+          python3 -I tools/checkpoint/test_checkpoint_secrets.py
+
       - name: APK
         run: |
           ./gradlew --no-daemon --console=plain assembleRelease
@@ -300,6 +305,11 @@ jobs:
 
       - name: Run as me program tests
         run: python3 -I tools/run-as-me/test_run_as_me.py
+
+      - name: Undo to here program tests
+        run: |
+          python3 -I tools/checkpoint/test_checkpoint.py
+          python3 -I tools/checkpoint/test_checkpoint_secrets.py
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
       # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,

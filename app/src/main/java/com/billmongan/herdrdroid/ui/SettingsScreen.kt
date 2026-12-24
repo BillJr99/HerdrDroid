@@ -196,6 +196,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
             Section("Timed default") {
                 Row(Modifier.fillMaxWidth().clickable { vm.changeTimedDefaultEnabled(!vm.timedDefaultEnabled) }, verticalAlignment = Alignment.CenterVertically) {
                     Text("Pick a reversible recommended option after a wait", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
