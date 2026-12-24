@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="file" path="pane-reads/" />
     <exclude domain="file" path="reports/" />
+    <exclude domain="file" path="crash/" />
 </full-backup-content>

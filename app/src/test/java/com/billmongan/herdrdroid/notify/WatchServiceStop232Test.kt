@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -30,7 +31,8 @@ class WatchServiceStop232Test {
         WatchService.stop(app)
         assertNull("stopped before startForeground", shadowOf(app).nextStoppedService)
         val s = service.create().startCommand(0, 1).get()
-        assertNotNull("startForeground came first", shadowOf(s).lastForegroundNotification)
+        // The stop takes the notification away again; its number stays.
+        assertEquals("startForeground came first", 7, shadowOf(s).lastForegroundNotificationId)
         assertTrue(shadowOf(s).isStoppedBySelf)
         assertFalse(WatchService.running)
     }

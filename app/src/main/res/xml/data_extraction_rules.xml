@@ -4,11 +4,13 @@
     <cloud-backup>
         <exclude domain="file" path="pane-reads/" />
         <exclude domain="file" path="reports/" />
+        <exclude domain="file" path="crash/" />
         <exclude domain="root" path="cache/shared/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="pane-reads/" />
         <exclude domain="file" path="reports/" />
+        <exclude domain="file" path="crash/" />
         <exclude domain="root" path="cache/shared/" />
     </device-transfer>
 </data-extraction-rules>
