@@ -815,7 +815,8 @@ A server can ask for a 6-digit code from your authenticator app before it takes 
 
 - **After an install.** If the server has no code yet, the setup opens by itself when you tap **Install** and the plugin is there. Several servers come one after another. If you close it, **Create** opens it again. A code that is already set up is never replaced.
 - **A server with its own copy.** The row says **Installed**. The app uses that code tool and leaves it as it is.
-- **Create.** Tap **Create** and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Create.** Tap **Create**, then **Create a new code**, and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Use the code from another server.** If another connected server has a code from this plugin, the setup also offers **Use the code from** that server. Type a current code of that server and open the phone's lock. The app takes the key from there to the new server, in memory only and over the SSH connections that it has already. Then type the next code, which the new server checks. One entry in your authenticator then works for both. A server that already has a code takes no other, and a server's own code tool can't take part. Both servers need version 1.1.0 of the plugin. Know what a shared key means: whoever steals it from one server can open both, and a code that you used on one still works on the other until it runs out. See [One key on several servers](plugins/approval-code/README.md#one-key-on-several-servers).
 - **Replace.** This needs a current code first. The old key works until the new one is confirmed. The app can't show a key again.
 - **Lost phone.** Remove the key in a terminal on the server, then create a new one.
 - **The tools.** The app looks for `user-ask-queue` and `user-totp`, then for the same names without `user-`, then for programs in `~/.local/bin` or `~/bin` that end in `-ask-queue` or `-totp`. There is no name to set.
@@ -917,7 +918,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
-| <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
+| <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
 | <a id="saves-approval-queue"></a>Approval queue | `~/.local/state/user-ask-queue/` with `state.json` and `lock`, and the link `~/.local/bin/user-ask-queue`. The program is in `~/.local/share/herdrdroid/plugins/approval-queue` | Each request with its command as the agent gave it, and your answer | At the first request or read of the queue. The link when you install the plugin | A request goes a week after it ended. **Remove** deletes the link and leaves the rest | **Yes.** Only your user can open it | Open requests and answers are lost |
 | <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
 
@@ -1460,6 +1461,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.3.2
+
+- **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](#approval-code).
 
 ### 2.3.1
 

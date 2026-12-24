@@ -8,7 +8,7 @@ This plugin puts the code tool, `user-totp`, on a server. The tool makes a key f
 
 ## Install, update and remove
 
-In the app, open **Plugins** in the menu, choose the server and tap **Install** in the **Approval code** row. The app
+In the app, open **Plugins** in the menu, find **Approval code** and tap **Install** in the server's row. The app
 shows what it will do and asks once. If the server has no code yet, the setup then opens by itself, with a QR code for your
 authenticator app. If you close it, **Create** under the same row opens it again.
 
@@ -38,11 +38,36 @@ mkdir -p ~/.local/bin && ln -s "$PWD/user-totp" ~/.local/bin/user-totp
 
 ## What it saves
 
-The key is made on the server while you set up a code, never by the install. No key comes with the app or the repository. It is kept in
+The key is made on the server while you set up a code, or copied from another server of yours. The install makes none. No key comes with the app or the repository. It is kept in
 `~/.local/state/user-totp`, a folder that only your user can open (mode 0700), in `state.json` (mode 0600), with the
 times of recent wrong codes and the codes that were used. The tool refuses a key file that is a link, belongs to someone
 else or can be read by other users. In that case, make it private again with `chmod 600`, or replace the key if somebody
 may have read it.
+
+## One key on several servers
+
+A server without a code can take the key of another server, so that one entry in your authenticator app works on both. In
+the app, start the setup of the new server and tap **Use the code from** the other one. The app asks for two codes:
+
+1. A current code of the server that has the key. Without it, the key does not leave that server. Wrong codes count
+   toward the lock of ten minutes, as they do everywhere else.
+2. The next code, which the new server checks. Only then does the key work there.
+
+The key goes from one server to the phone and on to the other, over the SSH connections that the app has already, on
+standard input and output. It is on the phone only in memory and only for that moment. A server that already has a code
+takes no other key. Both servers need version 1.1.0 of this plugin, and a code tool of your own can't give its key away.
+If you stop, the app has the new server forget the key. If the connection is gone by then, the unconfirmed key can't be
+used after ten minutes, and the tool deletes it the next time the app asks for its state.
+
+Know what you share:
+
+- **One stolen key opens every server that has it.** With a key of its own, each server stands alone.
+- **A code is used up on one server only.** Somebody who sees the code you typed for one server can still use it on
+  another one that shares the key, until the code runs out. That is about 30 seconds, and up to 60 with the time that the
+  tool allows for clocks that differ.
+- **Replace** changes the key on one server. The others keep the old one.
+
+If you don't want that, create a new code for each server.
 
 ## Commands
 
@@ -54,7 +79,7 @@ for ten minutes.
 
 ## What it does not stop
 
-`create`, `replace` and `confirm` refuse to run inside Herdr, tmux or screen, and without an SSH login. That stops an
+`create`, `replace`, `confirm`, `export`, `import` and `forget` refuse to run inside Herdr, tmux or screen, and without an SSH login. That stops an
 agent that calls them from its pane. It does not stop a program that runs as your user and sets out to get around the
 tool. Such a program can:
 

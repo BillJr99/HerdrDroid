@@ -164,11 +164,11 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
 private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLock) {
     val context = LocalContext.current
     val code = vm.waiting.code
-    var typed by remember(setup.step) { mutableStateOf("") }
+    var typed by remember(setup.step, setup.from) { mutableStateOf("") }
     var problem by remember(setup) { mutableStateOf(setup.error) }
     KeepOffScreenshots()
     val ready = typed.length == 6
-    fun start() = lock(context, { problem = it }) { ok -> if (ok) code.create(typed) }
+    fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(typed) else code.create(typed) } }
     fun confirm() { if (ready) { val c = typed; typed = ""; code.confirm(c) } }
     val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
         CodeField(label, typed, "code-setup-field", { typed = it }, done)
@@ -177,17 +177,26 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         modifier = Modifier.semantics { contentDescription = "Approval code" },
-        title = { Text(if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else "Create a code") },
+        title = { Text(if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { "Use the code from ${it.label}" } ?: "Set up a code") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (setup.step) {
-                    CodeStep.START -> {
+                    CodeStep.START -> if (setup.from != null) {
+                        Text("${setup.server.label} gets the key of ${setup.from.label}, so the entry in your authenticator app works for both.")
+                        Text("If somebody steals the key from one of them, it opens both. A code that you used on one still works on the other until it runs out.")
+                        field("Current 6-digit code of ${setup.from.label}") { if (ready) start() }
+                    } else {
                         Text("${setup.server.label} makes a new key. You add it to your authenticator app, then type one code.")
                         Text(if (setup.replace) "The old key works until the new code is accepted." else "Nothing is active until that code is accepted.")
                         if (setup.replace) field("Current 6-digit code") { if (ready) start() }
+                        for (s in code.sources) if (s.note != null) Text(s.note, color = Palette.Muted, fontSize = 13.sp)
+                            else TextButton(onClick = { code.use(s.server) }, modifier = Modifier.testTag("code-from-${s.server.id}")) { Text("Use the code from ${s.server.label}") }
                     }
                     CodeStep.WORKING -> Text("Asking the server…", Modifier.polite())
-                    CodeStep.KEY -> {
+                    CodeStep.KEY -> if (setup.from != null) {
+                        Text("${setup.server.label} has the key now. Wait for the next code in your authenticator app and type it. The key works there after that.")
+                        field("Next 6-digit code", ::confirm)
+                    } else {
                         val link = remember(setup.key) { authenticatorLink(setup.key, setup.server.label) }
                         Text("Scan this with your authenticator app, or add the key by hand. It is shown only now.")
                         QrCode(link, Modifier.size(208.dp).align(Alignment.CenterHorizontally))
@@ -201,14 +210,17 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         }
                         field("6-digit code", ::confirm)
                     }
-                    CodeStep.DONE -> Text("${setup.server.label} takes codes from your authenticator now. The key can't be shown again.", Modifier.polite())
+                    CodeStep.DONE -> Text("${setup.server.label} takes codes from your authenticator now. " +
+                        (setup.from?.let { "They are the same as for ${it.label}." } ?: "The key can't be shown again."), Modifier.polite())
                 }
                 problem?.let { Text(it, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.polite().testTag("code-problem")) }
             }
         },
         confirmButton = {
             when (setup.step) {
-                CodeStep.START -> Button(enabled = !setup.replace || ready, onClick = ::start, modifier = Modifier.testTag("code-make")) { Text(if (setup.replace) "Replace" else "Create") }
+                CodeStep.START -> Button(enabled = !setup.replace && setup.from == null || ready, onClick = ::start, modifier = Modifier.testTag("code-make")) {
+                    Text(if (setup.replace) "Replace" else if (setup.from != null) "Copy" else "Create a new code")
+                }
                 CodeStep.KEY -> Button(enabled = ready, onClick = ::confirm, modifier = Modifier.testTag("code-confirm")) { Text("Turn on") }
                 CodeStep.DONE -> Button(onClick = code::close, modifier = Modifier.testTag("code-done")) { Text("Done") }
                 CodeStep.WORKING -> {}
