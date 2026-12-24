@@ -295,7 +295,7 @@ internal fun MessageReview(agent: String, text: String, refused: String?, onClos
         refused?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("review-refused")) }
     },
     confirmButton = { Button(onClick = onSend, modifier = Modifier.testTag("challenge-send")) { Text("Send") } },
-    dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = onClose) { Text("Not now") } },
 )
 
 /** Writes the criteria, one on each line. An outside tap does not close it, so no text is lost by accident. */
