@@ -132,7 +132,8 @@ private fun TaskReview(plan: NewTaskPlan) {
     Text("On ${plan.server.label}, in this order:", color = Palette.Muted, fontSize = 13.sp)
     val copy = plan.copy
     if (copy != null) Text("${n++}. Make a working copy at ${copy.path} on the new branch ${copy.name}, from commit ${copy.head.take(8)}.")
-    else Text("No working copy: the agent works in ${plan.folder} itself. The folder is made if it is missing.", color = Palette.Muted, fontSize = 13.sp)
+    if (copy?.dirty == true) Text("Changes that are not committed in the repository are not in the copy.", color = Palette.OrangeInk, fontSize = 13.sp)
+    if (copy == null) Text("No working copy: the agent works in ${plan.folder} itself. The folder is made if it is missing.", color = Palette.Muted, fontSize = 13.sp)
     Text("${n++}. Start ${plan.kind} in ${plan.startIn}, in a new tab named ${plan.label}.")
     if (plan.board != null) Text("${n++}. Make the card \"${plan.cardTitle}\".")
     Text("$n. Send this first message when the agent is ready:")

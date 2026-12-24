@@ -85,7 +85,7 @@ internal class NewTaskRig : Herdr.Commands {
             fail[write]?.let { return it() }
         }
         return when {
-            "NOTREPO" in command -> ok("GIT\n/home/demo/repo\n0123456789abcdef\nfix-the-login\n")
+            "NOTREPO" in command -> ok("GIT\n/home/demo/repo\n0123456789abcdef\n\n\nfix-the-login\n")
             write == "tab" -> ok("""{"result":{"root_pane":{"pane_id":"p9"}}}""")
             "'plugin' 'list'" in command ->
                 ok("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true,"plugin_root":"$BOARD_ROOT_FOR_TEST"}]}}""")

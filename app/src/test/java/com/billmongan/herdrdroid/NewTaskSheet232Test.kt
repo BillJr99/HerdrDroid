@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -63,7 +64,7 @@ class NewTaskSheet232Test {
         rule.onNodeWithText("Start task").performClick()
         settle()
         assertEquals(listOf("copy", "folder", "tab", "agent", "card"), rig.writes)
-        rule.onNodeWithText("Send the first message: Done").assertExists()
+        rule.onNode(hasTestTag("new-task")).assertDoesNotExist()
     }
 
     @Test fun aFolderOutsideGitGreysTheSwitchAndSaysWhy() {

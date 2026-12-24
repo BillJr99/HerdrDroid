@@ -81,6 +81,40 @@ class NewTaskCommandsTest {
         assertEquals("fix-login-2", repoLook().name)
     }
 
+    @Test fun uncommittedChangesAreSaidAndTheLookWritesNothing() {
+        assertFalse(repoLook().dirty)
+        File(repo, "new.txt").writeText("x")
+        val index = File(repo, ".git/index")
+        val before = index.takeIf { it.exists() }?.lastModified()
+        assertTrue(repoLook().dirty)
+        assertEquals(before, index.takeIf { it.exists() }?.lastModified())
+    }
+
+    @Test fun aFolderInsideTheRepositoryStartsInTheSameFolderOfTheCopy() {
+        File(repo, "app/it's").apply { mkdirs() }.resolve("a.txt").writeText("x")
+        git("add", ".")
+        git("commit", "-q", "-m", "files")
+        val found = look(File(repo, "app/it's")) as GitFolder.Repo
+        assertEquals("app/it's", found.sub)
+        assertEquals(found.path + "/app/it's", found.startIn)
+        assertEquals(0, sh(addWorkingCopyCommand(found)).first)
+        assertTrue(File(found.startIn, "a.txt").isFile)
+    }
+
+    @Test fun aFolderThatIsNotInTheCommitStartsAtTheTopOfTheCopy() {
+        val found = look(File(repo, "scratch").apply { mkdirs() }) as GitFolder.Repo
+        assertEquals("", found.sub)
+        assertEquals(found.path, found.startIn)
+    }
+
+    @Test fun aFolderInASubmoduleGetsNoCopy() {
+        val library = temp.newFolder("library")
+        run("git", "init", "-q", cwd = library)
+        run("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one", cwd = library)
+        git("-c", "protocol.file.allow=always", "submodule", "add", "-q", library.path, "lib")
+        assertEquals(GitFolder.No("That folder is in a submodule."), look(File(repo, "lib")))
+    }
+
     @Test fun aNameTakenByABranchOrAFolderGetsANumber() {
         git("branch", "fix-login")
         File(temp.root, "fix-login-2").mkdirs()

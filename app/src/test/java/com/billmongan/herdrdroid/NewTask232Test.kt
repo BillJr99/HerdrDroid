@@ -49,13 +49,40 @@ class NewTask232Test {
         vm.startNewTask()
         idle()
         assertEquals(listOf("copy", "folder", "tab", "agent", "card"), writes)
-        assertEquals(List(4) { StepState.DONE }, states())
         val row = vm.queued.single()
         assertEquals("fixture", row.serverId)
         assertEquals("p9", row.paneId)
         assertEquals("Fix the login\nDone when: tests pass\nSay so when it is done.", row.text)
         assertTrue(cards.single(), "tests pass" in cards.single())
         assertTrue(commands.single { "'tab' 'create'" in it }, "'/home/demo/fix-the-login'" in commands.single { "'tab' 'create'" in it })
+    }
+
+    @Test fun aRunWatchedToTheEndClosesTheSheetClearsTheFormAndOpensTheAgent() = rig {
+        fill()
+        review()
+        start()
+        val t = vm.newTask
+        assertEquals(false, t.open)
+        assertEquals("", t.goal)
+        assertEquals("", t.doneWhen)
+        assertTrue(t.steps.isEmpty())
+        assertNull(t.plan)
+        assertNull(t.git)
+        assertEquals(Screen.Agent("p9"), vm.screen)
+    }
+
+    @Test fun aSheetClosedDuringTheRunLeavesTheUserWhereTheyAreAndSaysItStarted() = rig {
+        fill()
+        review()
+        vm.screen = Screen.Agent("p1")
+        vm.startNewTask()
+        vm.backNewTask()
+        idle()
+        assertEquals(listOf("copy", "folder", "tab", "agent", "card"), writes)
+        assertEquals(Screen.Agent("p1"), vm.screen)
+        assertEquals("New task started: fix-the-login", vm.lastToast)
+        assertEquals("", vm.newTask.goal)
+        assertTrue(vm.newTask.steps.isEmpty())
     }
 
     @Test fun withoutACopyOrCardTheAgentStartsInTheFolderItself() = rig {

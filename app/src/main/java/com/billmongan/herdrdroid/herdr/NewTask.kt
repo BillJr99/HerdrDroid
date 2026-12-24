@@ -18,9 +18,12 @@ internal fun taskCardTitle(goal: String): String = goal.trim().lineSequence().fi
 
 /** What the folder is. [Repo.name] is free beside the repository both as a folder and as a branch. */
 internal sealed interface GitFolder {
-    data class Repo(val top: String, val head: String, val name: String) : GitFolder {
+    /** [sub]: the chosen folder inside the repository, when the commit has it; empty at the top. [dirty]: uncommitted changes. */
+    data class Repo(val top: String, val head: String, val name: String, val sub: String = "", val dirty: Boolean = false) : GitFolder {
         /** Where the working copy goes: beside the repository. */
         val path: String get() = top.substringBeforeLast('/') + "/" + name
+        /** Where the agent starts: the same folder inside the copy. */
+        val startIn: String get() = if (sub.isEmpty()) path else "$path/$sub"
     }
     data class No(val why: String) : GitFolder
 }
@@ -31,6 +34,8 @@ internal fun gitFolderCommand(folder: String, slug: String): String {
     return "command -v git >/dev/null 2>&1 || { echo NOGIT; exit 0; }\n" +
         "cd -- $folder 2>/dev/null || { echo MISSING; exit 0; }\n" +
         "top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n \"\$top\" ] || { echo NOTREPO; exit 0; }\n" +
+        // A copy beside a submodule would land inside the repository that holds it.
+        "[ -z \"$(git rev-parse --show-superproject-working-tree 2>/dev/null)\" ] || { echo SUBMODULE; exit 0; }\n" +
         "head=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo NOCOMMIT; exit 0; }\n" +
         "parent=$(dirname -- \"\$top\")\n" +
         "i=1; name=$name\n" +
@@ -38,16 +43,20 @@ internal fun gitFolderCommand(folder: String, slug: String): String {
         "    git worktree list --porcelain | grep -qxF \"worktree \$parent/\$name\"; do\n" +
         "  i=$((i+1)); [ \"\$i\" -le 99 ] || { echo NONAME; exit 0; }; name=$name-\$i\n" +
         "done\n" +
-        "printf 'GIT\\n%s\\n%s\\n%s\\n' \"\$top\" \"\$head\" \"\$name\""
+        "sub=$(git rev-parse --show-prefix); sub=\${sub%/}\n" +
+        "[ -z \"\$sub\" ] || [ \"$(git cat-file -t \"\$head:\$sub\" 2>/dev/null)\" = tree ] || sub=\n" +
+        "dirty=; [ -z \"$(GIT_OPTIONAL_LOCKS=0 git status --porcelain 2>/dev/null | head -n 1)\" ] || dirty=dirty\n" +
+        "printf 'GIT\\n%s\\n%s\\n%s\\n%s\\n%s\\n' \"\$top\" \"\$head\" \"\$sub\" \"\$dirty\" \"\$name\""
 }
 
 internal fun parseGitFolder(out: String): GitFolder {
     val lines = out.trimEnd('\n').lines()
-    if (lines.size == 4 && lines[0] == "GIT") return GitFolder.Repo(lines[1], lines[2], lines[3])
+    if (lines.size == 6 && lines[0] == "GIT") return GitFolder.Repo(lines[1], lines[2], lines[5], lines[3], lines[4] == "dirty")
     return GitFolder.No(when (lines.firstOrNull()) {
         "NOGIT" -> "Git is not installed on the server."
         "MISSING" -> "That folder is not there."
         "NOTREPO" -> "That folder is not in a git repository."
+        "SUBMODULE" -> "That folder is in a submodule."
         "NOCOMMIT" -> "That repository has no commit yet."
         "NONAME" -> "Too many working copies already have this name."
         else -> "The folder could not be checked."

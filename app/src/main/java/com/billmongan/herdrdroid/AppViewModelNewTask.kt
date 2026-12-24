@@ -39,7 +39,7 @@ internal class NewTaskPlan(
     val board: BoardEndpoint?, val cardTitle: String, val cardGoal: String,
 ) {
     /** Where the agent starts. */
-    val startIn: String get() = copy?.path ?: folder
+    val startIn: String get() = copy?.startIn ?: folder
 }
 
 internal class NewTaskForm {
@@ -276,11 +276,17 @@ internal fun AppViewModel.startNewTask() {
         }
         val all = runAll()
         t.running = false
+        // Asked now: closing the sheet during the run means the user is busy elsewhere.
+        val watching = t.open
         DiagLog.log("session", "new task with ${p.kind}: ${if (all) "started" else "stopped"}")
         if (all) {
-            drawerOpen = false
-            val id = checkNotNull(pane)
-            if (p.server.id == current?.id) { refreshPanes(); openPane(id, "new task") } else switchTo(p.server.id, id)
+            t.open = false
+            t.goal = ""; t.doneWhen = ""; t.steps = emptyList(); t.plan = null; t.git = null
+            if (watching) {
+                drawerOpen = false
+                val id = checkNotNull(pane)
+                if (p.server.id == current?.id) { refreshPanes(); openPane(id, "new task") } else switchTo(p.server.id, id)
+            } else warn("New task started: ${p.label}", null, null)
         } else t.made = if (made.isEmpty()) "The app deleted nothing." else "Already made: ${made.joinToString("; ")}. The app deleted nothing."
     }
 }
@@ -290,9 +296,8 @@ internal fun AppViewModel.backNewTask() {
     val t = newTask
     when {
         t.running -> t.open = false
+        // Only a stopped run is left here; the goal is kept, so it need not be typed again.
         t.steps.isNotEmpty() -> {
-            // Kept after a stop, so the goal need not be typed again.
-            if (t.steps.all { it.state == StepState.DONE }) { t.goal = ""; t.doneWhen = "" }
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
             t.open = false
         }
