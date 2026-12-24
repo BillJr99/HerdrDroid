@@ -97,9 +97,9 @@ internal fun PluginsSettings(vm: AppViewModel) {
     val server = vm.servers.firstOrNull { it.id == chosen } ?: vm.servers.firstOrNull()
     if (server == null) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
     val live = vm.serverLive(server.id)
-    LaunchedEffect(server.id, live) { checks.check(server.id); vm.discoverBoard(server.id) }
+    LaunchedEffect(server.id, live) { checks.onOpen(server.id); vm.discoverBoard(server.id) }
     val others = vm.servers.map { it.id }.filter { it != server.id && vm.serverLive(it) }
-    LaunchedEffect(others) { others.filter { checks.state(it, AppPlugin.APPROVALS) == PluginState.Checking }.forEach { checks.check(it) } }
+    LaunchedEffect(others) { others.filter { checks.state(it, AppPlugin.APPROVALS) == PluginState.Checking }.forEach { checks.onOpen(it) } }
     val opened = remember { vm.servers.flatMap { s -> AppPlugin.entries.map { p -> (s.id to p) to Triple(checks.known(s.id, p), checks.has(s.id, p), checks.work(s.id, p)) } }.toMap() }
     fun shows(id: String, p: AppPlugin): Boolean {
         // A fresh answer that the plugin is gone hides its settings, though their values stay.
@@ -165,7 +165,12 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
                 modifier = Modifier.testTag("plugin-partial-${plugin.key}"))
             TextButton(onClick = { checks.dismissPartial(plugin) }, modifier = Modifier.testTag("plugin-partial-dismiss-${plugin.key}")) { Text("Dismiss") }
         }
-        (if (setup != null && !setup.actionable) setup.kind.label else pluginStateText(plugin, state, checks.known(server.id, plugin))).let {
+        val previous = checks.previous(server.id, plugin)
+        when {
+            setup != null && !setup.actionable -> setup.kind.label
+            previous != null -> "Checking. Last result: " + pluginStateText(plugin, previous)
+            else -> pluginStateText(plugin, state, checks.known(server.id, plugin))
+        }.let {
             Text(it, color = if (state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-${plugin.key}"))
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-${plugin.key}")) }

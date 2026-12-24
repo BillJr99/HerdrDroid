@@ -54,7 +54,9 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.rowsOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -125,18 +127,24 @@ fun SearchScreen(vm: AppViewModel) {
     }
 }
 
+private data class HitContent(
+    val items: List<Item>,
+    val rows: List<com.billmongan.herdrdroid.transcript.Row>,
+    val times: Map<String, Long>,
+    val more: Boolean,
+)
+
 @Composable
 private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
     val context = LocalContext.current
-    var items by remember(hit) { mutableStateOf<List<Item>?>(null) }
-    var more by remember(hit) { mutableStateOf(false) }
+    var content by remember(hit) { mutableStateOf<HitContent?>(null) }
     var problem by remember(hit) { mutableStateOf<String?>(null) }
-    var times by remember(hit) { mutableStateOf<Map<String, Long>>(emptyMap()) }
     LaunchedEffect(hit) {
         vm.readHit(hit).onSuccess { r ->
-            items = Transcript.merge(emptyList(), r.items, true)
-            more = r.more
-            times = Transcript.labelTimesOf(r.items)
+            content = withContext(Dispatchers.Default) {
+                val items = Transcript.merge(emptyList(), r.items, true)
+                HitContent(items, rowsOf(items), Transcript.labelTimesOf(r.items), r.more)
+            }
         }.onFailure { problem = it.message }
     }
     val name = Pane("", "", "", hit.agent, Status.UNKNOWN, "", "").agentName
@@ -147,19 +155,19 @@ private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
                 Text(hit.title ?: "Conversation", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$name · read-only", fontSize = 12.sp, color = Palette.Muted)
             }
-            val loaded = items
+            val loaded = content?.items
             if (!loaded.isNullOrEmpty()) TextButton(onClick = { vm.exportMarkdown(context, hit.title ?: "conversation", name, loaded) }) { Text("Export", softWrap = false) }
         }
         HorizontalDivider(color = Palette.Line)
-        val list = items
+        val list = content
         when {
             problem != null -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))
             list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Blue) }
             else -> ProvideAttachments(vm::attachmentBytes) {
                 TranscriptChat(
-                    rows = remember(list) { rowsOf(list) }, working = false, workingLabel = "", agentName = name,
-                    itemTimes = times,
-                    pending = emptyList(), more = more, size = vm.current?.textSize ?: 12.5f, family = vm.readingFont.family,
+                    rows = list.rows, working = false, workingLabel = "", agentName = name,
+                    itemTimes = list.times,
+                    pending = emptyList(), more = list.more, size = vm.current?.textSize ?: 12.5f, family = vm.readingFont.family,
                     actions = ChatActions(onQuote = {}, onForward = null),
                     header = {}, footer = {}, state = rememberLazyListState(), modifier = Modifier.fillMaxSize(),
                 )

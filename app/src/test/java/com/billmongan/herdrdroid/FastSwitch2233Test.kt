@@ -65,6 +65,26 @@ class FastSwitch2233Test {
         vm = model().apply { pendingOpen = "w1:p5" } // as a start does, from the last agent
     }
 
+    @Test fun switchesDeferTheWriteAndKeepBothSeenMarkers() {
+        open()
+        vm.prefs.seenPanes = "{}"
+        vm.openPane("w1:p4")
+        vm.openPane("w1:p5")
+        assertEquals("{}", vm.prefs.seenPanes)
+        until("both seen markers") {
+            val seen = org.json.JSONObject(vm.prefs.seenPanes).optJSONObject("seen")
+            seen?.has("${far.server.id}|w1:p4") == true && seen.has("${far.server.id}|w1:p5")
+        }
+    }
+
+    @Test fun theChatOpensBeforeTheFirstQuotaReply() {
+        val opened = java.util.concurrent.atomic.AtomicReference<Boolean>()
+        far.onQuota = { opened.compareAndSet(null, vm.screen is Screen.Agent) }
+        vm.connect(far.server.copy(paneQuotaCommand = "fixture-pane-quota"), "fixture", remember = false, openAgent = true)
+        until("quota request") { opened.get() != null }
+        assertEquals(true, opened.get())
+    }
+
     @Test fun aStartShowsTheLastPaneBeforeTheServerAnswers() {
         open()
         restart()

@@ -38,6 +38,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         Pane("w1:p$n", "t$n", if (n % 2 == 0) "working" else "idle", "● Output of pane $n\n\n  Row two of pane $n",
             List(20) { "Pane $n, message $it. " + "Words of the reply. ".repeat(6) })
     })
+    @Volatile var onQuota: () -> Unit = {}
     val commands = CopyOnWriteArrayList<String>()
     /** Every byte the phone was sent, with SSH's own. */
     val toPhone = AtomicLong()
@@ -138,6 +139,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
                 }
                 "'pane' 'read'" in command -> say(pane(Regex("""'read' '([^']+)'""").find(command)!!.groupValues[1]).screen + "\n")
                 "'pane' 'get'" in command -> say("""{"result":{"pane":${json(pane(Regex("""'get' '([^']+)'""").find(command)!!.groupValues[1]))}}}""")
+                "fixture-pane-quota" in command -> { onQuota(); say("{}") }
                 command == "true" -> Unit
                 else -> return 1
             }

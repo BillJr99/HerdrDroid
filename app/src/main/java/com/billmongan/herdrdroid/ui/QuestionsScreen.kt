@@ -163,9 +163,11 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     // Live: any change in the lists the app keeps (the status push, the watcher) is a round now.
     val sessions = vm.sessions()
     // The occupant's whole identity too, so another agent or session in a pane shows at once.
-    val signature = sessions.joinToString("\n") { s -> with(s.pane) {
-        "${s.server.id}|$id|${s.status}|$agent|$terminalId|$sessionId|$tabId|$workspaceId|$cwd|$isProbe"
-    } }
+    val signature = remember(sessions) {
+        sessions.joinToString("\n") { s -> with(s.pane) {
+            "${s.server.id}|$id|${s.status}|$agent|$terminalId|$sessionId|$tabId|$workspaceId|$cwd|$isProbe"
+        } }
+    }
     LaunchedEffect(signature) { feed.poke() }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
@@ -176,7 +178,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
     val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
-    val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && open.none { it.noteKey == h.noteKey } }
+    val openKeys = open.mapTo(HashSet()) { it.noteKey }
+    val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && h.noteKey !in openKeys }
     // Also those that are gone, for as long as the page says what came of them.
     val asks = (open + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }

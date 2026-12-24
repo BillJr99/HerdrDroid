@@ -19,7 +19,10 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -40,6 +43,7 @@ class OpenCodeUseRead231Test {
     private val pane = Pane("p1", "t1", "w1", "opencode", Status.IDLE, "", "/work/it's")
     private val limit = ManualLimit("l1", LimitTarget("", "acme"), 100.0, LimitUnit.TOKENS, 24, LimitPeriod.HOURS)
     private val sent = mutableListOf<Pair<String, ByteArray>>()
+    private var reportGate: CompletableDeferred<Unit>? = null
     private var reply = ExecResult(0, "", "")
 
     private val h = Herdr(HerdrSsh("127.0.0.1", 3, "fake", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, object : Herdr.Commands {
@@ -47,7 +51,10 @@ class OpenCodeUseRead231Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult { sent += command to input; return reply }
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 0
         override suspend fun bulk(command: String) = ExecResult(1, "", "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(1, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            reportGate?.await()
+            return ExecResult(1, "", "")
+        }
     })
 
     @After fun tearDown() { AppPrefs(app).forgetQuotas(server.id); AppPrefs(app).saveUseSettings(server.id, null); vm.clearForTest() }
@@ -65,6 +72,29 @@ class OpenCodeUseRead231Test {
     private fun read(panes: List<Pane> = listOf(pane)) = runBlocking { vm.readOpenCodeUse(server.id, h, panes) }
 
     private fun ready() { state("servers", listOf(server)); state("current", server); state("showQuotas", true); state("panes", listOf(pane)) }
+
+    @Test fun anotherServersUsageArrivesWhileItsReportIsPending() = runBlocking {
+        ready()
+        val other = server.copy(id = "other", sameAccountsAs = server.id)
+        state("servers", listOf(server, other))
+        state("current", other)
+        vm.openCodeUsage.save(server.id, UseSettings(listOf(limit)))
+        answer(70)
+        val gate = CompletableDeferred<Unit>()
+        reportGate = gate
+        val reading = launch { vm.readServerQuotas(server, h, listOf(pane)) }
+        try {
+            yield()
+            yield()
+            assertTrue(!reading.isCompleted)
+            assertEquals(1, sent.size)
+            assertTrue(vm.openCodeUsage.of(server.id) != null)
+        } finally {
+            gate.complete(Unit)
+        }
+        reading.join()
+        assertEquals(1, sent.size)
+    }
 
     @Test fun theProgramGoesOverStdinAndThePaneShowsTheLimit() {
         ready()

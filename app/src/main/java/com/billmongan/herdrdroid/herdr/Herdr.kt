@@ -272,14 +272,15 @@ class Herdr internal constructor(
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("list-read")) {
             val connection = connectionIdentity
             val snapshot = panesRead()
-            if (quotaCommand == null || !snapshot.complete) snapshot else {
-                val panes = paneQuotaSource.decorate(snapshot.panes, quotaCommand, connection) {
-                    kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
-                        tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
-                    }.orEmpty()
-                }
-                snapshot.copy(panes = panes)
-            }
+            if (quotaCommand == null || !snapshot.complete) snapshot
+            else snapshot.copy(panes = paneQuotas(snapshot.panes, quotaCommand, connection))
+        }
+
+    internal suspend fun paneQuotas(panes: List<Pane>, command: String, connection: Any?) =
+        paneQuotaSource.decorate(panes, command, connection) {
+            kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
+                tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
+            }.orEmpty()
         }
 
     private suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
@@ -2142,7 +2143,7 @@ class Herdr internal constructor(
     suspend fun search(query: String, script: ByteArray): List<SearchHit> {
         val r = ssh.execInput("$PYZ __search__ ${shq(query)}", z(script), timeoutSeconds = 60)
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The search didn't finish.", r.exit)
-        return parseSearch(r.out)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { parseSearch(r.out) }
     }
 
     /** Confirms the command exists before the app shows any tabs. */
@@ -6074,7 +6075,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.33: blank rows padded to the pane's width read as blank, whatever parser takes them ([emptyBlankRows]).
-    emptyBlankRows(text, agent).let { t -> PromptMemo.of(t, blocked, agent, version) { detectPromptNow(t, blocked, agent, version) } }
+    PromptMemo.of(text, blocked, agent, version) {
+        detectPromptNow(emptyBlankRows(text, agent), blocked, agent, version)
+    }
 
 private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).

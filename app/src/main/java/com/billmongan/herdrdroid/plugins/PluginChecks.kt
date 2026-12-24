@@ -132,23 +132,48 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }.map { it.label }
 
-    /** Looks at [server] now. */
-    fun check(server: String): Deferred<Map<AppPlugin, PluginState>> {
+    private val connections = HashMap<String, java.lang.ref.WeakReference<Any>>()
+    private val pending = HashMap<String, Deferred<Map<AppPlugin, PluginState>>>()
+    private val labels = mutableStateMapOf<String, Map<AppPlugin, PluginState>>()
+
+    /** Only for the label. Actions still see Checking until the server replies. */
+    fun previous(server: String, plugin: AppPlugin) = labels[server]?.get(plugin)
+
+    fun onOpen(server: String): Deferred<Map<AppPlugin, PluginState>> {
+        val connection = vm.clientFor(server)?.connectionIdentity
+        if (connection != null && vm.serverLive(server) && connections[server]?.get() === connection) {
+            pending[server]?.takeIf { it.isActive }?.let { return it }
+            return check(server, retainLabels = true)
+        }
+        return check(server)
+    }
+
+    /** An explicit check always supersedes a visit, including after an install or removal. */
+    fun check(server: String, retainLabels: Boolean = false): Deferred<Map<AppPlugin, PluginState>> {
         val look = (looks[server] ?: 0) + 1
         looks[server] = look
         fun show(all: Map<AppPlugin, PluginState>) = all.also { if (looks[server] == look) states[server] = it }
         fun unknown(why: String) = AppPlugin.entries.associateWith { PluginState.Unknown(why) }
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        pending.remove(server)
+        if (connection == null) connections.remove(server) else connections[server] = java.lang.ref.WeakReference(connection)
+        if (retainLabels) labels[server] = states[server].orEmpty() else labels.remove(server)
         show(if (connection == null) unknown(OFFLINE) else emptyMap())
-        return vm.viewModelScope.async {
+        val job = vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
             val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
             val still = vm.clientFor(server) === client && client.connectionIdentity === connection
-            if (still && looks[server] == look) keep(server, got)
+            if (looks[server] == look) {
+                pending.remove(server)
+                labels.remove(server)
+                if (still) keep(server, got)
+            }
             show(if (still) got else unknown("The connection changed during the check."))
         }
+        if (job.isActive) pending[server] = job
+        return job
     }
 
     /** Keep mine: nothing of the user's is written to. An edited README is no reason to leave the plugin out. */
