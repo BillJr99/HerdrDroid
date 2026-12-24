@@ -39,10 +39,8 @@ internal fun List<AwayEvent>.ordered() = sortedWith(compareBy<AwayEvent> { it.ki
 /** A server that was not read again after you came back, so nothing is known of it since [since]. */
 internal data class AwayGap(val serverId: String, val server: String, val since: Long)
 
-/** The finished summary: what the card shows. */
+/** The finished summary: what the page shows. */
 internal data class AwaySummary(val left: Long, val back: Long, val events: List<AwayEvent>, val gaps: List<AwayGap>) {
-    /** The rows of the short card: with the line about gaps at most [MAX_LINES]. */
-    fun short(): List<AwayEvent> = (MAX_LINES - if (gaps.isEmpty()) 0 else 1).let { events.take(it).perServer() }
     fun all(): List<AwayEvent> = events.perServer()
 
     /** Checked against the panes as they are now ([live]): a later agent in a pane is not the one the line is about. */
@@ -51,8 +49,6 @@ internal data class AwaySummary(val left: Long, val back: Long, val events: List
     })
 
     private fun List<AwayEvent>.perServer() = groupBy { it.serverId }.values.flatten()
-
-    companion object { const val MAX_LINES = 8 }
 }
 
 /**

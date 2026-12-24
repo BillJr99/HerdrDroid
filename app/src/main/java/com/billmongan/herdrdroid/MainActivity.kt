@@ -374,6 +374,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = s.back }
                 SettingsScreen(vm, s.back)
             }
+            is Screen.Away -> {
+                BackHandler { vm.screen = s.back }
+                com.billmongan.herdrdroid.ui.AwayScreen(vm, s.back)
+            }
             is Screen.Plugins -> {
                 BackHandler { vm.screen = s.back }
                 com.billmongan.herdrdroid.ui.PluginsScreen(vm, s.back)
@@ -381,6 +385,10 @@ internal fun AppScreens(vm: AppViewModel) {
             Screen.Search -> {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.SearchScreen(vm)
+            }
+            Screen.WhatsNew -> {
+                BackHandler { vm.goHome() }
+                com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
             }
             is Screen.Work -> {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }

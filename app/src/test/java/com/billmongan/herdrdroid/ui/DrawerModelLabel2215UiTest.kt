@@ -54,6 +54,7 @@ class DrawerModelLabel2215UiTest {
             state(vm, "current", server)
             state(vm, "link", Link.CONNECTED)
             state(vm, "panes", listOf(pi))
+            vm.toggleTemporary(server.id) // a temporary pane is under a closed line (2.3.1)
             record(vm, pi, "\u001b[2m↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto) longcat__LongCat-2.6-Flash-Preview • medium\u001b[0m", 1)
             assertEquals("LongCat-2.6-Flash-Preview · medium", vm.modelLine(pi.id))
             rule.setContent { SessionDrawer(vm) }

@@ -596,7 +596,9 @@ object Notify {
         prompt: com.billmongan.herdrdroid.herdr.Prompt? = null,
         /** 2.2.2: this replaces the neutral alert for the same question (same id), so it doesn't sound again. */
         quietUpdate: Boolean = false, origin: String = "") {
-        if (!allowed(ctx)) return
+        // A neutral alert ("Waiting for you.") has no question of its own, so it counts as the reminder's.
+        val own = prompt?.takeIf { !it.readingQuestion && !it.unreadQuestion && !it.terminalReview }?.question
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, own)) return
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices, appOwned = true)
         val identity = alertIdentity(card)
         val groupKey = "$serverId|$paneId"
@@ -758,6 +760,31 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
+    /** 2.3.1: the one notification of "Remind me later". No buttons: the question is read again in the app. */
+    fun reminder(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) {
+        if (!allowed(ctx)) return
+        val hide = com.billmongan.herdrdroid.store.Vaults.locked()
+        val text = when {
+            hide -> LOCKED_TEXT
+            proposesCommand(r.question) -> COMMAND_NOTICE
+            else -> r.question.ifBlank { "Open HerdrDroid to read and answer." }
+        }
+        fun builder() = NotificationCompat.Builder(ctx, ATTENTION).setSmallIcon(R.drawable.ic_notify).setColor(Palette.Orange.toArgb())
+        val n = builder()
+            .setContentTitle(if (hide) "HerdrDroid is locked" else "Reminder: ${r.agent} asked you · ${r.server}")
+            .addExtras(cardKind(CARD_WAITING))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openIntent(ctx, r.serverId, r.paneId))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(builder().setContentTitle("HerdrDroid").setContentText("A reminder").build())
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
+            .build()
+        runCatching { post(ctx, id(r.serverId, r.paneId), n) }
+    }
+
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
     internal fun groupedWaitingTitle(agent: String, pending: Int, serverLabel: String): String =
         "$agent: $pending prompt${if (pending == 1) "" else "s"} waiting · $serverLabel"
@@ -790,7 +817,7 @@ object Notify {
 
     /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. [quiet]: no sound. [dialog]: the screen was read, but not its question (2.2.20). */
     fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, quiet: Boolean = false, dialog: Boolean = false) {
-        if (!allowed(ctx)) return
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, null)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
@@ -831,7 +858,7 @@ object Notify {
 
     /** An agent you follow finished its work (2.2.33: any other one is a line in [QuietSummary]). */
     fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
-        if (!allowed(ctx)) return
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, null)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("$agent finished · $serverLabel")
@@ -1160,6 +1187,7 @@ class ActionReceiver : BroadcastReceiver() {
         if (intent.action == QuietSummary.SWIPED) return QuietSummary.clear(context)
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
+        if (intent.action == Reminders.ACTION) return Reminders.fire(context, server, pane)
         if (intent.action == Notify.ALERT_GONE) return Notify.alertGone(server, pane)
         // 2.2.17: only mark the prompt answered after the answer is actually accepted.
         val answeredIdentity = intent.getStringExtra("identity").orEmpty()

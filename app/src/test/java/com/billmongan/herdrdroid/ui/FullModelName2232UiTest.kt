@@ -265,6 +265,7 @@ class FullModelName2232UiTest {
             state(vm, "panes", listOf(pane("p1", "pi", Status.IDLE, "pi-tmp3"), pane("p2", "claude", Status.WORKING), pane("p3", "vibe", Status.IDLE)))
             state(vm, "stalePanes", setOf("${server.id}|p2"))
             state(vm, "models", models)
+            vm.toggleTemporary(server.id) // p1 is a temporary pane (2.3.1)
             vm.screen = Screen.Agent("p1")
             vm.setChatAnswerDraft(server.id, "p1", AppViewModel.ChatAnswerDraft(null, Prompt("Continue?", emptyList()), null, "Yes"))
             everySize("drawer", { SessionDrawer(vm) }) { at ->

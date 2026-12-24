@@ -137,12 +137,15 @@ internal fun needsReconnect(e: QuestionEntry): Boolean = e.state == EntryState.R
 @Composable
 fun QuestionsScreen(vm: AppViewModel) {
     val feed = vm.questionsFeed
+    var history by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (history) return AnswerHistoryPage { history = false }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 10.dp))
+            TextButton(onClick = { history = true }, modifier = Modifier.testTag("answer-history-open")) { Text("History") }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         WaitingList(vm, "list", null, vm.waiting.place)
@@ -277,6 +280,22 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         prose = vm.prose.open().filterNot { mine(it.serverId, it.pane.id) },
         onProseOpen = { w -> vm.openFromWaiting(w.serverId, w.pane.id) }, onProseDismiss = vm.prose::dismiss,
         onProseSend = vm.prose::answer, proseFailed = { vm.prose.failed(it) },
+        remind = { w ->
+            when (w) {
+                is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
+                    val pane = e.source.pane
+                    RemindRow(e.source.serverId, pane.id, pane.agentName, e.source.serverLabel, e.prompt?.question.orEmpty(),
+                        vm.paneOn(e.source.serverId, pane.id)?.status ?: pane.status,
+                        com.billmongan.herdrdroid.herdr.RemindLater.closesByItself(
+                            vm.cardCache.get(e.source.serverId, pane.id, pane)?.screen.orEmpty() + "\n" + e.prompt?.parts?.blocks.orEmpty().joinToString("\n") { it.text }))
+                }
+                is Waiting.Prose -> w.wait.let { p ->
+                    RemindRow(p.serverId, p.pane.id, p.pane.agentName, p.serverLabel, p.question.words,
+                        vm.paneOn(p.serverId, p.pane.id)?.status ?: p.pane.status, closes = false)
+                }
+                else -> Unit
+            }
+        },
         place = listPlace,
         nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
     ) }
@@ -411,6 +430,8 @@ internal fun QuestionsList(
     /** 2.3.0: over the list, what one tap answers ([RecommendedBar]). */
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
+    /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
+    remind: @Composable (Waiting) -> Unit = {},
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
     if (nothing) {
@@ -474,7 +495,9 @@ internal fun QuestionsList(
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
-            } })
+            }
+                remind(w)
+            })
         }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })

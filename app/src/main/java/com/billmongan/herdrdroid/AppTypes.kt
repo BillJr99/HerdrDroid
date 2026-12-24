@@ -26,6 +26,8 @@ sealed interface Screen {
     /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
     data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
+    /** 2.3.1: "While you were away". */
+    data class Away(val back: Screen) : Screen
     /**
      * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or
      * "task", one subagent's conversation or one task's output ([file]), read-only.
@@ -50,6 +52,8 @@ sealed interface Screen {
     data class ParserSelfCheck(val back: Screen) : Screen
     /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
     data class Bench(val back: Screen) : Screen
+    /** 2.3.1: what is new in the last three versions. */
+    data object WhatsNew : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */

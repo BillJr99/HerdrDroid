@@ -1072,6 +1072,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         OthersLine(vm, pane, liveSession)
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
@@ -1383,6 +1384,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
+                mark = vm.readMark("${vm.current?.id}|$paneId", pane?.namedSession, settled = !vm.paneUpdating(paneId), cardUp = cardUp),
             ) } }
                 if (vm.paneUpdating(paneId)) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
                 else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)

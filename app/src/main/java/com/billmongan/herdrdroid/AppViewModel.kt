@@ -65,6 +65,8 @@ import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.TmpProbeStore
 import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.UpdateRun
+import com.billmongan.herdrdroid.herdr.WhatsNewStore
+import com.billmongan.herdrdroid.herdr.WhatsNewTarget
 import com.billmongan.herdrdroid.herdr.WriteRevoked
 import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
@@ -2032,6 +2034,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        if (draftSave?.isActive == true) saveDrafts(immediate = true) // Android may end the app before the delayed save
         stashOpenChat() // Android may end the app while it is away
         keepScreens(true)
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
@@ -3927,6 +3930,8 @@ class AppViewModel internal constructor(
     /** Records the answer the app sent to the pane's open question: an option, typed text, or a key. */
     fun noteAnswer(paneId: String, p: com.billmongan.herdrdroid.herdr.Prompt?, answer: String, serverId: String? = current?.id) {
         val sid = serverId ?: return
+        // A held answer is written down when its outcome is known ([HeldAnswer]), which may be later than this.
+        if (p != null && answerAttempt.get()?.of == null) recordCardAnswer(sid, paneId, p, answer, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED)
         val log = loadedQuestions(sid, paneId) ?: return
         val next = QuestionLog.answered(log, p, answer)
         if (next != log) putQuestions(sid, paneId, next)
@@ -5210,6 +5215,11 @@ class AppViewModel internal constructor(
                 }
             }
             DiagLog.log("answer", "Hermes ${p.kind}: ${outcome.name.lowercase()}")
+            recordAnswer(server, "Hermes", p.question.ifBlank { p.command }, answer ?: choice, when (outcome) {
+                com.billmongan.herdrdroid.hermes.GatewayAnswer.RESOLVED -> com.billmongan.herdrdroid.herdr.Arrival.ARRIVED
+                com.billmongan.herdrdroid.hermes.GatewayAnswer.UNCONFIRMED -> com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED
+                else -> com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT
+            }, prompt = p.description)
             if (sameConnection()) {
                 flash(outcome.note)
                 refreshHermesGatewayPrompts()
@@ -5366,6 +5376,8 @@ class AppViewModel internal constructor(
         val row = HermesPromptActivity(System.currentTimeMillis(), source, prompt.kind == HermesNativePromptKind.APPROVAL, action)
         hermesPromptActivity = (listOf(row) + hermesPromptActivity).take(HERMES_PROMPT_ACTIVITY_MAX)
         DiagLog.log("hermes", "answered a prompt: ${prompt.kind}")
+        current?.let { recordAnswer(it.id, "Hermes", prompt.title, if (action == "clarify") "A typed or picked answer" else action,
+            com.billmongan.herdrdroid.herdr.Arrival.ARRIVED, prompt = prompt.description.orEmpty()) }
     }
 
     private fun hermesPaneId(): String? = panes.firstOrNull { it.agent?.lowercase() == "hermes" && !it.isProbe }?.id
@@ -10710,6 +10722,10 @@ class AppViewModel internal constructor(
     internal var keptCheckDue = false
     var watchOthers by mutableStateOf(prefs.watchOthers)
         private set
+    /** 2.3.1: the quiet What's new line under the title bar, offered once per version. */
+    private val whatsNewStore = WhatsNewStore(prefs)
+    var whatsNewOffer by mutableStateOf(false)
+        private set
     var alertDone by mutableStateOf(prefs.alertDone)
         private set
     var darkPalette by mutableStateOf(runCatching { DarkPalette.valueOf(prefs.darkPalette) }.getOrDefault(DarkPalette.STANDARD))
@@ -11269,6 +11285,7 @@ class AppViewModel internal constructor(
         cardCache.listed(serverId, seen, complete)
         away.seen(serverId, serverLabel, seen, complete, client)
         val app = getApplication<Application>()
+        com.billmongan.herdrdroid.notify.Reminders.seen(app, serverId, seen, complete)
         if (complete) {
             val live = seen.mapTo(hashSetOf()) { it.id }
             fun closed(key: Pair<String, String>) = key.first == serverId && key.second !in live
@@ -11553,9 +11570,43 @@ class AppViewModel internal constructor(
     }
 
     init {
+        whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME, appUpdated())
         viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
+    }
+
+    /** 2.3.1: Android's own firstInstallTime != lastUpdateTime, for the What's new offer. */
+    private fun appUpdated(): Boolean = try {
+        val app = getApplication<Application>()
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        info.firstInstallTime != info.lastUpdateTime
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 2.3.1: open the What's new page from the quiet line, marking this version seen. */
+    fun openWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+        screen = Screen.WhatsNew
+    }
+
+    /** 2.3.1: the x on the quiet line; this version is seen and the line does not come back. */
+    fun dismissWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+    }
+
+    /** 2.3.1: a What's new button opens its feature's screen. */
+    fun openWhatsNewTarget(target: WhatsNewTarget) {
+        val back = screen
+        screen = when (target) {
+            WhatsNewTarget.QUESTIONS -> Screen.Questions
+            WhatsNewTarget.USAGE -> Screen.Usage
+            WhatsNewTarget.PLUGINS -> Screen.Plugins(back)
+            WhatsNewTarget.SETTINGS -> Screen.Settings(back)
+        }
     }
 
     internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any,
@@ -11734,7 +11785,8 @@ class AppViewModel internal constructor(
 
     private suspend fun answerFromNotificationNow(a: NotifyAction, origin: AlertOrigin, app: Application, answered: () -> Unit) {
         fun stillLatest() = alertOrigins[a.serverId to a.paneId] === origin || summaryOrigins[a.serverId to a.paneId] === origin
-        fun refuse(reason: String) {
+        fun refuse(reason: String, arrival: com.billmongan.herdrdroid.herdr.Arrival = com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT) {
+            recordAnswer(a.serverId, origin.pane.agentName, a.question, a.label.ifEmpty { a.keys }, arrival)
             if (origin.summary != null || stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason, failed = true)
         }
         try {
@@ -11877,11 +11929,11 @@ class AppViewModel internal constructor(
             watchAnsweredAlert(app, a, origin, now)
             runCatching { noteAnswer(a.paneId, now, label, a.serverId) }
         } catch (c: CancellationException) {
-            refuse("The answer could not be confirmed.")
+            refuse("The answer could not be confirmed.", com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
             throw c
         } catch (_: DeliveryUncertain) {
             answered()
-            refuse("The answer may have been sent. Check the pane before answering again.")
+            refuse("The answer may have been sent. Check the pane before answering again.", com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
         } catch (_: Exception) {
             refuse("The active question, pane or connection could not be verified.")
         }
@@ -12009,9 +12061,7 @@ class AppViewModel internal constructor(
 
     fun sessions(includeShells: Boolean = false): List<Session> {
         fun listed(p: Pane) = p.agent != null || (includeShells && !p.isProbe)
-        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
-        if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
+        val pins = pins()
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter(::listed).forEach { p ->
@@ -12066,9 +12116,22 @@ class AppViewModel internal constructor(
     var modelsVersion by mutableStateOf(0)
         private set
 
+    /** The pins, brought up to date with every complete pane list. */
+    fun pins(): Set<String> {
+        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
+        if (pins.toList() != saved.toList()) prefs.pinnedSessions = pins.joinToString("\n")
+        return pins
+    }
+
+    /** Opens or closes a server's "Temporary" line; redrawn with the pins. */
+    fun toggleTemporary(serverId: String) {
+        prefs.openTemporary = prefs.openTemporary.let { if (serverId in it) it - serverId else it + serverId }
+        pinVersion++
+    }
+
     fun togglePin(server: Server, pane: Pane) {
-        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins, server.id, pane).joinToString("\n")
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins(), server.id, pane).joinToString("\n")
         pinVersion++
     }
     /** Bumped when pins change, so the drawer redraws. */

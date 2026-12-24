@@ -218,6 +218,8 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 onQuote = { q -> chat.clearSendBlocked(); message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
             ),
             state = state,
+            mark = vm.readMark("hermes|${vm.current?.id}|${chat.openId}", null, settled = rows.isNotEmpty(),
+                cardUp = if (external == null) chat.asks.isNotEmpty() else chat.externalPrompts.isNotEmpty()),
             footer = {
                 if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
