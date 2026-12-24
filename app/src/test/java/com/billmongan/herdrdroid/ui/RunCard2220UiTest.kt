@@ -192,6 +192,18 @@ class RunCard2220UiTest {
         assertEquals(0, rule.onAllNodesWithTag("run-item").fetchSemanticsNodes().size)
     }
 
+    /** 2.3.1: Run is not held back until a long command was scrolled to its end. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @org.robolectric.annotation.Config(qualifiers = "w360dp-h640dp")
+    fun aLongCommandFromTheScreenRunsWithoutBeingScrolled() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", sessionId = "one", terminalId = "t")
+        val long = (1..60).joinToString("\n") { "echo step $it" }
+        rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { mutableStateOf(false) }, initial = long, at = pane) {} }
+        rule.onNodeWithText("There is more. Scroll down to read the whole command.").assertExists()
+        rule.onNodeWithTag("command-run").assertIsEnabled()
+        rule.runOnUiThread { vm.clearForTest() }
+    }
+
     /** The editor a long press opens: an address is whole and runs, a command with a secret can only be copied. */
     @Test fun theLongPressEditorRunsAnAddressAndOnlyCopiesASecret() {
         val vm = com.billmongan.herdrdroid.AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())

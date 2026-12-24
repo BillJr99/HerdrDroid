@@ -116,22 +116,20 @@ class Taps2220UiTest {
         assertEquals(listOf("a Yes"), taps)
     }
 
-    /** A swipe answers too: one that starts on an entry that has just moved there means the one before it. */
-    @Test fun aSwipeOnAnEntryThatJustMovedDoesNothing() {
+    /** 2.3.1: cards do not swipe, so a sideways drag, also on an entry that has just moved there, sends nothing. */
+    @Test fun aSidewaysDragOnACardSendsNothing() {
         questions(entry("a", ask("Push?")), entry("b", ask("Delete?")))
-        fun swipe(y: Float) = rule.onNodeWithTag("frame").performTouchInput {
-            down(Offset(30f * density, y * density)); repeat(12) { advanceEventTime(16); moveBy(Offset(24f * density, 0f)) }; advanceEventTime(16); up()
+        fun drag(y: Float, from: Float, step: Float) = rule.onNodeWithTag("frame").performTouchInput {
+            down(Offset(from * density, y * density)); repeat(12) { advanceEventTime(16); moveBy(Offset(step * density, 0f)) }; advanceEventTime(16); up()
         }
         val y = rule.onAllNodes(hasText("Yes", substring = true) and hasClickAction())[0].getUnclippedBoundsInRoot().top.value - 20
-        rule.mainClock.autoAdvance = false
-        change { entries = listOf(entry("a", null, EntryState.ANSWERED), entry("b", ask("Delete?"))) }
-        frames(3)
-        swipe(y)
-        rule.mainClock.advanceTimeBy(1_500)
+        for ((from, step) in listOf(30f to 24f, 330f to -24f)) {
+            val before = rule.onNodeWithTag("questions-list").getUnclippedBoundsInRoot()
+            drag(y, from, step)
+            rule.waitForIdle()
+            assertEquals(before, rule.onNodeWithTag("questions-list").getUnclippedBoundsInRoot())
+        }
         assertEquals(emptyList<String>(), taps)
-        swipe(y)
-        rule.mainClock.advanceTimeBy(1_500)
-        assertEquals("a steady entry takes the swipe", listOf("b Yes"), taps)
     }
 
     /** The last entry goes while the list stands at its end, and later rows above still cost no tap. */

@@ -53,16 +53,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private val picks = mutableStateMapOf<String, AskPick>()
     /** Put off with Not now: one line until the page is opened again. */
     private val folded = mutableStateMapOf<String, Boolean>()
-    /** The yes that was tapped once and needs a closer look ([askConfirmWhy]), by row key: the next tap on it sends it. */
-    var sure by mutableStateOf<String?>(null)
-        private set
     /** Answers that were tapped and are being sent, by row key. */
     private val sending = mutableStateMapOf<String, Boolean>()
     /** Tapped while another answer was being sent: each group goes when that is over. */
     private val next = ArrayDeque<List<AskAnswer>>()
     val results = mutableStateListOf<AskResult>()
-    /** Commands that were on the screen from their first line to their last, by row key. A yes needs it, here and in [answerRecommended]. */
-    val read = mutableStateMapOf<String, Boolean>()
     /** Takes the results that are [over] off the screen after a while. */
     private var clearJob: Job? = null
     /** Answers that wait for a code, one server after the other. */
@@ -98,9 +93,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** One tap on an answer of [row]'s card at [place]: it goes at once, or with the code of its server. */
     fun choose(place: String, row: AskRow, pick: AskPick) {
         if (row.key in sending || pick == AskPick.YES && waiting.hidden(row)) return
-        val again = sure == row.key
-        sure = null
-        if (pick == AskPick.YES && !again && askConfirmWhy(row.item) != null) { sure = row.key; return }
         if (pick != AskPick.LATER) return send(place, listOf(AskAnswer(row, pick == AskPick.YES)))
         takeBack(listOf(row))
         results.removeAll { it.row.noteKey == row.noteKey }
@@ -121,7 +113,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** [place] was left: the choices stay, but not the wait for a code, and what was put off is asked again. */
     fun leave(place: String) {
         unfold(folded.keys.toList())
-        sure = null
         if (from == place && !busy) { stopCode(); results.removeAll { over(it) } }
     }
     /** The place that was just left, until it is sure that it stays so. */
@@ -141,7 +132,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** [keys]: the requests there are. */
     internal fun tidy(keys: Set<String>) {
         picks.keys.filter { it !in keys }.forEach(picks::remove)
-        read.keys.filter { it !in keys }.forEach(read::remove)
         folded.keys.filter { it !in keys }.forEach(folded::remove)
         // No code for a request that is gone, and nothing more said of one whose question is gone.
         if (!busy) takeBack(pending.map { it.row }.filter { it.key !in keys })

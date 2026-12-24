@@ -23,19 +23,15 @@ class AnswerRecommendedQueue230Test {
         } finally { rig.close(); rig.a.home.deleteRecursively(); rig.b.home.deleteRecursively() }
     }
 
-    private fun AskRig.tap(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) {
-        // The bar marks a command read once all of it was on the screen.
-        drawn.forEach { d -> d.mustRead?.let { vm.waiting.batch.read[it] = true } }
-        vm.answerRecommended(drawn); idle()
-    }
+    private fun AskRig.tap(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) { vm.answerRecommended(drawn); idle() }
 
-    @Test fun aYesWhoseCommandWasNeverOnScreenIsNotSent() = rig {
-        vm.answerRecommended(vm.recommendations().picks); idle()
-        assertEquals(0, a.decided.size)
+    @Test fun aYesWhoseCommandWasNeverOnScreenGoes() = rig {
+        tap(vm.recommendations().picks)
+        assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
     }
 
-    @Test fun coordinatorYesCountsButWaitsForTheWholeCommand() = rig {
+    @Test fun coordinatorYesGoesWithOneTap() = rig {
         a.suggest("Q-1", by = "lead")
         val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
@@ -44,11 +40,7 @@ class AnswerRecommendedQueue230Test {
         val drawn = vm.recommendations().picks
         assertEquals(listOf("Approve", "Deny"), drawn.map { it.answer })
         assertEquals("lead", drawn.first().by)
-        assertEquals(row("Q-1").key, drawn.first().mustRead)
-        vm.answerRecommended(drawn); idle()
-        assertEquals(0, a.decided.size)
-        assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
-        tap(vm.recommendations().picks)
+        tap(drawn)
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
     }
 

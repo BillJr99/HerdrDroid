@@ -105,18 +105,15 @@ internal fun AskRow.shownAs(card: ShownCard): Boolean {
         else item.commandIn(card.prompt.approvalIdentity.orEmpty() + "\n" + card.prompt.question)
 }
 
-/** Why Approve asks for a second tap, or null when one is enough: only a plain action that can be undone needs no second look. */
-internal fun askConfirmWhy(item: AskItem): String? = when {
-    item.command.isNotBlank() && !BangCommands.valid(item.command) -> ODD_COMMAND
-    item.undo == Undo.NO -> "It can't be undone."
-    // Only its beginning is in the row, so the words below prove nothing.
-    item.cut -> "It is a long command. Check that you have read all of it."
-    item.undo == Undo.UNKNOWN -> "The computer can't tell whether it can be undone."
-    highRisk(item.command + " " + item.summary) -> "It removes, sends or changes something that matters."
-    else -> null
-}
+/**
+ * Whether [item] stays out of "Answer all as recommended" and takes its own tap on its card: only a plain action that
+ * can be undone goes with the others. It gates nothing on the card itself, where one tap on Approve sends.
+ */
+internal fun needsOwnAnswer(item: AskItem): Boolean = item.command.isNotBlank() && !BangCommands.valid(item.command) ||
+    // [AskItem.cut]: only its beginning is in the row, so the words prove nothing.
+    item.undo != Undo.YES || item.cut || highRisk(item.command + " " + item.summary)
 
-internal const val ODD_COMMAND = "This command is very long, or it has characters that can't be seen or that look like other ones. Those that can't be seen are written out, such as \u2039U+202E\u203A. Read it closely."
+internal const val ODD_COMMAND = "This command is very long, or has hidden or look-alike characters. Hidden ones show as \u2039U+202E\u203A."
 
 /** What the app says when it does not send a decision, or when the computer refused it. */
 internal const val ASK_LOCKED = "Nothing was decided. HerdrDroid is locked; unlock it and try again."
@@ -124,12 +121,11 @@ internal const val ASK_CHANGED = "It changed. Nothing was decided. Read it again
 internal const val ASK_HELD_BACK = "Nothing was sent, because another one of them changed. Look at the list, then tap your answer again."
 internal const val CODE_REFUSED = "code was not accepted"
 internal const val ASK_GONE = "It is no longer waiting. Nothing was decided."
-internal const val ASK_CUT = "Nothing was decided. Open the whole command first."
 internal const val ASK_OFFLINE = "Nothing was decided. The computer isn't connected."
 internal const val ASK_STALE = "Nothing was decided. The app is connected again and reads the list first."
 internal const val ASK_ALREADY = "It was already decided somewhere else."
 internal const val ASK_UNSURE = "The app couldn't tell whether the decision arrived. The list is read again."
-internal const val ASK_NO_WHOLE = "The computer didn't give the whole command, so Approve is off. You can deny it, or answer in a terminal here in the app."
+internal const val ASK_NO_WHOLE = "The computer didn't give the whole command. Only its beginning is shown."
 
 internal const val ASK_MASKED = "Part of this command is hidden, so the computer takes a yes only in a terminal. You can open one here in the app, or deny it."
 /** Exit 5: the tool does not take this login as the user's own. */
@@ -412,7 +408,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             now == null || now.expired(System.currentTimeMillis()) -> ASK_GONE
             now.item.digest != row.item.digest -> ASK_CHANGED
             approve && (hidden(row) || now.item.masked) -> ASK_MASKED
-            approve && row.item.cut && row.key !in whole -> ASK_CUT
             else -> null
         }
     }

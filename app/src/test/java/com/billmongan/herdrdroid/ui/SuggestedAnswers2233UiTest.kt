@@ -139,7 +139,7 @@ class SuggestedAnswers2233UiTest {
         }
     }
 
-    @Test fun approveOnALongCommandIsNotMarkedAndStillOpensItFirst() = chat {
+    @Test fun approveOnALongCommandIsNotMarkedAndOneTapStillSends() = chat {
         a.ask("Q-1", command = (1..40).joinToString("\n") { "echo line $it" }); a.suggest("Q-1")
         show()
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
@@ -147,8 +147,7 @@ class SuggestedAnswers2233UiTest {
         rule.onNodeWithTag("ask-not-marked").assertExists()
         pictures("suggested-long")
         tap("ask-approve")
-        rule.onNodeWithTag("ask-read-first").assertExists()
-        assertEquals(0, a.decided.size)
+        assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
     }
 
     /** The page stays under the finger, and the marked choice shows on it. */

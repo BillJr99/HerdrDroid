@@ -1,8 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Spacer
@@ -595,7 +593,7 @@ internal class PressGuard(private val slop: Float) {
     /** The finger [c] went down: true when its tap counts. */
     private fun down(c: PointerInputChange): Boolean {
         val p = frame?.takeIf { it.isAttached }?.localToRoot(c.position) ?: return false
-        val on = spots.entries.firstOrNull { it.key != SWIPE && it.value.covers(p) }
+        val on = spots.entries.firstOrNull { it.value.covers(p) }
         return counts(p, on?.value).also { presses[c.id] = Press(it, p, on?.key) }
     }
 
@@ -650,25 +648,6 @@ internal class PressGuard(private val slop: Float) {
             constraints = Constraints(maxWidth = (area.width - 16.dp.toPx()).toInt().coerceAtLeast(0))) ?: return
         drawText(text, topLeft = from + Offset((area.width - text.size.width) / 2, (area.height - text.size.height) / 2))
     }
-
-    // ---- a swipe that answers ---------------------------------------------------------------------------
-
-    private var swipeCounts = true
-
-    /** Whether the swipe that ends now began on the entry that stood there; one that did not says so. */
-    fun allowsSwipe(): Boolean = swipeCounts.also { if (!it) sign = Sign(null) }
-
-    /** Around what is swiped. */
-    val watchSwipe: Modifier = Modifier.pressSpot(this, SWIPE).pointerInput(this) {
-        awaitEachGesture {
-            val c = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val spot = spots[SWIPE]
-            val p = spot?.at?.takeIf { it.isAttached }?.localToRoot(c.position)
-            swipeCounts = p != null && counts(p, spot)
-        }
-    }
-
-    private companion object { const val SWIPE = "swipe" }
 }
 
 /** One control of the card of [guard], so that a tap on it is told from a tap on what stood there before. */

@@ -95,7 +95,7 @@ class OmpApproval2212Test {
 
     private val getJson = """{"result":{"pane":{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"omp","agent_status":"blocked","cwd":"/w","terminal_id":"term-1","scroll":{"offset_from_bottom":0}}}}"""
 
-    private fun runCheck(python: Boolean, guardScreen: String, live: String): Int {
+    internal fun runCheck(python: Boolean, guardScreen: String, live: String): Int {
         val sh = listOf("/bin/sh", "/usr/bin/sh").map { File(it) }.firstOrNull { it.canExecute() }
         assumeTrue(sh != null)
         val dir = java.nio.file.Files.createTempDirectory("hd2212-omp-approval").toFile()

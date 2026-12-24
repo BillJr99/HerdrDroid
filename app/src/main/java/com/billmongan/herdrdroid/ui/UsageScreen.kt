@@ -36,6 +36,8 @@ import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.ago
+import com.billmongan.herdrdroid.herdr.resetMillis
+import com.billmongan.herdrdroid.herdr.windowStart
 
 /**
  * Every agent's usage across all saved servers: each account's latest percent, when it resets, and a chart
@@ -102,7 +104,8 @@ fun UsageScreen(vm: AppViewModel) {
                                     val points = entry.histories.getOrNull(index).orEmpty().mapNotNull { pt -> pt.used[i.label]?.let { PlotPoint(pt.at, it) } }
                                         // What the figure above adds to the last reading.
                                         .let { read -> if (i.estimated) read + PlotPoint(System.currentTimeMillis(), i.usedPercent, estimated = true) else read }
-                                    if (points.size >= 2) UseChart(points) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
+                                    val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
+                                    if (points.size >= 2) UseChart(points, reset = reset, start = reset?.let { windowStart(i.label, it, java.time.ZoneId.systemDefault()) }) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                                 }
                             }
                         }

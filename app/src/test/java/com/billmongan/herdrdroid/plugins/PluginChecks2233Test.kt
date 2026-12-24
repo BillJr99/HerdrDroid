@@ -41,13 +41,13 @@ class PluginChecks2233Test {
     @Test fun eachStateIsSaidForWhatItIs() = rig {
         a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("9.0.0", true, ours + "board", PluginFiles.CHANGED)
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, ours + "cogload")
-        a.plugins.herdr["herdrdroid.hermes-telegram"] = FakePlugins.Entry("1.0.0", false, "/work/clone/herdr-plugin/hermes-telegram")
+        a.plugins.herdr["herdrdroid.hermes-telegram"] = FakePlugins.Entry("1.0.1", false, "/work/clone/herdr-plugin/hermes-telegram")
         a.plugins.there = setOf("python3", "git")
         check()
         assertEquals("a newer one that this app does not know", PluginState.Installed("9.0.0", true, changed = true), state(AppPlugin.BOARD))
         assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
         assertEquals("linked from a folder of one's own is installed too",
-            PluginState.Installed("1.0.0", false, own = "/work/clone/herdr-plugin/hermes-telegram"), state(AppPlugin.HERMES_TELEGRAM))
+            PluginState.Installed("1.0.1", false, own = "/work/clone/herdr-plugin/hermes-telegram"), state(AppPlugin.HERMES_TELEGRAM))
         assertEquals("it can be installed without a queue", null, (state(AppPlugin.APPROVALS) as PluginState.Absent).missing)
         assertEquals(PluginState.Absent(PluginNeed.HERMES.why), state(AppPlugin.HERDR_BRIDGE))
     }
