@@ -24,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -31,6 +32,8 @@ import org.robolectric.Shadows.shadowOf
 /** 2.3.1: the read of OpenCode's use from the view model down to the command, with a server's answers made up here. */
 @RunWith(AndroidJUnit4::class)
 class OpenCodeUseRead231Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val vm = AppViewModel(app)
     private val server = Server(id = "hd231-read", name = "Read Box", host = "127.0.0.1", port = 3, user = "fake", herdrPath = "herdr")

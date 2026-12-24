@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,8 +127,10 @@ internal fun OpenCodeUsageCard(vm: AppViewModel, server: Server) {
             accounts.forEach { account -> AccountUse(use, account, day[account].orEmpty(), settings, now) }
         }
         settings.limits.forEach { limit ->
-            HorizontalDivider(color = Palette.Line)
-            LimitRow(use, limit, settings, now, superseded = real != null, edit = { editing = limit }, remove = { vm.saveUseSettings(server.id, settings.without(limit)) })
+            key(limit.id) {
+                HorizontalDivider(color = Palette.Line)
+                LimitRow(use, limit, settings, now, superseded = real != null, edit = { editing = limit }, remove = { vm.saveUseSettings(server.id, settings.without(limit)) })
+            }
         }
         if (use != null && problem == null && real == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
