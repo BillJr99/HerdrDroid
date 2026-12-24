@@ -1048,7 +1048,7 @@ class ComposeUiTest {
         rule.runOnIdle { shown.value = true }
         val pill = rule.onNodeWithContentDescription("1 shell and 1 subagent running")
         pill.assertIsDisplayed()
-        rule.onNodeWithText("1 sh - 1 sub").assertIsDisplayed()
+        rule.onNodeWithText("1 shell, 1 subagent").assertIsDisplayed()
         val labels = pill.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label
         assertEquals("Show what's running", labels)
         pill.performClick()
