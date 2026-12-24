@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
+import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,26 +48,32 @@ internal enum class CodeState(val words: String) {
 /** [queue] and [tool]: the programs that were found, by their whole path. [id]: which setup the working key is from. */
 internal class CodeStatus(val state: CodeState, val queue: String = "", val tool: String = "", val id: String = "")
 
-internal enum class CodeStep { START, WORKING, KEY, DONE }
+/** [CHOOSE]: which server gets the code of this one. */
+internal enum class CodeStep { CHOOSE, START, WORKING, KEY, DONE }
 
-/** Another server with a code. [note]: why its key can't be used here; null: it can. */
-internal class CodeSource(val server: Server, val note: String? = null)
+/** Another server with a code. [note]: why its key can't be used here; null: it can. [file]: its key is read from a file there. */
+internal class CodeSource(val server: Server, val note: String? = null, val file: Boolean = false)
+
+/** 2.3.4: another server that could get a code. [note]: why it can't now; null: it can. [install]: it has no code tool yet. */
+internal class CodeTarget(val server: Server, val note: String? = null, val install: Boolean = false)
 
 /** One setup that is on screen. [key] is there only in [CodeStep.KEY], and never when it is copied [from] another server. */
 internal class CodeSetup(val server: Server, val replace: Boolean, val step: CodeStep = CodeStep.START, val error: String? = null,
-                         val key: String = "", val id: String = "", val from: Server? = null) {
-    fun at(step: CodeStep, error: String? = null, key: String = this.key, id: String = this.id) = CodeSetup(server, replace, step, error, key, id, from)
+                         val key: String = "", val id: String = "", val from: Server? = null, val file: Boolean = false) {
+    fun at(step: CodeStep, error: String? = null, key: String = this.key, id: String = this.id) = CodeSetup(server, replace, step, error, key, id, from, file)
 }
 
 private val SETUP_ID = Regex("[A-Za-z0-9_-]{1,64}")
-/** A key as the plugin's own tool makes them. */
-private val COPIED_KEY = Regex("[A-Z2-7]{32}")
 private const val CODE_SECONDS = 20L
 private const val CODE_LOGIN = 5
 private const val CODE_WRONG = 7
 internal const val CODE_BROKE = "The connection broke. Nothing new is active. Start again."
-internal const val CODE_USED_THERE = "That code was just used on the other server. Wait for the next one and type it."
+internal const val CODE_USED_THERE = "That code was used already. Wait for the next one and type it."
 internal const val CODE_NOT_TAKEN = "That code was not accepted. Wait for the next one and type it."
+
+internal const val CODE_RAN_OUT = "The code ran out before both servers had taken it. Wait for the next one and type it."
+/** Said for a server that has a code: the app never takes a key away. */
+internal const val RESET_FIRST = "To use another server's code there, first run user-totp reset in a terminal on that server."
 
 /** [key] in groups of four, to type it by hand. */
 internal fun keyGroups(key: String): String = key.chunked(4).joinToString(" ")
@@ -95,6 +103,18 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** 2.3.4: the other servers are being asked for a code that this one could use. */
     var looking by mutableStateOf(false)
         private set
+    /** 2.3.4: the servers that could get the code of the one in [CodeStep.CHOOSE], and why others can't. */
+    var targets by mutableStateOf<List<CodeTarget>>(emptyList())
+        private set
+    private var shareFile = false
+    private val prefs = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
+    private fun saved(name: String): JSONObject = runCatching { JSONObject(prefs.getString(name, null) ?: "{}") }.getOrDefault(JSONObject())
+    /** Whether a server had a code when it last answered. That, and the path of a key file, is all that the phone keeps. */
+    private var had by mutableStateOf(saved("code_set").let { o -> o.keys().asSequence().associateWith { o.optBoolean(it) } })
+    /** The path of the key file on the server whose code is copied, for a code tool that is not the plugin's. */
+    var path by mutableStateOf("")
+    /** The phone's clock. */
+    var clock: () -> Long = System::currentTimeMillis
     /** Servers that may have a code and did not answer, because they are not connected. */
     var away by mutableStateOf<List<Server>>(emptyList())
         private set
@@ -130,7 +150,17 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     }
 
     /** What the server says now. */
-    suspend fun check(serverId: String): CodeStatus = look(serverId).also { status = status + (serverId to it) }
+    suspend fun check(serverId: String): CodeStatus = look(serverId).also {
+        status = status + (serverId to it)
+        val has = when (it.state) { CodeState.SET -> true; CodeState.NONE, CodeState.NO_TOOL, CodeState.NO_QUEUE -> false; else -> had[serverId] }
+        if (has != null && has != had[serverId]) {
+            had = (had + (serverId to has)).filterKeys { id -> vm.servers.any { s -> s.id == id } }
+            prefs.edit().putString("code_set", JSONObject(had as Map<*, *>).toString()).apply()
+        }
+    }
+
+    /** The other servers that have a code, as far as the app knows, for the choice beside Create. A server that is away counts too. */
+    fun holders(server: Server): List<Server> = vm.servers.filter { it.id != server.id && if (answered(it.id)) status[it.id]?.state == CodeState.SET else had[it.id] == true }
 
     private suspend fun look(serverId: String): CodeStatus {
         val client = vm.clientFor(serverId)
@@ -162,7 +192,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         if (open == null) begin(server) else if (open?.server?.id != server.id && next.none { it.id == server.id }) next.add(server)
     }
 
-    fun begin(server: Server) {
+    /** [pick]: the server whose code was chosen already. */
+    fun begin(server: Server, pick: Server? = null) {
         val state = status[server.id]?.state
         if (vm.locked || state != CodeState.SET && state != CodeState.NONE) return
         open = CodeSetup(server, replace = state == CodeState.SET)
@@ -171,13 +202,66 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         if (state == CodeState.NONE) search = vm.viewModelScope.launch {
             val found = findSources(server)
             sources = found
-            // A server that was never looked at may have one too.
-            away = vm.servers.filter { it.id != server.id && !answered(it.id) && vm.pluginChecks.known(it.id, AppPlugin.APPROVAL_CODE) != false }
+            away = vm.servers.filter { it.id != server.id && !answered(it.id) && had[it.id] ?: (vm.pluginChecks.known(it.id, AppPlugin.APPROVAL_CODE) != false) }
             looking = false
+            if (pick != null && open?.server?.id == server.id) use(pick)
         }
     }
 
-    private fun answered(serverId: String) = vm.serverLive(serverId) && status[serverId]?.state.let { it != null && it != CodeState.AWAY }
+    fun answered(serverId: String) = vm.serverLive(serverId) && status[serverId]?.state.let { it != null && it != CodeState.AWAY && it != CodeState.ASKING }
+
+    /** 2.3.4: starts with the server that has the code, and asks which other one gets it. */
+    fun share(from: Server) {
+        if (vm.locked || status[from.id]?.state != CodeState.SET) return
+        search?.cancel()
+        val choosing = CodeSetup(from, replace = false, step = CodeStep.CHOOSE)
+        open = choosing
+        targets = emptyList(); looking = true
+        search = vm.viewModelScope.launch {
+            val tool = copies(from.id)
+            val found = if (tool == Copies.YES || tool == Copies.NO) findTargets(from) else emptyList()
+            if (open !== choosing) return@launch
+            shareFile = tool == Copies.NO
+            if (tool == null) open = choosing.at(CodeStep.CHOOSE, "The app isn't connected to ${from.label}.")
+            if (tool == Copies.OLD) open = choosing.at(CodeStep.CHOOSE, "Update the Approval code plugin on ${from.label} first.")
+            targets = found; looking = false
+        }
+    }
+
+    private suspend fun findTargets(from: Server): List<CodeTarget> = coroutineScope {
+        vm.servers.filter { it.id != from.id }.map { s -> async {
+            if (!vm.serverLive(s.id)) return@async CodeTarget(s, "Not connected. Connect it first.")
+            when (val state = check(s.id).state) {
+                CodeState.SET -> CodeTarget(s, "It already has a code. $RESET_FIRST")
+                CodeState.NO_TOOL, CodeState.NO_QUEUE -> CodeTarget(s, "It does not have the Approval code plugin yet.", install = true)
+                CodeState.NONE -> when (copies(s.id)) {
+                    Copies.YES -> CodeTarget(s)
+                    Copies.OLD -> CodeTarget(s, "Update the Approval code plugin there first.")
+                    Copies.NO -> CodeTarget(s, "It has a code tool of its own, which can't take a code from another server.")
+                    null -> CodeTarget(s, "It did not answer.")
+                }
+                else -> CodeTarget(s, state.words + ".")
+            }
+        } }.awaitAll()
+    }
+
+    /** Goes on from [CodeStep.CHOOSE] with [target]: the same copy as from the other side. */
+    fun shareWith(target: Server) {
+        val s = open ?: return
+        if (vm.locked || s.step != CodeStep.CHOOSE || targets.none { it.server.id == target.id && it.note == null }) return
+        copyFrom(s.server, target, shareFile)
+    }
+
+    /** The plugin's own question for [target], which has none yet. Its setup offers the code after the install. */
+    fun installOn(target: Server) {
+        close()
+        vm.pluginChecks.askNeeds(target.id, AppPlugin.APPROVAL_CODE)
+    }
+
+    private fun copyFrom(from: Server, to: Server, file: Boolean) {
+        path = if (file) saved("key_file").optString(from.id) else ""
+        open = CodeSetup(to, replace = false, from = from, file = file)
+    }
 
     private enum class Copies { YES, OLD, NO }
 
@@ -197,15 +281,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val here = async { copies(to.id) }
         vm.servers.filter { it.id != to.id && vm.serverLive(it.id) }.map { s -> async {
             if (check(s.id).state != CodeState.SET) null
-            else when (copies(s.id)) {
+            else when (val there = copies(s.id)) {
                 null -> null
-                Copies.NO -> CodeSource(s, "${s.label} has a code tool of its own, which can't give its code to another server.")
                 Copies.OLD -> CodeSource(s, "To use the code from ${s.label}, update the Approval code plugin there first.")
-                Copies.YES -> when (here.await()) {
+                else -> when (here.await()) {
                     null -> null
                     Copies.NO -> CodeSource(s, "${to.label} has a code tool of its own, which can't take the code from ${s.label}.")
                     Copies.OLD -> CodeSource(s, "To use the code from ${s.label}, update the Approval code plugin on ${to.label} first.")
-                    Copies.YES -> CodeSource(s)
+                    Copies.YES -> CodeSource(s, file = there == Copies.NO)
                 }
             }
         } }.awaitAll().filterNotNull()
@@ -214,36 +297,60 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** Goes on with the key of [source] instead of a new one. */
     fun use(source: Server) {
         val s = open ?: return
-        if (vm.locked || s.replace || s.step != CodeStep.START || sources.none { it.server.id == source.id && it.note == null }) return
-        open = CodeSetup(s.server, replace = false, from = source)
+        val found = sources.firstOrNull { it.server.id == source.id && it.note == null } ?: return
+        if (vm.locked || s.replace || s.step != CodeStep.START) return
+        copyFrom(found.server, s.server, found.file)
     }
 
-    /** Has the other server give its key for [code], a current one of its own, and hands it on. It does not work there before [confirm]. */
+    /** A key on its way, or why there is none. It has no toString of its own, so nothing prints it. */
+    private class Got(val key: String? = null, val error: String? = null)
+
+    /** The plugin's own tool on [from] gives the key for a current code. */
+    private suspend fun exported(other: Herdr, there: Any, from: Server, code: String): Got {
+        val given = other.code(there, from.id, "$code\n", "export")
+        if (given.exit != 0) return Got(error = when (given.exit) {
+            CODE_WRONG -> CODE_NOT_TAKEN
+            3 -> "${from.label} has no code any more."
+            else -> why(given.exit, from)
+        })
+        return given.json?.optString("key").orEmpty().let { if (COPIED_KEY.matches(it)) Got(it) else Got(error = why(2, from)) }
+    }
+
+    /** Reads the key file at [path] on [from] once. The phone checks [code] against it, so a wrong one stops here. */
+    private suspend fun fromFile(other: Herdr, there: Any, from: Server, to: Server, path: String, code: String): Got {
+        val command = keyFileCommand(path)
+        val r = other.commands?.input(command, ByteArray(0), there) ?: other.ssh.execInputNow(command, ByteArray(0), CODE_SECONDS, there)
+        if (r.exit != 0) return Got(error = if (r.exit < 0) CODE_BROKE else keyFileProblem(r.exit, from.label))
+        val key = keyIn(r.out) ?: return Got(error = NO_KEY_IN_FILE)
+        return if (codeFits(key, code, clock())) Got(key) else Got(error = "That code does not fit the key in the file, or it ran out. Nothing was sent to ${to.label}. Wait for the next one and type it.")
+    }
+
+    /** Has the other server give its key for [code], a current one of its own, and hands it on. It does not work there before a code. */
     fun copy(code: String) {
         val s = open ?: return
         val from = s.from ?: return
         if (vm.locked || s.step != CodeStep.START || !sixDigits(code)) return
+        val file = path.trim()
+        if (s.file) {
+            if (!keyPathAllowed(file)) { open = s.at(CodeStep.START, BAD_KEY_PATH); return }
+            prefs.edit().putString("key_file", saved("key_file").put(from.id, file).toString()).apply()
+        }
         open = s.at(CodeStep.WORKING)
         val working = open
-        copying = run(s) { client, connection ->
+        // The new server takes the same code once, so one is enough unless it ran out on the way.
+        copying = run(s, then = { if (open?.step == CodeStep.KEY && !vm.locked) send(code, first = true) }) { client, connection ->
             val other = vm.clientFor(from.id)
             val there = other?.connectionIdentity
             if (other == null || there == null) return@run s.at(CodeStep.START, "The app isn't connected to ${from.label}.")
-            val given = other.code(there, from.id, "$code\n", "export")
-            if (given.exit != 0) return@run s.at(CodeStep.START, when (given.exit) {
-                CODE_WRONG -> CODE_NOT_TAKEN
-                3 -> "${from.label} has no code any more."
-                else -> why(given.exit, from)
-            })
-            val key = given.json?.optString("key").orEmpty()
-            if (!COPIED_KEY.matches(key)) return@run s.at(CodeStep.START, why(2, from))
+            val got = if (s.file) fromFile(other, there, from, s.server, file, code) else exported(other, there, from, code)
+            val key = got.key ?: return@run s.at(CodeStep.START, got.error)
             spent = code
             // It was closed, or the app locked, while the other server answered.
             if (vm.locked || open !== working) return@run s.at(CodeStep.START)
             val taken = client.code(connection, s.server.id, "$key\n", "import")
             val id = taken.json?.optString("id").orEmpty()
             if (taken.exit == 0 && SETUP_ID.matches(id)) { endLater(s, id, taken.json!!.optLong("expires", 600)); s.at(CodeStep.KEY, id = id) }
-            else s.at(CodeStep.START, if (taken.exit == 4) "${s.server.label} already has a code. Nothing was changed there." else why(taken.exit))
+            else s.at(CodeStep.START, if (taken.exit == 4) "${s.server.label} already has a code. Nothing was changed there. $RESET_FIRST" else why(taken.exit))
         }
     }
 
@@ -309,6 +416,12 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val s = open ?: return
         if (vm.locked || s.step != CodeStep.KEY || !sixDigits(code)) return
         if (s.from != null && code == spent) { open = s.at(CodeStep.KEY, CODE_USED_THERE); return }
+        send(code)
+    }
+
+    /** [first]: the code that the other server took, tried once. */
+    private fun send(code: String, first: Boolean = false) {
+        val s = open ?: return
         open = s.at(CodeStep.WORKING)
         run(s) { client, connection ->
             val r = try { client.code(connection, s.server.id, "$code\n", "confirm", s.id) }
@@ -316,7 +429,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
             when {
                 r.exit == 0 || r.exit < 0 && look(s.server.id).id == s.id -> { ending?.cancel(); s.at(CodeStep.DONE, key = "") }
                 r.exit < 0 -> s.at(CodeStep.KEY, "The connection broke. Type the next code.")
-                r.exit == CODE_WRONG -> s.at(CodeStep.KEY, CODE_NOT_TAKEN)
+                r.exit == CODE_WRONG -> s.at(CodeStep.KEY, if (first) CODE_RAN_OUT else CODE_NOT_TAKEN)
                 else -> s.at(CodeStep.START, if (r.exit == 3) "This setup is over. Nothing new is active. Start again." else why(r.exit), key = "", id = "")
             }
         }
@@ -332,14 +445,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     }
 
     /** One call for [s]; what comes back counts only while the same setup is on screen. */
-    private fun run(s: CodeSetup, call: suspend (Herdr, Any) -> CodeSetup): Job {
+    private fun run(s: CodeSetup, then: () -> Unit = {}, call: suspend (Herdr, Any) -> CodeSetup): Job {
         val working = open
         return vm.viewModelScope.launch {
             val client = vm.clientFor(s.server.id)
             val connection = client?.connectionIdentity
             val next = try { if (client == null || connection == null) s.at(s.step, "The app isn't connected to this server.") else call(client, connection) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { s.at(CodeStep.START, CODE_BROKE, key = "", id = "") }
-            if (open === working) { open = next; if (next.step == CodeStep.DONE) refresh(s.server.id) }
+            if (open === working) { open = next; if (next.step == CodeStep.DONE) refresh(s.server.id); then() }
         }
     }
 

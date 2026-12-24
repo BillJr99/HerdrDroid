@@ -47,7 +47,7 @@ These are optional. A tool that has them says `"copies": true` in its reply to `
 | `import` | the key | `{"v":1,"id":"ID","expires":600}` |
 | `forget` | nothing | `{"v":1,"ok":true}` |
 
-`export` counts wrong codes together with `check`, and uses up the code. `import` ends with exit 4 and changes nothing if a code is already set up. Otherwise the key waits for `confirm ID` with a fresh code, as after `create`. Here wrong codes count too, because the key already opens another server. `forget` deletes a key that was imported and not confirmed, and no other.
+`export` counts wrong codes together with `check`, and uses up the code. `import` ends with exit 4 and changes nothing if a code is already set up. Otherwise the key waits for `confirm ID` with a code, as after `create`. The new server has no used codes yet, so it takes the code that `export` used, while that is current. The app tries that code once and asks for the next one if it is refused. Here wrong codes count too, because the key already opens another server. `forget` deletes a key that was imported and not confirmed, and no other.
 
 The `id` in `status` is the one of the setup that made the active key. If the connection breaks during `confirm`, the app compares it to learn whether the new key is active.
 

@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.questions.RESET_FIRST
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.plugins.AppPlugin
@@ -44,7 +45,7 @@ class ApprovalCodeCopy232Test {
         assertEquals("s3", to.copied); assertNull("not before a code", to.active)
         type(from.codeOf("s3"))
         assertEquals("the code that the other server took proves nothing", CODE_USED_THERE, code.setup?.error)
-        assertEquals(0, ran(to, "confirm"))
+        assertEquals("tried once by the app, and not again", 1, ran(to, "confirm"))
         type("000000"); assertEquals(CODE_NOT_TAKEN, code.setup?.error); assertNull(to.active)
         type(from.nextCodeOf("s3"))
         assertEquals(CodeStep.DONE, code.setup?.step); assertEquals("c1", to.active); assertEquals("s3", from.active)
@@ -66,7 +67,7 @@ class ApprovalCodeCopy232Test {
 
     @Test fun aServerThatGotACodeMeanwhileKeepsIt() = rig {
         begin(); code.use(b.server); to.active = "s8"; copy()
-        assertEquals("${a.server.label} already has a code. Nothing was changed there.", code.setup?.error)
+        assertEquals("${a.server.label} already has a code. Nothing was changed there. $RESET_FIRST", code.setup?.error)
         assertEquals("s8", to.active)
     }
 
@@ -79,8 +80,7 @@ class ApprovalCodeCopy232Test {
 
     @Test fun aToolThatCannotCopySaysSo() = rig {
         from.ours = false; begin()
-        assertEquals("${b.server.label} has a code tool of its own, which can't give its code to another server.", code.sources.single().note)
-        code.use(b.server); assertNull(code.setup?.from)
+        assertTrue("2.3.4: its key is in a file", code.sources.single().file); assertNull(code.sources.single().note)
         from.ours = true; from.copies = false; begin()
         assertTrue("update the Approval code plugin there first" in code.sources.single().note!!)
         from.copies = true; to.ours = false; begin()
@@ -96,12 +96,20 @@ class ApprovalCodeCopy232Test {
 
     /** 2.3.4: a server that may have a code is named, so that the user can connect it first. */
     @Test fun aServerThatIsNotConnectedIsNamedAndUsedOnceItIs() = rig {
+        code.refresh(b.server.id); idle(); assertEquals(listOf(b.server.id), code.holders(a.server).map { it.id })
         seed(error = "Connection refused"); begin()
+        assertEquals("still a choice", listOf(b.server.id), code.holders(a.server).map { it.id })
         assertTrue(code.sources.isEmpty()); assertFalse(code.looking)
         assertEquals(listOf(b.server.id), code.away.map { it.id })
         seed(error = null); code.begin(a.server); idle()
         assertTrue(code.away.isEmpty()); assertEquals(b.server.id, code.sources.single().server.id)
         assertEquals("nothing was asked for its key", 0, ran(from, "export"))
+    }
+
+    @Test fun aServerWithoutACodeAtTheLastLookIsNotNamed() = rig {
+        from.active = null; code.refresh(b.server.id); idle()
+        seed(error = "Connection refused"); begin()
+        assertTrue(code.away.isEmpty()); assertTrue(code.holders(a.server).isEmpty())
     }
 
     @Test fun aServerWithoutThePluginAtTheLastLookIsNotNamed() = rig {

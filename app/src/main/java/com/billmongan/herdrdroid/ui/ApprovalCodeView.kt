@@ -150,7 +150,22 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
         if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
             Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
         if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
-        if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Set up a code") }
+        if (state == CodeState.NONE) {
+            val holders = code.holders(s)
+            val here = holders.filter { code.answered(it.id) }
+            if (holders.isEmpty()) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
+            else {
+                Button(onClick = { code.begin(s, pick = holders.singleOrNull()) }, enabled = here.isNotEmpty(), modifier = Modifier.testTag("code-use")) {
+                    Text("Use the code from ${holders.singleOrNull()?.label ?: "another server"} (recommended)")
+                }
+                (holders - here.toSet()).takeIf { it.isNotEmpty() }?.let { away ->
+                    Text("Connect ${away.joinToString(", ") { it.label }} first to use the code from there.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-connect"))
+                }
+                TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
+            }
+        }
+        if (state == CodeState.SET && vm.servers.size > 1)
+            TextButton(onClick = { code.share(s) }, modifier = Modifier.testTag("code-share")) { Text("Copy this code to another server") }
         if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
     }
 }
@@ -178,13 +193,27 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         modifier = Modifier.semantics { contentDescription = "Approval code" },
-        title = { Text(if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { "Use the code from ${it.label}" } ?: "Set up a code") },
+        title = { Text(if (setup.step == CodeStep.CHOOSE) "Copy this code to another server" else if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { "Use the code from ${it.label}" } ?: "Set up a code") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (setup.step) {
+                    CodeStep.CHOOSE -> {
+                        Text("Which server gets the code of ${setup.server.label}? One entry in your authenticator app then works for both.")
+                        if (code.looking) Text("Looking at your other servers…", Modifier.polite(), color = Palette.Muted, fontSize = 13.sp)
+                        for (t in code.targets) androidx.compose.runtime.key(t.server.id) {
+                            if (t.note == null) Button(onClick = { code.shareWith(t.server) }, modifier = Modifier.testTag("code-to-${t.server.id}")) { Text(t.server.label) }
+                            else Text("${t.server.label}: ${t.note}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-not-to-${t.server.id}"))
+                            if (t.install) TextButton(onClick = { code.installOn(t.server) }, modifier = Modifier.testTag("code-install-${t.server.id}")) { Text("Install the plugin on ${t.server.label}") }
+                        }
+                    }
                     CodeStep.START -> if (setup.from != null) {
                         Text("${setup.server.label} gets the key of ${setup.from.label}, so the entry in your authenticator app works for both.")
                         Text("If somebody steals the key from one of them, it opens both. A code that you used on one still works on the other until it runs out.")
+                        if (setup.file) {
+                            Text("${setup.from.label} has a code tool of its own, so the app reads the key from its file there, once. The path is kept on this phone, and the key is not.")
+                            OutlinedTextField(code.path, { code.path = it.filterNot(Char::isISOControl) }, label = { Text("Key file on ${setup.from.label}") },
+                                placeholder = { Text("~/path/of/the/file") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("code-key-file"))
+                        }
                         field("Current 6-digit code of ${setup.from.label}") { if (ready) start() }
                     } else {
                         if (code.looking) Text("Looking for a code on your other servers…", Modifier.polite(), color = Palette.Muted, fontSize = 13.sp)
@@ -201,8 +230,8 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         Text(if (setup.replace) "The old key works until the new code is accepted." else "Nothing is active until that code is accepted.")
                         if (setup.replace) field("Current 6-digit code") { if (ready) start() }
                         for (s in code.sources) if (s.note != null) Text(s.note, color = Palette.Muted, fontSize = 13.sp)
-                        if (!setup.replace && !copyFirst && code.away.isNotEmpty()) {
-                            Text("Not connected: ${code.away.joinToString(", ") { it.label }}. To use a code from there, connect to that server first, then look again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-away"))
+                        if (!setup.replace && code.away.isNotEmpty()) {
+                            Text("Connect ${code.away.joinToString(", ") { it.label }} first to use a code from there. Then look again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-away"))
                             TextButton(onClick = { code.begin(setup.server) }, modifier = Modifier.testTag("code-look-again")) { Text("Look again") }
                         }
                     }
@@ -239,7 +268,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                 }
                 CodeStep.KEY -> Button(enabled = ready, onClick = ::confirm, modifier = Modifier.testTag("code-confirm")) { Text("Turn on") }
                 CodeStep.DONE -> Button(onClick = code::close, modifier = Modifier.testTag("code-done")) { Text("Done") }
-                CodeStep.WORKING -> {}
+                CodeStep.WORKING, CodeStep.CHOOSE -> {}
             }
         },
         dismissButton = { if (setup.step != CodeStep.DONE) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },

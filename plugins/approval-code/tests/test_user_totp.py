@@ -223,6 +223,19 @@ class UserTotp(unittest.TestCase):
                 self.assertEqual(0o600, stat.S_IMODE(os.stat(os.path.join(totp.folder(), name)).st_mode))
         self.run_tool("check", typed=self.code(key))
 
+    def test_the_code_that_gave_the_key_away_confirms_the_copy_while_it_is_current(self):
+        key = self.set_up()["key"]
+        code = self.code(key)
+        self.assertEqual(key, self.run_tool("export", typed=code)["key"])
+        with self.other_server():
+            got = self.run_tool("import", typed=key)
+            self.now += 90
+            self.stopped(totp.WRONG, "confirm", got["id"], typed=code)
+            self.now -= 90
+            self.run_tool("confirm", got["id"], typed=code)
+            self.stopped(totp.WRONG, "check", typed=code)
+        self.stopped(totp.WRONG, "check", typed=code)
+
     def test_a_server_that_has_a_key_takes_no_other(self):
         key = self.set_up()["key"]
         with self.other_server():

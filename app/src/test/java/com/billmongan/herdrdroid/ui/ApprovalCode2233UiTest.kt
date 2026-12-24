@@ -159,11 +159,12 @@ class ApprovalCode2233UiTest {
 
     @Test fun aServerToConnectFirstIsNamedAndLookedAtAgain() = settings {
         b.codeTool.active = "s3"
+        rule.runOnUiThread { vm.waiting.code.refresh(b.server.id) }; rule.waitForIdle()
         rule.runOnUiThread { seed(error = "Connection refused") }
         tapOwn("code-create")
         rule.onNodeWithTag("code-from-${b.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("code-away").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Not connected: ${b.server.label}.", substring = true).assertExists()
+        rule.onNodeWithText("Connect ${b.server.label} first to use a code from there.", substring = true).assertExists()
         rule.runOnUiThread { seed(error = null) }
         tap("code-look-again")
         rule.onNodeWithTag("code-away").assertDoesNotExist()

@@ -47,15 +47,17 @@ may have read it.
 ## One key on several servers
 
 A server without a code can take the key of another server, so that one entry in your authenticator app works on both. In
-the app, start the setup of the new server and tap **Use the code from** the other one. The app asks for two codes:
+the app, tap **Use the code from** the other one at the new server, or **Copy this code to another server** at the one that
+has it. Then type a current code of the server that has the key. Without it, the key does not leave that server. Wrong codes
+count toward the lock of ten minutes, as they do everywhere else.
 
-1. A current code of the server that has the key. Without it, the key does not leave that server. Wrong codes count
-   toward the lock of ten minutes, as they do everywhere else.
-2. The next code, which the new server checks. Only then does the key work there.
+The new server checks the same code once, and only then does the key work there. If the code ran out on the way, the app
+asks for the next one.
 
 The key goes from one server to the phone and on to the other, over the SSH connections that the app has already, on
 standard input and output. It is on the phone only in memory and only for that moment. A server that already has a code
-takes no other key. Both servers need version 1.1.0 of this plugin, and a code tool of your own can't give its key away.
+takes no other key. Both servers need version 1.1.0 of this plugin. If the server with the key has a code tool of its own,
+the app can read the key from a file there that you name, and checks your code itself before it sends anything.
 If you stop, the app has the new server forget the key. If the connection is gone by then, the unconfirmed key can't be
 used after ten minutes, and the tool deletes it the next time the app asks for its state.
 

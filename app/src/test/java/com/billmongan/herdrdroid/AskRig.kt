@@ -108,6 +108,12 @@ internal class AskSide(id: String) : Herdr.Commands {
     /** Every other command, such as one that types into a pane. */
     val others = mutableListOf<String>()
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if ("# key-file" in command) {
+            check(expectedConnection === connection) { "a key file on another connection" }
+            codeTool.fileReads += command
+            if (codeTool.gateAt == "key-file") codeTool.gate?.await()
+            return codeTool.file
+        }
         if (" approval-code " in command) {
             val text = input.decodeToString()
             if ("'${codeTool.gateAt}'" in command) codeTool.gate?.await()
@@ -210,6 +216,11 @@ internal class FakeCodeTool {
     var copies = true
     /** The setup elsewhere whose key waits here. */
     var copied: String? = null
+    /** 2.3.4: the code that the other server took, when this one takes it too. Null: it ran out on the way. */
+    var alsoTakes: String? = null
+    /** 2.3.4: what reading the key file gives, and each read. */
+    var file = ExecResult(22, "", "")
+    val fileReads = mutableListOf<String>()
     /** What the next command of the name [gateAt] waits for. */
     var gateAt = ""
     var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -237,7 +248,7 @@ internal class FakeCodeTool {
             "status" -> active?.let { json("code" to "set", "id" to it) } ?: json("code" to if (pending != null) "pending" else "none")
             "create" -> if (active != null) ExecResult(4, "", "") else key()
             "replace" -> if (input != codeOf(active!!) + "\n") ExecResult(7, "", "") else key()
-            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != (copied?.let(::nextCodeOf) ?: codeOf(args[1])) + "\n") ExecResult(7, "", "")
+            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != (copied?.let(::nextCodeOf) ?: codeOf(args[1])) + "\n" && (copied == null || input != "$alsoTakes\n")) ExecResult(7, "", "")
                 else { active = pending; pending = null; copied = null; json("code" to "set", "id" to args[1]) }
             else -> ExecResult(2, "", "usage")
         }

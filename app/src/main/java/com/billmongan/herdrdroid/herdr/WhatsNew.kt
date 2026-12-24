@@ -25,7 +25,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.4",
         listOf(
             WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("A new server can take the approval code of another one, and that choice comes first.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.PLUGINS),
         ),
     ),
     WhatsNewVersion(
