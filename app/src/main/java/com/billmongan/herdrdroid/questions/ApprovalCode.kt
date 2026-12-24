@@ -74,7 +74,16 @@ internal fun authenticatorLink(key: String, label: String): String =
 internal class ApprovalCode(private val vm: AppViewModel) {
     var status by mutableStateOf<Map<String, CodeStatus>>(emptyMap())
         private set
-    private var open by mutableStateOf<CodeSetup?>(null)
+    /** 2.3.2: the code half typed in the setup, so a turn of the phone keeps it. Memory only; another step starts empty. */
+    var typed by mutableStateOf("")
+    private var shown by mutableStateOf<CodeSetup?>(null)
+    private var open: CodeSetup?
+        get() = shown
+        set(value) {
+            val was = shown
+            if (value == null || value.step != was?.step || value.server.id != was.server.id || value.from?.id != was.from?.id) typed = ""
+            shown = value
+        }
     val setup: CodeSetup? get() = open.takeIf { !vm.locked }
     private var ending: Job? = null
     /** The other servers whose code the open setup could use, once they have answered. */

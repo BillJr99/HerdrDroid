@@ -52,7 +52,7 @@ const val SEND_SECRET_ITEM = "Send a secret…"
 
 /** 2.2.7 Send a secret, wired to the view model: the open pane is the default target. */
 @Composable
-fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
+internal fun SendSecretDialog(vm: AppViewModel, paneId: String, draft: SecretDraft, onDismiss: () -> Unit) {
     // 2.2.17 (the user, 2026-12-08: "one secret upload went to Claude instead of hermes even though I was on hermes"):
     // the dialog belongs to the pane and server it was opened on; a different pane or server starts a fresh dialog.
     val serverId = vm.current?.id
@@ -70,7 +70,8 @@ fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
             hermesNote = vm.secretHermesNote()
         }
     }
-    SendSecretDialog(
+    SecretForm(
+        draft = draft,
         targets = targets,
         initial = initial,
         hermesNote = hermesNote,
@@ -86,6 +87,20 @@ fun SendSecretDialog(vm: AppViewModel, paneId: String, onDismiss: () -> Unit) {
 /** 2.2.17: the target for the pane the dialog was opened on ([paneId] on [serverId]), or null; never another pane. */
 internal fun secretOpenTarget(targets: List<SecretTarget>, serverId: String?, paneId: String): SecretTarget? =
     if (serverId == null) null else targets.firstOrNull { it.serverId == serverId && it.paneId == paneId && it.hermesId == null }
+
+/**
+ * 2.3.2: what the open dialog holds. The view model has it while the dialog is open, so a turn of the phone keeps it.
+ * Memory only: never saved instance state, never disk, never a log. It has no toString of its own.
+ */
+internal class SecretDraft {
+    var asFile by mutableStateOf(false)
+    var secret by mutableStateOf("")
+    var label by mutableStateOf("")
+    var file by mutableStateOf<Pair<Uri, String>?>(null)
+    var agentChoice by mutableStateOf<String?>(null)
+    var chosen by mutableStateOf<SecretTarget?>(null)
+    var hidden by mutableStateOf(false)
+}
 
 /**
  * 2.2.7 Send a secret: a masked text box (no suggestions, no autocorrect, no autofill) or a
@@ -110,17 +125,31 @@ fun SendSecretDialog(
      * the user but that pane: until it is listed (or the user picks a destination), Save stays off.
      */
     openPane: ((List<SecretTarget>) -> SecretTarget?)? = null,
+) = SecretForm(remember { SecretDraft() }, targets, initial, onSendText, onSendFile, onDismiss, busy, hermesNote, openPane)
+
+@Composable
+private fun SecretForm(
+    draft: SecretDraft,
+    targets: List<SecretTarget>,
+    initial: SecretTarget?,
+    onSendText: (SecretTarget, String?, ByteArray) -> Boolean,
+    onSendFile: (SecretTarget, String?, Uri) -> Boolean,
+    onDismiss: () -> Unit,
+    busy: Boolean,
+    hermesNote: String?,
+    openPane: ((List<SecretTarget>) -> SecretTarget?)?,
 ) {
-    var asFile by remember { mutableStateOf(false) }
-    var secret by remember { mutableStateOf("") }
+    var asFile by draft::asFile
+    var secret by draft::secret
     var shown by remember { mutableStateOf(false) }
-    var label by remember { mutableStateOf("") }
-    var file by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var label by draft::label
+    var file by draft::file
     // 2.2.13: two drop-downs, Agent then Session. The destination the user chose is kept as that exact target (its
     // connection and occupant). A refreshed list never retargets it: when it vanishes or is replaced (a reconnect, a
     // reused pane id) Save is off and the user must choose again (codex REVIEW2213SD BLOCK 1).
-    var agentChoice by remember { mutableStateOf(initial?.agentLabel) }
-    var chosen by remember { mutableStateOf(initial) }
+    remember(draft) { if (draft.chosen == null && draft.agentChoice == null) { draft.agentChoice = initial?.agentLabel; draft.chosen = initial } }
+    var agentChoice by draft::agentChoice
+    var chosen by draft::chosen
     val picks = secretPicks(targets, agentChoice, chosen)
     // 2.2.17: opened from a pane, nothing but that pane (or the user's own pick) is ever the destination.
     val target = picks.target.takeIf { chosen != null || openPane == null }
@@ -142,16 +171,13 @@ fun SendSecretDialog(
         val window = context.activity()?.window
         val had = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
         if (window != null && !had) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose {
-            if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            secret = ""
-        }
+        onDispose { if (window != null && !had) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
     val close = { secret = ""; onDismiss() }
     // 2.2.17 (the user, 2026-12-08: scroll the window behind while the sheet is open): Hide folds the dialog into a small
     // bar that does not take touches outside it, so the chat or terminal behind scrolls; Show brings the dialog back
     // with everything entered kept. The screen stays FLAG_SECURE while hidden; the bar shows nothing entered.
-    var hidden by remember { mutableStateOf(false) }
+    var hidden by draft::hidden
     if (hidden) {
         androidx.compose.ui.window.Popup(
             alignment = androidx.compose.ui.Alignment.BottomCenter,

@@ -68,6 +68,16 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         private set
     var busy by mutableStateOf(false)
         private set
+    /** 2.3.2: the code half typed, by the server it is for, so a turn of the phone keeps it. Memory only. */
+    private var typed by mutableStateOf("" to "")
+    fun digits(server: String): String = typed.second.takeIf { typed.first == server }.orEmpty()
+    fun forgetDigits() { typed = "" to "" }
+    /** The code page's field, after each change: the sixth digit sends the code by itself. */
+    fun type(server: String, text: String) {
+        if (busy) return
+        val now = text.filter { it in '0'..'9' }.take(6)
+        if (now.length < 6) typed = server to now else { forgetDigits(); code(now) }
+    }
     /** Where an answer was tapped: only there the page says what came of it and asks for the code. An answer that waits for the connection has a line of its own. */
     private var from by mutableStateOf<String?>(null)
     fun resultsAt(place: String): List<AskResult> = if (vm.locked || from != place) emptyList() else results.filter { it.text != ASK_KEPT }
@@ -107,6 +117,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         if (out.isEmpty()) return
         pending = stay
         if (stay.isEmpty()) codeNote = null
+        if (out.any { it.row.serverId == typed.first }) forgetDigits()
         out.forEach { ends.remove(it.row.key)?.invoke(false) }
     }
 
@@ -176,6 +187,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             // In the order of the list, whichever server was first.
             keep(answers.mapNotNull { came[it.row.key] })
             pending = pending + answers.filter { it.row.key !in came }
+            // The code page is another server's now.
+            if (pending.firstOrNull()?.row?.serverId != typed.first) forgetDigits()
         }
     }
 
@@ -185,6 +198,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         if (busy || !Regex("[0-9]{6}").matches(code)) return
         val some = pending.filter { it.row.serverId == server }
         codeNote = null
+        forgetDigits()
         run(some) {
             val go = fit(some)
             pending = pending - (some - go.toSet()).toSet()

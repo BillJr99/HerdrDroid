@@ -129,7 +129,8 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val server = coding.firstOrNull()?.row ?: return
     val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
     val others = rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
-    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote, batch::code, batch::stopCode) } }
+    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote,
+        batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
 }
 
 /** [identity]: what a tap on it means now; a card that changed under the finger takes no tap. */
@@ -299,10 +300,10 @@ private fun WhereText(row: AskRow, tag: String) = Text(
     listOfNotNull(row.item.cwd.takeIf { it.isNotBlank() }?.let { "Folder ${inertLine(it)}" }, "Computer ${inertLine(row.item.host).ifBlank { row.serverLabel }}").joinToString(" · "),
     color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag(tag))
 
-/** The code for one server. [others]: more of its requests are open, so the keyboard does not come up over them. The code goes out by itself with the sixth digit and is nowhere but in this field. */
+/** The code for one server. [others]: more of its requests are open, so the keyboard does not come up over them. The code goes out by itself with the sixth digit; until then it is [digits], in memory only. */
 @Composable
-private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?, onCode: (String) -> Unit, onBack: () -> Unit) {
-    var digits by remember { mutableStateOf("") }
+private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?,
+                     digits: String, onDigits: (String) -> Unit, onBack: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(busy, others) { if (!busy && !others) focus.requestFocus() }
     KeepOffScreenshots()
@@ -312,10 +313,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
         if (others) " You can answer the others for $server first: one code sends them all." else "", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("code-note")) }
     BasicTextField(
-        digits, { typed ->
-            val now = typed.filter { it in '0'..'9' }.take(CODE_DIGITS)
-            if (now.length < CODE_DIGITS) digits = now else { digits = ""; onCode(now) }
-        },
+        digits, onDigits,
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag("code-field"),

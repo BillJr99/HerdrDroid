@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,12 +39,13 @@ internal const val RUNS_AS_YOU = "Runs with your own login, outside the agent an
 
 /**
  * 2.3.0: the whole of what "Run as me" would run and, under it, the place for the code: nothing is cut, and the code comes
- * after the last line. The typed code is in this composition only; [onRun] gets it once.
+ * after the last line. The typed code, [code], is in memory only; [onRun] gets it once.
  */
 @Composable
-internal fun ShellConfirm(ask: ShellAsk, onRun: (String) -> Unit, onCancel: () -> Unit) {
-    var typed by remember(ask) { mutableStateOf("") }
-    fun send() { if (sixDigits(typed)) { val code = typed; typed = ""; onRun(code) } }
+internal fun ShellConfirm(ask: ShellAsk, onRun: (String) -> Unit, onCancel: () -> Unit,
+                          code: MutableState<String> = remember(ask) { mutableStateOf("") }) {
+    var typed by code
+    fun send() { if (sixDigits(typed)) { val now = typed; typed = ""; onRun(now) } }
     KeepOffScreenshots()
     FieldDialog(onDismissRequest = onCancel, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false),
         modifier = Modifier.semantics { contentDescription = "Run as me" },

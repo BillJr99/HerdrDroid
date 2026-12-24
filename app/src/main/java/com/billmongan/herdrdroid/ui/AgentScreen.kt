@@ -244,7 +244,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var showSaved by remember { mutableStateOf(false) }
     var showDoneWhen by remember { mutableStateOf(false) }
     var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
-    var showSecret by remember { mutableStateOf(false) }
+    val kept = vm.keptPane.at(vm.current?.id, paneId)
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
     // Cold start on this server: the menu needs the pinned probe, so refresh it once for this
     // server/pane while this screen is live (no polling; the sheet/drawer refresh paths remain).
@@ -253,12 +253,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     var hermesMenu by remember { mutableStateOf(false) }
     /** The agent's own model menu, read off its screen, while it is open. */
-    var readingPicker by remember { mutableStateOf(false) }
-    var pickerMenu by remember { mutableStateOf<Prompt?>(null) }
+    var readingPicker by kept::reading
+    var pickerMenu by kept::menu
     /** 2.2.0: which picker is being read ("model" or "session"), and the mode, thinking and sessions dialogs. */
-    var pickerWhat by remember { mutableStateOf("model") }
+    var pickerWhat by kept::what
     /** 2.2.15: the question of the picker step just answered, while the next step is read. */
-    var pickerStep by remember { mutableStateOf<String?>(null) }
+    var pickerStep by kept::step
     var choosingMode by remember { mutableStateOf<String?>(null) }
     var choosingThinking by remember { mutableStateOf(false) }
     var choosingSession by remember { mutableStateOf(false) }
@@ -267,7 +267,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
     var findAt by remember(paneId) { mutableStateOf(0) }
     /** A message open full screen. */
-    var opened by remember { mutableStateOf<String?>(null) }
+    var opened by kept::opened
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
     val context = LocalContext.current
     val textSize = vm.current?.textSize ?: 12.5f
@@ -1208,7 +1208,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }.map { it.index to it.value.key }
         }
         // 2.3.1: the message a search result opened stays the one shown when the matches change, until the words do.
-        var foundKey by remember(paneId, findText, finding) { mutableStateOf<String?>(null) }
+        var foundKey by rememberSaveable(paneId, findText, finding) { mutableStateOf<String?>(null) }
         LaunchedEffect(matches, foundKey) { findAt = matches.indexOfFirst { it.second == foundKey }.takeIf { it >= 0 } ?: (matches.size - 1).coerceAtLeast(0) }
         GoToFound(vm, paneId, matches, structured, find = { findText = it; finding = true }) { foundKey = it }
         LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
@@ -1224,10 +1224,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     if (findText.trim().length < 2) "" else if (matches.isEmpty()) "None" else "${findAt + 1} of ${matches.size}",
                     color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp),
                 )
-                IconButton(onClick = { if (matches.isNotEmpty()) findAt = (findAt - 1 + matches.size) % matches.size }, enabled = matches.isNotEmpty()) {
+                IconButton(onClick = { if (matches.isNotEmpty()) { findAt = (findAt - 1 + matches.size) % matches.size; foundKey = matches[findAt].second } }, enabled = matches.isNotEmpty()) {
                     Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Earlier match", tint = Palette.Ink)
                 }
-                IconButton(onClick = { if (matches.isNotEmpty()) findAt = (findAt + 1) % matches.size }, enabled = matches.isNotEmpty()) {
+                IconButton(onClick = { if (matches.isNotEmpty()) { findAt = (findAt + 1) % matches.size; foundKey = matches[findAt].second } }, enabled = matches.isNotEmpty()) {
                     Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Later match", tint = Palette.Ink, modifier = Modifier.graphicsLayer(rotationZ = 180f))
                 }
                 TextButton(onClick = { finding = false; findText = "" }) { Text("Done") }
@@ -1665,7 +1665,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             text = normalMessage,
                         )
                     })
-                    add(SEND_SECRET_ITEM to { showSecret = true })
+                    add(SEND_SECRET_ITEM to { kept.secret = SecretDraft() })
                     add("Run a command…" to { showCommand = true })
                     // 2.2.17: the typed message wrapped for one subagent, through guarded agent dispatch (no draft pre-mutation).
                     if (!typingAnswer && !pane?.agent.isNullOrBlank()) add(SEND_AS_SUBAGENT_ITEM to {
@@ -1691,7 +1691,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     AgentScreenPart {
         if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
         UndoSheetHost(vm, paneId)
-        if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
+        kept.secret?.let { SendSecretDialog(vm, paneId, it) { kept.secret = null } }
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
                 vm = vm,
@@ -1798,8 +1798,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             )
         }
         if (readingPicker) {
-            AlertDialog(onDismissRequest = {}, title = { Text(if (pickerWhat == "session") "Reading the session picker…" else "Reading the model menu…") },
-                text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") }, confirmButton = {})
+            // 2.3.2: Cancel and Back stop the wait and close the list the command opened in the pane.
+            val cancel = { readingPicker = false; pickerStep = null; vm.closeAgentMenu(paneId) }
+            AlertDialog(onDismissRequest = cancel, properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false), title = { Text(if (pickerWhat == "session") "Reading the session picker…" else "Reading the model menu…") },
+                text = { Text(if (pickerWhat == "session") "Sent ${com.billmongan.herdrdroid.herdr.SessionControls.forAgent(pane?.agent)?.picker}." else "Sent ${ModelPresets.pickerCommand(pane?.agent)}.") },
+                confirmButton = {}, dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
         }
 
 

@@ -313,6 +313,8 @@ class AppViewModel internal constructor(
     constructor(app: Application) : this(app, null)
 
     internal val store = ServerStore(app)
+    /** 2.3.2: what the chat on screen keeps through a turn of the phone. */
+    internal val keptPane = KeptPane()
     internal val prefs = AppPrefs(app)
 
     /** 2.1.4: the in-app update check, the prompt and the install (Settings, Updates). */
@@ -473,6 +475,7 @@ class AppViewModel internal constructor(
                 openingPanePreview = null
                 carriedAnswer = null
                 waitingSheet = false
+                keptPane.shows((value as? Screen.Agent)?.paneId)
                 com.billmongan.herdrdroid.diag.CrashReport.screen(value.javaClass.simpleName)
             }
             if (!inServersFlow(value)) serversOrigin = null
@@ -1149,6 +1152,7 @@ class AppViewModel internal constructor(
         boardConnections.remove(server.id)
         cardCache.dropServer(server.id)
         dropAnswers(server.id)
+        forgetTyped()
         com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
         failureReports.forgetScreens()
         issues.draft = null
@@ -1905,6 +1909,7 @@ class AppViewModel internal constructor(
     private fun disconnectQuietly() {
         watchJob?.cancel()
         if (!watching) WatchService.stop(getApplication())
+        forgetTyped()
         park()
         closeSession()
         current = null
@@ -1927,6 +1932,7 @@ class AppViewModel internal constructor(
         watchJob?.cancel()
         WatchService.stop(getApplication())
         ssh?.clearSmallPackets()
+        forgetTyped()
         park()
         closeSession()
         current?.id?.let { sessionSmallPackets.remove(it) }
@@ -2017,6 +2023,7 @@ class AppViewModel internal constructor(
             writeGate.revokeAll()
             locked = true
             waiting.code.locked()
+            forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }
             summaryOrigins.clear()
             cardCache.clear()
