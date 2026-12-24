@@ -15,7 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -46,7 +51,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 2.2.33: the approval code in the settings as it is drawn and tapped. The pictures land in build/reports/tests/queue-cards. */
+/** 2.2.33: the approval code (under Plugins since 2.3.1) as it is drawn and tapped. The pictures land in build/reports/tests/queue-cards. */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(AndroidJUnit4::class)
 // Robolectric never comes to rest with a text field in a wider dialog (robolectric#8460).
@@ -143,17 +148,22 @@ class ApprovalCode2233UiTest {
         }
     }
 
-    @Test fun aToolThatIsNotFoundLetsYouTypeItsName() = settings {
+    @Test fun aMissingCodeToolNamesThePluginAndOnlyLetsRunAsMeBeTurnedOff() = settings {
         a.codeTool.there = false
         rule.runOnUiThread { vm.waiting.code.refresh(a.server.id) }; rule.waitForIdle()
-        rule.onNodeWithText("The code tool was not found on this server").assertExists()
-        rule.onNodeWithTag("tool-code").performScrollTo().performTextInput("two words")
-        rule.onNodeWithTag("tool-code-save").assertIsNotEnabled()
-        rule.onNodeWithText("One program name or its whole path, without spaces.").assertExists()
-        picture("approval-code-names")
-        rule.runOnUiThread { vm.changeCodeTool(a.server.id, "my-codes") }; rule.waitForIdle()
-        assertTrue("my-codes" in a.codeTool.finders.last())
-        rule.onNodeWithTag("tool-code-save").assertDoesNotExist()
+        own("run-as-me-switch").performScrollTo().assertIsOff().assertIsNotEnabled()
+        rule.onNode(hasText("A code here needs the Approval code plugin.") and hasAnyAncestor(hasTestTag("approval-code-fixture-a"))).assertExists()
+        own("code-create").assertDoesNotExist()
+        picture("approval-code-missing")
+        rule.runOnUiThread { vm.changeRunAsMe(a.server.id, true) }; rule.waitForIdle()
+        own("run-as-me-switch").performScrollTo().assertIsOn().assertIsEnabled().performClick()
+        assertEquals(emptySet<String>(), vm.runAsMeServers)
+    }
+
+    @Test fun noToolIsNamedAndNothingIsTypedThere() = settings {
+        for (word in listOf("Tool names", "Approval tool:", "Code tool:", "user-totp", "user-ask-queue", "/bin/"))
+            rule.onNodeWithText(word, substring = true).assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun largeTextKeepsTheButtonsOnScreen() = settings {

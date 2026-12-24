@@ -288,7 +288,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val connection = client?.connectionIdentity ?: return all(ASK_OFFLINE)
         val root = vm.pluginChecks.approvalsRoot(client, connection) ?: return all(ASK_NO_CODE_WAY)
         return waiting.deciding(go.map { it.row }) {
-            val reply = try { client.approvalsAnswer(root, connection, go, code, vm.approvalTool(server)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val reply = try { client.approvalsAnswer(root, connection, go, code) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             reply?.optJSONObject("error")?.let { return@deciding all(it.optString("message").ifBlank { ASK_TROUBLE }) }
             val rows = reply?.optJSONArray("results") ?: JSONArray()
             val by = (0 until rows.length()).mapNotNull(rows::optJSONObject).associateBy { it.optString("id") }
@@ -329,7 +329,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
                 val root = vm.pluginChecks.approvalsRoot(client, connection)
                 var mark: String? = null
                 while (root != null && (vm.inFront || vm.watching) && vm.serverLive(s.id) && vm.clientFor(s.id)?.connectionIdentity === connection) {
-                    val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) }; vm.approvalTool(s.id).ifBlank { null }?.let { put("tool", it) } }
+                    val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) } }
                     val reply = try { client.callPlugin(root, SCRIPT, "wait", body, connection, "approvals", WAIT_SECONDS + 30, optional = true) }
                         catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     val now = reply?.optString("mark")?.ifBlank { null } ?: break
@@ -364,9 +364,9 @@ private const val SPOKEN_RESULTS_MS = 15_000L
 private val SCRIPT = checkNotNull(AppPlugin.APPROVALS.answersInfo)
 
 /** The plugin's `answer`: one call for all of [answers], the code on standard input. The plugin gives its tool 45 seconds for each. */
-private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers: List<AskAnswer>, code: String, tool: String): JSONObject {
+private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers: List<AskAnswer>, code: String): JSONObject {
     val body = JSONObject().put("code", code).put("answers", JSONArray(answers.map {
         JSONObject().put("id", it.row.item.id).put("digest", it.row.item.digest).put("approve", it.approve)
-    })).apply { if (tool.isNotBlank()) put("tool", tool) }
+    }))
     return callPlugin(root, SCRIPT, "answer", body, connection, "approvals", 60 + 45L * answers.size)
 }
