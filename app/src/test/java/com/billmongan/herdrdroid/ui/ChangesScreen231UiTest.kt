@@ -51,9 +51,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.3.1: the Changes screen, with the app's own program run on a real Git folder. */
+/**
+ * 2.3.1: the Changes screen, with the app's own program run on a real Git folder. At 320dp, since a dialog with a text
+ * field never comes to rest in Robolectric when it is wider (robolectric/robolectric#8460).
+ */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w420dp-h1400dp")
+@Config(qualifiers = "w320dp-h1400dp")
 class ChangesScreen231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()

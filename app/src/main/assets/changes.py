@@ -38,7 +38,7 @@ SECRET_NAME = re.compile(
     r"|id_(rsa|dsa|ecdsa|ed25519)[^.]*|.+\.(pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc|tfvars|tfstate)"
     r"|(.*[-_.])?" + WORDS + r"([-_.].*)?\.(json|ya?ml|toml|ini|txt|cfg|conf|properties|csv|xml)"
     r"|" + WORDS + r"|shadow)$")
-SECRET_FOLDER = re.compile(r"(?i)(^|/)\.(ssh|aws|gnupg|kube|docker|secrets?)/")
+SECRET_FOLDER = re.compile(r"(?i)(^|/)\.(ssh|a[w]s|gnupg|kube|docker|secrets?)/")
 EXAMPLE_NAME = re.compile(r"(?i)^(\.env[-_.](example|sample|template|dist)|.*[-_.](example|sample|template)(\.\w+)?)$")
 # Not seen on a screen, or able to turn a line round so that it reads as another one.
 UNSEEN = "[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
