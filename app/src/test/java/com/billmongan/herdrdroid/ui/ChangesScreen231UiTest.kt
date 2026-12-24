@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -139,8 +141,14 @@ class ChangesScreen231UiTest {
     }
 
     private fun show(v: AppViewModel) = rule.setContent { (v.screen as? Screen.Changes)?.let { ChangesScreen(v, it) } }
-    private fun waitFor(tag: String) = rule.waitUntil(20_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-    private fun waitForText(text: String) = rule.waitUntil(20_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    // A server read resumes on Android's main looper after IO, outside the Compose test clock.
+    private fun awaitReply(ready: () -> Boolean) = rule.waitUntil(20_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+        ready()
+    }
+    private fun waitFor(tag: String) = awaitReply { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitForText(text: String) = awaitReply { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun aCommentOnALineSurvivesLeavingAndGoesAsOneMessageAfterSend() {
         val dir = repo()
@@ -249,7 +257,7 @@ class ChangesScreen231UiTest {
             var refreshes = 0
             fun submit() {
                 rule.runOnIdle { v.mergePull(target, plan, plan.methods.single()) { refreshes++ } }
-                rule.waitUntil(10_000) { v.prMerges.results[key]?.message?.startsWith("Checking") == false }
+                awaitReply { v.prMerges.results[key]?.message?.startsWith("Checking") == false }
             }
             submit()
             val outcome = v.prMerges.results.getValue(key)
