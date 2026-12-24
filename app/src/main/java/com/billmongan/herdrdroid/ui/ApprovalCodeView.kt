@@ -212,7 +212,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         if (setup.file) {
                             Text("${setup.from.label} has a code tool of its own, so the app reads the key from its file there, once. The path is kept on this phone, and the key is not.")
                             OutlinedTextField(code.path, { code.path = it.filterNot(Char::isISOControl) }, label = { Text("Key file on ${setup.from.label}") },
-                                placeholder = { Text("~/path/of/the/file") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("code-key-file"))
+                                placeholder = { Text("~/…") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("code-key-file"))
                         }
                         field("Current 6-digit code of ${setup.from.label}") { if (ready) start() }
                     } else {
