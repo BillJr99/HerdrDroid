@@ -10651,7 +10651,8 @@ class AppViewModel internal constructor(
         }
         jobs.joinAll()
         if (herdr === client && ask.only == null) quotasAsked = serverId
-        if (herdr === client && ask.only == null) readOpenCodeUse(serverId, client, panes)
+        // On its own: a large log must not hold up the next round.
+        if (herdr === client && ask.only == null) refreshOpenCodeUse(serverId, soon = false)
         // 2.2.12: context use rides the same cadence (every 30 minutes, or the two-minute floor on a refresh).
         val lastCtx = lastContextTry
         if (canPoll && current?.id == serverId && now - lastCtx > (if (ask.force) 2 * 60_000L else 30 * 60_000L)) {

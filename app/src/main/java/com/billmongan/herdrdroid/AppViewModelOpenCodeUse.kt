@@ -60,7 +60,8 @@ internal class OpenCodeUsage(private val prefs: AppPrefs) {
 
     fun took(serverId: String, read: OpenCodeUse?) {
         failed = if (read == null) failed + serverId else failed - serverId
-        if (read != null) use = use + (serverId to read)
+        // A read from before a limit changed can end after the one that followed it.
+        if (read != null && read.at >= (use[serverId]?.at ?: 0L)) use = use + (serverId to read)
     }
 
     /**
@@ -101,11 +102,11 @@ internal suspend fun AppViewModel.readOpenCodeUse(serverId: String, h: Herdr, pa
     if (items.isNotEmpty()) recordQuota(serverId, "opencode", QuotaReading(now, items))
 }
 
-/** The Usage screen was opened, or a limit changed: [serverId]'s use is read again now. */
-internal fun AppViewModel.refreshOpenCodeUse(serverId: String?) {
+/** Reads [serverId]'s use again; [soon] when the Usage screen was opened or a limit changed. */
+internal fun AppViewModel.refreshOpenCodeUse(serverId: String?, soon: Boolean = true) {
     val id = serverId ?: return
     val h = (if (id == current?.id) herdr else fleet?.herdr(id))?.takeIf { it.connectionIdentity != null } ?: return
-    viewModelScope.launch { runCatching { readOpenCodeUse(id, h, openPanes(id), soon = true) } }
+    viewModelScope.launch { runCatching { readOpenCodeUse(id, h, openPanes(id), soon) } }
 }
 
 /** [serverId]'s panes as last listed. */

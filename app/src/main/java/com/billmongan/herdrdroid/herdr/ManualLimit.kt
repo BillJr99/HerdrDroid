@@ -112,7 +112,7 @@ data class UseSettings(val limits: List<ManualLimit> = emptyList(), val prices: 
         /** A row that can't be read is left out; the others stay. */
         fun parse(json: String): UseSettings {
             val root = runCatching { JSONObject(json) }.getOrNull() ?: return UseSettings()
-            fun <T> rows(name: String, read: (JSONObject) -> T): List<T> = root.optJSONArray(name)?.let { a ->
+            fun <T : Any> rows(name: String, read: (JSONObject) -> T): List<T> = root.optJSONArray(name)?.let { a ->
                 (0 until a.length()).mapNotNull { i -> runCatching { read(a.getJSONObject(i)) }.getOrNull() }
             }.orEmpty()
             fun JSONObject.text(name: String) = if (isNull(name)) null else getString(name)
