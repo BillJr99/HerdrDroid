@@ -846,19 +846,24 @@ class HerdrSsh(
             if (expectedConnection == null) open()
             else requireCurrentConnection(expectedConnection, client?.takeIf { it.isConnected && it.isAuthenticated && bridge?.isOpen != false })
         }
-        val session = c.startSession()
+        beginCommand(c)
         try {
-            // Not wanted any more, the app's lock among the reasons: the command never goes.
-            currentCoroutineContext().ensureActive()
-            val cmd = session.exec(command)
-            cmd.outputStream.use { it.write(input); it.flush() }
-            // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
-            kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
-            readFollowLines(cmd.inputStream, onLine)
-            cmd.join(5, TimeUnit.SECONDS)
-            cmd.exitStatus ?: -1
+            val session = c.startSession()
+            try {
+                // Not wanted any more, the app's lock among the reasons: the command never goes.
+                currentCoroutineContext().ensureActive()
+                val cmd = session.exec(command)
+                cmd.outputStream.use { it.write(input); it.flush() }
+                // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
+                kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
+                readFollowLines(cmd.inputStream, onLine)
+                cmd.join(5, TimeUnit.SECONDS)
+                cmd.exitStatus ?: -1
+            } finally {
+                runCatching { session.close() }
+            }
         } finally {
-            runCatching { session.close() }
+            endCommand(c)
         }
     }
 
