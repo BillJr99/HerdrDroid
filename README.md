@@ -1466,6 +1466,7 @@ To keep a new test class safe:
 - **Run as me no longer closes the app.** One text pattern behind the button was one that Android refuses.
 - **A chat no longer closes the app over a huge number** in a test result, a picker or a reset time.
 - **Changes** no longer closes the app when the server names a file or a note twice.
+- **Leaving a server just after it opened** no longer closes the app when it stays connected in the background.
 - **A crash report stays when you put its offer away** with Back or a tap beside it. It is under **Settings › Diagnostics**, **Report a problem**, and only **Dismiss** or sending deletes it.
 - **A crash report tells more:** the Android version, how long the app ran, its memory and which kinds of page were open last. Never their text or names.
 
