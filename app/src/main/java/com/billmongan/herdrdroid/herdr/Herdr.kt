@@ -2047,7 +2047,7 @@ class Herdr internal constructor(
      * and the refusal that came back declared the link lost in the middle of a test
      * (hd-flaky-stalestatus-1215).
      */
-    private suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
+    internal suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
         val seam = commands
         return if (seam != null) seam.input(command, input, checkNotNull(seam.connection))
             else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)

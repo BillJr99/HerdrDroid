@@ -70,7 +70,7 @@ private fun postUsageAlerts(
                 agentKey,
                 i.label,
                 "$name is at ${now.toInt()}% · $server",
-                "${i.label}: ${now.toInt()}% used" + (i.resets?.let { ", resets ${shortReset(it)}" } ?: ""),
+                "${i.label}: ${now.toInt()}% used" + (if (i.estimated) " (estimated)" else "") + (if (i.manual) ", limit set by you" else "") + (i.resets?.let { ", resets ${shortReset(it)}" } ?: ""),
             )
             UsageChange.Reset -> Notify.usage(
                 app,
