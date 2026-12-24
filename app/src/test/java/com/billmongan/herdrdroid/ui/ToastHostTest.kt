@@ -1,10 +1,12 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -98,7 +100,11 @@ class ToastHostTest {
         rule.runOnUiThread { vm.screen = Screen.Questions; vm.toast = text }
         rule.setContent { AppScreens(vm) }
         rule.waitForIdle()
-        assertBelow("Waiting on you")
+        // The closed left menu has an entry of the same name, off the screen to the left.
+        val toast = rule.onNodeWithTag("toast").fetchSemanticsNode().boundsInRoot
+        val titles = rule.onAllNodesWithText("Waiting on you", useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot to it.size }.filter { it.first.x >= 0f }
+        org.junit.Assert.assertEquals("titles on the screen", 1, titles.size)
+        assertTrue("toast $toast crosses the title $titles", toast.top >= titles.single().let { it.first.y + it.second.height } - 1f)
     }
 
     /** A button must not move under a finger when a note comes or goes. */
