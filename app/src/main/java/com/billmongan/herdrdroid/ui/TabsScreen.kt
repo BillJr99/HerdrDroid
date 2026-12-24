@@ -201,6 +201,7 @@ fun TabsScreen(vm: AppViewModel) {
 
             }
         }
+        ScreenToast()
         WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         ServerBanners(vm)
         WaitingBar(vm.openQuestionCount()) { vm.screen = Screen.Questions }

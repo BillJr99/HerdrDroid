@@ -65,6 +65,7 @@ internal fun SearchAllScreen(vm: AppViewModel) {
             Text("Search chats", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         OutlinedTextField(
             state.query, { state.query = it }, singleLine = true,
             label = { Text("Words to find (3 characters or more)") },

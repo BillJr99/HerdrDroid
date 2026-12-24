@@ -67,6 +67,7 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
                 Text("Plugins", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
             }
         }
+        ScreenToast()
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

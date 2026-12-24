@@ -106,6 +106,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
             }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val private = if (server == null) null else vm.paneIsPrivate(server, pane)
             if (pane == null || server == null) { Quiet("That pane is gone, or its server is not connected."); return@Column }

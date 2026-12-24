@@ -133,6 +133,7 @@ fun ServersScreen(vm: AppViewModel) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Palette.Muted)
                 }
             }
+            ScreenToast()
             vm.error?.let { ErrorBanner(it) { vm.error = null } }
             if (vm.pendingShare != null) {
                 Text(
@@ -501,6 +502,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(if (existing == null) "Add a server" else "Edit server", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+        ScreenToast()
         OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Connect through", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Palette.Ink)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

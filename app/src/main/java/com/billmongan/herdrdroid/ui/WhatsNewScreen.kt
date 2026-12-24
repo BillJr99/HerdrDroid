@@ -44,6 +44,7 @@ fun WhatsNewScreen(vm: AppViewModel) {
             Text("What's new", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -53,6 +53,7 @@ fun UsageScreen(vm: AppViewModel) {
             Text("Usage", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
         if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty()) {

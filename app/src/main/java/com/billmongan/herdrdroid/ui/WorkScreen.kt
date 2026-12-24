@@ -89,6 +89,7 @@ private fun WorkHeader(title: String, subtitle: String, onBack: () -> Unit, acti
         actions()
     }
     HorizontalDivider(color = Palette.Line)
+    ScreenToast()
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

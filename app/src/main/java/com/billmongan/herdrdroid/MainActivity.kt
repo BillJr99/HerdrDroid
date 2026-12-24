@@ -47,7 +47,7 @@ import androidx.fragment.app.FragmentActivity
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.cogload.cogloadSession
-import com.billmongan.herdrdroid.ui.WarningToast
+import com.billmongan.herdrdroid.ui.LocalToast
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.EditServerScreen
 import com.billmongan.herdrdroid.ui.HerdrTheme
@@ -292,6 +292,8 @@ internal fun AppScreens(vm: AppViewModel) {
             false
         },
     ) {
+        // Every page draws ScreenToast under its own title row; one text, provided here.
+        androidx.compose.runtime.CompositionLocalProvider(LocalToast provides vm.toast) {
         val wide = maxWidth >= 840.dp
         val s0 = vm.screen
         val glance = vm.glance
@@ -411,7 +413,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session)
             }
         }
-        WarningToast(vm.toast)
+        }
     }
 }
 

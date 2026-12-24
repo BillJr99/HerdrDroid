@@ -87,6 +87,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
             }
         }
+        ScreenToast()
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

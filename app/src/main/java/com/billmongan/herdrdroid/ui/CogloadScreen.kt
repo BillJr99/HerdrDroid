@@ -468,6 +468,7 @@ internal fun CogloadBody(
                 TextButton(onClick = onRefresh) { Text("Refresh") }
             }
         }
+        ScreenToast()
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
