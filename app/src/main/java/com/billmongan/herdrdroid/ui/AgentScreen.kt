@@ -3368,11 +3368,13 @@ internal fun runningPill(w: com.billmongan.herdrdroid.herdr.WorkInfo, agent: Str
     val shells = w.shellCount(agent)
     val done = w.subagents.count { !it.active } + w.tasks.count { !it.running } + endedProcs
     fun n(k: Int, one: String) = "$k $one" + if (k == 1) "" else "s"
+    val shellWords = n(shells, "shell")
     if (subs == null && shells > 0) {
-        return RunningPill("$shells sh", n(shells, "shell") + " running; subagent count unavailable", true)
+        return RunningPill(shellWords, shellWords + " running; subagent count unavailable", true)
     }
     if (subs != null && (subs > 0 || shells > 0)) {
-        return RunningPill("$shells sh - $subs sub", n(shells, "shell") + " and " + n(subs, "subagent") + " running", true)
+        val label = if (subs > 0) shellWords + ", " + n(subs, "subagent") else shellWords
+        return RunningPill(label, n(shells, "shell") + " and " + n(subs, "subagent") + " running", true)
     }
     return if (done > 0) RunningPill("$done done", "Nothing running, $done finished", false) else null
 }
