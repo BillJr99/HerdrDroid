@@ -107,8 +107,12 @@ def read(req, home, now=None):
         into[key] = list(nums) if old is None else [a + b for a, b in zip(old, nums)]
 
     def is_limit(error):
-        text = " ".join(str(error).split())
-        return any(p.search(text) for p in limit) and not (unless and unless.search(text))
+        # What stands after the limit's own words, such as when it resets, does not undo them.
+        for part in re.split(r"(?<=[.!?])\s+", " ".join(str(error).split())):
+            hit = next(filter(None, (p.search(part) for p in limit)), None)
+            if hit and "?" not in part and not (unless and unless.search(part[:hit.end()])):
+                return True
+        return False
 
     for store, path in found:
         try:

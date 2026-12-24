@@ -150,7 +150,8 @@ class ManualLimit231Test {
     }
 
     @Test fun onlyAPlainStatementIsALimitText() {
-        for (yes in listOf("Error: Spend limit reached", "┃ You have exceeded your spending limit.", "Your spend limit of $10 has been reached", "APIError: monthly spend-limit exceeded [retrying in 5s]"))
+        for (yes in listOf("Spend limit reached. It will reset in 3 hours", "Spend limit reached, try again after 5 PM", "You have hit your spend limit until tomorrow",
+            "Error: Spend limit reached", "┃ You have exceeded your spending limit.", "Your spend limit of $10 has been reached", "APIError: monthly spend-limit exceeded [retrying in 5s]"))
             assertTrue(yes, spendLimitOnScreen("some reply\n$yes\n> ask anything"))
         for (no in listOf("Rate limit reached", "Requests stop when the spend limit is reached", "the text \"spend limit reached\" is matched", "The spend limit was not exceeded",
             "Has the spend limit been reached?", "Set a spend limit", "x".repeat(150) + " spend limit reached", ""))

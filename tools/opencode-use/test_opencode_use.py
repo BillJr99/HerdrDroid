@@ -174,6 +174,14 @@ class OpenCodeUse(unittest.TestCase):
         self.reply(c, "b", HOUR, tokens=tokens(5, 1))
         self.assertEqual([["", "acme", NOW - HOUR, NOW - 2 * HOUR]], self.read()["providers"])
 
+    def test_what_follows_the_limit_does_not_hide_it(self):
+        for n, text in enumerate(["Spend limit reached. It will reset in 3 hours", "Spend limit reached, try again after 5 PM",
+                                  "You have hit your spend limit until tomorrow"]):
+            with self.subTest(text):
+                c = self.db("late%d" % n)
+                self.reply(c, "e", HOUR, tokens=tokens(), error={"name": "APIError", "data": {"message": text}})
+                self.assertEqual([NOW - HOUR], [p[3] for p in self.read()["providers"] if p[0] == "late%d" % n])
+
     def test_other_errors_are_no_limit(self):
         c = self.db()
         for n, text in enumerate(["Rate limit reached", "Overloaded", "Your context limit was exceeded",

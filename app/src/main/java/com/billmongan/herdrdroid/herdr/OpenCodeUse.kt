@@ -55,17 +55,22 @@ internal val SPEND_LIMIT_PATTERNS = listOf(
     """\b(?:reached|exceeded|hit|over|used up)\b[^.!?]{0,40}\bspend(?:ing)?[ -]limit\b""",
 )
 
-/** Words that turn such a line into something else: advice, a condition, or a limit that is not reached. */
-internal const val SPEND_LIMIT_NOT = """\b(?:not|never|until|unless|if|when|once|before|after|avoid|could|would|might|may|will)\b|n't\b|\?"""
+/** Words that turn such a sentence into something else when they stand before its end: advice, a condition, or a limit that is not reached. */
+internal const val SPEND_LIMIT_NOT = """\b(?:not|never|until|unless|if|when|once|before|after|avoid|could|would|might|may|will)\b|n't\b"""
 
 private val SPEND_LIMIT = SPEND_LIMIT_PATTERNS.map { Regex(it, RegexOption.IGNORE_CASE) }
 private val SPEND_LIMIT_UNLESS = Regex(SPEND_LIMIT_NOT, RegexOption.IGNORE_CASE)
+private val SENTENCE = Regex("""(?<=[.!?])\s+""")
 private val LINE_FRAME = Regex("""^[\s│┃|╹╻▌▐█■●•✗✘×⚠!]+|[\s│┃|]+$""")
 
 /** A line of its own that says so. A longer line, or a quoted one, is an agent writing about a limit. */
 internal fun saysSpendLimit(line: String): Boolean {
     val text = line.replace(LINE_FRAME, "").replace(Regex("""\s+"""), " ")
-    return text.length in 1..160 && text.none { it in "\"`“”" } && SPEND_LIMIT.any { it.containsMatchIn(text) } && !SPEND_LIMIT_UNLESS.containsMatchIn(text)
+    return text.length in 1..160 && text.none { it in "\"`“”" } && text.split(SENTENCE).any { part ->
+        // What stands after the limit's own words, such as when it resets, does not undo them.
+        val hit = SPEND_LIMIT.firstNotNullOfOrNull { it.find(part) }
+        hit != null && '?' !in part && !SPEND_LIMIT_UNLESS.containsMatchIn(part.take(hit.range.last + 1))
+    }
 }
 
 /** Whether the end of an OpenCode pane's screen shows the provider's limit text. */
