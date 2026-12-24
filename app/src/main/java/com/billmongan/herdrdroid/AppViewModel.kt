@@ -2032,6 +2032,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        if (draftSave?.isActive == true) saveDrafts(immediate = true) // Android may end the app before the delayed save
         stashOpenChat() // Android may end the app while it is away
         keepScreens(true)
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,

@@ -1428,6 +1428,7 @@ To keep a new test class safe:
 - **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](#undo-to-here).
 - Pin agents from the drawer or the agent list, and keep temporary panes under one line per server.
 - A chat opens at the first message you haven't read, under a **New** line.
+- The last words you typed are saved at once when you leave the app.
 - **While you were away** has a page of its own in the drawer. It scrolls and shows every line whole.
 - **OpenCode is on the Usage screen, and you can set limits yourself.** See its tokens, requests and dollars for each account, with a chart. Set a limit for an account, a model or a pane in dollars, tokens or requests, rolling or with a reset. It warns, and holds a pane only if you turn that on. See [Limits you set](#limits-you-set).
 - **No limit, no percentage.** An agent whose limit nobody knows says **Limit unknown**. Estimated use is still in the chart, dashed.
