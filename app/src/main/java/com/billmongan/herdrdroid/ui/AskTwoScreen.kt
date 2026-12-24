@@ -209,13 +209,15 @@ private fun AskTwoHistory(vm: AppViewModel, onOpen: (String) -> Unit) {
     if (kept.isEmpty()) return
     Text("Earlier", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
     kept.forEach { s ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(s.question, color = Palette.Ink, fontSize = 15.sp, maxLines = 2)
-                Text(s.sides.joinToString(" · ") { it.agentName }, color = Palette.Muted, fontSize = 13.sp, maxLines = 1)
+        key(s.id) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.question, color = Palette.Ink, fontSize = 15.sp, maxLines = 2)
+                    Text(s.sides.joinToString(" · ") { it.agentName }, color = Palette.Muted, fontSize = 13.sp, maxLines = 1)
+                }
+                TextButton(onClick = { vm.askTwoOpen(s.id); onOpen(s.id) }, modifier = Modifier.testTag("ask-two-history-open-${s.id}")) { Text("Open") }
+                TextButton(onClick = { vm.askTwoClose(s.id) }, modifier = Modifier.testTag("ask-two-history-delete-${s.id}")) { Text("Delete") }
             }
-            TextButton(onClick = { vm.askTwoOpen(s.id); onOpen(s.id) }, modifier = Modifier.testTag("ask-two-history-open-${s.id}")) { Text("Open") }
-            TextButton(onClick = { vm.askTwoClose(s.id) }, modifier = Modifier.testTag("ask-two-history-delete-${s.id}")) { Text("Delete") }
         }
     }
 }
@@ -226,18 +228,20 @@ private fun AskTwoPicker(title: String, picks: List<AskTwoPick>, chosen: String?
     Text(title, color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
     picks.forEach { p ->
         val key = "${p.serverId}|${p.pane.id}"
-        val enabled = p.note == null && key != except
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = key == chosen, enabled = enabled, role = Role.RadioButton) { onPick(key) }
-                .testTag("$tag-${p.pane.id}"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = key == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("${sessionName(p.pane)} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
-                    fontSize = 15.sp, maxLines = 1)
-                if (p.note != null) Text(p.note, color = Palette.Muted, fontSize = 13.sp)
-                else if (!enabled) Text("picked above", color = Palette.Muted, fontSize = 13.sp)
+        key(key) {
+            val enabled = p.note == null && key != except
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = key == chosen, enabled = enabled, role = Role.RadioButton) { onPick(key) }
+                    .testTag("$tag-${p.pane.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = key == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${sessionName(p.pane)} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
+                        fontSize = 15.sp, maxLines = 1)
+                    if (p.note != null) Text(p.note, color = Palette.Muted, fontSize = 13.sp)
+                    else if (!enabled) Text("picked above", color = Palette.Muted, fontSize = 13.sp)
+                }
             }
         }
     }

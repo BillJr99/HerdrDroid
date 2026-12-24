@@ -211,7 +211,7 @@ internal suspend fun AppViewModel.askTwoReadAnswer(serverId: String, paneId: Str
 }
 
 /**
- * hd232-ask-two step 4: sends both answers to [pick] — one of the two sides, or a third idle agent —
+ * hd232-ask-two step 4: sends both answers to [pick], one of the two sides or a third idle agent,
  * and asks for the differences and which is better supported.
  */
 internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick): AskTwoCompare? {

@@ -26,6 +26,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -34,6 +35,7 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [30])
 class AskTwoVm232Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val server = Server(id = "asktwo232", name = "Main", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
     private val made = mutableListOf<AppViewModel>()
@@ -136,7 +138,7 @@ class AskTwoVm232Test {
         assertEquals(listOf(session.id), v.askTwoKept().map { it.id })
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
-        // A fresh view model — the app restarted — reads the kept pair with its answers.
+        // A fresh view model, as after the app restarted, reads the kept pair with its answers.
         val v2 = vm(pane("p1", "claude"), pane("p2", "codex"))
         assertEquals(listOf("Use X."), v2.askTwoKept().flatMap { it.sides.mapNotNull { side -> side.answer } }.distinct())
         assertEquals(session.id, v2.askTwoOpen(session.id)?.id)
