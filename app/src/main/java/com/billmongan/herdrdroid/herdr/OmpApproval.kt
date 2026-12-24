@@ -65,6 +65,11 @@ internal fun ompApprovalOptionLabel(row: String): String? {
     return m.groupValues[2].trim().takeIf { OMP_APPROVAL_LABEL.matches(it) }
 }
 
+private const val OMP_TYPE_HINT = "type to deny and steer"
+/** Whether the hint row [row] says that typed text denies the tool: the hint whole, or (2.3.1) cut by the box's width after "type to deny". */
+private fun saysTypeToDeny(row: String): Boolean = OMP_TYPE_HINT in row || row.endsWith("…") &&
+    row.removeSuffix("…").substringAfterLast(" · ").trimEnd().let { it.startsWith("type to deny") && OMP_TYPE_HINT.startsWith(it) }
+
 /** Oh My Pi's approval box on [plain] as a card, or null when it isn't there whole and live. */
 internal fun ompToolApproval(plain: String): Prompt? {
     val lines = plain.lines()
@@ -90,7 +95,7 @@ internal fun ompToolApproval(plain: String): Prompt? {
     if (highlighted.size > 1) return null
     val labels = options.map { it.drop(2).trim() }
     val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) } +
-        (if (footer.any { it.contains("type to deny and steer") }) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
+        (if (footer.any(::saysTypeToDeny)) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
     val question = asked.joinToString(" ") { it.trim() }.ifEmpty { "Allow tool: $tool" }
     val parts = questionParts(listOf(QLine("Allow tool: $tool")) + asked.map { QLine(it.trim()) })
     return Prompt(question, choices, selected = highlighted.singleOrNull()?.let { (it + 1).toString() }, parts = parts,

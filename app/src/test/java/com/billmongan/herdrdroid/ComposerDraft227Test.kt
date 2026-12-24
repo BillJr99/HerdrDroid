@@ -88,6 +88,16 @@ class ComposerDraft227Test {
     @Suppress("UNCHECKED_CAST")
     private fun state(vm: AppViewModel, name: String, value: Any?) { (field(vm, "$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
+    @Test fun theLastWordsAreSavedAsTheAppIsLeft() {
+        val vm = newVm()
+        val saved = rule.runOnUiThread {
+            vm.setComposerDraft("p1", "typed just before leaving")
+            vm.onBackground()
+            app.getSharedPreferences("composer-drafts", 0).all.values.toString()
+        }
+        assertTrue(saved, "typed just before leaving" in saved)
+    }
+
     @Test fun theDraftSurvivesSettingsAndAnotherPaneAndNeverLeaks() {
         val vm = newVm()
         rule.runOnUiThread { vm.openPane("p1") }

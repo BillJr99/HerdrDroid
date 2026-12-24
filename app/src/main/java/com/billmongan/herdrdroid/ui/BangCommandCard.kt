@@ -246,7 +246,7 @@ internal fun BangCommandCard(
                 // The user's own choice, never the first button and never taken for them.
                 if (asMe != AsMe.OFF && card.blank == null && !card.masked && !ranAsMe) {
                     if (asMe == AsMe.READY) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) { Text("Run as me") }
-                    else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me needs the code tool. Opens Settings" }.testTag("bang-shell-setup")) {
+                    else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me needs the code tool. Opens Plugins" }.testTag("bang-shell-setup")) {
                         Text("Needs the code tool")
                     }
                 }
@@ -298,7 +298,7 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         shell = vm.bangCards.shells[card.key],
         asMe = vm.asMe(card.serverId),
         onShell = { vm.askShellRun(card) },
-        onSetUp = { vm.screen = Screen.Settings(vm.screen) },
+        onSetUp = { vm.screen = Screen.Plugins(vm.screen) },
         onQueue = { vm.screen = Screen.Questions },
         onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
         onEdit = { vm.editBangCard(card) })

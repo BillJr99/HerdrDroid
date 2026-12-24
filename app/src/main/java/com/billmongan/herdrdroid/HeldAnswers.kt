@@ -370,7 +370,7 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
 
-private fun AppViewModel.drop(a: HeldAnswer, why: String) {
+private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false) {
     record(a, if (a.mayHaveGone) Arrival.UNCONFIRMED else Arrival.NOT_SENT)
     a.note = why
     val typed = a.act as? AnswerAct.Typed
@@ -391,7 +391,8 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String) {
     a.phase = AnswerPhase.DROPPED
     a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
-    (a.act as? AnswerAct.Typed)?.takeIf { (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
+    // 2.3.1: not once their Enter went or may have gone, or the box would offer them for a second send.
+    (a.act as? AnswerAct.Typed)?.takeIf { !spent && (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(why)
@@ -524,7 +525,7 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
         return
     }
     drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })
-        else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said)
+        else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said, spent = t.delivered)
 }
 
 /**

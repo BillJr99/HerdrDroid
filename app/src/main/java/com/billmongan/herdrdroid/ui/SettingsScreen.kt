@@ -113,7 +113,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Questions and approvals") { ApprovalCodeSettings(vm) }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
             if (!Palette.dark) Section("Light palette") {

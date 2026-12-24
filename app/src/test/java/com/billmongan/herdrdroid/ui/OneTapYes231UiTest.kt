@@ -1,22 +1,17 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -41,13 +36,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 2.3.0: a card opens at its end, next to its answers, so the start of a long approval may never have been on the screen.
- * Then the first Yes sends nothing and goes to that start; the second one sends. Everything else stays one tap.
+ * 2.3.1 (the user: no "read it first" warning): a card opens at its end, next to its answers, so the start of a long
+ * approval may never have been on the screen. One tap on Yes sends all the same.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE) // The text is measured, so that it wraps.
 @Config(qualifiers = "w360dp-h640dp")
-class ReadBeforeYes230UiTest {
+class OneTapYes231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
@@ -72,17 +67,21 @@ class ReadBeforeYes230UiTest {
     private fun answer(label: String): SemanticsNodeInteraction = rule.onNode(hasText(label, substring = true) and hasClickAction())
     private fun tap(label: String) { answer(label).performScrollTo().performClick(); rule.waitForIdle() }
     private fun range() = rule.onNodeWithTag("card-body-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-    private fun told() = rule.onAllNodesWithText(READ_FIRST, substring = true).fetchSemanticsNodes().size
+    private fun told() = rule.onAllNodesWithText("Read from the start", substring = true).fetchSemanticsNodes().size
     private fun sent(vararg keys: String) = rule.runOnIdle { assertEquals(keys.toList(), picked) }
 
-    @Test fun theFirstYesToALongApprovalGoesToItsStart() {
+    @Test fun oneYesSendsALongApprovalWhoseStartWasNeverSeen() {
         show(approval(long))
         assertTrue("it is longer than its room", range().maxValue() > 0f)
         assertEquals("it opens at its end", range().maxValue(), range().value())
         tap("Yes")
-        sent()
-        assertEquals("at its start", 0f, range().value())
-        rule.onNode(hasText(READ_FIRST, substring = true)).assertIsDisplayed()
+        sent("1")
+        assertEquals("and stays where it was", range().maxValue(), range().value())
+        assertEquals(0, told())
+    }
+
+    @Test fun oneYesSendsACommandThatRemovesThings() {
+        show(approval(long, command = "rm -rf build"))
         tap("Yes")
         sent("1")
     }
@@ -109,64 +108,19 @@ class ReadBeforeYes230UiTest {
         sent("1")
     }
 
-    @Test fun oneThatWasReadToItsEndGoesWithOneTap() {
-        show(approval(long))
-        rule.onNodeWithTag("card-body-more").performScrollTo().performClick() // to its start
-        rule.waitForIdle()
-        rule.onNodeWithText("Claude asks").performScrollTo() // and the list, which opens at its end too
-        rule.onNodeWithTag("card-headline").assertIsDisplayed()
-        rule.waitForIdle()
-        repeat(30) {
-            if (range().value() < range().maxValue()) { rule.onNodeWithTag("card-body-more").performScrollTo().performClick(); rule.waitForIdle() }
-        }
-        assertEquals(range().maxValue(), range().value())
+    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxGoesWithOneTapUnread() {
+        show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
         tap("Yes")
         sent("1")
         assertEquals(0, told())
     }
 
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxCountsToo() {
-        show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
-        assertEquals("the body itself fits", 0f, range().maxValue())
-        tap("Yes")
-        sent()
-        assertEquals(1, told())
-        tap("Yes")
-        sent("1")
-    }
-
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptReadToItsEndGoesWithOneTap() {
-        show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
-        repeat(8) {
-            rule.onNodeWithTag("card-code").performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.3f, durationMillis = 400) }
-            rule.waitForIdle()
-        }
-        tap("Yes")
-        sent("1")
-    }
-
-    @Test fun aSwipeToAllowWaitsForTheStartAsWell() {
+    @Test fun aDragToEitherSideSendsNothing() {
         show(approval(long))
-        fun swipe() {
-            rule.onNodeWithTag("question-entry").performTouchInput { swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150) }
-            rule.waitForIdle()
-        }
-        swipe()
+        rule.onNodeWithTag("question-entry").performTouchInput { swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150) }
+        rule.onNodeWithTag("question-entry").performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 150) }
+        rule.waitForIdle()
         sent()
-        assertEquals(0f, range().value())
-        swipe()
-        sent("1")
-    }
-
-    @Test fun anotherShortApprovalInItsPlaceGoesWithOneTapToo() {
-        var p by mutableStateOf(approval("It changes one file.", command = "make plan-a"))
-        lateinit var read: BodyRead
-        rule.setContent { read = rememberBodyRead("p1", p); PromptQuestion(p, "Claude", read = read) }
-        rule.waitForIdle()
-        val first = read
-        p = approval("It changes one file.", command = "make plan-b")
-        rule.waitForIdle()
-        rule.runOnIdle { assertTrue("a new one", read !== first); assertTrue("seen", read.allows(yesNo[0])) }
     }
 
     /** The real chat, over a permission prompt of Claude Code whose command is made long. */
@@ -182,13 +136,10 @@ class ReadBeforeYes230UiTest {
             rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
             rule.waitForIdle()
             tap("Yes")
-            assertEquals(1, told())
-            assertEquals("nothing was sent", emptyList<String>(), f.sent)
-            assertEquals(0f, range().value())
-            tap("Yes")
+            assertEquals(0, told())
             val end = System.nanoTime() + 10_000_000_000L
             f.drainWithTime { f.sent.isNotEmpty() || System.nanoTime() > end }
-            assertTrue("the second tap sends", f.sent.isNotEmpty())
+            assertTrue("one tap sends", f.sent.isNotEmpty())
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }

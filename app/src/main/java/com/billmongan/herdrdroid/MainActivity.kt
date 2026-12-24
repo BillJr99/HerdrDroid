@@ -390,6 +390,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
             }
+            Screen.WhatsNew -> {
+                BackHandler { vm.goHome() }
+                com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
+            }
             is Screen.Work -> {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.WorkScreen(vm, s)

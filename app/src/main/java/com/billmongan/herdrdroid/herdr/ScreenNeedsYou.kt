@@ -11,7 +11,7 @@ internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::
     // 2.2.15: Oh My Pi's tool approval box runs while its tool does, so herdr can call the pane working.
     // 2.2.17: herdr calls Muse done while its quota warning or trust dialog is up.
     "muse" -> """(?i)You.re using your quota fast|Do you trust this workspace|Tell Muse what to do instead|Review answers before submit"""
-    "omp" -> """(?m)↑/↓ choose · ⏎ select\b.*⎋ deny"""
+    "omp" -> "(?m)$OMP_APPROVAL_FOOTER_PATTERN"
     // Freehand 0.1.5's picker footer; herdr reports the pane unknown, so its screen is read.
     "freehand" -> "(?m)$FREEHAND_PICKER_FOOTER_PATTERN"
     // Junie's dialogs; its hooks never report blocked, so the screen is read. Narrow panes wrap these rows (2.2.20).

@@ -1,6 +1,6 @@
 # The code tool: commands and replies
 
-A server's approval queue can ask for a 6-digit code before it takes an answer. Since 2.2.33 HerdrDroid can set up the key behind these codes, under **Settings > Questions and approvals > Approval code**. This page is the contract between the app and the program on the server. [approval-code/user-totp](approval-code/user-totp) is a reference for the program. The app does not install it.
+A server's approval queue can ask for a 6-digit code before it takes an answer. Since 2.2.33 HerdrDroid can set up the key behind these codes, since 2.3.1 under **Plugins > Approvals**. This page is the contract between the app and the program on the server. [approval-code/user-totp](approval-code/user-totp) is a reference for the program. The app does not install it.
 
 ## The two programs
 
@@ -11,7 +11,7 @@ A server's approval queue can ask for a 6-digit code before it takes an answer. 
 
 The approval tool checks each code against the key of the code tool. In the reference, `user-totp check` does that. **Run as me** uses the same command, also on a server without an approval tool. See [run-as-me.md](run-as-me.md).
 
-You can name both programs for each server, by name or by whole path. The app then uses only that name. It looks for a bare name in `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in this order, and not through `PATH`. With no name set, it looks for the usual name, then for the same name without `user-`, then for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`. The settings show the program that was found.
+The app finds both programs itself, and there is no name to set. It looks for the usual name, then for the same name without `user-`, in `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in this order, and not through `PATH`. Then it looks for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`.
 
 ## Rules
 

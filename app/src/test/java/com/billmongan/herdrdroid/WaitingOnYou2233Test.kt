@@ -10,7 +10,6 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ASK_ALREADY
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_HELD_BACK
-import com.billmongan.herdrdroid.questions.ASK_CUT
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
@@ -102,30 +101,23 @@ class WaitingOnYou2233Test {
         assertEquals(listOf("Deny" to "arrived", "Approve" to "not sent", "Approve" to "not confirmed"), kept.map { it.answer to it.arrival.words })
     }
 
-    @Test fun aShortenedCommandIsApprovedOnlyAfterAllOfItWasOpened() = rig {
+    @Test fun aShortenedCommandIsApprovedForExactlyThatRequestOpenedOrNot() = rig {
         a.ask("Q-1", command = "echo start", cut = true)
         a.whole["Q-1"] = "echo start; echo end"
         val r = read().single()
         assertNull(vm.waiting.wholeOf(r))
         decide(r)
-        assertEquals(ASK_CUT, said)
-        assertEquals(emptyList<List<String>>(), a.decided)
-        vm.waiting.openWhole(r); idle()
-        assertEquals("echo start; echo end", vm.waiting.wholeOf(r))
-        decide(r)
         assertEquals(listOf(sent("Q-1", true, r.item.digest)), a.decided)
     }
 
-    @Test fun aComputerThatCannotGiveTheWholeCommandLeavesOnlyDeny() = rig {
+    @Test fun aComputerThatCannotGiveTheWholeCommandSaysSoAndStillTakesAYes() = rig {
         a.ask("Q-1", command = "echo start", cut = true)
         a.hasShow = false
         val r = read().single()
         vm.waiting.openWhole(r); idle()
         assertEquals(ASK_NO_WHOLE, vm.waiting.noteOf(r))
         decide(r)
-        assertEquals(emptyList<List<String>>(), a.decided)
-        decide(r, approve = false)
-        assertEquals("deny", a.decided.single()[1])
+        assertEquals("approve", a.decided.single()[1])
     }
 
     @Test fun aCommandWithAHiddenPartIsShownButOnlyDenied() = rig {
@@ -391,7 +383,7 @@ class WaitingOnYou2233Test {
         assertEquals(2, a.plugins.ran.count { it.endsWith(" wait") })
     }
 
-    @Test fun afterTheAppWasEndedNothingIsRepeatedAndAShortenedCommandIsOpenedAgain() {
+    @Test fun afterTheAppWasEndedNothingIsRepeatedAndAShortenedCommandIsNotKept() {
         val a = AskSide("fixture-a")
         a.ask("Q-1", command = "echo start", cut = true); a.whole["Q-1"] = "echo start; echo end"
         AskRig(a).run {
@@ -409,7 +401,7 @@ class WaitingOnYou2233Test {
                 assertEquals("the one decision from before", 1, a.decided.size)
                 assertNull(vm.waiting.wholeOf(r))
                 decide(r)
-                assertEquals(ASK_CUT, said)
+                assertEquals("one more, for this tap", 2, a.decided.size)
             } finally { close() }
         }
     }

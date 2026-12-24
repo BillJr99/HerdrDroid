@@ -53,9 +53,6 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     Column(Modifier.watchLow { low = it }.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!low) Text("Run a command", style = MaterialTheme.typography.titleLarge)
         val scroll = rememberScrollState()
-        // A command from a message or the screen can't run while some of it is below the edge and was never in view.
-        var readAll by remember { mutableStateOf(initial.isEmpty()) }
-        if (scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward && command.isNotEmpty()) LaunchedEffect(Unit) { readAll = true }
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (low) Text("Run a command", style = MaterialTheme.typography.titleMedium)
@@ -98,7 +95,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
             if (card != null && command.isNotEmpty() && copyOnly) {
                 TextButton(onClick = { copyBangCommand(context, card) }) { Text("Copy") }
             } else {
-                Button(enabled = !submitted.value && card?.runnable == true && readAll,
+                Button(enabled = !submitted.value && card?.runnable == true,
                     modifier = Modifier.testTag("command-run"), onClick = {
                         val chosen = card ?: return@Button
                         if (submitted.value) return@Button

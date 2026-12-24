@@ -65,6 +65,8 @@ import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.TmpProbeStore
 import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.UpdateRun
+import com.billmongan.herdrdroid.herdr.WhatsNewStore
+import com.billmongan.herdrdroid.herdr.WhatsNewTarget
 import com.billmongan.herdrdroid.herdr.WriteRevoked
 import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
@@ -402,21 +404,6 @@ class AppViewModel internal constructor(
         private set
     fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
     fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
-
-    /** 2.2.33: what the user calls a server's approval tool ("queue|id") and code tool ("code|id"), where it isn't the usual name. */
-    private var toolNames by mutableStateOf(prefs.toolNames)
-    /** Blank: the app looks for the usual names. */
-    fun approvalTool(server: String): String = toolNames["queue|$server"].orEmpty()
-    fun codeTool(server: String): String = toolNames["code|$server"].orEmpty()
-    fun changeApprovalTool(server: String, name: String) = nameTool("queue", server, name)
-    fun changeCodeTool(server: String, name: String) = nameTool("code", server, name)
-    private fun nameTool(kind: String, server: String, name: String) {
-        toolNames = if (name.isBlank()) toolNames - "$kind|$server" else toolNames + ("$kind|$server" to name.trim())
-        prefs.toolNames = toolNames
-        if (server in deletedServers) return
-        waiting.forget(server)
-        waiting.code.refresh(server)
-    }
 
     /** The default's own text is not kept, so that a later app's default counts. */
     fun changeApprovalNoticeText(text: String) {
@@ -1161,7 +1148,7 @@ class AppViewModel internal constructor(
         prefs.forgetQuotas(server.id)
         openCodeUsage.forget(server.id)
         changeCoordinatorAdvice(server.id, true)
-        changeApprovalTool(server.id, ""); changeCodeTool(server.id, ""); changeRunAsMe(server.id, false)
+        changeRunAsMe(server.id, false)
         widgetForget(server.id)
         prose.forget(server.id)
         reloadServers()
@@ -2034,6 +2021,7 @@ class AppViewModel internal constructor(
         agentMessagingForeground = false
         updateAgentMessagingSession()
         foreground = false
+        if (draftSave?.isActive == true) saveDrafts(immediate = true) // Android may end the app before the delayed save
         stashOpenChat() // Android may end the app while it is away
         keepScreens(true)
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
@@ -7831,6 +7819,8 @@ class AppViewModel internal constructor(
             val styled = com.billmongan.herdrdroid.herdr.isOpenCode(agent) || agent.equals("muse", true)
             val gate = com.billmongan.herdrdroid.herdr.QuestionConfirm()
             var reviewPreview: Prompt? = null
+            // 2.3.1: the log is read once for all looks at the screen. A tap reads it again.
+            var ompCalls: List<com.billmongan.herdrdroid.herdr.PiCall>? = null
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
@@ -7892,7 +7882,11 @@ class AppViewModel internal constructor(
                             target.takeUnless { recovered.terminalReview || recovered.historyReviewOnly })
                     }
                 }
-                if (agent == "omp" && com.billmongan.herdrdroid.herdr.isOmpCut(parsed)) parsed = withPiLogNow(client, parsed, fresh)
+                if (agent == "omp" && com.billmongan.herdrdroid.herdr.isOmpCut(parsed)) {
+                    val calls = ompCalls ?: ompCallsNow(client, fresh).also { ompCalls = it }
+                    if (!stillCurrent()) return null
+                    parsed = com.billmongan.herdrdroid.herdr.withOmpLog(parsed, calls)
+                }
                 if (agent == "pi" && isPiCut(parsed)) {
                     val cut = parsed
                     parsed = withPiLogRead(cut, src.serverId, pane.id)?.takeIf { it.piCall != "" } ?: withPiLogNow(client, cut, fresh)
@@ -8263,8 +8257,10 @@ class AppViewModel internal constructor(
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             val evaluated = if (currentPane.agent.equals("claude", true)) {
                 com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
-            } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) withPiLogNow(h, detected, currentPane).also { p ->
-                if (!isCurrent(h) || shown.ompFromLog && p?.ompFromLog != true) return null
+            } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) {
+                // 2.3.1: a card that shows only the part in the box is answered for that box, whatever the log says by now.
+                if (!shown.ompFromLog) com.billmongan.herdrdroid.herdr.withOmpLog(detected, emptyList())
+                else withPiLogNow(h, detected, currentPane).also { p -> if (!isCurrent(h) || p?.ompFromLog != true) return null }
             } else detected
             evaluated ?: if (currentPane.status == Status.NEEDS_YOU &&
                 (shown.topOffScreen || shown.rebuiltTallDialog) &&
@@ -8497,7 +8493,7 @@ class AppViewModel internal constructor(
      * the same question can go), and the error says so: [answerOnce] reports it and reads the card again.
      */
     private suspend fun sendCheckedCardInput(
-        h: Herdr, server: String, paneId: String, fresh: Prompt, input: CardInput,
+        h: Herdr, server: String, paneId: String, fresh: Prompt?, input: CardInput,
         guard: CardGuard?, connection: Any, permit: WritePermit? = null,
         remembered: Boolean = true,
     ) {
@@ -8834,7 +8830,9 @@ class AppViewModel internal constructor(
 
     private fun sendClearedAnswerDraft(target: CardTarget, text: String, delivered: () -> Unit, draft: ChatAnswerDraft? = null) {
         answerOnce(target.pane.id, serverId = target.server) { h ->
-            if (sendClearedAnswerDraft(h, target, text)) delivered()
+            // A message that was never an answer keeps its words when its acknowledgement is lost, as before.
+            val spent = spendOnce(delivered)
+            if (sendClearedAnswerDraft(h, target, text, if (draft != null) spent else ({}))) spent()
             else if (!target.isCurrent(h) || !liveOccupantIs(h, target)) {
                 // Another agent or session (or server) is there now: nothing is queued or sent (agy F1).
                 if (draft != null) draftMismatch(target.server, target.pane.id, draft, pane(target.pane.id))
@@ -8855,7 +8853,8 @@ class AppViewModel internal constructor(
     private suspend fun liveOccupantIs(h: Herdr, target: CardTarget): Boolean =
         h.cardPaneGuarded(target.pane.id, target.connection)?.first?.let { target.pane.sameCardOccupant(it) } == true
 
-    private suspend fun sendClearedAnswerDraft(h: Herdr, target: CardTarget, text: String): Boolean {
+    /** True once [text] went as a message; [spent] is told then, and also when it may have gone ([sendSpendingEnter]). */
+    private suspend fun sendClearedAnswerDraft(h: Herdr, target: CardTarget, text: String, spent: () -> Unit): Boolean {
         val id = target.pane.id
         val (live, occupant) = h.cardPaneGuarded(id, target.connection) ?: return false
         if (h.backend != Backend.TUI || occupant == null || live.scrollOffset != 0 ||
@@ -8871,8 +8870,8 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.herdr.composerDraftOf(raw, live.agent) != null) return false
         val guard = CardGuard(occupant,
             cardScreenDigest(raw, live.agent))
-        h.sendCardInput(id, CardInput.Submit(text), guard, target.connection,
-            WritePermit { foreground && target.isCurrent(h) })
+        sendSpendingEnter(h, target.server, id, null, guard, target.connection, spent,
+            CardInput.Submit(text), WritePermit { foreground && target.isCurrent(h) })
         return true
     }
 
@@ -8918,9 +8917,8 @@ class AppViewModel internal constructor(
                     flash(OCCUPANT_REFUSAL); feedback?.invoke(OCCUPANT_REFUSAL)
                     readAfter(target.server, id)
                 } else if (gone) {
-                    if (retainedDraft?.text?.trim() == label && label.isNotBlank() &&
-                        sendClearedAnswerDraft(h, target, label)) delivered()
-                    else { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
+                    if (retainedDraft?.text?.trim() != label || label.isBlank() ||
+                        !sendClearedAnswerDraft(h, target, label, delivered)) { flash(QUESTION_GONE_NOTE); feedback?.invoke(QUESTION_GONE_NOTE) }
                     readAfter(target.server, id)
                     if (target.questionsVisit >= 0) questionsFeed.reread("${target.server}|$id")
                 } else if (unavailable && !shown.codexQueued && !shown.codexQuestion) {
@@ -9757,11 +9755,11 @@ class AppViewModel internal constructor(
         if (prompt.hermesTypedClarify) {
             if (choice != null || text.isBlank() || text.any(Char::isISOControl)) return
             var guard: CardGuard? = null
-            answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+            val spent = spendOnce(delivered)
+            answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
                 val liveGuard = guard ?: return@answerCardInput false
                 if (!fresh.hermesTypedClarify) return@answerCardInput false
-                sendCheckedCardInput(h, t.server, t.pane.id, fresh,
-                    CardInput.Text(text, enter = true), liveGuard, t.connection, remembered = false)
+                sendSpendingEnter(h, t.server, t.pane.id, fresh, liveGuard, t.connection, spent, CardInput.Text(text, enter = true))
                 true
             }
             return
@@ -9770,8 +9768,9 @@ class AppViewModel internal constructor(
         if (prompt.openCodeQuestionFrame != null) {
             if (prompt.openCodeCustom == null || choice?.keys != prompt.openCodeCustom) { flash(FIELD_UNVERIFIED_NOTE); feedback?.invoke(FIELD_UNVERIFIED_NOTE); return }
             var guard: CardGuard? = null
-            answerCardInput(target, prompt, text, delivered, guarded = true, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
-                typeOpenCodeCustom(h, t.pane.id, fresh, text, t.connection, t to guard) { h.readStyledViewport(t.pane.id, t.connection) }
+            val spent = spendOnce(delivered)
+            answerCardInput(target, prompt, text, spent, guarded = true, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+                typeOpenCodeCustom(h, t.pane.id, fresh, text, t.connection, t to guard, spent) { h.readStyledViewport(t.pane.id, t.connection) }
             }
             return
         }
@@ -9886,7 +9885,7 @@ class AppViewModel internal constructor(
                 note = "Not sent. This question has options: tap one instead."
                 return@answerCardInput false
             }
-            sendCheckedCardInput(h, t.server, id, live, CardInput.Text(freeText ?: text, enter = true), guard, t.connection, remembered = false)
+            sendSpendingEnter(h, t.server, id, live, guard, t.connection, spent, CardInput.Text(freeText ?: text, enter = true))
             true
         }
     }
@@ -9900,7 +9899,8 @@ class AppViewModel internal constructor(
         }
         var guard: CardGuard? = null
         var note: String? = null
-        answerCardInput(target, shown, text ?: choice.label, { delivered?.invoke() }, onGuard = { guard = it },
+        val spent = spendOnce { delivered?.invoke() }
+        answerCardInput(target, shown, text ?: choice.label, spent, onGuard = { guard = it },
             feedback = feedback, refusal = { note }) { h, t, fresh ->
             val id = t.pane.id
             if (!fresh.codexQueued || shown.codexPickerOpen != fresh.codexPickerOpen || choice !in fresh.choices) return@answerCardInput false
@@ -9908,7 +9908,10 @@ class AppViewModel internal constructor(
                 ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             fun current() = foreground && t.isCurrent(h)
             val io = queued.io(
-                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
+                send = { input, g ->
+                    if (text != null && input == CardInput.Keys(listOf("enter"))) sendSpendingEnter(h, t.server, id, fresh, g, t.connection, spent, permit = WritePermit(::current))
+                    else sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false)
+                },
                 look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
             note = queued.answer(fresh, choice, text, first, io)
             if (note != null) return@answerCardInput false
@@ -9920,7 +9923,7 @@ class AppViewModel internal constructor(
                 val next = if (current()) t.freshAnswerGuarded(h, fresh,
                     onGone = { gone = true }, fits = { _, _ -> true })?.first else null
                 if (!current() || !gone && (next == null || next.question.trim() == fresh.question.trim())) {
-                    note = "Answer unconfirmed. Check the live question before trying again."
+                    note = CODEX_ANSWER_UNCONFIRMED
                     readAfter(t.server, id)
                     if (t.questionsVisit >= 0) questionsFeed.reread("${t.server}|$id")
                     return@answerCardInput false
@@ -9943,10 +9946,11 @@ class AppViewModel internal constructor(
         if ((goal == want.typedRow) != (text != null)) return refuse("Not sent. Type your answer for this choice.")
         if (text != null && (text.isBlank() || text.any(Char::isISOControl))) return refuse("Not sent. Type one line of text.")
         val answer = text ?: want.question.labels.getOrNull(goal - 1) ?: choice.label
+        val spent = spendOnce(delivered)
         var guard: CardGuard? = null
         var note: String? = null
         // A multi-select's answers add up in the history, as its checkbox rows do.
-        answerCardInput(target, shown, if (want.question.multi && goal <= want.typedRow) "[ ] $answer" else answer, delivered,
+        answerCardInput(target, shown, if (want.question.multi && goal <= want.typedRow) "[ ] $answer" else answer, spent,
             onGuard = { guard = it }, feedback = feedback, refusal = { note }, fits = { a, b -> if (typed != null) cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b) else a.compactAsk == b.compactAsk },
             noted = goal != want.actionRow) { h, t, fresh ->
             val id = t.pane.id
@@ -9955,7 +9959,10 @@ class AppViewModel internal constructor(
             // The call as logged now: it stays the measure for every read of this answer.
             val ask = typed?.let { com.billmongan.herdrdroid.herdr.LoggedAsk(listOf(it.question)) } ?: pendingClaudeAsk(t.server, id)
             val outcome = compact.answer(want, goal, text?.trim(), com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Io(
-                send = { input, g -> sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false) },
+                send = { input, g ->
+                    if (text != null && input == CardInput.Keys(listOf("enter"))) sendSpendingEnter(h, t.server, id, fresh, g, t.connection, spent, permit = WritePermit(::current))
+                    else sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false)
+                },
                 look = look@{
                     if (!current()) return@look null
                     val (live, occupant) = h.cardPaneGuarded(id, t.connection) ?: return@look null
@@ -10086,8 +10093,10 @@ class AppViewModel internal constructor(
      * check passed, so it may have gone in) the answer is spent at once: a read that fails afterwards (the
      * receipt poll, a reconnect) never leaves it to be sent again, to this question or a later one.
      */
-    private suspend fun sendSpendingEnter(h: Herdr, server: String, id: String, fresh: Prompt,
-        proof: CardGuard, connection: Any, spent: () -> Unit) {
+    private suspend fun sendSpendingEnter(h: Herdr, server: String, id: String, fresh: Prompt?,
+        proof: CardGuard?, connection: Any, spent: () -> Unit,
+        /** 2.3.1: the answer's text with its Enter, for a question that takes both in one write. */
+        input: CardInput = CardInput.Keys(listOf("enter")), permit: WritePermit? = null) {
         // PR #31 re-review 2: the transport marks a SendTrace just before the Enter's exec request goes out
         // (HerdrSsh.runMetered). A failure after that mark (a lost acknowledgement, reported as LinkDown with no
         // ExecResult, a timeout, a cancellation) may come after the Enter reached the pane, so the answer is
@@ -10099,11 +10108,11 @@ class AppViewModel internal constructor(
         val enterTrace = SendTrace()
         try {
             kotlinx.coroutines.withContext(enterTrace) {
-                sendCheckedCardInput(h, server, id, fresh, CardInput.Keys(listOf("enter")), proof, connection, remembered = false)
+                sendCheckedCardInput(h, server, id, fresh, input, proof, connection, permit, remembered = false)
             }
         } catch (e: Throwable) {
             if (enterTrace.started) outer?.started = true
-            val refusedByCheck = e is CardChanged || e is CardCheckFailed
+            val refusedByCheck = com.billmongan.herdrdroid.herdr.writeRefusedBeforeInput(e) || e is HerdrError && e.isMissingPane(id)
             if (e is DeliveryUncertain || enterTrace.started && !refusedByCheck) spent()
             throw e
         }
@@ -10204,15 +10213,15 @@ class AppViewModel internal constructor(
         val id = target.pane.id
         val question = prompt.question.replaceFirst(Regex("""^Question \d+/\d+: """), "")
         var guard: CardGuard? = null
-        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+        var note: String? = null
+        val spent = spendOnce(delivered)
+        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { note }) { h, t, fresh ->
             val firstGuard = guard ?: return@answerCardInput false
             val moves = moveKeys(fresh, choice) ?: return@answerCardInput false
             fun key(vararg keys: String) = CardInput.Keys(keys.toList())
-            suspend fun send(input: CardInput, proof: CardGuard) {
-                answerAttempt.get()?.writing(input)
-                h.sendCardInput(id, input, proof, t.connection,
-                    WritePermit { foreground && t.isCurrent(h) })
-            }
+            fun permit() = WritePermit { foreground && t.isCurrent(h) }
+            suspend fun send(input: CardInput, proof: CardGuard) =
+                sendCheckedCardInput(h, t.server, id, fresh, input, proof, t.connection, permit(), remembered = false)
             suspend fun snapshot(): String? {
                 if (!foreground || !t.isCurrent(h)) return null
                 val (pane, occupant) = h.cardPaneGuarded(id, t.connection) ?: return null
@@ -10244,18 +10253,22 @@ class AppViewModel internal constructor(
                 focusedGuard = t.readUntil(h, prompt) { it.first.selected == choice.keys && it.second?.occupant == firstGuard.occupant }?.second
                     ?: return@answerCardInput false
             }
-            send(key("enter"), focusedGuard)
+            // This Enter only opens the answer box: nothing is answered yet, so the answer is not spent.
+            // Without its acknowledgement, the next reads tell whether the box opened.
+            try { send(key("enter"), focusedGuard) } catch (_: DeliveryUncertain) {} finally { answerAttempt.get()?.committed = false }
             val open = shows("") ?: return@answerCardInput false
             send(CardInput.Text(text, enter = false), proof(open))
-            val typed = shows(text) ?: return@answerCardInput false
-            send(key("enter"), proof(typed))
+            val typed = shows(text) ?: run { note = FREE_TEXT_NOT_READ_BACK; return@answerCardInput false }
+            sendSpendingEnter(h, t.server, id, fresh, proof(typed), t.connection, spent, permit = permit())
+            var last: String? = null
             repeat(5) {
-                val after = snapshot()
+                val after = snapshot()?.also { last = it }
                 if (after != null && receipt(after) && com.billmongan.herdrdroid.herdr.agySubagentQuestion(after) == null)
                     return@answerCardInput true
                 delay(300)
             }
             readAfter(t.server, id)
+            note = last?.let { if (writeIn(it) == text) FREE_TEXT_STILL_SHOWN else FREE_TEXT_NO_RECEIPT } ?: CARD_MAY_HAVE_SENT
             false
         }
     }
@@ -10283,7 +10296,8 @@ class AppViewModel internal constructor(
         }
         var guard: CardGuard? = null
         var noteOut: String? = null
-        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback, refusal = { noteOut }) { h, t, fresh ->
+        val spent = spendOnce(delivered)
+        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { noteOut }) { h, t, fresh ->
             var live = fresh
             var proof = guard ?: return@answerCardInput false
             val occupant = proof.occupant
@@ -10382,12 +10396,13 @@ class AppViewModel internal constructor(
                     return@answerCardInput if (checked != null && !checked.label.startsWith("[ ]")) true else fail()
                 }
                 enterSent = true
-                send(CardInput.Keys(listOf("enter")))
+                sendSpendingEnter(h, t.server, id, live, proof, t.connection, spent,
+                    permit = WritePermit { foreground && !locked && t.isCurrent(h) })
                 clearSent = false
                 pasteSent = false
                 if (prompt.shownParts().tabs.isNotEmpty() &&
                     !t.readClaudeStepAnswer(h, prompt, choice, latestViewport, verifiedWriteIn = text)) {
-                    noteOut = "The terminal did not confirm the answer. Check it before sending again."
+                    noteOut = CLAUDE_ANSWER_UNCONFIRMED
                     return@answerCardInput false
                 }
                 true
@@ -10423,7 +10438,8 @@ class AppViewModel internal constructor(
         // The same form, whatever its focus and value show now.
         fun same(a: Prompt, b: Prompt) = b.ompForm?.let { it.title == form.title && it.field == form.field } == true && !b.terminalReview
         var guard: CardGuard? = null
-        answerCardInput(target, prompt, text, delivered, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
+        val spent = spendOnce(delivered)
+        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback) { h, t, fresh ->
             val id = t.pane.id
             var live = fresh
             suspend fun step(keys: List<String>, ok: (Prompt) -> Boolean): Boolean {
@@ -10444,7 +10460,7 @@ class AppViewModel internal constructor(
                 // The form already shows no focus: the composer holds the keys, and a second Esc could do more.
                 if (live.selected != null && !step(listOf("esc")) { it.selected == null }) return@answerCardInput false
             }
-            sendCheckedCardInput(h, t.server, id, live, CardInput.Text(text, enter = true), guard, t.connection, remembered = false)
+            sendSpendingEnter(h, t.server, id, live, guard, t.connection, spent, CardInput.Text(text, enter = true))
             true
         }
     }
@@ -10458,6 +10474,7 @@ class AppViewModel internal constructor(
     private suspend fun typeOpenCodeCustom(h: Herdr, paneId: String, fresh: Prompt, text: String, connection: Any?,
         /** 2.2.7 (Grok's review): from a card, the digit and the text each go under the check of the read before them. */
         card: Pair<CardTarget, CardGuard?>? = null,
+        spent: () -> Unit = {},
         reread: suspend () -> String?): Boolean {
         val digit = fresh.openCodeCustom ?: return false
         val answer = text.trim()
@@ -10482,8 +10499,8 @@ class AppViewModel internal constructor(
             DiagLog.log("answer", "$paneId: OpenCode's answer row didn't open for the same question; nothing typed")
             return false
         }
-        if (card != null) sendCheckedCardInput(h, card.first.server, paneId, fresh,
-            CardInput.Text(answer, enter = true), textGuard, card.first.connection, remembered = false)
+        if (card != null) sendSpendingEnter(h, card.first.server, paneId, fresh, textGuard, card.first.connection, spent,
+            CardInput.Text(answer, enter = true))
         else h.typeAndEnter(paneId, answer, connection)
         return true
     }
@@ -10714,6 +10731,10 @@ class AppViewModel internal constructor(
     /** A kept link still to be checked: the app came back locked. */
     internal var keptCheckDue = false
     var watchOthers by mutableStateOf(prefs.watchOthers)
+        private set
+    /** 2.3.1: the quiet What's new line under the title bar, offered once per version. */
+    private val whatsNewStore = WhatsNewStore(prefs)
+    var whatsNewOffer by mutableStateOf(false)
         private set
     var alertDone by mutableStateOf(prefs.alertDone)
         private set
@@ -11559,9 +11580,43 @@ class AppViewModel internal constructor(
     }
 
     init {
+        whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME, appUpdated())
         viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
+    }
+
+    /** 2.3.1: Android's own firstInstallTime != lastUpdateTime, for the What's new offer. */
+    private fun appUpdated(): Boolean = try {
+        val app = getApplication<Application>()
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        info.firstInstallTime != info.lastUpdateTime
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 2.3.1: open the What's new page from the quiet line, marking this version seen. */
+    fun openWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+        screen = Screen.WhatsNew
+    }
+
+    /** 2.3.1: the x on the quiet line; this version is seen and the line does not come back. */
+    fun dismissWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+    }
+
+    /** 2.3.1: a What's new button opens its feature's screen. */
+    fun openWhatsNewTarget(target: WhatsNewTarget) {
+        val back = screen
+        screen = when (target) {
+            WhatsNewTarget.QUESTIONS -> Screen.Questions
+            WhatsNewTarget.USAGE -> Screen.Usage
+            WhatsNewTarget.PLUGINS -> Screen.Plugins(back)
+            WhatsNewTarget.SETTINGS -> Screen.Settings(back)
+        }
     }
 
     internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any,

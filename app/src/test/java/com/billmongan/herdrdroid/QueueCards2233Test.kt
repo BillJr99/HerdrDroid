@@ -392,19 +392,6 @@ class QueueCards2233Test {
         assertTrue("without the app's own list the command is offered again", "demo-ask-queue" in vm.bangCardsInPane(a.pane()).map { it.request.command })
     }
 
-    @Test fun anotherNameForTheToolIsTheOnlyOneThatCounts() = rig {
-        vm.changeApprovalTool(a.server.id, "gatekeeper")
-        a.ask("Q-1", tab = "elsewhere"); read()
-        assertEquals(1, chat.rows(a.server.id, a.pane(), "! gatekeeper list").size)
-        assertEquals(0, chat.rows(a.server.id, a.pane(), "The gatekeeper is new").size)
-        vm.bangCards.seen(a.server.id, a.pane(), listOf("gatekeeper answer CODE yes 1", "make test").flatMap { BangCommands.find("Look:\n```\n! $it\n```") }, 1)
-        assertEquals(listOf("make test"), vm.bangCardsInPane(a.pane()).map { it.request.command })
-        assertEquals("", vm.approvalTool(b.server.id))
-        assertEquals("kept", "gatekeeper", AppViewModel(app).approvalTool(a.server.id))
-        vm.changeApprovalTool(a.server.id, "")
-        assertEquals("", AppViewModel(app).approvalTool(a.server.id))
-    }
-
     @Test fun aPaneThatClosesMeanwhileLosesNothing() = rig {
         a.ask("Q-1"); read(); locked()
         val row = card()
