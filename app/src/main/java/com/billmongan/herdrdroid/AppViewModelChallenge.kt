@@ -18,7 +18,7 @@ import kotlinx.coroutines.CancellationException
 internal const val CHALLENGE_PRIVATE = "This pane is private, so its work is not sent to another agent."
 internal const val CHALLENGE_PRIVATE_UNKNOWN = "The app cannot tell whether this pane is private. Read the message before you send it to another agent."
 
-/** An agent that can be asked to check. [warn]: why it may not answer soon. [other]: another kind of agent than the one that did the work. */
+/** An agent that can be asked to check. [warn]: why the app does not choose it by itself: it may not answer soon, or may be private. [other]: another kind of agent than the one that did the work. */
 internal data class Checker(val pane: Pane, val other: Boolean, val warn: String?)
 
 /** Keeps the criteria of a message that has reached the agent in [pane], if it has any. */
@@ -40,12 +40,14 @@ internal fun AppViewModel.checkersFor(pane: Pane): List<Checker> {
     val server = current?.id ?: return emptyList()
     val kind = canonicalAgent(pane.agent.orEmpty())
     return panes.filter { it.id != pane.id && !it.agent.isNullOrBlank() && !it.isProbe && paneIsPrivate(server, it) != true }.map { p ->
-        Checker(p, canonicalAgent(p.agent.orEmpty()) != kind, when {
+        val unsure = "The app cannot tell whether this pane is private.".takeIf { paneIsPrivate(server, p) == null }
+        val late = when {
             holdFor(server, p)?.active(Instant.now()) == true -> "On hold: its quota is used up, so it may not answer."
             shownStatus(p) == Status.NEEDS_YOU -> "It waits for your answer. The message goes after that."
             shownStatus(p) == Status.WORKING -> "It is working. The message goes when it is done."
             else -> null
-        })
+        }
+        Checker(p, canonicalAgent(p.agent.orEmpty()) != kind, listOfNotNull(unsure, late).joinToString(" ").ifEmpty { null })
     }.sortedWith(compareBy({ it.warn != null }, { !it.other }))
 }
 

@@ -6,7 +6,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
@@ -197,8 +199,20 @@ class Challenge231UiTest {
     }
 
     @Test fun whenTheServerDoesNotSayWhatIsPrivateTheScreenSaysSo() {
-        show(vm(pane("p1", "claude"), pane("p2", "codex"), private = null))
+        val claude = pane("p1", "claude")
+        val v = vm(claude, pane("p2", "codex"), pane("p3", "pi", Status.WORKING), private = null)
+        rule.runOnIdle { v.keepDoneWhen("p1", DoneWhen.late(listOf("A"), claude, 1)) }
+        show(v)
         rule.onNodeWithText(CHALLENGE_PRIVATE_UNKNOWN).assertIsDisplayed()
+        // The checking agent may be private too: it says so, and only the user can choose it.
+        val unsure = "The app cannot tell whether this pane is private."
+        rule.onNodeWithText(unsure).assertIsDisplayed()
+        rule.onNodeWithText("$unsure It is working. The message goes when it is done.").assertIsDisplayed()
+        rule.onNodeWithTag("checker-p2").assertIsNotSelected()
+        rule.onNodeWithTag("challenge-review").assertIsNotEnabled()
+        rule.onNodeWithTag("checker-p2").performClick()
+        rule.onNodeWithTag("checker-p2").assertIsSelected()
+        rule.onNodeWithTag("challenge-review").assertIsEnabled()
     }
 
     @Test fun aFreeAgentOfAnotherKindComesFirst() {

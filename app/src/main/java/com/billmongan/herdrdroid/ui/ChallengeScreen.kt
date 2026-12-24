@@ -125,7 +125,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
 
             Title(if (asked == null) "Who checks it" else "Ask again")
             val checkers = vm.checkersFor(pane)
-            // A pane that waits or is held is never chosen for the user.
+            // A pane that waits, is held or may be private is never chosen for the user.
             val checker = checkers.firstOrNull { it.pane.id == checkerId } ?: checkers.firstOrNull { it.warn == null }
             if (checkers.isEmpty()) Quiet("No other agent that can check this is open on this server. The checking agent has to be able to read the same folder.")
             else CheckerList(checkers, checker) { checkerId = it.pane.id }
@@ -220,7 +220,7 @@ internal fun CheckerList(checkers: List<Checker>, chosen: Checker?, onPick: (Che
             }
         }
     } }
-    if (chosen == null) Quiet("Every agent here is busy, held or waiting. Choose one if you want to ask it anyway.")
+    if (chosen == null) Quiet("The app chose none, for the reasons above. Choose one if you want to ask it anyway.")
 }
 
 /** Reads the answer once the checking agent stops, while this is on screen. Returns why there is none yet, and how to read again. */
