@@ -99,6 +99,7 @@ class TmpSendVm2217Test {
         }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
+            "checkpoint.py" in command -> ExecResult(1, "", "") // 2.3.1: no checkpoint here
             " - probe" in command -> ExecResult(
                 0,
                 """{"ok":true,"launcher":true,"workspace":"w2","agents":[{"name":"pi","model_flag":true,"default_model":"m1"}],"tmp":[]}""",

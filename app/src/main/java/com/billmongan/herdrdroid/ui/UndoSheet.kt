@@ -83,7 +83,8 @@ internal fun UndoSheetHost(vm: AppViewModel, paneId: String) {
     var waited by remember(s.mark, s.again) { mutableStateOf(false) }
     // The list was read while someone worked here, so it is old by now.
     LaunchedEffect(working.isEmpty()) { if (working.isNotEmpty()) waited = true else if (waited && s.done == null) { waited = false; undo.look() } }
-    UndoSheetView(s, working, vm.panes.any { it.id == s.pane.id && it.backgroundBusy }, onStop = { vm.stopPane(it) },
+    val sent = awayClock(LocalContext.current, s.mark.at + vm.hostOffsetMs())
+    UndoSheetView(s, sent, working, vm.panes.any { it.id == s.pane.id && it.backgroundBusy }, onStop = { vm.stopPane(it) },
         onUndo = undo::undo, onLook = undo::look, onAgain = { undo.open(s.pane, s.mark, again = true) }, onClose = undo::close)
 }
 
@@ -91,10 +92,9 @@ private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else
 
 @Composable
 internal fun UndoSheetView(
-    s: UndoSheet, working: List<Pane>, background: Boolean,
+    s: UndoSheet, sent: String, working: List<Pane>, background: Boolean,
     onStop: (Pane) -> Unit, onUndo: () -> Unit, onLook: () -> Unit, onAgain: () -> Unit, onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
     val look = s.look
     val done = s.done
     AlertDialog(
@@ -115,7 +115,7 @@ internal fun UndoSheetView(
                     look != null -> {
                         val folder = redactSecrets(s.mark.root)
                         Text(if (s.again) "The files in $folder go back to how they were before your undo."
-                            else "The files in $folder go back to how they were when you sent this message (${awayClock(context, s.mark.at)}).", color = Palette.Ink, fontSize = 15.sp)
+                            else "The files in $folder go back to how they were when you sent this message ($sent).", color = Palette.Ink, fontSize = 15.sp)
                         if (look.nothing) Text("Nothing the app kept has changed since, so there is nothing to undo.", color = Palette.Ink, fontSize = 15.sp)
                         Files("${count(look.changed.count, "changed file goes", "changed files go")} back", look.changed)
                         Files("${count(look.deleted.count, "deleted file comes", "deleted files come")} back", look.deleted)

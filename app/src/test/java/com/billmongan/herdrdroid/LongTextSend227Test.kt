@@ -127,6 +127,7 @@ class LongTextSend227Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             // The pane list's own refresh asks for other files too; this computer has none.
             if (".herdrdroid/coordinator.json" in command) return ExecResult(1, "", "none")
+            if ("checkpoint.py" in command) return ExecResult(1, "", "") // 2.3.1: no checkpoint here
             assertTrue(command, command.contains(".herdrdroid/inbox") && command.contains("sha256sum"))
             uploads += input
             duringUpload?.invoke()

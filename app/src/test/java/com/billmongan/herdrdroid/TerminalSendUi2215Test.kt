@@ -79,6 +79,7 @@ class TerminalSendUi2215Test {
         // Both menu and send tests use this pane. Record unexpected calls even if the caller catches the error.
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             assertSame(connection, expectedConnection)
+            if ("checkpoint.py" in command) return ExecResult(1, "", "") // 2.3.1: no checkpoint here
             // The new-pane menu reads launcher availability with the packaged helper.
             if (command.startsWith("HERDR_BIN_PATH=") && command.endsWith(" -I -B - probe") &&
                 input.contentEquals(app.assets.open("tmp_pane.py").use { it.readBytes() })) {

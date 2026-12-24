@@ -37,7 +37,7 @@ class UndoSheet231UiTest {
         listOf("big.bin" to "larger than 20 MB"), 1, 2, moved = false)
 
     private fun show(s: UndoSheet, working: List<Pane> = emptyList()) = rule.setContent {
-        UndoSheetView(s, working, background = false, onStop = { taps += "stop ${it.id}" }, onUndo = { taps += "undo" }, onLook = { taps += "look" },
+        UndoSheetView(s, "10:30", working, background = false, onStop = { taps += "stop ${it.id}" }, onUndo = { taps += "undo" }, onLook = { taps += "look" },
             onAgain = { taps += "again" }, onClose = { taps += "close" })
     }
 
@@ -46,7 +46,7 @@ class UndoSheet231UiTest {
 
     @Test fun theSheetSaysWhatChangesAndWaitsForTheTap() {
         show(UndoSheet(pane, mark, again = false, look = look))
-        listOf("1 changed file goes back", "a.txt", "2 deleted files come back", "c.txt", "1 new file is removed", "new.txt", "2 commits made since then stay in git",
+        listOf("sent this message (10:30)", "1 changed file goes back", "a.txt", "2 deleted files come back", "c.txt", "1 new file is removed", "new.txt", "2 commits made since then stay in git",
             "big.bin: larger than 20 MB", "in databases", "you can undo this too").forEach(::seen)
         assertEquals(emptyList<String>(), taps)
         button("Undo").performClick()

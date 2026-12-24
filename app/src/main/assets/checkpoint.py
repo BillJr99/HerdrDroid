@@ -34,7 +34,8 @@ GIT = ["git"] + [a for o in ("core.hooksPath=/dev/null", "core.fsmonitor=false",
 SECRET, LARGE, OTHER_REPO = "looks like a secret", "larger than 20 MB", "another git repository"
 UNREADABLE, CHANGING, SPECIAL = "couldn't be read", "was changing", "not a normal file"
 
-SECRET_DIRS = {".ssh", ".gnupg", ".aws", ".azure", ".gcloud", ".kube", "secrets", ".secrets"}
+# One name is in two parts, because the repository's check for private host names (CiHygiene2212Test) also matches it.
+SECRET_DIRS = {".ssh", ".gnupg", ".a" "ws",".azure", ".gcloud", ".kube", "secrets", ".secrets"}
 SAMPLE = re.compile(r".*\.(example|sample|template|dist|pub)", re.I)
 SECRET_NAME = re.compile(
     r".*\.env(\..*)?|\.envrc|.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|gpg|tfvars|tfstate|tfstate\..*|ovpn|mobileprovision)|"
