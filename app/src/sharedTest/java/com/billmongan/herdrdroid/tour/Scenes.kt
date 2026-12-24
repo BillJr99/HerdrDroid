@@ -52,6 +52,13 @@ private val AGENTS = arrayOf(
     pane("w1:p5", "plain shell", agent = null, screen = "$ ls\nnotes.txt  src\n$ "),
 )
 
+private val CLAUDE_CARDS = listOf("single", "single-described", "single-long-question", "multiselect", "plan-exit", "edit-approval", "mcp-approval", "bash-approval")
+
+private val OTHERS = listOf("codex" to "codex/question.ansi", "agy" to "agy/question.ansi", "copilot" to "copilot/question.ansi", "grok" to "grok/question.ansi",
+    "opencode" to "opencode/question.ansi", "vibe" to "vibe/question.ansi", "omp" to "omp/live-2026-11-30-approval/commit-approval.ansi", "hermes" to "hermes/derived-2.2.7/approval-modern.txt")
+
+private val REPO = listOf("mkdir -p ~/demo && cd ~/demo && git init -q && printf 'beans\\nrecipes\\n' > notes.txt && git add -A && git commit -qm 'First notes'")
+
 /** Every scene, in the order of the docs. */
 internal val SCENES: List<Scene> = listOf(
     Scene("first-start", mapOf(HARBOR to scene(*AGENTS))) {
@@ -194,13 +201,6 @@ internal val SCENES: List<Scene> = listOf(
 )
 
 internal fun Tour.at(screen: Screen) = onScreen { vm.drawerOpen = false; vm.screen = screen }
-
-private val CLAUDE_CARDS = listOf("single", "single-described", "single-long-question", "multiselect", "plan-exit", "edit-approval", "mcp-approval", "bash-approval")
-
-private val OTHERS = listOf("codex" to "codex/question.ansi", "agy" to "agy/question.ansi", "copilot" to "copilot/question.ansi", "grok" to "grok/question.ansi",
-    "opencode" to "opencode/question.ansi", "vibe" to "vibe/question.ansi", "omp" to "omp/live-2026-11-30-approval/commit-approval.ansi", "hermes" to "hermes/derived-2.2.7/approval-modern.txt")
-
-private val REPO = listOf("mkdir -p ~/demo && cd ~/demo && git init -q && printf 'beans\\nrecipes\\n' > notes.txt && git add -A && git commit -qm 'First notes'")
 
 /** The computer's connections break, again and again for [seconds]. */
 private fun Tour.outage(seconds: Int) { atComputer(HARBOR, "setsid bash -c 'for i in $(seq ${seconds * 2}); do pkill -u harbor sshd; sleep 0.5; done' >/dev/null 2>&1 </dev/null & sleep 0.1") }
