@@ -49,6 +49,7 @@ internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this com
  * here is saved.
  */
 internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
+    private companion object { const val CODE_DIGITS = 6 }
     /** By row key, which has the digest in it: another text under the same id has no choice. */
     private val picks = mutableStateMapOf<String, AskPick>()
     /** Put off with Not now: one line until the page is opened again. */
@@ -66,6 +67,27 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** Why the last code was not taken. */
     var codeNote by mutableStateOf<String?>(null)
         private set
+
+    /**
+     * hd232-keep item 5: the digits of the code being typed for the page now open. Held here rather than in the
+     * composition, so turning the phone or a theme change does not wipe a half-typed code. Memory only: never
+     * saved instance state, never disk, never a log.
+     */
+    var codeDigits by mutableStateOf("")
+        private set
+
+    /** The page's field writes every change back, and is told when six digits make a code to send. */
+    fun typeDigits(typed: String): String? {
+        val now = typed.filter { it.isDigit() }.take(CODE_DIGITS)
+        if (busy) return null
+        codeDigits = now
+        if (now.length < CODE_DIGITS) return null
+        codeDigits = ""
+        return now
+    }
+
+    /** Clear what was typed: the page went away without sending. */
+    fun clearDigits() { codeDigits = "" }
     var busy by mutableStateOf(false)
         private set
     /** Where an answer was tapped: only there the page says what came of it and asks for the code. An answer that waits for the connection has a line of its own. */
@@ -185,6 +207,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         if (busy || !Regex("[0-9]{6}").matches(code)) return
         val some = pending.filter { it.row.serverId == server }
         codeNote = null
+        codeDigits = ""   // hd232-keep item 5: the code that went is cleared
         run(some) {
             val go = fit(some)
             pending = pending - (some - go.toSet()).toSet()
@@ -203,6 +226,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** The code is not given: nothing is sent, and each card takes an answer again. */
     fun stopCode() {
         if (busy) return
+        codeDigits = ""   // hd232-keep item 5: Do not send clears what was typed
         takeBack(pending.map { it.row })
     }
 

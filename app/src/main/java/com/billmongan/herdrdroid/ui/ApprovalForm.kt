@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,7 +130,13 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val server = coding.firstOrNull()?.row ?: return
     val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
     val others = rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
-    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote, batch::code, batch::stopCode) } }
+    // hd232-keep item 5: the digits live on the batch, not in this composition, so a turn keeps them.
+    key(server.serverId) {
+        FormCard("code") {
+            CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others,
+                batch.codeDigits, batch.busy, batch.codeNote, batch::typeDigits, batch::code, batch::clearDigits)
+        }
+    }
 }
 
 /** [identity]: what a tap on it means now; a card that has just come or moved takes no tap that was meant for another. */
@@ -292,8 +299,11 @@ private fun WhereText(row: AskRow, tag: String) = Text(
 
 /** The code for one server. [others]: more of its requests are open, so the keyboard does not come up over them. The code goes out by itself with the sixth digit and is nowhere but in this field. */
 @Composable
-private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?, onCode: (String) -> Unit, onBack: () -> Unit) {
-    var digits by remember { mutableStateOf("") }
+private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, digits: String, busy: Boolean,
+                     note: String?, onDigits: (String) -> String?, onCode: (String) -> Unit,
+                     onClear: () -> Unit, onBack: () -> Unit) {
+    // hd232-keep item 5: the typed digits belong to the approval batch, not this composition, so a turn of the
+    // phone keeps a half-typed code. This field is a window on them and writes every change back.
     val focus = remember { FocusRequester() }
     LaunchedEffect(busy, others) { if (!busy && !others) focus.requestFocus() }
     KeepOffScreenshots()
@@ -304,8 +314,8 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("code-note")) }
     BasicTextField(
         digits, { typed ->
-            val now = typed.filter { it in '0'..'9' }.take(CODE_DIGITS)
-            if (now.length < CODE_DIGITS) digits = now else { digits = ""; onCode(now) }
+            // Six digits: the batch is told and the code goes; fewer, and the batch just keeps what was typed.
+            onDigits(typed)?.let(onCode)
         },
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
@@ -323,7 +333,8 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
         },
     )
     if (busy) Text("Sending…", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
-    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Do not send") }
+    BackHandler { onClear(); onBack() }
+    TextButton(onClick = { onClear(); onBack() }, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Do not send") }
 }
 
 @Composable
