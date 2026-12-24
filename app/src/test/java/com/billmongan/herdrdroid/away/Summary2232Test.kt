@@ -146,6 +146,18 @@ class Summary2232Test {
         assertEquals(SummaryCounts(1, 0, 0, now), SummaryCounts.read(AppPrefs(app).morningCounts))
     }
 
+    @Test fun aRemovedServerLeavesNothingBehind() {
+        list(a, pane(Status.WORKING))
+        list(a, pane(Status.DONE))
+        list(b, pane(Status.WORKING))
+        list(b, pane(Status.DONE))
+        vm.deleteServer(a)
+        idle()
+        assertTrue("Alpha" !in AppPrefs(app).summaryDone)
+        assertTrue(a.id !in AppPrefs(app).summaryNews)
+        assertEquals(listOf(b.id), vm.away.done.map { it.serverId })
+    }
+
     @Test fun onlyTheLastDayCountsUntilMarkedAsRead() {
         val day = SUMMARY_DAY_MS
         fun done(at: Long, pane: String) = AwayEvent(AwayKind.FINISHED, "s", "S", pane, "agent", at, AwayWhen.EXACT)

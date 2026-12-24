@@ -3,11 +3,14 @@ package com.billmongan.herdrdroid.ui
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -29,7 +32,7 @@ import org.robolectric.annotation.Config
 
 /** 2.3.0: "Summary" is a drawer entry. 2.3.1: it opens a page. */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w360dp-h1000dp")
+@Config(qualifiers = "w360dp-h800dp")
 class AwayEntry230UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
@@ -57,10 +60,13 @@ class AwayEntry230UiTest {
         val event = AwayEvent(AwayKind.FINISHED, "s", "Fixture", "p1", "agent 1", at, AwayWhen.EXACT)
         drawer(AwaySummary(at, at, listOf(event), emptyList())) {
             rule.onNodeWithText("agent 1 finished", substring = true).assertDoesNotExist()
+            // The drawer is a lazy list, so it is scrolled until Settings, the last entry, is there.
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Settings"))
             val entry = rule.onNodeWithText("Summary").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(entry.top < rule.onNodeWithText("Settings").getUnclippedBoundsInRoot().top)
             mark().assertIsDisplayed()
             repeat(2) {
+                rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Summary"))
                 rule.onNodeWithText("Summary").performClick()
                 rule.onNodeWithText("agent 1 finished", substring = true).assertIsDisplayed()
                 rule.onNodeWithContentDescription("Back").performClick()

@@ -120,6 +120,16 @@ class AwayReturn2233Test {
         assertEquals("done", e.text)
     }
 
+    @Test fun aLogWithoutWordsLeavesTheScreensLastLine() {
+        list(a, Status.IDLE)
+        awayFor(60)
+        val end = now - 20 * min
+        list(a, Status.IDLE, Fake("""{"ok":true,"now":$now,"items":[{"k":"1","t":"tool","ts":$end}]}""", "All 12 tests passed.").client)
+        settle(1)
+        val e = checkNotNull(vm.away.card).events.single()
+        assertTrue(e.text, e.text.contains("12 tests passed"))
+    }
+
     @Test fun anErrorOnTheScreenMakesItAFailure() {
         val screen = checkNotNull(javaClass.getResource("/screens/claude/errors-1.4.2/rate.txt")).readText()
         list(a, Status.WORKING)

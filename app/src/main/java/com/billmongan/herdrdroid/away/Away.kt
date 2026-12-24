@@ -87,6 +87,14 @@ internal class Away(private val vm: AppViewModel) {
         newsSavedAt = now()
     }
 
+    /** A removed server leaves no names or labels on the phone. */
+    fun forget(serverId: String) {
+        latest.remove(serverId)
+        keepDone(done.filterNot { it.serverId == serverId })
+        news = news - serverId
+        saveNews()
+    }
+
     fun markRead() {
         readAt = now()
         prefs.summaryRead = readAt
