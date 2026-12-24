@@ -7842,11 +7842,13 @@ private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> (.* > )?📁 [^ ]+ (> .
  * out; the model, folder, Git segment (branch and dirty counts) and the gauge stay in the digest, so a changed
  * branch or dirty count refuses the send. The second cell is present only while the agent is working. The
  * same steps in [CARD_SEND_CHECK] and card-check.sh.
+ * 2.3.1: the gauge fills the row, so it is a "─" shorter once the time goes from "9m" to "10m": a run of "─" counts as one.
  */
+private val CARD_OMP_GAUGE = Regex("─+")
 internal fun cardOmpStatusRow(row: String): String {
     var rest = row.substringAfter(' ')
     if (!rest.startsWith("> ")) rest = rest.substringAfter(' ')
-    return "<status> $rest"
+    return "<status> " + CARD_OMP_GAUGE.replace(rest, "─")
 }
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
 private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$""")

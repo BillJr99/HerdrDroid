@@ -75,6 +75,12 @@ class OmpLongApprovalVm231Test {
         drainWithTime { !vm.answerInFlight("p1") }
         return said
     }
+    /** Waiting on you, reading the pane itself and not the card that the chat kept. */
+    private fun SuccessiveCardAnswerTest.Fixture.openWaiting() {
+        vm.screen = Screen.Questions
+        vm.questionsFeed.reread("fixture|p1")
+        runBlocking { vm.questionsFeed.refreshNow() }
+    }
     private val answers = listOf("Approve" to "enter", "Approve bash for this session" to "down enter", "Deny" to "down down enter")
 
     @Test fun eachAnswerGoesFromTheChatWithTheFirstTap() {
@@ -125,8 +131,7 @@ class OmpLongApprovalVm231Test {
     @Test fun waitingOnYouListsItAndSendsTheAnswer() {
         for (width in OmpLongApproval.WIDTHS) for (status in listOf(Status.NEEDS_YOU, Status.WORKING)) for (log in listOf(log(COMMAND), noLog))
             on(width, status, chatLog = false, log = log) {
-                vm.screen = Screen.Questions
-                runBlocking { vm.questionsFeed.refreshNow() }
+                openWaiting()
                 val name = "$width $status log=${log != noLog}"
                 val e = vm.questionsFeed.entries.single()
                 assertEquals(name, EntryState.READY, e.state)
@@ -140,8 +145,7 @@ class OmpLongApprovalVm231Test {
     @Test fun waitingOnYouReadsTheLogOnce() = on(chatLog = false) {
         var reads = 0
         logRead = { reads++; log(COMMAND) }
-        vm.screen = Screen.Questions
-        runBlocking { vm.questionsFeed.refreshNow() }
+        openWaiting()
         assertEquals(EntryState.READY, vm.questionsFeed.entries.single().state)
         assertEquals(1, reads)
     }

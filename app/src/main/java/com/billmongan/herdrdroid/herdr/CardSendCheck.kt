@@ -214,7 +214,7 @@ internal val CARD_SEND_CHECK = """
                 rest = t[i].partition(b' ')[2]
                 if not rest.startswith(b'> '):
                     rest = rest.partition(b' ')[2]
-                out.append(b'<status> ' + rest)
+                out.append(b'<status> ' + re.sub(b'(?:' + RULE + b')+', RULE, rest))
             else:
                 out.append(timer(line, t[i]))
         return out
