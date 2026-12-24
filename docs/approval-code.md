@@ -2,6 +2,8 @@
 
 A server's approval queue can ask for a 6-digit code before it takes an answer, and **Run as me** always does. HerdrDroid sets up the key behind these codes under **Plugins > Approval code**. This page is the contract between the app and the program on the server. The app brings one such program along, [user-totp](../plugins/approval-code/user-totp), and installs it as the [Approval code plugin](../plugins/approval-code/README.md). After that install the app opens the setup by itself if the server has no code yet. The install makes no key: the program makes it on the server when you go on with the setup. A server that already has a program of this kind keeps its own.
 
+The app also brings an approval tool for a server that has none, the [Approval queue plugin](../plugins/approval-queue/README.md).
+
 ## The two programs
 
 | Program | Usual name | What the app uses it for |

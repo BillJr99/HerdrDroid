@@ -204,6 +204,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
             if (plugin == AppPlugin.APPROVALS) vm.waiting.batch.lookAgain(server)
             if (plugin == AppPlugin.BOARD) vm.discoverBoard(server, manual = true)
             if (plugin == AppPlugin.APPROVAL_CODE) vm.waiting.code.refresh(server)
+            // A server without a queue is asked once on each connection, so it is asked anew.
+            if (plugin == AppPlugin.APPROVAL_QUEUE) vm.waiting.forget(server)
             val there = now is PluginState.Installed && now.enabled && !now.theirs
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
             work[key] = when {

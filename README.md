@@ -694,7 +694,7 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 
 ## Plugins
 
-A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has six:
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has seven:
 
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
@@ -703,9 +703,10 @@ A plugin is a small program that runs on your server and adds something to the a
 | **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | The Waiting on you list. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) and [**Ask the coordinator for a recommendation**](#ask-the-coordinator-for-a-recommendation) for that server | `install_plugin approvals` |
 | **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | [Approval code and Run as me](#approval-code), under the plugin. No setting that an install turns on | `install_plugin approval-code`, then [the link](plugins/approval-code/README.md#by-hand) |
+| **Approval queue** ([README](plugins/approval-queue/README.md)) | Keeps the requests that agents file for your approval, and your answers. For a server that has no queue of its own | herdr, Python 3 at `/usr/bin/python3`, `ps` | The Waiting on you list and the chat of the pane that asked. No setting | `install_plugin approval-queue`, then [the link](plugins/approval-queue/README.md#install-update-and-remove) |
 | **Hermes bridge** ([README](plugins/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Answer buttons on what Hermes asks in Telegram. No setting | [these lines](#the-hermes-bridge-by-hand) |
 
-The first five run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
+The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
 
 ### Install from the app
 
@@ -787,6 +788,7 @@ The command for each plugin is in the last column of [the table above](#plugins)
 | **Hermes Telegram** | `linked hermes-telegram` | `herdr plugin unlink herdrdroid.hermes-telegram` |
 | **Approvals** | `echo '{}' \| python3 "$(linked approvals)/approvals.py" info` | `herdr plugin unlink herdrdroid.approvals` |
 | **Approval code** | `~/.local/bin/user-totp info` | `herdr plugin unlink herdrdroid.approval-code`, then `rm ~/.local/bin/user-totp` if it is a link to the plugin |
+| **Approval queue** | `~/.local/bin/user-ask-queue info` | `herdr plugin unlink herdrdroid.approval-queue`, then `rm ~/.local/bin/user-ask-queue` if it is a link to the plugin |
 | **Hermes bridge** | `hermes plugins list --json --user` | `hermes plugins disable herdr-bridge` |
 
 `linked` prints the plugin's folder when herdr has it. `info` prints `"ok": true` when the plugin runs. An install by hand turns on nothing in the app: turn on the switch under the plugin there.
@@ -805,7 +807,7 @@ fi
 ### Update and remove
 
 - **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** on the Plugins screen. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
-- **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals` and `herdrdroid.approval-code`. **Remove** also deletes the link that the Approval code plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes stays. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+- **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
 
@@ -821,6 +823,10 @@ A server can ask for a 6-digit code from your authenticator app before it takes 
 - **What it does not stop.** The server's tool refuses to make a key from inside Herdr, tmux or screen, or without an SSH login. That stops an agent that calls it from its pane. It does not stop a program that runs as the same user and sets out to get around it, because such a program can read that user's files.
 
 The code tool is part of the [Approval code plugin](plugins/approval-code/README.md). [docs/approval-code.md](docs/approval-code.md) has its commands and replies. The QR code is drawn with [ZXing](https://github.com/zxing/zxing) (Apache 2.0).
+
+### Approval queue
+
+An agent that needs your yes files a request in an approval queue and goes on with other work. The request is a card under **Waiting on you**. A server that has no queue can install the **Approval queue** plugin. A server's own queue stays. Once the Approval code plugin has a code set up, every answer needs a code, also in a terminal. The [plugin's README](plugins/approval-queue/README.md) says how an agent files a request, and what the queue does not stop.
 
 ### Telling agents how you answer
 
@@ -873,6 +879,7 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code. It can prepare a notice with the displayed request for the coordinator.
 - **Approval code** makes the key for your codes on the server when you set one up, keeps it in your home folder, and checks codes. It uses no network. A program that runs as your user can read the key. See [what it does not stop](plugins/approval-code/README.md#what-it-does-not-stop).
+- **Approval queue** saves requests and your answers in your home folder, and starts the code tool to check a code. It runs no requested command and uses no network. A program that runs as your user can change the queue. See [what it does not stop](plugins/approval-queue/README.md#what-it-does-not-stop).
 - **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
 
 ## What HerdrDroid saves on your server
@@ -911,6 +918,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
+| <a id="saves-approval-queue"></a>Approval queue | `~/.local/state/user-ask-queue/` with `state.json` and `lock`, and the link `~/.local/bin/user-ask-queue`. The program is in `~/.local/share/herdrdroid/plugins/approval-queue` | Each request with its command as the agent gave it, and your answer | At the first request or read of the queue. The link when you install the plugin | A request goes a week after it ended. **Remove** deletes the link and leaves the rest | **Yes.** Only your user can open it | Open requests and answers are lost |
 | <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
 
 herdr also keeps its own list of linked plugins and a log of the plugin commands it ran.
@@ -923,6 +931,7 @@ Take the plugins out first, with the command for each under [Install by hand](#i
 rm -r ~/.herdrdroid ~/.cache/herdrdroid ~/.local/share/herdrdroid
 rm -r ~/.hermes/plugins/herdr-bridge
 rm -r ~/.local/state/user-totp                          # the key for your codes
+rm -r ~/.local/state/user-ask-queue                     # requests and answers
 rm -r ~/.local/state/herdr/plugins/herdrdroid.cogload ~/.local/state/herdr/plugins/herdrdroid.hermes-telegram
 rm -r "$(herdr plugin config-dir herdrdroid.board)"
 rm -r ~/.local/state/herdr/plugins/herdrdroid.board    # the board: every card and its history
@@ -1455,6 +1464,7 @@ To keep a new test class safe:
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).
+- **The Approval queue plugin.** A server with no approval queue can install one from the Plugins screen. See [Approval queue](#approval-queue).
 - **One tap installs a plugin completely.** The app asks before it replaces anything of yours, and takes everything back when a step fails. **Remove** now deletes the plugin's own files and keeps your data. See [What an install does](#what-an-install-does).
 - **Usage charts reach the next reset.** Light dashed lines mark days or hours, a line marks now, and the reset is named on the chart. See [Usage limits](#usage-limits).
 - **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](#undo-to-here).

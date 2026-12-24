@@ -182,6 +182,9 @@ jobs:
       - name: Approval code plugin tests
         run: python3 -I plugins/approval-code/tests/test_user_totp.py
 
+      - name: Approval queue plugin tests
+        run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
+
       - name: Changes program tests
         run: |
           python3 -I tools/changes/test_changes.py
@@ -315,6 +318,9 @@ jobs:
 
       - name: Approval code plugin tests
         run: python3 -I plugins/approval-code/tests/test_user_totp.py
+
+      - name: Approval queue plugin tests
+        run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
 
       - name: Changes program tests
         run: |

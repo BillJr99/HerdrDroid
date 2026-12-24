@@ -277,6 +277,18 @@ class QueueCards2233Test {
         assertEquals(listOf("Approved. Claude runs it now."), done())
     }
 
+    @Test fun aCodeTypedAfterTheYesKeepsTheYes() = rig {
+        a.ask("Q-1"); a.items.getValue("Q-1").put("masked", true); read()
+        a.terminalAsksCode = true
+        chat.openTerminal(card()); idle()
+        val t = checkNotNull(chat.terminal)
+        chat.type(t, "yes"); idle()
+        chat.type(t, "123456"); idle()
+        assertEquals(listOf("yes", "123456"), a.typedLines)
+        assertEquals("the code is not kept", "yes", t.last)
+        assertEquals(listOf("Approved. Claude runs it now."), done())
+    }
+
     @Test fun aTerminalThatWasClosedOrGotAnotherWordDecidesNothing() = rig {
         a.ask("Q-1"); a.items.getValue("Q-1").put("masked", true); read()
         chat.openTerminal(card()); idle(); chat.closeTerminal(); idle()

@@ -395,7 +395,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         return picks.mapNotNull { (row, yes) -> refusal(row, yes)?.let { row.key to it } }.toMap()
     }
 
-    /** The user gave the tool on [serverId] another name: it is asked anew. */
+    /** The queue tool of [serverId] may have come or gone: it is asked anew. */
     fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); poke() }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */

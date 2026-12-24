@@ -1,0 +1,35 @@
+id = "herdrdroid.approval-queue"
+name = "Approval queue"
+version = "1.0.0"
+runs = "herdr"
+description = "Keeps the requests that agents file for your approval, and your answers. Waiting on you shows them."
+min_herdr_version = "0.9.5"
+needs = ["usr-python3", "ps"]
+shows = "the Waiting on you list and the chat of the pane that asked"
+answers = "user-ask-queue"
+home = ".local/share/herdrdroid/plugins/approval-queue"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "user-ask-queue"
+sha256 = "a733d13a6d610c5b8c01e50eb37341ea43d48606a95a37b205c352108ecfc1a6"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "8790c8021d14d0d35461066dd7ed2378a546baef496cc38868ad450d528a4d77"
+
+[[files]]
+path = "README.md"
+sha256 = "2c3bb795b3ea313034060f8b311f2b1dfc97bd675d993d3f7069d7afff86b9b0"
+
+[[links]]
+name = "user-ask-queue"
+file = "user-ask-queue"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/approval-queue"
