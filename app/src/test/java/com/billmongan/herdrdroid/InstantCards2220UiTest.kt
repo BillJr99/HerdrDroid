@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -248,6 +249,15 @@ class InstantCards2220UiTest {
         rule.waitForIdle()
         checkNotNull(vm.heldAnswer("fixture", "p1")) { "the line stays while he is on another pane" }
         rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).assertExists()
+    }
+
+    /** 2.3.2: the lock keeps the scroll places, so unlocking does not jump every chat to the bottom. */
+    @Test fun theLockKeepsTheScrollPlaces() = run {
+        show()
+        val pane = checkNotNull(vm.pane("p1"))
+        val before = vm.viewPlaces.of("fixture", "p1", pane)
+        rule.runOnUiThread { vm.refreshAppLock(needsUnlock = true) }
+        assertSame("the place survives the lock", before, vm.viewPlaces.of("fixture", "p1", pane))
     }
 
     @Test fun cancelDropsAHeldAnswer() = run {
