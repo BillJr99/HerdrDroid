@@ -235,7 +235,7 @@ class AskTwoVm232Test {
         state(v, "panes", listOf(pane("p1", "claude")))
         v.askTwoRefresh(session)
         AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
-            .set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, Computer()))
+            .set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Computer()))
         v.askTwoRefresh(session)
         val cur = v.askTwoLive[session.id] ?: session
         assertEquals("the fresh link has not missed it yet", AskTwoSideState.WAITING, cur.sides[1].state)
