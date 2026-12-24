@@ -60,6 +60,10 @@ data class ToolItem(
     val image: String? = null,
     /** Files the call handed to the user (SendUserFile), shown in the chat as attachments. */
     val attach: List<String> = emptyList(),
+    /** 2.3.1: the lines about tests in the part of the output that [out] leaves out; null when it leaves nothing out. */
+    val tests: String? = null,
+    /** 2.3.1: the command's exit status, only where the agent's log gives it. */
+    val exit: Int? = null,
 ) : Item
 
 /** A MIME type from a file name, for attachments known only by path. */
@@ -384,6 +388,8 @@ object Transcript {
                     path = j.str("path"),
                     image = j.str("image"),
                     attach = j.optJSONArray("attach")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifBlank { null } } }.orEmpty(),
+                    tests = if (j.has("tests")) j.optString("tests") else null,
+                    exit = if (j.has("exit")) j.optInt("exit") else null,
                 )
             }
             else -> null
@@ -406,7 +412,8 @@ object Transcript {
                 if (at >= 0) {
                     val t = list[at] as ToolItem
                     val err = j.optBoolean("err")
-                    list[at] = t.copy(out = if (j.isNull("out")) t.out else j.optString("out"), state = if (err) ToolState.ERROR else ToolState.OK)
+                    list[at] = t.copy(out = if (j.isNull("out")) t.out else j.optString("out"), state = if (err) ToolState.ERROR else ToolState.OK,
+                        tests = if (j.has("tests")) j.optString("tests") else null, exit = if (j.has("exit")) j.optInt("exit") else null)
                 }
                 continue
             }
@@ -427,7 +434,7 @@ object Transcript {
                 val old = list[at]
                 // A re-sent call keeps the output it already has.
                 list[at] = if (item is ToolItem && old is ToolItem && item.out == null && old.out != null) {
-                    item.copy(out = old.out, state = old.state)
+                    item.copy(out = old.out, state = old.state, tests = old.tests, exit = old.exit)
                 } else {
                     item
                 }

@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.testTag
 /**
  * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
  * Terminal views' top-right menu, short and in three groups with a divider between them, most used first:
- *  1. this chat: switch view, find, history, files;
+ *  1. this chat: switch view, find, history, files, changes;
  *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
  *  3. the rest: export as Markdown, warning details, usage history.
  * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Settings, Diagnostics;
@@ -46,6 +46,7 @@ internal object ChatMenuKeys {
     const val FIND = "find"
     const val HISTORY = "history"
     const val FILES = "files"
+    const val CHANGES = "changes"
     const val MODEL = "model"
     const val SESSIONS = "sessions"
     const val THINKING = "thinking"
@@ -85,6 +86,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.canFind) add(ChatMenuItem(ChatMenuKeys.FIND, "Find in chat", 1))
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
+    if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.CHANGES, "Changes", 1))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
     // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
     // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.

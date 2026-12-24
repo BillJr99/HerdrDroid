@@ -223,6 +223,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 SavedMessagesSetting(vm)
                 Text("Messages you send often. Pick one from the menu next to the message box, or hold it there to send it.", color = Palette.Muted, fontSize = 13.sp)
             }
+            Section("Finished turns") { TurnProofSetting(vm) }
             Section("Diagnostics") {
                 ReportsSetting(vm)
                 PaneDiagnostics(vm, back)
