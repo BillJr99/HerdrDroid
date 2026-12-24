@@ -1,6 +1,6 @@
 # The code tool: commands and replies
 
-A server's approval queue can ask for a 6-digit code before it takes an answer. Since 2.2.33 HerdrDroid can set up the key behind these codes, under **Settings > Questions and approvals > Approval code**. This page is the contract between the app and the program on the server. [approval-code/user-totp](approval-code/user-totp) is a reference for the program. The app does not install it.
+A server's approval queue can ask for a 6-digit code before it takes an answer. Since 2.2.33 HerdrDroid can set up the key behind these codes, under **Settings > Questions and approvals > Approval code**. This page is the contract between the app and the program on the server. [user-totp](../plugins/approval-code/user-totp) is a reference for the program. The app does not install it.
 
 ## The two programs
 

@@ -1,0 +1,35 @@
+id = "herdrdroid.approval-code"
+name = "Approval code"
+version = "1.0.0"
+runs = "herdr"
+description = "Checks the 6-digit codes of your authenticator app. Run as me needs it, and approvals can ask for a code."
+min_herdr_version = "0.9.5"
+needs = ["python3"]
+shows = "Run as me on command cards, and the box for a code under approvals"
+answers = "user-totp"
+home = ".local/share/herdrdroid/plugins/approval-code"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "user-totp"
+sha256 = "b14bb4554a23f8b1b97d7dfcd4bd5b658fa8553f5d55b8aa25e5cb7504eeebaf"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "d8f79e14dbfbc4d6380f19748f95cf227ff271b261fed602b419531cb0ffc3e3"
+
+[[files]]
+path = "README.md"
+sha256 = "cc1854a13cb0c9829fe4440edebee9135c901607e2fe34c49f26e69d79afe259"
+
+[[links]]
+name = "user-totp"
+file = "user-totp"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/approval-code"

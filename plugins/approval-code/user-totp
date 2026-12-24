@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
-"""Reference for the server side of docs/approval-code.md: the key behind an approval queue's 6-digit codes.
+"""The code tool of docs/approval-code.md: the key behind the 6-digit codes for approvals and Run as me.
 
-HerdrDroid does not install or start this file. Keys and codes go through standard input and output only.
+Keys and codes go through standard input and output only. The key is made here, on the server, and kept in
+~/.local/state/user-totp, outside the plugin's own folder.
 """
 import base64
 import contextlib
@@ -12,14 +13,16 @@ import json
 import os
 import pwd
 import secrets
+import stat
 import struct
 import subprocess
 import sys
 import time
 
-USAGE, GONE, SET, LOGIN, WRONG, LOCKED = 2, 3, 4, 5, 7, 9
+TROUBLE, USAGE, GONE, SET, LOGIN, WRONG, LOCKED = 1, 2, 3, 4, 5, 7, 9
 STEP, PENDING_SECONDS, LOCK_SECONDS, TRIES = 30, 600, 600, 5
 WRAPPERS = ("herdr", "tmux", "screen")
+PLUGIN_ID = "herdrdroid.approval-code"
 
 
 class Stop(Exception):
@@ -41,13 +44,19 @@ def folder():
 def state():
     """The saved state, locked while it is used; written back whole, for this user only."""
     os.makedirs(folder(), mode=0o700, exist_ok=True)
+    here = os.lstat(folder())
+    if not stat.S_ISDIR(here.st_mode) or here.st_uid != os.getuid():
+        raise Stop(TROUBLE, "the key's folder is a link or belongs to another user, so it is not used")
     os.chmod(folder(), 0o700)
-    lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = os.path.join(folder(), "state.json")
         try:
-            with open(path, encoding="utf-8") as f:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
+                it = os.fstat(f.fileno())
+                if not stat.S_ISREG(it.st_mode) or it.st_uid != os.getuid() or it.st_mode & 0o077:
+                    raise Stop(TROUBLE, "the key file is open to other users, so it is not used")
                 data = json.load(f)
         except FileNotFoundError:
             data = {}
@@ -56,7 +65,7 @@ def state():
             yield data
         finally:
             if json.dumps(data) != before:
-                fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     json.dump(data, f)
                     f.flush()
@@ -137,6 +146,8 @@ def new_pending(data, now):
 
 def run(args, stdin, now, env, names, tty=False):
     """The reply of one command; raises Stop."""
+    if args == ["info"]:
+        return {"v": 1, "ok": True, "plugin_id": PLUGIN_ID}
     if args in (["status"], ["status", "--json"]):
         with state() as data:
             if "active" in data:
@@ -194,6 +205,10 @@ def main():
     except Stop as stop:
         print("user-totp: %s" % stop, file=sys.stderr)
         return stop.code
+    except (OSError, ValueError) as error:
+        # Never the text of the file: a ValueError of json can quote it.
+        print("user-totp: the key file could not be used (%s)" % type(error).__name__, file=sys.stderr)
+        return TROUBLE
     print(json.dumps(reply))
     return 0
 

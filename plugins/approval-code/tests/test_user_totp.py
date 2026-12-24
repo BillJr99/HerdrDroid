@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user-totp")
+TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "user-totp")
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("user_totp", TOOL)
 totp = importlib.util.module_from_spec(importlib.util.spec_from_loader("user_totp", loader))
@@ -127,6 +127,24 @@ class UserTotp(unittest.TestCase):
         for name in os.listdir(totp.folder()):
             self.assertEqual(0o600, stat.S_IMODE(os.stat(os.path.join(totp.folder(), name)).st_mode))
 
+    def test_a_linked_or_open_key_file_is_not_used(self):
+        self.set_up()
+        path = os.path.join(totp.folder(), "state.json")
+        os.chmod(path, 0o644)
+        self.stopped(totp.TROUBLE, "status")
+        os.rename(path, path + ".real")
+        os.chmod(path + ".real", 0o600)
+        os.symlink(path + ".real", path)
+        with self.assertRaises(OSError):
+            self.run_tool("status")
+        os.rename(totp.folder(), totp.folder() + ".real")
+        os.symlink(totp.folder() + ".real", totp.folder())
+        self.stopped(totp.TROUBLE, "status")
+
+    def test_info_touches_nothing(self):
+        self.assertEqual({"v": 1, "ok": True, "plugin_id": "herdrdroid.approval-code"}, self.run_tool("info"))
+        self.assertEqual([], os.listdir(self.home.name))
+
     def test_a_callers_own_home_and_key_do_not_count(self):
         real = self.set_up()
         with tempfile.TemporaryDirectory() as other:
@@ -164,6 +182,13 @@ class UserTotp(unittest.TestCase):
                                   env={"HERDR_PANE_ID": "1"})
         self.assertEqual((0, '{"v": 1, "code": "none"}\n'), (go("status", "--json").returncode, go("status", "--json").stdout))
         self.assertEqual(2, go("show-key").returncode)
+        with open(os.path.join(self.home.name, ".local/state/user-totp/state.json"), "w") as f:
+            f.write("SECRET")
+        os.chmod(f.name, 0o600)
+        broken = go("status")
+        self.assertEqual((1, ""), (broken.returncode, broken.stdout))
+        self.assertNotIn("SECRET", broken.stderr)
+        os.unlink(f.name)
         refused = go("create")
         self.assertEqual((5, ""), (refused.returncode, refused.stdout))
 

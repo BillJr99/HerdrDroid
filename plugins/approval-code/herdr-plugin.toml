@@ -1,0 +1,12 @@
+id = "herdrdroid.approval-code"
+name = "Approval code"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Makes the key for your authenticator app and checks its 6-digit codes"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "info"
+title = "Approval code plugin info"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "user-totp", "info"]

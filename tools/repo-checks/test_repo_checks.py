@@ -839,6 +839,24 @@ class PluginManifest(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("[plugin-manifest/", r.stdout)
 
+    def links(self, rows):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        return self.kit(self.repo_with(manifest_toml(sha) + rows), "--staged")
+
+    def test_a_link_to_a_file_of_the_plugin_passes(self):
+        r = self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\n')
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_bad_links_fail(self):
+        for name, file in (("ls", "demo.py"), ("user-", "demo.py"), ("user-../ls", "demo.py"), ("user-a b", "demo.py"),
+                           ("user-$(id)", "demo.py"), ("", "demo.py"), ("user-demo", "other.py"), ("user-demo", "/bin/sh")):
+            r = self.links('[[links]]\nname = "%s"\nfile = "%s"\n' % (name, file))
+            self.assertEqual(r.returncode, 1, "%s %s: %s" % (name, file, r.stdout))
+            self.assertIn("[plugin-manifest/bad-link]", r.stdout)
+        self.assertIn("[plugin-manifest/bad-link]", self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\n' * 2).stdout)
+        self.assertIn("[plugin-manifest/unknown-key]", self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\nfolder = "/bin"\n').stdout)
+
     def test_absolute_leaves_fails(self):
         self.bad_leaves("/tmp/demo")
 

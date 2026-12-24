@@ -178,8 +178,8 @@ jobs:
         working-directory: plugins/approvals/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
-      - name: Reference code tool tests
-        run: python3 -I docs/approval-code/test_user_totp.py
+      - name: Approval code plugin tests
+        run: python3 -I plugins/approval-code/tests/test_user_totp.py
 
       - name: Changes program tests
         run: |
@@ -311,8 +311,8 @@ jobs:
         working-directory: plugins/approvals/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
 
-      - name: Reference code tool tests
-        run: python3 -I docs/approval-code/test_user_totp.py
+      - name: Approval code plugin tests
+        run: python3 -I plugins/approval-code/tests/test_user_totp.py
 
       - name: Changes program tests
         run: |

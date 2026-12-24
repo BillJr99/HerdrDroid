@@ -6,6 +6,9 @@ internal data class PluginFile(val path: String, val sha256: String)
 /** One row of `[[settings]]`: an app switch the manifest declares. */
 internal data class PluginSettingSpec(val key: String, val label: String, val text: String, val scope: String)
 
+/** One row of `[[links]]`: a command [name] in ~/.local/bin that is a link to [file], one of the plugin's own. */
+internal data class PluginLink(val name: String, val file: String)
+
 /** One plugins/&lt;key&gt;/plugin.toml, exactly as the repo checker demands. */
 internal data class PluginSpec(
     val id: String,
@@ -21,6 +24,7 @@ internal data class PluginSpec(
     val home: String,
     val files: List<PluginFile>,
     val settings: List<PluginSettingSpec>,
+    val links: List<PluginLink>,
     val leaves: List<String>,
     val install: String,
     val update: String,
@@ -49,6 +53,8 @@ private val KEY_RE = Regex("^[a-z0-9-]+$")
 private val VERSION_RE = Regex("^\\d+\\.\\d+\\.\\d+$")
 private val SHA_RE = Regex("^[0-9a-f]{64}$")
 private val FILE_RE = Regex("^[A-Za-z0-9._-]+$")
+/** Always with this prefix, so that a plugin's command can never stand in for another program. */
+private val LINK_RE = Regex("^user(-[a-z0-9]+)+$")
 internal val LEAF_RE = Regex("^[A-Za-z0-9._/-]+$")
 private val NEEDS_RE = Regex("^\"[^\"]*\"(\\s*,\\s*\"[^\"]*\")*\\s*$")
 private val SECTION_RE = Regex("^\\[([A-Za-z]+)\\]$")
@@ -57,7 +63,7 @@ private val SCALAR_RE = Regex("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\"(.*)\"$")
 private val LIST_RE = Regex("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\\[(.*)\\]$")
 private val KNOWN_TOP = setOf("id", "name", "version", "runs", "description", "min_herdr_version", "needs", "better", "shows", "answers", "home")
 private val KNOWN_SETTINGS = setOf("approval-notice", "coordinator-advice", "message-pause")
-private val KNOWN_SECTIONS = setOf("lifecycle", "files", "settings", "leaves")
+private val KNOWN_SECTIONS = setOf("lifecycle", "files", "settings", "links", "leaves")
 private val FIXED_LIFECYCLE = mapOf(
     PluginHost.HERDR to mapOf("install" to "link", "update" to "relink", "remove" to "unlink", "check" to "info"),
     PluginHost.HERMES to mapOf("install" to "validate-enable", "update" to "revalidate-enable", "remove" to "disable", "check" to "list"),
@@ -76,11 +82,13 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
     val life = mutableMapOf<String, String>()
     val fileRows = mutableListOf<MutableMap<String, String>>()
     val settingRows = mutableListOf<MutableMap<String, String>>()
+    val linkRows = mutableListOf<MutableMap<String, String>>()
     val leaveRows = mutableListOf<MutableMap<String, String>>()
     var section = ""
     fun rowTarget(): MutableMap<String, String>? = when (section) {
         "files" -> fileRows.lastOrNull()
         "settings" -> settingRows.lastOrNull()
+        "links" -> linkRows.lastOrNull()
         "leaves" -> leaveRows.lastOrNull()
         else -> null
     }
@@ -98,6 +106,7 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
                 when (section) {
                     "files" -> fileRows.add(mutableMapOf())
                     "settings" -> settingRows.add(mutableMapOf())
+                    "links" -> linkRows.add(mutableMapOf())
                     "leaves" -> leaveRows.add(mutableMapOf())
                 }
             }
@@ -117,7 +126,7 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
                         if (k in life) fail("duplicate key $k")
                         life[k] = v
                     }
-                    "files", "settings", "leaves" -> {
+                    "files", "settings", "links", "leaves" -> {
                         val t = rowTarget() ?: fail("key outside a row")
                         if (k in t) fail("duplicate key $k")
                         t[k] = v
@@ -178,6 +187,13 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
         if (scope != "per-server" && scope != "all") fail("bad scope $scope")
         PluginSettingSpec(k, label, e.getOrDefault("text", ""), scope)
     }
+    val links = linkRows.map { e ->
+        for (k in e.keys) if (k != "name" && k != "file") fail("unknown key links.$k")
+        val name = e["name"] ?: fail("links entry without a name")
+        if (runs != PluginHost.HERDR || !LINK_RE.matches(name)) fail("bad link $name")
+        PluginLink(name, e["file"]?.takeIf { f -> files.any { it.path == f } } ?: fail("link $name has no file of the plugin"))
+    }
+    if (links.distinctBy { it.name }.size != links.size) fail("duplicate link")
     val leaves = leaveRows.map { e ->
         for (k in e.keys) if (k != "path") fail("unknown key leaves.$k")
         val p = e["path"] ?: fail("leaves entry without a path")
@@ -204,7 +220,7 @@ internal fun parsePluginToml(file: String, text: String): PluginSpec {
         better = betterNeed,
         shows = top.getValue("shows"), answers = top["answers"],
         home = top.getValue("home"),
-        files = files, settings = settings, leaves = leaves,
+        files = files, settings = settings, links = links, leaves = leaves,
         install = life.getValue("install"), update = life.getValue("update"),
         remove = life.getValue("remove"), check = life.getValue("check"),
     )

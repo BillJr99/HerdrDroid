@@ -8,12 +8,13 @@ plugins {
 }
 
 // The plugins that the Plugins screen installs on a server. PluginList2233Test checks this list against the app's own.
-val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/hermes-telegram", "plugins/approvals", "plugins/herdr-bridge")
+val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/hermes-telegram", "plugins/approvals", "plugins/approval-code", "plugins/herdr-bridge")
 val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
 val bundlePlugins by tasks.registering(Sync::class) {
     appPlugins.forEach { path ->
         from(rootProject.file(path)) {
-            include("*.py", "*.toml", "*.yaml", "README.md")
+            // A program without an ending is a command that the plugin links into ~/.local/bin.
+            include("*.py", "user-*", "*.toml", "*.yaml", "README.md")
             into(path.substringAfterLast('/') + "-plugin")
         }
     }

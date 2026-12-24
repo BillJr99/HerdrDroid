@@ -288,6 +288,8 @@ PLUGIN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 PLUGIN_KEY_RE = re.compile(r"^[a-z0-9-]+$")
 PLUGIN_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 PLUGIN_LEAF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+# A command in ~/.local/bin: always with this prefix, so that it can never stand in for another program.
+PLUGIN_LINK_RE = re.compile(r"^user(-[a-z0-9]+)+$")
 PLUGIN_FOLDER_RE = re.compile(r"^plugins/([^/]+)(?:/(.*))?$")
 PLUGIN_IGNORED_FILES = ("plugin.toml", "README.md")
 PLUGIN_IGNORED_DIRS = ("tests",)
@@ -349,9 +351,9 @@ def check_plugin_tree(tracked, read_text, out):
 
 def parse_plugin_toml(text):
     """The fixed plugin.toml subset: top-level scalars, [lifecycle], [[files]],
-    [[settings]], [[leaves]]. Returns (tables, errors); tables maps section names
+    [[settings]], [[links]], [[leaves]]. Returns (tables, errors); tables maps section names
     to dicts (or lists of dicts for [[...]])."""
-    tables = {"": {}, "lifecycle": {}, "files": [], "settings": [], "leaves": []}
+    tables = {"": {}, "lifecycle": {}, "files": [], "settings": [], "links": [], "leaves": []}
     cur = ""
     errors = []
     for ln, raw in enumerate(text.split("\n"), 1):
@@ -361,7 +363,7 @@ def parse_plugin_toml(text):
         m = re.match(r"^\[\[([A-Za-z]+)\]\]$", line)
         if m:
             cur = m.group(1)
-            if cur not in ("files", "settings", "leaves"):
+            if cur not in ("files", "settings", "links", "leaves"):
                 errors.append((ln, "unknown-section", cur))
                 cur = ""
             else:
@@ -375,7 +377,7 @@ def parse_plugin_toml(text):
                 cur = ""
             continue
         m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(.*)"$', line)
-        if m and cur in ("", "lifecycle", "files", "settings", "leaves"):
+        if m and cur in ("", "lifecycle", "files", "settings", "links", "leaves"):
             key = m.group(1)
             val = m.group(2)
             target = tables[cur] if isinstance(tables[cur], dict) else tables[cur][-1]
@@ -477,6 +479,15 @@ def check_plugin_manifest(path, text, sibling_bytes, out):
             add(0, "missing-key", "settings.key/label")
         if entry.get("scope", "per-server") not in PLUGIN_SCOPES:
             add(0, "bad-scope", entry.get("scope", ""))
+    link_names = set()
+    for entry in tables["links"]:
+        for ek in entry:
+            if ek not in ("name", "file"):
+                add(0, "unknown-key", "links." + ek)
+        name = entry.get("name", "")
+        if runs != "herdr" or not PLUGIN_LINK_RE.match(name) or name in link_names or entry.get("file") not in seen_paths:
+            add(0, "bad-link", name or "(empty)")
+        link_names.add(name)
     for entry in tables["leaves"]:
         for ek in entry:
             if ek not in ("path",):

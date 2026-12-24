@@ -143,6 +143,16 @@ class PluginTomlTest {
         assertEquals(3, s.leaves.size)
     }
 
+    private fun link(name: String, file: String) = goodToml("0".repeat(64)) + "[[links]]\nname = \"$name\"\nfile = \"$file\"\n"
+
+    @Test fun aLinkNamesACommandAndAFileOfThePlugin() {
+        assertEquals(listOf(PluginLink("user-demo", "demo.py")), parsePluginToml("plugins/demo/plugin.toml", link("user-demo", "demo.py")).links)
+        for ((name, file) in listOf("ls" to "demo.py", "user-" to "demo.py", "user-../ls" to "demo.py", "user-a b" to "demo.py", "user-$(id)" to "demo.py",
+            "" to "demo.py", "user-demo" to "other.py", "user-demo" to "/bin/sh")) expectRefused(link(name, file), "link $name $file")
+        expectRefused(link("user-demo", "demo.py") + "[[links]]\nname = \"user-demo\"\nfile = \"demo.py\"\n", "the same link twice")
+        expectRefused(link("user-demo", "demo.py") + "folder = \"/bin\"\n", "a folder of its own")
+    }
+
     private fun badLeaves(leaf: String) {
         expectRefused(goodToml("0".repeat(64)) + "[[leaves]]\npath = \"$leaf\"\n", "leaves $leaf")
     }
@@ -167,13 +177,14 @@ class PluginTomlTest {
         expectRefused(goodToml("0".repeat(64), mapOf("needs" to "[\"python3\" junk]")), "junk in needs")
     }
 
-    /** The five repo manifests read the same as the 2.2.33 AppPlugin list, field by field. */
+    /** The repo manifests read the same as the AppPlugin list, field by field. */
     @Test fun repoManifestsMatchTheKnownPlugins() {
         val expected = mapOf(
             "board" to Triple("herdrdroid.board", "Board", "1.2.0"),
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.0"),
             "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.0"),
+            "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.0.0"),
             "herdr-bridge" to Triple("herdr-bridge", "Hermes bridge", "1.0.0"),
         )
         val expectedFiles = mapOf(
@@ -181,6 +192,7 @@ class PluginTomlTest {
             "cogload" to listOf("cogload.py", "herdr-plugin.toml", "README.md"),
             "hermes-telegram" to listOf("hermes_telegram.py", "wsclient.py", "herdr-plugin.toml", "README.md"),
             "approvals" to listOf("approvals.py", "herdr-plugin.toml", "README.md"),
+            "approval-code" to listOf("user-totp", "herdr-plugin.toml", "README.md"),
             "herdr-bridge" to listOf("__init__.py", "bridge.py", "plugin.yaml", "README.md"),
         )
         for ((key, want) in expected) {
@@ -196,7 +208,7 @@ class PluginTomlTest {
                 assertEquals(key, sha256Hex(bytes), f.sha256)
             }
         }
-        assertEquals(setOf("board", "cogload", "hermes-telegram", "approvals", "herdr-bridge"), expected.keys)
+        assertEquals(setOf("board", "cogload", "hermes-telegram", "approvals", "approval-code", "herdr-bridge"), expected.keys)
     }
 
     private fun sha256Hex(bytes: ByteArray): String {
