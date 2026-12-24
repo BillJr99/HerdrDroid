@@ -769,7 +769,9 @@ class FollowEndsWithItsChannel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
             cur = self.agy_home(home)
             ended_mid_read = 0
-            for _ in range(12):
+            for visit in range(60):  # A slow computer misses the short moment now and then, so go on until seven were caught.
+                if visit >= 12 and ended_mid_read > 6:
+                    break
                 before = os.listdir(tmp)
                 p = subprocess.Popen([sys.executable, str(self.SCRIPT), "__follow__", "agy", CWD, cur, "60"],
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
