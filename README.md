@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Board.** The list and columns now check pending edits once per server, even on boards with hundreds of cards.
 - **Sending to a busy pane.** If a wait times out or you cancel it, the next message can still go through.
 - **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
 - **Plugins opens faster.** Reopening Plugins on the same connection shows the last result while the check runs. Wait for the new result before making changes.
