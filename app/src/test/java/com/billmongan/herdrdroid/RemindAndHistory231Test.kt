@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.ui.AnswerHistoryPage
 import com.billmongan.herdrdroid.ui.RemindRow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -102,6 +103,42 @@ class RemindAndHistory231Test {
         assertEquals(1, titles().size)
         assertNull(Reminders.of(app, "s", "p1"))
     }
+
+    /** The words of a password prompt are not kept, and it is still told apart from the next question. */
+    @Test fun aPasswordPromptStaysQuietAndTheNextQuestionAlerts() {
+        Reminders.set(app, reminder().copy(question = "Enter your password for the shed:"))
+        assertFalse(AppPrefs(app).reminders.contains("shed"))
+        ask("Enter your password  for the shed:")
+        assertEquals(emptyList<String>(), titles())
+        assertNotNull(Reminders.of(app, "s", "p1"))
+        ask("Delete the branch?")
+        assertEquals(1, titles().size)
+        assertNull(Reminders.of(app, "s", "p1"))
+    }
+
+    @Test fun aCardWhoseQuestionCouldNotBeReadDoesNotHideARealOne() {
+        Reminders.set(app, reminder().copy(question = ""))
+        Notify.unread(app, "s", "Fixture", "p1", "claude")
+        assertEquals("an alert with no question stays quiet", emptyList<String>(), titles())
+        ask("Delete the branch?")
+        assertEquals(1, titles().size)
+        assertNull(Reminders.of(app, "s", "p1"))
+    }
+
+    @Test fun answersAndRemindersMadeAtOnceAreAllKept() {
+        val vm = AppViewModel(app)
+        try {
+            together { vm.recordAnswer("s", "claude", "Go on $it?", "Yes", Arrival.ARRIVED, server = "Fixture") }
+            assertEquals(160, answerHistory(app).size)
+            together { Reminders.set(app, reminder().copy(paneId = "p$it")) }
+            assertEquals(160, Reminders.all(app).size)
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    private fun together(work: (Int) -> Unit) =
+        (0 until 8).map { t -> kotlin.concurrent.thread { repeat(20) { work(t * 20 + it) } } }.forEach { it.join() }
 
     @Test fun aRestartSetsTheAlarmAgain() {
         Reminders.set(app, reminder())
