@@ -35,8 +35,8 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
     if (!r.shows) return@Column
     val coordinator = r.coordinator
     val agents = r.agents
-    // A list that just changed takes no tap that was meant for the one before.
-    Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, modifier = Modifier.fillMaxWidth().tapsOnlyAtRest(r.picks.map { it.stamp })) {
+    // A list that changed under the finger takes no tap.
+    Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, modifier = Modifier.fillMaxWidth().sameCardTaps(r.picks.map { it.stamp })) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable
             fun others() {

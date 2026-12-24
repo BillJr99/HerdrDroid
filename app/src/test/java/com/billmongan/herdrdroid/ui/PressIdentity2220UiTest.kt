@@ -114,8 +114,8 @@ class PressIdentity2220UiTest {
         rule.onNodeWithText("Shift+Tab").assertDoesNotExist()
     }
 
-    /** The key buttons are guarded like the options. */
-    @Test fun everyKeyOfACardThatMovedIgnoresATap() {
+    /** 2.3.2: a card that only moved takes a tap on any key at once. */
+    @Test fun everyKeyOfACardThatMovedTakesATap() {
         var top by mutableStateOf(0)
         rule.setContent {
             androidx.compose.foundation.layout.Column {
@@ -124,19 +124,15 @@ class PressIdentity2220UiTest {
             }
         }
         rule.waitForIdle()
-        val keys = listOf("Esc", "Tab", "Ctrl+C")
-        for (k in keys) {
+        for (k in listOf("Esc", "Tab", "Ctrl+C")) {
             rule.mainClock.autoAdvance = false
             rule.runOnUiThread { top += 60; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
             repeat(2) { rule.mainClock.advanceTimeByFrame() }
             rule.onNodeWithText(k).performClick()
             rule.mainClock.advanceTimeByFrame()
-            assertEquals(k, emptyList<String>(), taps)
             rule.mainClock.autoAdvance = true
             rule.waitForIdle()
         }
-        keys.forEach { rule.onNodeWithText(it).performClick() }
-        rule.waitForIdle()
         assertEquals(listOf("esc", "tab", "ctrl+c"), taps)
     }
 

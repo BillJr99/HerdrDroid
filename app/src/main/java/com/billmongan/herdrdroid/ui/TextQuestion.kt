@@ -638,7 +638,7 @@ internal fun ProseLine(line: String) {
 internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen: () -> Unit, onDismiss: () -> Unit,
     onSend: (String) -> Unit, failed: String? = null) {
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).tapsOnlyAtRest(w.key).testTag("prose-card")) {
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).sameCardTaps(w.key).testTag("prose-card")) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WaitingHead(w.pane.agentName, w.serverLabel, w.since, now, onOpen)
             AnswerTitle()

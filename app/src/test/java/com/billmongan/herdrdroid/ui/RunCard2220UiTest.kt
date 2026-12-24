@@ -1,10 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,9 +18,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -199,7 +193,7 @@ class RunCard2220UiTest {
         val pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work", sessionId = "one", terminalId = "t")
         val long = (1..60).joinToString("\n") { "echo step $it" }
         rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { mutableStateOf(false) }, initial = long, at = pane) {} }
-        rule.onNodeWithText("There is more. Scroll down to read the whole command.").assertExists()
+        rule.onNodeWithText("There is more", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("command-run").assertIsEnabled()
         rule.runOnUiThread { vm.clearForTest() }
     }
@@ -222,22 +216,6 @@ class RunCard2220UiTest {
         assertEquals(0, rule.onAllNodesWithTag("command-run").fetchSemanticsNodes().size)
         rule.onNodeWithText("Copy").assertExists()
         rule.runOnUiThread { vm.clearForTest() }
-    }
-
-    @Test fun aTallCommandRunsOnlyOnceItWasOpened() {
-        val script = (1..30).joinToString("\n") { "echo step $it" }
-        var ran = 0
-        rule.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                BangCommandCard(BangCard("s", Pane("p1", "tab", "w1", "vibe", Status.IDLE, "", "/work"), BangCommands.plain(script), 1), BangRun(BangState.READY), { ran++ }, {}, {})
-            }
-        }
-        rule.onNodeWithTag("bang-run").performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithText("more lines", substring = true).performScrollTo().performClick()
-        rule.onNodeWithTag("bang-run").performScrollTo().assertIsEnabled()
-        rule.waitForIdle()
-        rule.onNodeWithTag("bang-run").performClick()
-        rule.runOnIdle { assertEquals(1, ran) }
     }
 
     @Test fun twoPanesInOneFolderHaveDifferentCards() {
@@ -299,28 +277,9 @@ class RunCard2220UiTest {
         rule.onNodeWithTag("bang-run").performTouchInput { up() }
         rule.runOnIdle { assertEquals(emptyList<String>(), ran) }
         rule.onNodeWithTag("bang-command").assertTextEquals("! make new")
-        // Once the new text has stood there for a moment, a new tap runs it.
+        // A new tap runs the new text.
         rule.onNodeWithTag("bang-run").performClick()
         rule.runOnIdle { assertEquals(listOf("! make new"), ran) }
-    }
-
-    @Test fun aCardThatJustMovedTakesNoTap() {
-        var above by mutableStateOf(0.dp)
-        var ran = 0
-        var missed = 0
-        rule.setContent { Column { Spacer(Modifier.height(above)); BangCommandCard(card("make"), BangRun(BangState.READY), { ran++ }, {}, {}, onMissed = { missed++ }) } }
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = false
-        val top = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().top
-        rule.runOnUiThread { above = 60.dp }
-        rule.mainClock.advanceTimeUntil { rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().top != top }
-        rule.onNodeWithTag("bang-run").performTouchInput { down(center); up() }
-        rule.mainClock.advanceTimeByFrame()
-        assertEquals(0, ran)
-        assertEquals("2.2.33: the tap is not lost without a word", 1, missed)
-        rule.mainClock.autoAdvance = true
-        rule.onNodeWithTag("bang-run").performClick()
-        rule.runOnIdle { assertEquals(1, ran); assertEquals(1, missed) }
     }
 
     @Test fun aLongPressOnACodeBlockOffersToRunExactlyThatBlock() {

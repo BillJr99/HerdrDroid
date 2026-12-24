@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,6 +40,8 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -57,30 +60,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.withoutVolatileRows
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 
 /*
- * 2.2.20 (card hd2220-press-identity): a tap answers only what was under the finger when the finger went down.
+ * A tap does nothing only when the card under the finger changed to a different question or command ([PressGuard]):
+ * between the finger going down and going up, or less than [CARD_STILL_MS] before it went down, when a different card
+ * stood in that place ([replaced]). The card then says so. A card that merely moved is not a changed card, and no tap
+ * waits for a card to be scrolled, read or at rest.
  *
- * Seen on the emulator: with the chat scrolled up a little, one new row above pushed the question card down by more
- * than one option, and a finger aimed at Green pressed Red. First, nothing moves: once a card has stood still, its
- * options keep their heights ([PressGuard.height]), the chat does not follow its end ([CardPlace.stands]) and scrolls
- * by just as much as the card would have moved ([CardPlace.hold]). Second, a card whose options did move, or whose question was replaced, ignores taps until it has been
- * still for [CARD_STILL_MS] ([PressGuard]).
- *
- * The rule for one tap: it counts when the question is not new and the control now under the finger is the one that
- * stood there before, so a card that is put back within [GLIMPSE_MS] costs no tap. A tap that does not count says so
- * on that control. A click that names a control and no place (a screen reader, a switch, a keyboard) always counts:
- * a new question has new controls, so such a click can't reach one it was not meant for.
+ * A question card is still kept where it is: once it has stood still, its options keep their heights
+ * ([PressGuard.height]), the chat does not follow its end ([CardPlace.stands]) and scrolls by just as much as the card
+ * would have moved ([CardPlace.hold]). That only places the card; it refuses no tap.
  */
 
 /**
- * How long a card must have been still when a finger goes down on it. A person needs about a quarter of a second to
- * react to something that moved, so a faster tap was aimed at what was there before; much longer feels like a dead button.
+ * How long a card must have been still before a chat keeps it where it is, and how long the place of a card that was
+ * replaced takes no tap: a person needs about that long to react to what changed.
  */
 internal const val CARD_STILL_MS = 300L
 
@@ -93,15 +95,21 @@ private const val PUT_BACK_FRAMES = 6
  */
 private const val PUT_BACKS_A_FRAME = 4
 
-/** A control that was off its place for longer than this may have been seen, and aimed at, where it was. */
-private const val GLIMPSE_MS = 100L
-
 /** How long a control says that a tap on it did not count. */
 private const val SIGN_MS = 1_000L
-private const val MOVED_SIGN = "It just moved. Tap again."
+private const val CHANGED_SIGN = "It changed. Tap again."
 
 /** A view this much shorter than the one the card came to rest in has the keyboard over it. */
 private const val KEYBOARD_SHARE = 0.8f
+
+/** A card that stood at [area] of the screen [root] until a moment ago. */
+private class Gone(val root: LayoutCoordinates, val area: Rect, val identity: Any)
+
+/** The places where another card, question or command stood less than [CARD_STILL_MS] ago, in every list. */
+private val replaced = mutableListOf<Gone>()
+
+/** The same card, with perhaps more of its text read. */
+private fun sameAs(a: Any, b: Any) = a == b || a is PressIdentity && b is PressIdentity && a.sameCard(b)
 
 private val CHECKBOX = Regex("""^\[[ xX✓✔]]\s*""")
 
@@ -157,7 +165,8 @@ internal abstract class CardPlace {
      */
     private var byHand = false
     private var handScrolls by mutableIntStateOf(0)
-    fun scrolledByHand() { byHand = true; handScrolls++ }
+    // What the user scrolls to is what he looks at: no place counts as just replaced.
+    fun scrolledByHand() { byHand = true; handScrolls++; replaced.clear() }
     suspend fun watchHand() = snapshotFlow { handScrolls }.collectLatest { if (it > 0) { repeat(2) { withFrameNanos { } }; byHand = false } }
     val moving: Boolean get() = byHand || userScrolling
 
@@ -379,34 +388,28 @@ internal class PressGuard(private val slop: Float) {
         var at: LayoutCoordinates? = null
         var node: Any? = null
         var rest = Float.NaN
-        private var height = 0
         private var lastTop = Float.NaN
         private var since = -1L
-        private var awayFrom = -1L
 
         val top: Float? get() = at?.takeIf { it.isAttached }?.positionInRoot()?.y
         fun covers(p: Offset): Boolean = at?.takeIf { it.isAttached }?.let { c ->
             val o = c.positionInRoot()
             p.x >= o.x && p.x < o.x + c.size.width && p.y >= o.y && p.y < o.y + c.size.height
         } == true
-        /** Stood under [p] before too. */
-        fun stood(p: Offset) = p.y >= rest && p.y < rest + height
-        fun restAt(y: Float) { rest = y; height = at?.takeIf { it.isAttached }?.size?.height ?: 0 }
+        fun restAt(y: Float) { rest = y }
 
         /** One frame later: true while it is at rest. */
         fun settled(now: Long): Boolean {
             val y = top ?: return true
-            if (abs(y - rest) < 1f) { awayFrom = -1L; since = -1L; return true }
-            if (awayFrom < 0) awayFrom = now
-            if (now - awayFrom > GLIMPSE_MS) rest = Float.NaN
+            if (abs(y - rest) < 1f) { since = -1L; return true }
             if (since < 0 || lastTop.isNaN() || abs(y - lastTop) >= 1f) { since = now; lastTop = y }
             if (now - since < CARD_STILL_MS) return false
-            restAt(y); awayFrom = -1L; since = -1L
+            restAt(y); since = -1L
             return true
         }
     }
-    /** A finger on the card: whether its tap counts, and what it went down on. */
-    private class Press(var counts: Boolean, val at: Offset, val key: Any?)
+    /** A finger on the card: whether its tap counts (the card has not changed since), and what it went down on. */
+    private class Press(val at: Offset, val key: Any?) { var counts = true }
     private class Sign(val key: Any?)
 
     private val spots = HashMap<Any, Spot>()
@@ -416,15 +419,13 @@ internal class PressGuard(private val slop: Float) {
     private var sign by mutableStateOf<Sign?>(null)
     internal var words: TextMeasurer? = null
 
-    /** False from the first frame of a card: another question may have been in its place a moment ago. */
-    private var still = false
     private var restY: Float? = null
     private var y = 0f
     private var options: LayoutCoordinates? = null
     private var id: Any? = null
     /** Stands for the card in [CardPlace.hold]: kept while more of the same question is read. */
     private var card = Any()
-    /** The card is new and has not been still since: being in the old place does not make it ready. */
+    /** The card is new and has not been still since: it is not held in a place yet. */
     private var fresh = true
     private var stirs by mutableIntStateOf(0)
     private var place: CardPlace? = null
@@ -442,6 +443,25 @@ internal class PressGuard(private val slop: Float) {
     /** Since when the card has been at [calmY]; kept here, as a screen may build the card anew on every read. */
     private var since = -1L
     private var calmY = 0f
+    /** Where the card stands on its screen, kept for when it is gone. */
+    private var stood: Pair<LayoutCoordinates, Rect>? = null
+    /** Runs on the frames of the screen, also after the card has left it. */
+    internal var frames: CoroutineContext? = null
+
+    /** A different card may come to where this one, [identity], stands now. */
+    private fun vacate(identity: Any) {
+        val (root, area) = stood ?: return
+        val context = frames ?: return
+        val gone = Gone(root, area, identity)
+        replaced += gone
+        CoroutineScope(context).launch {
+            try {
+                val from = withFrameMillis { it }
+                while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
+            } finally { replaced -= gone }
+        }
+    }
+
     /** A card is drawn with this guard; a kept guard can be without one for a while ([KeepGuard]). */
     private var present = true
     private var comings by mutableIntStateOf(0)
@@ -449,14 +469,12 @@ internal class PressGuard(private val slop: Float) {
     /** Whether the click that runs now counts. A refused tap never gets this far: its finger is used up in [watchFinger]. */
     fun allows(): Boolean = lifting != false
 
-    /** Whether a finger that goes down at [p] on the screen presses what he saw there. */
-    private fun counts(p: Offset, spot: Spot?): Boolean = !fresh && (spot?.stood(p) ?: still)
-
     /** The card [now] is drawn. */
     fun shows(now: Any) {
         val old = id
         id = now
         if (old == null || present && old == now) return
+        if (present && !sameAs(old, now)) vacate(old)
         fresh = true
         presses.values.forEach { it.counts = false }
         if (!present || old !is PressIdentity || now !is PressIdentity || !old.sameCard(now)) {
@@ -470,7 +488,7 @@ internal class PressGuard(private val slop: Float) {
     }
 
     fun comes() { present = true; comings++ }
-    fun goes() { present = false; comings++ }
+    fun goes() { present = false; comings++; id?.let(::vacate) }
     /** Gone, and no card took its place in the same frame. */
     suspend fun watchGone() = snapshotFlow { comings }.collect { if (!present) leave() }
 
@@ -490,7 +508,7 @@ internal class PressGuard(private val slop: Float) {
         scrolled = now
     }
 
-    private fun stir() { still = false; settle(); stirs++ }
+    private fun stir() { settle(); stirs++ }
 
     private fun settle() { settling = true; cardSettled = false; since = -1L }
 
@@ -531,7 +549,6 @@ internal class PressGuard(private val slop: Float) {
         // Being put back, which takes a frame: a press that began before goes on.
         if (place != null && place.owner === this) {
             if (place.hold(card, now, bottom)) {
-                still = false
                 if (!settling || cardSettled) { val idle = !settling; settle(); if (idle) away++ }
                 return
             }
@@ -543,7 +560,6 @@ internal class PressGuard(private val slop: Float) {
             rest == null -> restY = now
             place?.moving == true || place?.pressed == true -> restY = now
             abs(now - rest) > slop -> stir()
-            !fresh -> still = true // a chat that follows its end has put the card back
         }
     }
 
@@ -567,10 +583,10 @@ internal class PressGuard(private val slop: Float) {
                 restY = y
                 place?.let { if (it.owner === this@PressGuard) it.rests(y) }
                 fresh = false
-                still = true
                 if (claim()) look()
             }
         }
+        LaunchedEffect(Unit) { frames = coroutineContext.minusKey(Job) }
         LaunchedEffect(sign) { if (sign != null) { delay(SIGN_MS); sign = null } }
     }
 
@@ -590,21 +606,24 @@ internal class PressGuard(private val slop: Float) {
 
     private var frame: LayoutCoordinates? = null
 
-    /** The finger [c] went down: true when its tap counts. */
-    private fun down(c: PointerInputChange): Boolean {
-        val p = frame?.takeIf { it.isAttached }?.localToRoot(c.position) ?: return false
-        val on = spots.entries.firstOrNull { it.value.covers(p) }
-        return counts(p, on?.value).also { presses[c.id] = Press(it, p, on?.key) }
+    /** The finger [c] went down. */
+    private fun down(c: PointerInputChange) {
+        val on = frame?.takeIf { it.isAttached } ?: return
+        val p = on.localToRoot(c.position)
+        val root = on.findRootCoordinates()
+        val press = Press(p, spots.entries.firstOrNull { it.value.covers(p) }?.key)
+        // Another card stood under this finger a moment ago: it may have been what he aimed at.
+        press.counts = replaced.none { it.root === root && it.area.contains(p) && !sameAs(it.identity, id ?: Unit) }
+        presses[c.id] = press
     }
 
-    /** It lifts. Returns whether its click may run; what did not count, or slid away under it, says so. */
+    /** It lifts. Returns whether its click may run; what did not count says so. */
     private fun up(c: PointerInputChange, touchSlop: Float): Boolean? {
         val press = presses.remove(c.id) ?: return null
         val p = frame?.takeIf { it.isAttached }?.localToRoot(c.position) ?: return false
         val tap = (p - press.at).getDistance() <= touchSlop
-        if (tap && (!press.counts || press.key?.let { spots[it]?.covers(p) == false } == true)) sign = Sign(press.key)
         // Only a tap is used up here: a drag and its fling are the chat's, whatever they began on ([allows] stops a click).
-        if (!press.counts && tap) c.consume()
+        if (!press.counts && tap) { sign = Sign(press.key); c.consume() }
         return press.counts
     }
 
@@ -613,15 +632,15 @@ internal class PressGuard(private val slop: Float) {
      * which takes a finger another has already used.
      */
     val watchFinger: Modifier = Modifier
-        .onGloballyPositioned { frame = it }
-        .semantics { if (sign != null) stateDescription = MOVED_SIGN }
+        .onGloballyPositioned { frame = it; stood = it.findRootCoordinates() to it.boundsInRoot() }
+        .semantics { if (sign != null) stateDescription = CHANGED_SIGN }
         .drawWithContent { drawContent(); sign?.let { drawSign(it) } }
         .pointerInput(this) {
             awaitPointerEventScope {
                 try {
                     while (true) {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
-                        e.changes.forEach { if (it.changedToDownIgnoreConsumed() && !down(it)) it.consume() }
+                        e.changes.forEach { if (it.changedToDownIgnoreConsumed()) down(it) }
                         place?.pressed = e.changes.any { it.pressed }
                         lifting = e.changes.filter { it.changedToUpIgnoreConsumed() }.mapNotNull { up(it, viewConfiguration.touchSlop) }
                             .takeIf { it.isNotEmpty() }?.all { it }
@@ -644,7 +663,7 @@ internal class PressGuard(private val slop: Float) {
         val area = on?.let { Size(it.size.width.toFloat(), it.size.height.toFloat()) } ?: size
         drawRoundRect(Palette.Card.copy(alpha = 0.92f), from, area, CornerRadius(14.dp.toPx()))
         drawRoundRect(Palette.Orange, from, area, CornerRadius(14.dp.toPx()), style = Stroke(2.dp.toPx()))
-        val text = words?.measure(MOVED_SIGN, TextStyle(color = Palette.Ink, fontSize = 13.sp), TextOverflow.Ellipsis, maxLines = 1,
+        val text = words?.measure(CHANGED_SIGN, TextStyle(color = Palette.Ink, fontSize = 13.sp), TextOverflow.Ellipsis, maxLines = 1,
             constraints = Constraints(maxWidth = (area.width - 16.dp.toPx()).toInt().coerceAtLeast(0))) ?: return
         drawText(text, topLeft = from + Offset((area.width - text.size.width) / 2, (area.height - text.size.height) / 2))
     }
@@ -729,3 +748,7 @@ internal fun Modifier.pressGuarded(identity: Any, held: Boolean = false): Modifi
     val guard = rememberPressGuard(identity)
     return then(guard.watchFinger).optionsPlace(guard, held)
 }
+
+/** For a card with no options to keep in place: the same rule for a tap, by [identity]. */
+@Composable
+internal fun Modifier.sameCardTaps(identity: Any): Modifier = then(rememberPressGuard(identity).watchFinger)

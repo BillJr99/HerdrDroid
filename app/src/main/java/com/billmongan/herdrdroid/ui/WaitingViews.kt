@@ -103,7 +103,7 @@ internal fun undoText(undo: Undo): String? = when (undo) {
 @Composable
 internal fun StuckMessageCard(m: StuckMessage, now: Long, onSend: (() -> Unit)?, onOpen: () -> Unit) {
     Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).tapsOnlyAtRest(m.key).testTag("stuck-message")) {
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).sameCardTaps(m.key).testTag("stuck-message")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WaitingHead(m.agentName, m.serverLabel, m.since, now, onOpen)
             Text("Your message to ${m.agentName} needs a tap.", color = Palette.Ink, fontSize = 15.sp)

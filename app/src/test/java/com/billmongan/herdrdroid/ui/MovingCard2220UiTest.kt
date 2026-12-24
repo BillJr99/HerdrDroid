@@ -185,8 +185,8 @@ class MovingCard2220UiTest {
         assertEquals(listOf("Blue"), taps)
     }
 
-    /** The notice covers an option; a finger on its way to the notice must not press that option when the notice leaves. */
-    @Test fun theOptionUnderANoticeThatJustLeftIgnoresTheTap() {
+    /** 2.3.2: once the notice has left, the option that came into view takes a tap at once. */
+    @Test fun theOptionUnderANoticeThatJustLeftTakesTheTap() {
         rule.setContent {
             Column(Modifier.size(360.dp, 640.dp).testTag("frame")) {
                 OverChat(notice, onDismiss = { taps += "Dismiss" })
@@ -203,12 +203,8 @@ class MovingCard2220UiTest {
         assertEquals("the notice is on top", listOf("Dismiss"), taps)
         taps.clear()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { notice = null }
+        apply { notice = null }
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
-        tap()
-        rule.mainClock.advanceTimeByFrame()
-        assertEquals(emptyList<String>(), taps)
-        rule.mainClock.advanceTimeBy(500)
         tap()
         rule.mainClock.advanceTimeByFrame()
         assertEquals(listOf("Option"), taps)
@@ -277,8 +273,8 @@ class MovingCard2220UiTest {
         assertEquals(listOf("Green"), taps)
     }
 
-    /** A card in a place that can't hold it (the Questions list, a following chat): a tap right after it moved is ignored. */
-    @Test fun aCardThatMovedIgnoresTapsForAMoment() {
+    /** 2.3.2: a card in a place that can't hold it: a tap right after it moved presses what is under the finger. */
+    @Test fun aCardThatMovedTakesATapAtOnce() {
         var top by mutableIntStateOf(0)
         rule.setContent {
             Column(Modifier.size(360.dp, 640.dp).testTag("frame")) {
@@ -294,15 +290,10 @@ class MovingCard2220UiTest {
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         tapAt(green)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        assertEquals("aimed at Green", emptyList<String>(), taps)
-        rule.mainClock.advanceTimeBy(400)
-        tapAt(green)
-        repeat(2) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(listOf("Red"), taps)
     }
 
-    /** Claude's Esc card has no place tracking yet: a tap right after it moved must wait like any other card's. */
-    @Test fun anEscCardThatMovedIgnoresTapsForAMoment() {
+    @Test fun anEscCardThatMovedTakesATapAtOnce() {
         val esc = Prompt("Pick a session", emptyList(), claudeBackground = true)
         var top by mutableIntStateOf(0)
         rule.setContent {
@@ -315,10 +306,6 @@ class MovingCard2220UiTest {
         rule.mainClock.autoAdvance = false
         apply { top = 60 }
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        tapAt(middle("Return to the session"))
-        repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        assertEquals("esc waits a moment", emptyList<String>(), taps)
-        rule.mainClock.advanceTimeBy(400)
         tapAt(middle("Return to the session"))
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(listOf("esc"), taps)

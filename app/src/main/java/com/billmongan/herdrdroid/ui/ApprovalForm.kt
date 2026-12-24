@@ -132,11 +132,11 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote, batch::code, batch::stopCode) } }
 }
 
-/** [identity]: what a tap on it means now; a card that has just come or moved takes no tap that was meant for another. */
+/** [identity]: what a tap on it means now; a card that changed under the finger takes no tap. */
 @Composable
 private fun FormCard(identity: Any?, content: @Composable () -> Unit) = Surface(
     shape = RoundedCornerShape(18.dp), color = Palette.Card, border = if (identity == null) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
-    modifier = Modifier.fillMaxWidth().tapsOnlyAtRest(identity ?: Unit),
+    modifier = Modifier.fillMaxWidth().sameCardTaps(identity ?: Unit),
 ) { FitColumn(formRoom() - CARD_EDGES, content) }
 
 /** How tall the form may be, so that a question and its answers are on the screen at once. */

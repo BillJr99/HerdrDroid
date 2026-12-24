@@ -98,8 +98,8 @@ class Taps2220UiTest {
         rule.waitForIdle()
     }
 
-    /** One unreadable read takes a card away and the next brings it back under a finger on its way to another one. */
-    @Test fun aCardThatComesBackIsNewAgain() {
+    /** 2.3.2: one unreadable read takes a card away and the next brings it back; it takes a tap at once. */
+    @Test fun aCardThatComesBackTakesATapAtOnce() {
         questions(entry("a", ask("Push?")), entry("b", ask("Delete?")))
         rule.mainClock.autoAdvance = false
         val yes = rule.onAllNodes(hasText("Yes", substring = true) and hasClickAction())[0].getUnclippedBoundsInRoot()
@@ -107,10 +107,6 @@ class Taps2220UiTest {
         rule.mainClock.advanceTimeBy(1_000)
         change { entries = listOf(entry("a", ask("Push?")), entry("b", ask("Delete?"))) }
         frames(4)
-        tapAt((yes.top.value + yes.bottom.value) / 2)
-        frames(2)
-        assertEquals(emptyList<String>(), taps)
-        rule.mainClock.advanceTimeBy(500)
         tapAt((yes.top.value + yes.bottom.value) / 2)
         frames(2)
         assertEquals(listOf("a Yes"), taps)
@@ -219,11 +215,13 @@ class Taps2220UiTest {
     private val says = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
 
     @Test fun aRefusedTapSaysSoInPlace() {
-        card()
-        change { above += 60 }
-        frames(2)
+        var p by mutableStateOf(colours)
+        card { p }
         val was = top("Green")
-        tapAt(middle("Red"))
+        option("Green").performTouchInput { down(center) }
+        change { p = colours.copy(question = "Which colour now?") }
+        frames(2)
+        option("Green").performTouchInput { up() }
         frames(2)
         assertEquals(emptyList<String>(), taps)
         rule.onNode(says and hasDescription("Tap again")).assertExists()
@@ -252,9 +250,10 @@ class Taps2220UiTest {
     @Test fun anotherMenuInARawCardIsANewQuestion() {
         var menu by mutableStateOf("Logs")
         card { Prompt("Pick what to keep", emptyList(), region = listOf("Pick what to keep", "❯ 1. $menu", "  2. Caches", "enter confirms")) }
+        rule.onNodeWithText("Enter").performTouchInput { down(center) }
         change { menu = "Everything" }
         frames(2)
-        rule.onNodeWithText("Enter").performTouchInput { down(center); up() }
+        rule.onNodeWithText("Enter").performTouchInput { up() }
         frames(1)
         assertEquals(emptyList<String>(), taps)
     }
@@ -263,9 +262,10 @@ class Taps2220UiTest {
         var first by mutableStateOf("Keep it")
         var second by mutableStateOf("Delete it")
         card { Prompt("Pick what to keep", emptyList(), region = listOf("Pick what to keep", "❯ $first", "  $second", "enter confirms")) }
+        rule.onNodeWithText("Enter").performTouchInput { down(center) }
         change { first = "Push now"; second = "Cancel" }
         frames(2)
-        rule.onNodeWithText("Enter").performTouchInput { down(center); up() }
+        rule.onNodeWithText("Enter").performTouchInput { up() }
         frames(1)
         assertEquals(emptyList<String>(), taps)
     }
@@ -367,7 +367,7 @@ class Taps2220UiTest {
     @Test fun aDragInOneFrameScrollsTheLogChat() = draggedInOneFrame(lazy = true)
     @Test fun aDragInOneFrameScrollsTheScreenChat() = draggedInOneFrame(lazy = false)
 
-    /** On a question that has just come up, whose taps do not count yet: a fling goes as far as on any other row. */
+    /** On a question that has just come up: a fling goes as far as on any other row. */
     private fun flungFromANewQuestion(lazy: Boolean) {
         chat(lazy)
         fun fling(): Float {

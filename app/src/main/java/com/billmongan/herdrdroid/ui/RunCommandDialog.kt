@@ -53,7 +53,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
     Column(Modifier.watchLow { low = it }.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!low) Text("Run a command", style = MaterialTheme.typography.titleLarge)
         val scroll = rememberScrollState()
-        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
+        Column(Modifier.weight(1f, fill = false).scrollMark(scroll).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (low) Text("Run a command", style = MaterialTheme.typography.titleMedium)
             Box {
@@ -86,7 +86,6 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 if (!BangCommands.valid(command)) Text(BangCommands.HIDDEN)
             }
         }
-        if (scroll.maxValue != Int.MAX_VALUE && scroll.canScrollForward) Text("There is more. Scroll down to read the whole command.", color = Palette.OrangeInk, style = MaterialTheme.typography.bodySmall)
         if (refused.value != null) {
             Text(refused.value.orEmpty(), color = Palette.Red, style = MaterialTheme.typography.bodySmall)
         }
