@@ -298,6 +298,7 @@ class ProseQuestions2233Test {
         gate.complete("it is working on a turn")
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals("Not sent: it is working on a turn. Your answer: Yes", vm.prose.failed(vm.prose.open().single()))
+        assertEquals(com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT, answerHistory(app).single().arrival)
         vm.prose.deliver = { _, text, _ -> sent += text; null }
         vm.prose.answer(vm.prose.open().single(), "No")
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -332,6 +333,7 @@ class ProseQuestions2233Test {
         vm.prose.answer(vm.prose.open().single(), "Yes")
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals("Not sure it arrived. Check the chat before you send it again. Your answer: Yes", vm.prose.failed(vm.prose.open().single()))
+        assertEquals(com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED, answerHistory(app).single().arrival)
     }
 
     /** A shell still running under an agent at its prompt shows the pane as working; its question still waits. */

@@ -337,7 +337,7 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
  */
 internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN && card.key !in bangCards.shells ||
     card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true ||
-    isQueueCommand(card.request.command, approvalTool(card.serverId)) && waiting.fresh(card.serverId)
+    isQueueCommand(card.request.command) && waiting.fresh(card.serverId)
 
 /**
  * The cards the Questions view shows: on the open server, for a pane that is still there with the same agent session,

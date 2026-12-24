@@ -102,7 +102,7 @@ A reply can carry `masked: true`: a part of the command is hidden even in the wh
 
 The app reads the lists again right before it sends your answers, and again before it sends a code. A request that changed or is gone gets no answer, and its card says so. When several answers go with one code and one of the requests changed, none of them goes.
 
-The app sends no decision when it is locked, when the server is not connected, when the request on the card is no longer the one in the latest list, or when a shortened command was not opened in full. It sends no approval for a command with a hidden part. **Run as me** ([run-as-me.md](run-as-me.md)) refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
+The app sends no decision when it is locked, when the server is not connected, or when the request on the card is no longer the one in the latest list. It sends no approval for a command with a hidden part. **Run as me** ([run-as-me.md](run-as-me.md)) refuses a command or a script that names the approval tool or the code tool, because your own login may answer the queue.
 
 If a card on an agent's screen asks for the same command in the same tab, only the card is shown, because the agent waits on it. When several agents share that tab and the request does not name the pane itself, both are shown. If the card goes and the request is still open, the request shows.
 
@@ -110,11 +110,11 @@ If a card on an agent's screen asks for the same command in the same tab, only t
 
 Since 2.3.0 every open request is a card of its own, and all of them are in the list at once. The chat of the pane that filed a request shows the same card above the message box. It is built only from the queue's own list, never from chat or terminal text, so an agent can't fake or change one. Characters that don't show, or that turn text around, are written out, for example `‹U+202E›`.
 
-A card has the choices **Approve**, **Deny** and **Not now**. One tap on **Approve** or **Deny** sends that answer, for the digest that is on the card. A yes that needs a close look takes a second tap: the card first says why (the command can't be undone, the server can't tell, it is cut short, it looks risky, or it has characters that can't be seen), and then **Approve anyway** sends it. A card that has just come, moved or changed takes no tap for a moment, so a tap meant for one card never answers another. **Not now** is no answer: nothing goes to the server, the request folds to one line, and it is asked again when the page is opened again.
+A card has the choices **Approve**, **Deny** and **Not now**. One tap on **Approve** or **Deny** sends that answer, for the digest that is on the card. Since 2.3.1 that holds for every request: there is no second tap and no gate that asks you to read first. The card says whether the command can be undone when the server knows, and says nothing when it doesn't. A command that is very long or has hidden or look-alike characters has one quiet line that says so, and it blocks nothing. A card that has just come, moved or changed takes no tap for a moment, so a tap meant for one card never answers another. **Not now** is no answer: nothing goes to the server, the request folds to one line, and it is asked again when the page is opened again.
 
 What came of an answer takes the place of its card and goes by itself. If the answer did not go through, the reason stays on the card until you answer again or the request is gone.
 
-A long command shows its first lines. **Approve** opens all of it, and counts only after its first to its last line was on the screen. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, though digits already typed have to be typed again. A request that changed has no choice any more.
+A long command shows its first lines, and **Show the whole command** opens the rest; **Approve** sends whether or not you opened it. If the server can't give the whole command, the card says that only its beginning is shown. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, though digits already typed have to be typed again. A request that changed has no choice any more.
 
 | What happens | What the card says or does |
 |---|---|
@@ -147,7 +147,7 @@ The app reads these files over its own connection each time it reads the queue, 
 
 A suggestion only marks a choice. Your own choice always comes first, also when the suggestion arrives later. The mark sends nothing: you tap that answer or another one.
 
-**Approve** is marked only for a short, plain command that the card shows whole: not for a long or shortened command, one with a hidden part, or one with characters that can't be seen or that look like others. It is also not marked when the command can't be undone, or when it looks risky and the server can't tell. The card then shows the suggestion and you choose yourself.
+**Approve** is marked only for a short, plain command that the card shows whole: not for a long or shortened command, one with a hidden part, or one with characters that can't be seen or that look like others. It is also not marked when the command can't be undone, or when it looks risky and the server can't tell. The card then shows the suggestion, and neither answer is marked.
 
 The name in the file is what the writer says it is. Every agent that runs as your user can write any name, so the card says that the app can't check it. When the name is that of the agent, pane or tab that filed the request, the card says "Suggested by the agent that asks".
 
@@ -165,7 +165,7 @@ The coordinator writes one file per question in `~/.local/share/user-suggestions
 {"v":1,"id":"ID","digest":"DIGEST","answer":"Blue","reason":"Blue matches the existing buttons.","by":"lead"}
 ```
 
-The green outline shows the coordinator's recommendation. The terminal keeps its own highlight. **Answer all as recommended** still requires a single eligible choice on a card the app controls or a match with the highlight it read from the terminal. You must see the whole question and any effect first. Answer messages, checkboxes, written replies and lasting permissions individually. If an answer or its reason changes before you send, review it again.
+The green outline shows the coordinator's recommendation. The terminal keeps its own highlight. **Answer all as recommended** still requires a single eligible choice on a card the app controls or a match with the highlight it read from the terminal. It sends all the eligible answers, also those that run past the edge of the screen. Answer messages, checkboxes, written replies and lasting permissions individually. If an answer or its reason changes before you send, review it again.
 
 The phone checks the server's pane setup before sharing a question. To keep every question on a server private, set `"private": true` in its `~/.config/herdr/agent-startup.json`. Use `never_open` for individual agents. If the phone cannot verify the settings, it skips the question.
 

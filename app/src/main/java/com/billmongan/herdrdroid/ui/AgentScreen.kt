@@ -29,6 +29,7 @@ import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
 import com.billmongan.herdrdroid.sendKeyOnceLive
+import com.billmongan.herdrdroid.herdr.Checkpoints
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
@@ -71,7 +72,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -237,6 +237,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var closingTmp by remember { mutableStateOf<AppViewModel.Session?>(null) }
     var choosingModel by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
+    var showDoneWhen by remember { mutableStateOf(false) }
     var showCommand by remember(vm.current?.id, paneId) { mutableStateOf(false) }
     var showSecret by remember { mutableStateOf(false) }
     var tmpSendOrigin by remember(draftServer, paneId) { mutableStateOf<TmpSendOrigin?>(null) }
@@ -1044,6 +1045,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
+                        ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
+                        ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId)
                         ChatMenuKeys.MODEL -> choosingModel = true
                         ChatMenuKeys.SESSIONS -> choosingSession = true
                         ChatMenuKeys.THINKING -> choosingThinking = true
@@ -1068,6 +1071,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         HorizontalDivider(color = Palette.Line)
+        WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         OthersLine(vm, pane, liveSession)
         ServerBanners(vm)
         // 2.2.17: an agent that quit to a shell gets one-tap Restart at the top of its chat.
@@ -1180,13 +1184,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen)
                 .filterNot { cardUp && com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull()) }
         }
+        val undoMarks = remember(vm.undoHere.marks, chatItems, vm.transcriptLogTimes, vm.transcriptShown) {
+            Checkpoints.match(vm.undoHere.of(vm.current?.id, paneId), chatItems, vm.chatTimes)
+        }
         val rowsNow = remember(chatItems) { rowsOf(chatItems) }
         val matches = remember(rowsNow, findText, finding) {
             if (!finding || findText.trim().length < 2) emptyList() else rowsNow.withIndex().filter { (_, r) ->
                 r.findable()?.contains(findText.trim(), ignoreCase = true) == true
             }.map { it.index to it.value.key }
         }
-        LaunchedEffect(matches) { findAt = (matches.size - 1).coerceAtLeast(0) }
+        // 2.3.1: the message a search result opened stays the one shown when the matches change, until the words do.
+        var foundKey by remember(paneId, findText, finding) { mutableStateOf<String?>(null) }
+        LaunchedEffect(matches, foundKey) { findAt = matches.indexOfFirst { it.second == foundKey }.takeIf { it >= 0 } ?: (matches.size - 1).coerceAtLeast(0) }
+        GoToFound(vm, paneId, matches, structured, find = { findText = it; finding = true }) { foundKey = it }
         LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
         if (finding && structured) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1331,6 +1341,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         } else if (structured) {
             val rows = rowsNow
             val family: FontFamily = vm.readingFont.family
+            val over = status == Status.IDLE || status == Status.DONE
+            val proofs by androidx.compose.runtime.produceState(emptyMap<String, com.billmongan.herdrdroid.herdr.Turn>(), rows, vm.transcriptLogTimes, over) {
+                val (items, times) = vm.transcriptItems to vm.transcriptLogTimes
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    turnsByRow(rows, com.billmongan.herdrdroid.herdr.TurnProof.turns(items, times, over))
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { androidx.compose.runtime.CompositionLocalProvider(LocalChatZoom provides liveSize / 12.5f) { TranscriptChat(
                 rows = rows,
                 working = status == Status.WORKING,
@@ -1339,6 +1356,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 pending = vm.pendingFor(paneId),
                 chatQueue = chatQueue,
                 lastQueuedId = lastQueuedId,
+                under = { key -> proofs[key]?.let { UnderTurn(vm, paneId, it, newest = key == proofs.keys.last()) } },
                 itemTimes = chatTimes,
                 more = vm.transcriptMore,
                 size = liveSize,
@@ -1360,6 +1378,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onRemovePending = { t, at -> vm.removePendingInAgent(t, at) },
                     removePendingOff = vm.removePendingOff(paneId),
                     sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
+                    undo = pane?.let { p -> { key -> undoOffer(vm.undoHere, p, undoMarks[key]) } },
                 ),
                 header = {},
                 footer = promptCard,
@@ -1367,6 +1386,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
+                mark = vm.readMark("${vm.current?.id}|$paneId", pane?.namedSession, settled = !vm.paneUpdating(paneId), cardUp = cardUp,
+                    found = foundKey != null || vm.chatSearch.target?.let { t -> t.paneId == paneId && matches.any { it.second == t.key } } == true),
             ) } }
                 if (vm.paneUpdating(paneId)) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
                 else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)
@@ -1615,6 +1636,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         }
                     })
                     add(SAVED_MESSAGES_ITEM to { showSaved = true })
+                    if (!typingAnswer && pane?.agent != null && !message.startsWith("/") && !message.startsWith("!")) add("Done when…" to { showDoneWhen = true })
                     if (vm.link == Link.CONNECTED && !typingAnswer && !fullTerminal && !usageBlocksInput && !backgroundDrawer && pane != null &&
                         draftServer != null && normalMessage.isNotBlank() && !vm.uploading &&
                         vm.attachedPath?.let { it.serverId == draftServer && it.paneId == paneId } != true &&
@@ -1654,6 +1676,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     AgentScreenPart {
         if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
+        UndoSheetHost(vm, paneId)
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
@@ -1676,6 +1699,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (showSaved) {
             SavedMessagesDialog(vm, pane, message, onInsert = { editMessage(it) }, onSend = if (typingAnswer) null else ({ send() }), onDismiss = { showSaved = false })
         }
+
+        if (showDoneWhen) DoneWhenForMessage(message, onClose = { showDoneWhen = false }) { editMessage(it) }
 
         opened?.let { t ->
             FullMessage(t, liveSize, vm.readingFont.family, onQuote = { quote(t); opened = null }, onClose = { opened = null })
@@ -2264,7 +2289,6 @@ private fun QuestionCardBlock(
     typed: String?, setAnswerDraft: (AppViewModel.ChatAnswerDraft?) -> Unit,
     onShowTerminal: () -> Unit,
 ) {
-    val bodyRead = rememberBodyRead(paneId, p)
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     // The transcript already shows prose and attachments. The parsed question has no
     // transcript tool-call ID, so a running tool's plan or diff may belong to another turn.
@@ -2277,7 +2301,7 @@ private fun QuestionCardBlock(
             if (!vm.answerInFlight(paneId)) vm.moveToQuestion(shownTarget, p, i, t.title)
         } else null
     // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
-    PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler, read = bodyRead)
+    PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
     Spacer(Modifier.height(10.dp))
     val canRescan = pane != null && !preview
     // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question just do it"):
@@ -2312,11 +2336,7 @@ private fun QuestionCardBlock(
         // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
         autoExpand = shownTarget != null && !preview &&
             pane?.agent.equals("grok", true) && p.clipped,
-        onChoice = { c ->
-            if (bodyRead.allows(c)) vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
-            // Nothing brings the chat back down meanwhile.
-            else vm.viewPlaces.of(vm.current?.id, paneId, pane).let { it.chatFollow.stick.value = false; it.terminalFollow.following = false }
-        },
+        onChoice = { c -> vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
         onKey = { k ->
             val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
             // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
@@ -2345,20 +2365,13 @@ private fun QuestionCardBlock(
  * diff, a plan, its last words) and the question itself, selectable and scrolling with the chat or
  * terminal. The orange [PromptCard] below it holds only the answers.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
     /** 2.2.0: a tap on a question pill, when the agent's dialog can move there ([QuestionPills]); null shows them for display only. */
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
-    /** 2.3.0: what of its text has been on the screen, for the gate on its answers. */
-    read: BodyRead? = null,
 ) {
-    val top = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val head = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(top).pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Above the text, where the first tap leads, and in a row that is there anyway.
-        Text("$agent asks" + if (read?.asked == true) ". $READ_FIRST" else "", modifier = Modifier.polite(),
-            color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$agent asks", color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
         val parts = p.shownParts()
         if (parts.tabs.isNotEmpty()) QuestionSteps(parts, onStep)
@@ -2367,7 +2380,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review }, read) { top.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, head)) }
+        CardBody(parts, screen.takeUnless { review })
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

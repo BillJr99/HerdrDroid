@@ -238,7 +238,7 @@ internal object ClaudeCompactAsk {
                 else -> { gone = 0; want.question.multi && text != null && after.focus == want.actionRow && after.ticks[goal] != false }
             }
         }
-        if (!took) return Outcome(false, "Couldn't confirm that Claude took the answer. Check the question before you answer again.")
+        if (!took) return Outcome(false, UNCONFIRMED)
         return Outcome(true, when {
             toggle -> (if (ticked) "Ticked " else "Unticked ") + name
             want.question.multi && text != null -> "Added your answer"
@@ -248,6 +248,7 @@ internal object ClaudeCompactAsk {
         })
     }
 
+    internal const val UNCONFIRMED = "Couldn't confirm that Claude took the answer. Check the question before you answer again."
     /** The end of the note of a highlight that did not come. */
     internal const val ROW_UNSEEN = "highlighted, so nothing was picked."
     internal const val TEXT_UNSEEN = "Couldn't confirm the typed answer on screen, so Enter was not pressed. The text may be in Claude's answer field."

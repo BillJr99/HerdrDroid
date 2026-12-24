@@ -34,18 +34,13 @@ class ApprovalForm2233Test {
     private fun AskRig.code(digits: String) { form.code(digits); idle() }
     private fun AskRig.texts() = form.resultsAt(place).map { it.text }
 
-    @Test fun eachTapSendsItsOwnAnswerAndAYesThatNeedsALookTakesTwo() = rig {
+    @Test fun eachTapSendsItsOwnAnswerAlsoAYesThatCannotBeUndone() = rig {
         a.ask("Q-1", undo = "no"); a.ask("Q-2"); a.ask("Q-3"); read()
-        choose(YES)
-        assertEquals("nothing went out", 0 to rows()[0].key, a.decided.size to form.sure)
-        form.choose(place, rows()[1], YES); idle()
-        assertEquals(listOf("Q-2" to "approve"), sent())
-        assertNull("a tap on another card ends it", form.sure)
-        choose(YES); assertEquals(1, a.decided.size)
-        choose(YES)
-        assertEquals(listOf("Q-2" to "approve", "Q-1" to "approve"), sent())
-        choose(NO)
-        assertEquals("a no takes one", "Q-3" to "deny", sent().last())
+        form.choose(place, row("Q-1"), YES); idle()
+        assertEquals(listOf("Q-1" to "approve"), sent())
+        form.choose(place, row("Q-2"), YES); idle()
+        form.choose(place, row("Q-3"), NO); idle()
+        assertEquals(listOf("Q-1" to "approve", "Q-2" to "approve", "Q-3" to "deny"), sent())
     }
 
     /** One that changed stops only itself: the others were tapped on their own cards. */

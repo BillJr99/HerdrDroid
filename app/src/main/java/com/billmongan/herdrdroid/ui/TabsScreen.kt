@@ -66,6 +66,9 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.arrangePanes
+import com.billmongan.herdrdroid.store.Pins
+import androidx.compose.foundation.combinedClickable
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.questions.waitingBangCard
 import kotlinx.coroutines.delay
@@ -80,7 +83,7 @@ private fun Filter.matches(p: Pane, command: Boolean = false) = when (this) {
     Filter.IDLE -> p.status == Status.IDLE || p.status == Status.DONE || p.status == Status.UNKNOWN
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TabsScreen(vm: AppViewModel) {
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
@@ -198,6 +201,7 @@ fun TabsScreen(vm: AppViewModel) {
 
             }
         }
+        WhatsNewLine(vm, com.billmongan.herdrdroid.BuildConfig.VERSION_NAME)
         ServerBanners(vm)
         WaitingBar(vm.openQuestionCount()) { vm.screen = Screen.Questions }
         FlowRow(
@@ -221,9 +225,11 @@ fun TabsScreen(vm: AppViewModel) {
                 )
             }
         }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
         PullRefresh({ vm.refreshPanes(); vm.refreshPreviews(); vm.refreshQuotasSoon() }, Modifier.weight(1f)) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            state = list,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Something shared from another app, waiting for an agent.
@@ -277,7 +283,40 @@ fun TabsScreen(vm: AppViewModel) {
                 }
             }
             val shown = panes.filter { filter.matches(it, it.id in commandPending) }
-            val byWorkspace = shown.groupBy { it.workspaceId }
+            @Suppress("UNUSED_VARIABLE") val redraw = vm.pinVersion
+            val here = vm.current?.id.orEmpty()
+            val pins = vm.pins()
+            val arranged = arrangePanes(shown, pins, { here }, { it },
+                waits = { it.status == Status.NEEDS_YOU || it.id in commandPending || it.id in drafts })
+            val card: @Composable (Pane) -> Unit = { p ->
+                var menu by remember { mutableStateOf(false) }
+                val pinned = Pins.isPinned(pins, here, p)
+                Box {
+                    PaneCard(
+                        p.copy(quotaHold = vm.holdFor(here, p)),
+                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
+                        showQuotas = vm.showQuotas,
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(here)),
+                        checking = false, warningCount = vm.warningFor(p),
+                        underneath = vm.workCounts[p.id] ?: 0,
+                        git = vm.gitInfo[p.cwd], draft = p.id in drafts,
+                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in needsYou, asks = asking[p.id],
+                        answer = vm.heldAnswers[here to p.id], pinned = pinned,
+                        onLongClick = { menu = true },
+                    ) { vm.openPane(p.id) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin to the top") },
+                            onClick = {
+                                menu = false
+                                // The list keeps its first card in view, so at the top a card pinned above it would be out of sight.
+                                if (!list.canScrollBackward) list.requestScrollToItem(0)
+                                vm.current?.let { vm.togglePin(it, p) }
+                            })
+                    }
+                }
+            }
+            items(arranged.pinned, key = { it.id }) { card(it) }
+            val byWorkspace = arranged.rest.groupBy { it.workspaceId }
             byWorkspace.forEach { (ws, list) ->
                 if (byWorkspace.size > 1) {
                     item(key = "_ws:$ws") {
@@ -289,19 +328,12 @@ fun TabsScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                items(list, key = { it.id }) { p ->
-                    PaneCard(
-                        p.copy(quotaHold = vm.holdFor(vm.current?.id.orEmpty(), p)),
-                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
-                        showQuotas = vm.showQuotas,
-                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(vm.current?.id.orEmpty())),
-                        checking = false, warningCount = vm.warningFor(p),
-                        underneath = vm.workCounts[p.id] ?: 0,
-                        git = vm.gitInfo[p.cwd], draft = p.id in drafts,
-                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in needsYou, asks = asking[p.id],
-                        answer = vm.heldAnswers[vm.current?.id.orEmpty() to p.id],
-                    ) { vm.openPane(p.id) }
-                }
+                items(list, key = { it.id }) { card(it) }
+            }
+            arranged.temporary[here]?.let { folded ->
+                val unfolded = here in vm.prefs.openTemporary
+                item(key = "_temporary") { TemporaryLine(here, folded.size, unfolded) { vm.toggleTemporary(here) } }
+                if (unfolded) items(folded, key = { it.id }) { card(it) }
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
@@ -371,6 +403,7 @@ private fun stopsWithEverything(p: Pane) = p.status == Status.WORKING && p.agent
 internal fun stillToStop(listed: List<Pane>, now: List<Pane>): List<Pane> =
     now.filter { p -> stopsWithEverything(p) && listed.any { sameOccupant(it, p) } }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun PaneCard(
     p: Pane, preview: String, model: String?, quota: QuotaReading?, checking: Boolean,
@@ -386,6 +419,8 @@ internal fun PaneCard(
     asks: String? = null,
     answer: com.billmongan.herdrdroid.HeldAnswer? = null,
     showQuotas: Boolean = true,
+    pinned: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val attention = paneAttention(p.status, chatDraft, blocked, commandPending, draft)
@@ -397,7 +432,7 @@ internal fun PaneCard(
             PaneAttention.QUESTION -> BorderStroke(2.dp, Palette.Orange)
             else -> BorderStroke(1.dp, Palette.Line)
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         // Just what matters at a glance: who and where (the title), how it is (the status), its
         // model and reasoning (blue), and its usage limits, one per line.
@@ -410,7 +445,7 @@ internal fun PaneCard(
                 // 2.2.32: badges with no room beside the name go under it, so neither is cut at a large font size.
                 NameAndBadges({
                     Text(
-                        if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName,
+                        (if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName) + (if (pinned) "  ★" else ""),
                         fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }) {

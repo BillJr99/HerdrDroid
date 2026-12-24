@@ -26,13 +26,21 @@ sealed interface Screen {
     /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
     data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
+    /** 2.3.1: "While you were away". */
+    data class Away(val back: Screen) : Screen
     /**
      * What runs under a pane: processes, subagents and background tasks. With [kind] "sub" or
      * "task", one subagent's conversation or one task's output ([file]), read-only.
      */
     data class Work(val paneId: String, val kind: String? = null, val file: String? = null, val title: String? = null) : Screen
+    /** 2.3.1: what changed in the folder of the agent in [paneId]; with [file] set, the lines of that one. */
+    data class Changes(val paneId: String, val file: com.billmongan.herdrdroid.herdr.ChangedFile? = null) : Screen
+    /** 2.3.1: a second agent checks what the agent in [paneId] did. */
+    data class Challenge(val paneId: String) : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
+    /** 2.3.1: "Search chats", the current chat of every agent on every server. */
+    data object SearchAll : Screen
     /** Every agent's usage on this server, with a week of history. */
     data object Usage : Screen
     /** The pane's past sessions; with [session] set, that one session, read-only. */
@@ -46,6 +54,8 @@ sealed interface Screen {
     data class ParserSelfCheck(val back: Screen) : Screen
     /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
     data class Bench(val back: Screen) : Screen
+    /** 2.3.1: what is new in the last three versions. */
+    data object WhatsNew : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */
@@ -113,6 +123,9 @@ internal const val FREE_TEXT_NOT_READ_BACK = "Not submitted. The typed text coul
 internal const val FREE_TEXT_NO_RECEIPT = "Sent. The question moved on, but the agent's receipt was not seen; check the terminal."
 internal const val GROK_TYPE_ON_LAST = "Not sent. Choose an option for this question; Grok sends every answer when a typed answer is entered, so type yours on the last question."
 internal const val FREE_TEXT_STILL_SHOWN = "Sent. Enter was pressed, but the question still shows; check the terminal before answering again."
+/** An answer's Enter went, but the screen did not confirm it. */
+internal const val CLAUDE_ANSWER_UNCONFIRMED = "The terminal did not confirm the answer. Check it before sending again."
+internal const val CODEX_ANSWER_UNCONFIRMED = "Answer unconfirmed. Check the live question before trying again."
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 /** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
 internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Send it again, or use the agent's keys in the chat."

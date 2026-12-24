@@ -6,7 +6,9 @@ data class QuotaItem(val label: String, val usedPercent: Double, val resets: Str
     val group: String? = null,
     /** 2.3.0: this window was estimated between two readings; [realPercent] keeps the last real figure for holds. */
     val estimated: Boolean = false,
-    val realPercent: Double? = null)
+    val realPercent: Double? = null,
+    /** 2.3.1: a percent of a limit the user set ([ManualLimit]); [realPercent] is 0 unless that limit may hold a pane. */
+    val manual: Boolean = false)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -86,11 +88,11 @@ data class QuotaReading(val at: Long, val items: List<QuotaItem>,
 }
 
 /** The last real percent behind an estimate, for every hold, alert and notice comparison (2.3.0). */
-internal fun QuotaItem.realUsedPercent(): Double = if (estimated) realPercent ?: usedPercent else usedPercent
+internal fun QuotaItem.realUsedPercent(): Double = if (estimated || manual) realPercent ?: usedPercent else usedPercent
 
 /** This reading with every estimated window put back to its last real percent, for holds and notices (2.3.0). */
 internal fun QuotaReading.real(): QuotaReading = copy(
-    items = items.map { i -> if (i.estimated) i.copy(usedPercent = i.realPercent ?: i.usedPercent, estimated = false, realPercent = null) else i },
+    items = items.map { i -> if (i.estimated || i.manual) i.copy(usedPercent = i.realUsedPercent(), estimated = false, realPercent = null, manual = false) else i },
     estimated = false,
 )
 

@@ -374,6 +374,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = s.back }
                 SettingsScreen(vm, s.back)
             }
+            is Screen.Away -> {
+                BackHandler { vm.screen = s.back }
+                com.billmongan.herdrdroid.ui.AwayScreen(vm, s.back)
+            }
             is Screen.Plugins -> {
                 BackHandler { vm.screen = s.back }
                 com.billmongan.herdrdroid.ui.PluginsScreen(vm, s.back)
@@ -382,9 +386,25 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.SearchScreen(vm)
             }
+            Screen.SearchAll -> {
+                BackHandler { vm.goHome() }
+                com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
+            }
+            Screen.WhatsNew -> {
+                BackHandler { vm.goHome() }
+                com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
+            }
             is Screen.Work -> {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.WorkScreen(vm, s)
+            }
+            is Screen.Changes -> {
+                BackHandler { vm.screen = if (s.file != null) Screen.Changes(s.paneId) else Screen.Agent(s.paneId) }
+                com.billmongan.herdrdroid.ui.ChangesScreen(vm, s)
+            }
+            is Screen.Challenge -> {
+                BackHandler { vm.screen = Screen.Agent(s.paneId) }
+                com.billmongan.herdrdroid.ui.ChallengeScreen(vm, s)
             }
             is Screen.History -> {
                 BackHandler { vm.screen = if (s.session != null) Screen.History(s.paneId) else Screen.Agent(s.paneId) }

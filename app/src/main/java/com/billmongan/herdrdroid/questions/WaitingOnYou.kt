@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.recordAnswer
 import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -104,18 +105,15 @@ internal fun AskRow.shownAs(card: ShownCard): Boolean {
         else item.commandIn(card.prompt.approvalIdentity.orEmpty() + "\n" + card.prompt.question)
 }
 
-/** Why Approve asks for a second tap, or null when one is enough: only a plain action that can be undone needs no second look. */
-internal fun askConfirmWhy(item: AskItem): String? = when {
-    item.command.isNotBlank() && !BangCommands.valid(item.command) -> ODD_COMMAND
-    item.undo == Undo.NO -> "It can't be undone."
-    // Only its beginning is in the row, so the words below prove nothing.
-    item.cut -> "It is a long command. Check that you have read all of it."
-    item.undo == Undo.UNKNOWN -> "The computer can't tell whether it can be undone."
-    highRisk(item.command + " " + item.summary) -> "It removes, sends or changes something that matters."
-    else -> null
-}
+/**
+ * Whether [item] stays out of "Answer all as recommended" and takes its own tap on its card: only a plain action that
+ * can be undone goes with the others. It gates nothing on the card itself, where one tap on Approve sends.
+ */
+internal fun needsOwnAnswer(item: AskItem): Boolean = item.command.isNotBlank() && !BangCommands.valid(item.command) ||
+    // [AskItem.cut]: only its beginning is in the row, so the words prove nothing.
+    item.undo != Undo.YES || item.cut || highRisk(item.command + " " + item.summary)
 
-internal const val ODD_COMMAND = "This command is very long, or it has characters that can't be seen or that look like other ones. Those that can't be seen are written out, such as \u2039U+202E\u203A. Read it closely."
+internal const val ODD_COMMAND = "This command is very long, or has hidden or look-alike characters. Hidden ones show as \u2039U+202E\u203A."
 
 /** What the app says when it does not send a decision, or when the computer refused it. */
 internal const val ASK_LOCKED = "Nothing was decided. HerdrDroid is locked; unlock it and try again."
@@ -123,12 +121,11 @@ internal const val ASK_CHANGED = "It changed. Nothing was decided. Read it again
 internal const val ASK_HELD_BACK = "Nothing was sent, because another one of them changed. Look at the list, then tap your answer again."
 internal const val CODE_REFUSED = "code was not accepted"
 internal const val ASK_GONE = "It is no longer waiting. Nothing was decided."
-internal const val ASK_CUT = "Nothing was decided. Open the whole command first."
 internal const val ASK_OFFLINE = "Nothing was decided. The computer isn't connected."
 internal const val ASK_STALE = "Nothing was decided. The app is connected again and reads the list first."
 internal const val ASK_ALREADY = "It was already decided somewhere else."
 internal const val ASK_UNSURE = "The app couldn't tell whether the decision arrived. The list is read again."
-internal const val ASK_NO_WHOLE = "The computer didn't give the whole command, so Approve is off. You can deny it, or answer in a terminal here in the app."
+internal const val ASK_NO_WHOLE = "The computer didn't give the whole command. Only its beginning is shown."
 
 internal const val ASK_MASKED = "Part of this command is hidden, so the computer takes a yes only in a terminal. You can open one here in the app, or deny it."
 /** Exit 5: the tool does not take this login as the user's own. */
@@ -234,7 +231,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A server without the tool is asked once on each connection.
         if (last != null && (last.without || !now && !chat.near(serverId) && clock() - last.at < QUIET_MS)) return
         val asOf = decisions[serverId] ?: 0
-        val r = try { client.askQueueList(connection, vm.approvalTool(serverId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val r = try { client.askQueueList(connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val list = r?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -335,7 +332,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val client = vm.clientFor(row.serverId)
         val connection = client?.connectionIdentity ?: return note(row, ASK_OFFLINE)
         vm.viewModelScope.launch {
-            val r = try { client.askQueueShow(connection, row.item, vm.approvalTool(row.serverId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val r = try { client.askQueueShow(connection, row.item) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             val got = r?.takeIf { it.exit == 0 }?.let { parseAskWhole(it.out) }
             when {
                 r?.exit == CHANGED_EXIT -> { note(row, ASK_CHANGED); poke() }
@@ -370,7 +367,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         picks.forEach { deciding[it.first.key] = true }
         decided(serverId)
         try {
-            val r = try { client.askQueueAnswer(connection, picks.map { it.first.item to it.second }, code, vm.approvalTool(serverId)) }
+            val r = try { client.askQueueAnswer(connection, picks.map { it.first.item to it.second }, code) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             val ends = picks.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
             return when {
@@ -411,7 +408,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             now == null || now.expired(System.currentTimeMillis()) -> ASK_GONE
             now.item.digest != row.item.digest -> ASK_CHANGED
             approve && (hidden(row) || now.item.masked) -> ASK_MASKED
-            approve && row.item.cut && row.key !in whole -> ASK_CUT
             else -> null
         }
     }
@@ -421,12 +417,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (busy(row)) return null
         refusal(row, approve)?.let {
             if (hold != null && (it == ASK_OFFLINE || it == ASK_STALE)) { chat.hold(row, approve, hold); poke(); return null }
+            record(row, approve, com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
             note(row, it); poke(); return it
         }
         val client = vm.clientFor(row.serverId)
         val connection = client?.connectionIdentity ?: return ASK_OFFLINE.also { note(row, it) }
         return deciding(listOf(row)) {
-            val r = try { client.askQueueDecide(connection, row.item, approve, vm.approvalTool(row.serverId)) }
+            val r = try { client.askQueueDecide(connection, row.item, approve) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             // The connection broke, or the computer had no room or time: the next list tells whether it arrived.
             if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
@@ -439,7 +436,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A list read that began before this may still have the row.
         decided(row.serverId)
         val by = if (exit != ALREADY_EXIT) null else
-            try { parseAskList(client.askQueueList(connection, vm.approvalTool(row.serverId)).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            try { parseAskList(client.askQueueList(connection).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
         if (mine) taken += row.key
         val text = when {
@@ -451,6 +448,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             exit == null || exit < 0 -> ASK_UNSURE
             else -> ASK_TROUBLE
         }
+        record(row, approve, when {
+            mine -> com.billmongan.herdrdroid.herdr.Arrival.ARRIVED
+            exit == null || exit < 0 -> com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED
+            else -> com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT
+        })
         if (exit == MASKED_EXIT) masked[row.key] = true
         if (exit == 0 || exit == ALREADY_EXIT) {
             rows = rows + (row.serverId to rows[row.serverId].orEmpty().filterNot { it.key == row.key })
@@ -461,6 +463,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         } else note(row, text)
         return text
     }
+
+    /** For the history of answers. The code of an answer given with one is not passed here. */
+    private fun record(row: AskRow, approve: Boolean, arrival: com.billmongan.herdrdroid.herdr.Arrival) =
+        vm.recordAnswer(row.serverId, row.agentName, row.item.command.ifBlank { row.item.summary }, if (approve) "Approve" else "Deny",
+            arrival, prompt = row.item.summary, server = row.serverLabel)
 
     private fun decided(serverId: String) { decisions[serverId] = (decisions[serverId] ?: 0) + 1 }
 

@@ -137,3 +137,7 @@ ui/ViewPlaces.kt: if (terminalFollow.following || live.isBlank()) frozenRows = n
 ui/ViewPlaces.kt: private var frozenRows: String? = null
 ui/ViewPlaces.kt: return frozenRows ?: live
 ui/WholeQuestionView.kt: val whole = remember(screen, vm.transcriptItems) { if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen) }
+# 2.3.1, "Search chats": only the pane list of the kept copy (ids, agents, folders, labels), to find the phone's chats of
+# a server that can't be reached after a restart (chat files are named by a hash). The line is the whole function and ends
+# in `.panes`: screens and their rows are dropped there, so none can be drawn, saved or sent by the caller, which only searches.
+AppViewModelKeptScreens.kt: chatStore?.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), SystemClock.elapsedRealtime())?.panes }

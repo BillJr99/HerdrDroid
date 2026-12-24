@@ -221,13 +221,41 @@ def tool_item(key, call_id, name, args, out=None, err=None, state="run"):
                              ASK_IN_CHARS if (low in ASK_TOOLS or (state == "run" and low in SHELL)) else IN_CHARS)
     if out is not None:
         item["out"] = clip(out, OUT_CHARS)
+        item.update(cut_tests(out))
         item["err"] = bool(err)
         item["state"] = "err" if err else "ok"
     return item
 
 
-def result_item(key, ref, out, err=False):
-    return {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err)}
+# 2.3.1: lines a test program ends with. The app reads them (herdr/TurnProof.kt); this only picks the ones it may need.
+TEST_LINE = re.compile(r"\d (passed|failed|passing|failing|errors?|total)\b|^(?:\W|\u2139)*(?:[A-Z]+\] *)?(Ran \d+ tests?|OK\b|FAILED\b|FAIL\b|ok\s|--- FAIL|test result:"
+                       r"|(Tests|Test Suites|Test Files)\b|Tests run|Passed!|Failed!|pass \d|fail \d|\d+% tests|\d+ (examples?|tests?)\b)|BUILD (SUCC|FAIL)")
+TEST_LINES = 100
+
+
+def cut_tests(out):
+    """The lines about tests in the part of a tool's output that [clip] leaves out: they stand at its end."""
+    if not isinstance(out, str) or len(out) <= OUT_CHARS:
+        return {}
+    rest = re.sub(r"\x1b\[[0-9;]*m", "", out[out.rfind("\n", 0, OUT_CHARS) + 1:]).splitlines()
+    return {"tests": "\n".join([s[:300] for s in rest if TEST_LINE.search(s)][-TEST_LINES:])}
+
+
+def exit_in(text):
+    """The exit status an agent wrote around a command's output, or None."""
+    m = re.match(r"(?:(?:Chunk ID|Wall time):.*\n)*(?:Process exited with code|Exit code:?) (\d+)\s*(?:\n|$)", text) \
+        or re.search(r"\n\s*Command exited with code (\d+)\s*$", text)
+    return int(m.group(1)) if m else None
+
+
+def result_item(key, ref, out, err=False, code=None):
+    """[code]: the command's exit status, only where the agent's log gives it."""
+    item = {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err), **cut_tests(out)}
+    if code is None and isinstance(out, str):
+        code = exit_in(out)
+    if isinstance(code, int) and not isinstance(code, bool):
+        item["exit"] = code
+    return item
 
 
 def image_of(b):
@@ -558,7 +586,10 @@ def claude(cwd, cur):
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "tool_result":
-                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), text_of(b.get("content")), b.get("is_error")))
+                        said = text_of(b.get("content"))
+                        # A command that ended well has no status in the text. One moved to the background has not ended.
+                        ended = b.get("is_error") is False and not re.match(r"Command (running in|did not|was manually)", said)
+                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), said, b.get("is_error"), 0 if ended else None))
                         if isinstance(b.get("content"), list):
                             for j, x in enumerate(b["content"]):
                                 im = image_item("c%d.%d.%d" % (off, i, j), path, off, [i, j], x)
@@ -656,16 +687,17 @@ def codex(cwd, cur):
             items.append(tool_item(k, p.get("call_id") or p.get("id"), p.get("name") or "shell", args))
         elif pt in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
             o = p.get("output")
-            err = False
+            err, code = False, None
             if isinstance(o, str):
                 try:
                     j = json.loads(o)
                     if isinstance(j, dict):
-                        err = ((j.get("metadata") or {}).get("exit_code") or 0) != 0
+                        code = (j.get("metadata") or {}).get("exit_code")
+                        err = (code or 0) != 0
                         o = j.get("output", o)
                 except Exception:
                     pass
-            items.append(result_item(k, p.get("call_id"), text_of(o), err))
+            items.append(result_item(k, p.get("call_id"), text_of(o), err, code))
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": None}
 
 
@@ -1751,17 +1783,18 @@ def muse(cwd, cur):
             for i, res in enumerate(e.get("results") or []):
                 if isinstance(res, dict):
                     txt = str(res.get("text") or "")
-                    err = txt.startswith("tool failed")
+                    err, code = txt.startswith("tool failed"), None
                     # A shell result is JSON text: {"command", "exit_code", "output", ...}.
                     if txt.startswith("{"):
                         try:
                             j = json.loads(txt)
                             if isinstance(j, dict) and "output" in j:
-                                err = err or (j.get("exit_code") or 0) != 0
+                                code = j.get("exit_code")
+                                err = err or (code or 0) != 0
                                 txt = str(j.get("output") or "")
                         except Exception:
                             pass
-                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err))
+                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err, code))
         elif ek == "terminal" and e.get("terminal") not in (None, "completed"):
             items.append({"k": k, "t": "note", "text": "Turn ended: %s" % first_line(str(e.get("reason") or e.get("terminal")), 160)})
         t = r.get("recorded_at")
@@ -2325,7 +2358,7 @@ def freehand(cwd, cur):
                 pending = k
         elif kind == "tool_result":
             err = (r.get("exit_code") or 0) != 0 or bool(r.get("killed"))
-            items.append(result_item(k, pending, freehand_output(path, r), err))
+            items.append(result_item(k, pending, freehand_output(path, r), err, None if r.get("killed") else r.get("exit_code")))
             pending = None
         elif kind == "finish":
             items.append({"k": k, "t": "note", "text": str(r.get("summary") or "")})
@@ -3868,7 +3901,118 @@ def search_sessions(query, limit=60):
     hits.sort(key=lambda h: h["when"], reverse=True)
     return {"ok": True, "hits": hits[:limit]}
 
+# ---- 2.3.1: "Search chats", over the current chat log of each pane -----------------------------
+
+FIND_MIN = 3
+FIND_PAGES = 8          # reads of one log, newest first, TAIL_BYTES (1.5 MB) each
+FIND_PER_PANE = 10
+FIND_MOST = 100
+FIND_SECONDS = 20
+FIND_BEFORE, FIND_AFTER = 60, 100
+
+
+def fold(s):
+    """Lower case, character for character, so a place found in it is the same place in [s]."""
+    return "".join(c if len(c.lower()) != 1 else c.lower() for c in s)
+
+
+def find_page(st):
+    """One more read of a pane's log with the chat's own reader: (items, the cursor of the read before it or None, more)."""
+    LIVE.clear()
+    LIVE.update(st["live"])
+    PIN.clear()
+    if st["cur"].get("file"):
+        PIN["pin"] = st["cur"]["file"]
+    res = READERS[st["agent"]](st["cwd"], dict(st["cur"]))
+    if res is None:
+        raise LookupError("no session log found for its folder")
+    ncur, more = res.get("cur") or {}, bool(res.get("more"))
+    path, start = ncur.get("file"), ncur.get("start")
+    older = None
+    if more and path and isinstance(start, int) and 0 < start < st["cur"].get("earlier", start + 1):
+        older = {"file": path, "earlier": start}
+    return res["items"], older, more
+
+
+def find_chats(ask):
+    """Messages of the user and of each agent (not tool output) holding the text [ask]["q"], in the current chat log of
+    each pane in [ask]["panes"]. Plain text, without regard to case. Each log is read newest first, one part for every
+    pane before the next part for any, and nothing is written."""
+    q = fold(str(ask.get("q") or ""))
+    if len(q) < FIND_MIN:
+        return {"ok": False, "why": "type at least %d characters" % FIND_MIN}
+    deadline = time.time() + ask.get("seconds", FIND_SECONDS)
+    hits, more, unread, todo = [], [], [], []
+    for p in ask.get("panes") or []:
+        agent, cwd = reader_kind(p.get("agent")), p.get("cwd") or ""
+        if agent not in READERS or not cwd:
+            unread.append({"pane": p.get("id"), "why": "no log the app can read"})
+            continue
+        todo.append({"id": p.get("id"), "agent": agent, "cwd": cwd.rstrip("/") or "/", "sid": p.get("sid") or "",
+                     "cur": {}, "live": None, "found": 0})
+    for page in range(ask.get("pages", FIND_PAGES)):
+        for st in list(todo):
+            if time.time() >= deadline:
+                break
+            try:
+                if st["live"] is None:
+                    try:
+                        st["live"] = live_session(st["agent"], st["cwd"], st["id"], st["sid"]) or {}
+                    except Exception:
+                        st["live"] = {}
+                    if not st["live"] and st["sid"]:
+                        st["live"] = {"unwritten": st["sid"]}
+                items, older, st_more = find_page(st)
+            except Exception as e:
+                todo.remove(st)
+                if st["cur"]:
+                    more.append(st["id"])  # its newest part was searched
+                else:
+                    why = str(e) if isinstance(e, LookupError) else "its log could not be read (%s)" % type(e).__name__
+                    unread.append({"pane": st["id"], "why": why})
+                continue
+            over = False
+            for it in reversed(items):
+                if it.get("t") not in ("user", "text") or not isinstance(it.get("text"), str):
+                    continue
+                # Masked before the cut, so a secret split by it can't slip past the patterns.
+                text = redact_text(it["text"])
+                i = fold(text).find(q)
+                if i < 0:
+                    continue
+                if st["found"] >= FIND_PER_PANE:
+                    over = True
+                    break
+                st["found"] += 1
+                cut = lambda a, b: " ".join(text[a:b].split("\n")).encode("utf-8", "replace").decode("utf-8")
+                hits.append({"pane": st["id"], "k": it["k"], "ts": it.get("ts"), "who": "user" if it["t"] == "user" else "agent",
+                             "before": cut(max(0, i - FIND_BEFORE), i), "match": cut(i, i + len(q)),
+                             "after": cut(i + len(q), i + len(q) + FIND_AFTER)})
+            if older and not over:
+                st["cur"] = older
+            else:
+                todo.remove(st)
+                if over or st_more:
+                    more.append(st["id"])
+    for st in todo:
+        if st["cur"]:
+            more.append(st["id"])
+        else:
+            unread.append({"pane": st["id"], "why": "the search ran out of time"})
+    LIVE.clear()
+    PIN.clear()
+    hits.sort(key=lambda h: h["ts"] or 0, reverse=True)
+    return {"ok": True, "hits": hits[:FIND_MOST], "capped": len(hits) > FIND_MOST, "more": more, "unread": unread}
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "__find__":
+        try:
+            import base64
+            # Base64, so the words reach the program as they were typed, whatever the server's shell or locale.
+            done(find_chats(json.loads(base64.b64decode(sys.argv[2]).decode("utf-8"))))
+        except Exception as e:
+            done({"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])})
     if len(sys.argv) > 3 and sys.argv[1] == "__blob__":
         try:
             fetch_blob(sys.argv[2], sys.argv[3])

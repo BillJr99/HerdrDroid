@@ -30,11 +30,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,7 +72,6 @@ import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Waiting
 import com.billmongan.herdrdroid.questions.WaitingPlace
-import com.billmongan.herdrdroid.questions.approvalChoices
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.namesPane
@@ -137,12 +133,15 @@ internal fun needsReconnect(e: QuestionEntry): Boolean = e.state == EntryState.R
 @Composable
 fun QuestionsScreen(vm: AppViewModel) {
     val feed = vm.questionsFeed
+    var history by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (history) return AnswerHistoryPage { history = false }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 10.dp))
+            TextButton(onClick = { history = true }, modifier = Modifier.testTag("answer-history-open")) { Text("History") }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         WaitingList(vm, "list", null, vm.waiting.place)
@@ -206,7 +205,6 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
                 feedback = { feed.note(e.key, vm.questionsRefusal(t, it)) }))
             feed.poke()
         },
-        onSwipeRejected = { e, note -> feed.note(e.key, note) },
         onKey = { e, p, k ->
             val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
             val t = e.target as? AppViewModel.CardTarget
@@ -277,6 +275,22 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         prose = vm.prose.open().filterNot { mine(it.serverId, it.pane.id) },
         onProseOpen = { w -> vm.openFromWaiting(w.serverId, w.pane.id) }, onProseDismiss = vm.prose::dismiss,
         onProseSend = vm.prose::answer, proseFailed = { vm.prose.failed(it) },
+        remind = { w ->
+            when (w) {
+                is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
+                    val pane = e.source.pane
+                    RemindRow(e.source.serverId, pane.id, pane.agentName, e.source.serverLabel, e.prompt?.question.orEmpty(),
+                        vm.paneOn(e.source.serverId, pane.id)?.status ?: pane.status,
+                        com.billmongan.herdrdroid.herdr.RemindLater.closesByItself(
+                            vm.cardCache.get(e.source.serverId, pane.id, pane)?.screen.orEmpty() + "\n" + e.prompt?.parts?.blocks.orEmpty().joinToString("\n") { it.text }))
+                }
+                is Waiting.Prose -> w.wait.let { p ->
+                    RemindRow(p.serverId, p.pane.id, p.pane.agentName, p.serverLabel, p.question.words,
+                        vm.paneOn(p.serverId, p.pane.id)?.status ?: p.pane.status, closes = false)
+                }
+                else -> Unit
+            }
+        },
         place = listPlace,
         nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
     ) }
@@ -359,7 +373,6 @@ internal fun QuestionsList(
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
     onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: ((QuestionEntry) -> Unit)? = null,
-    onSwipeRejected: (QuestionEntry, String) -> Unit = { _, _ -> },
     /**
      * 2.2.12 (the user: every agent's questions here too): the prompts Hermes's messaging conversations wait
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
@@ -411,6 +424,8 @@ internal fun QuestionsList(
     /** 2.3.0: over the list, what one tap answers ([RecommendedBar]). */
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
+    /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
+    remind: @Composable (Waiting) -> Unit = {},
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
     if (nothing) {
@@ -456,7 +471,6 @@ internal fun QuestionsList(
                         onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                         onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                         onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
-                        onSwipeRejected = { note -> onSwipeRejected(e, note) },
                         timedRemainingMs = timedRemainingMs(e),
                         onKeepWaiting = { onKeepWaiting(e) },
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
@@ -474,7 +488,9 @@ internal fun QuestionsList(
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
-            } })
+            }
+                remind(w)
+            })
         }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
@@ -591,113 +607,9 @@ internal fun AlwaysAllowButton(
     if (failed) Text("Could not send the proposal. Nothing was changed.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-failed"))
 }
 
-/** The choice a swipe sends: right (start-to-end) is the allow answer, left (end-to-start) the deny answer. */
-internal fun swipeAnswer(value: SwipeToDismissBoxValue, prompt: Prompt): Choice? {
-    val choices = approvalChoices(prompt)
-    return when (value) {
-        SwipeToDismissBoxValue.StartToEnd -> choices.allow
-        SwipeToDismissBoxValue.EndToStart -> choices.deny
-        else -> null
-    }
-}
-
-/** Row note shown when a swipe direction has no matching choice on this card. */
-internal fun swipeRejectedNote(value: SwipeToDismissBoxValue): String = when (value) {
-    SwipeToDismissBoxValue.StartToEnd -> "Nothing sent: this card has no allow choice for swipe right."
-    SwipeToDismissBoxValue.EndToStart -> "Nothing sent: this card has no deny choice for swipe left."
-    else -> ""
-}
-
-/**
- * Handles a [SwipeToDismissBox] value change on a question card. Always returns `false` so the card
- * snaps back and the feed controls removal (keeping refused cards visible with their note).
- */
-internal fun confirmSwipeChange(
-    value: SwipeToDismissBoxValue,
-    entry: QuestionEntry,
-    prompt: Prompt,
-    sending: Boolean,
-    onChoice: (Prompt, Choice) -> Unit,
-    onRejected: (String) -> Unit,
-    expectedPrompt: Prompt = prompt,
-    expectedTarget: Any? = entry.target,
-): Boolean {
-    if (!sending && entry.state == EntryState.READY && value != SwipeToDismissBoxValue.Settled &&
-        entry.prompt == expectedPrompt && entry.target == expectedTarget) {
-        val answer = swipeAnswer(value, prompt)
-        if (answer != null) {
-            onChoice(prompt, answer)
-        } else {
-            val note = swipeRejectedNote(value)
-            if (note.isNotEmpty()) onRejected(note)
-        }
-    }
-    return false
-}
-
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
-    carried: String?,
-    policyProposer: (String) -> PolicyProposer? = { null },
-    policyCard: (String, String) -> String = { _, _ -> "" },
-    whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
-    scanningTallAsk: Boolean = false,
-    onScanTallAsk: (() -> Unit)? = null,
-    onReconnect: (() -> Unit)? = null,
-    onOpen: () -> Unit, onPress: (Boolean) -> Unit,
-    onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
-    onSwipeRejected: (String) -> Unit = {},
-    timedRemainingMs: Long? = null,
-    onKeepWaiting: (() -> Unit)? = null,
-    onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
-    onBack: (() -> Unit)? = null,
-    held: HeldCard? = null,
-    canWait: (Prompt) -> Boolean = { true },
-) {
-    val prompt = e.prompt
-    // 2.3.0: buttons and swipes both go through it.
-    val read = rememberBodyRead(e.key, prompt)
-    @Suppress("NAME_SHADOWING") val onChoice = { p: Prompt, c: Choice -> if (read.allows(c)) onChoice(p, c) }
-    val choices = prompt?.let { approvalChoices(it) }
-    val allow = choices?.allow
-    val deny = choices?.deny
-    // The box exists when at least one swipe direction has a choice; a missing direction shows a
-    // row note explaining why nothing was sent. Keying on (e.key, prompt, e.target) resets the
-    // swipe state if the prompt or target changes mid-gesture, and pinnedPrompt/pinnedTarget guard
-    // confirmSwipeChange against a same-frame replacement between pointer-up and settlement.
-    if (prompt != null && (allow != null || deny != null)) {
-        val latestEntry by androidx.compose.runtime.rememberUpdatedState(e)
-        val latestSending by androidx.compose.runtime.rememberUpdatedState(sending)
-        val latestOnChoice by androidx.compose.runtime.rememberUpdatedState(onChoice)
-        val latestOnSwipeRejected by androidx.compose.runtime.rememberUpdatedState(onSwipeRejected)
-        val guard = LocalKeptGuard.current
-        androidx.compose.runtime.key(e.key, prompt, e.target) {
-            val pinnedPrompt = prompt
-            val pinnedTarget = e.target
-            val state = rememberSwipeToDismissBoxState(
-                confirmValueChange = { value ->
-                    // 2.2.20: a swipe that began on an entry that had just moved there was meant for another.
-                    if (value != SwipeToDismissBoxValue.Settled && guard?.allowsSwipe() == false) false
-                    else confirmSwipeChange(
-                        value, latestEntry, pinnedPrompt, latestSending, latestOnChoice, latestOnSwipeRejected,
-                        expectedPrompt = pinnedPrompt, expectedTarget = pinnedTarget,
-                    )
-                },
-            )
-            SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, read, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
-            }
-        }
-    } else {
-        QuestionEntryCardContent(e, now, sending, read, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
-    }
-}
-
-@Composable
-private fun QuestionEntryCardContent(
-    e: QuestionEntry, now: Long, sending: Boolean,
-    read: BodyRead,
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
@@ -769,7 +681,7 @@ private fun QuestionEntryCardContent(
                 else -> {
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
                     val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
-                    PromptQuestion(p, pane.agentName, onStep = stepHandler, read = read)
+                    PromptQuestion(p, pane.agentName, onStep = stepHandler)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.

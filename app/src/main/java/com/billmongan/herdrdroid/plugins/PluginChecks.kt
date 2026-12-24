@@ -139,7 +139,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
         show(if (connection == null) unknown(OFFLINE) else emptyMap())
         return vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
-            val got = try { client.readPlugins(connection, copies(), vm.approvalTool(server)) } catch (e: CancellationException) { throw e }
+            val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
             val still = vm.clientFor(server) === client && client.connectionIdentity === connection
             if (still && looks[server] == look) keep(server, got)

@@ -6,15 +6,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -28,9 +26,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.answerRecommended
-import com.billmongan.herdrdroid.questions.readyToSend
 import com.billmongan.herdrdroid.questions.recommendations
-import com.billmongan.herdrdroid.questions.seenWhole
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -169,35 +165,27 @@ class AnswerRecommended230Test {
         try { r.read(); r.test() } finally { r.close() }
     }
 
-    /** As the bar does once a whole question was on the screen. */
-    private fun RecRig.answer(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) { drawn.forEach { vm.seenWhole(it) }; vm.answerRecommended(drawn) }
+    private fun RecRig.answer(drawn: List<com.billmongan.herdrdroid.questions.Recommended>) = vm.answerRecommended(drawn)
 
-    @Test fun aQuestionThatWasNotWhollyOnTheScreenIsNotSent() = rig {
+    @Test fun aQuestionThatWasNeverOnTheScreenIsSentToo() = rig {
         val drawn = vm.recommendations().picks
         assertTrue("what the choice does is part of it", drawn.all { !it.effect.isNullOrBlank() })
         vm.answerRecommended(drawn)
         settleBoth()
-        assertEquals(emptyList<String>(), a.sent + b.sent)
-        vm.seenWhole(drawn.first { it.serverId == a.server.id })
-        vm.answerRecommended(drawn)
-        settleBoth()
         assertTrue(a.sent.isNotEmpty())
-        assertEquals(emptyList<String>(), b.sent)
+        assertEquals(a.sent, b.sent)
     }
 
-    @Test fun theBarCountsAQuestionOnceItsEndWasReached() = rig {
+    @Test fun theBarCountsAllPicksBeforeTheLastWasScrolledTo() = rig {
         rule.setContent {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.width(360.dp).height(110.dp).testTag("list")) {
                 item { com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list") }
             }
         }
         rule.waitForIdle()
-        val drawn = vm.recommendations().picks
-        assertEquals("the second is below the screen", 0, drawn.takeLast(1).count { vm.readyToSend(it) })
-        repeat(40) { rule.onNodeWithTag("list").performTouchInput { swipe(Offset(centerX, bottom - 5f), Offset(centerX, top + 5f), 400) }; rule.waitForIdle() }
-        assertTrue(drawn.all { vm.readyToSend(it) })
-        rule.onNodeWithTag("answer-recommended").assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("Answer 2 as recommended").assertExists()
+        rule.onNodeWithTag("answer-recommended").assertIsEnabled()
+        rule.onAllNodesWithText("Scroll to the end", substring = true).assertCountEquals(0)
     }
 
     /** The line about the tap, once every answer of it is known to have gone or not. */

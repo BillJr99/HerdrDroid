@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.ssh.SmallPackets
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
@@ -180,6 +181,9 @@ fun keepResealed(incoming: Server, stored: Server?, oldKeysGone: Boolean = true,
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
+    // 2.3.1: the tool names that could be typed are gone, so an old one must not stay behind.
+    init { if (prefs.contains("toolNames")) prefs.edit().remove("toolNames").apply() }
+
     var agentMessagingEnabled: Boolean
         get() = prefs.getBoolean("agentMessagingEnabled", false)
         set(v) = prefs.edit().putBoolean("agentMessagingEnabled", v).apply()
@@ -286,11 +290,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("approvalNoticeHours", 0)
         set(v) = prefs.edit().putInt("approvalNoticeHours", v).apply()
 
-    /** 2.2.33: the names that the user gave the approval and code tools, by kind and server. */
-    var toolNames: Map<String, String>
-        get() = runCatching { org.json.JSONObject(prefs.getString("toolNames", "{}").orEmpty()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
-        set(v) = prefs.edit().putString("toolNames", org.json.JSONObject(v).toString()).apply()
-
     /** 2.2.33: the user's own words for it; blank: the default. */
     var approvalNoticeText: String
         get() = prefs.getString("approvalNoticeText", "").orEmpty()
@@ -331,6 +330,15 @@ class AppPrefs(context: Context) {
     var watching: Boolean
         get() = prefs.getBoolean("watching", false)
         set(v) = prefs.edit().putBoolean("watching", v).apply()
+
+    /** 2.3.1: the answered questions ([com.billmongan.herdrdroid.herdr.AnswerLog]) and the reminders, both as JSON. */
+    var answerLog: String
+        get() = prefs.getString("answerLog", "") ?: ""
+        set(v) = prefs.edit().putString("answerLog", v).apply()
+
+    var reminders: String
+        get() = prefs.getString("reminders", "") ?: ""
+        set(v) = prefs.edit().putString("reminders", v).apply()
 
     /** 2.2.33: quiet hours, as [com.billmongan.herdrdroid.notify.QuietHours] saves them; empty until they are set. */
     var quietHours: String
@@ -377,6 +385,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watchOthers", true)
         set(v) = prefs.edit().putBoolean("watchOthers", v).apply()
 
+    /** 2.3.1: the version this install first ran, so a first install never offers What's new. */
+    var whatsNewFirstVersion: String?
+        get() = prefs.getString("whatsNewFirstVersion", null)
+        set(v) = prefs.edit().putString("whatsNewFirstVersion", v).apply()
+
+    /** 2.3.1: versions whose What's new line the user has seen. */
+    var whatsNewSeen: Set<String>
+        get() = prefs.getStringSet("whatsNewSeen", emptySet()) ?: emptySet()
+        set(v) = prefs.edit().putStringSet("whatsNewSeen", v).apply()
+
     /** Models seen in each agent's panes, newest first: {"claude": ["claude-opus-5-5", ...]}. */
     var seenModels: String
         get() = prefs.getString("seenModels", "{}") ?: "{}"
@@ -403,10 +421,20 @@ class AppPrefs(context: Context) {
         get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()
 
-    /** Pinned sessions, one "serverId|tab label" per line, kept at the top of their group. */
+    /** Pinned sessions ([Pins]), one per line, in the order pinned. */
     var pinnedSessions: String
         get() = prefs.getString("pinnedSessions", "") ?: ""
         set(v) = prefs.edit().putString("pinnedSessions", v).apply()
+
+    /** The servers whose "Temporary" line is open. */
+    var openTemporary: Set<String>
+        get() = prefs.getStringSet("openTemporary", null).orEmpty()
+        set(v) = prefs.edit().putStringSet("openTemporary", v).apply()
+
+    /** The last message read in each chat ([com.billmongan.herdrdroid.transcript.ReadMarks]). */
+    var readMarks: String
+        get() = prefs.getString("readMarks", "") ?: ""
+        set(v) = prefs.edit().putString("readMarks", v).apply()
 
     /** When each pane turned done and when it was last open in the app: {"done": {...}, "seen": {...}}. */
     var seenPanes: String
@@ -503,6 +531,13 @@ class AppPrefs(context: Context) {
         }
         prefs.edit().putString("quota_$serverId", o.toString()).apply()
     }
+
+    /** 2.3.1: the limits and prices the user set for [serverId]'s OpenCode ([UseSettings]). No secrets. */
+    fun useSettings(serverId: String): UseSettings = UseSettings.parse(optionalString("use_$serverId").orEmpty())
+
+    /** Null forgets them, with the server. */
+    fun saveUseSettings(serverId: String, settings: UseSettings?) =
+        prefs.edit().apply { if (settings == null) remove("use_$serverId") else putString("use_$serverId", settings.toJson()) }.apply()
 
     fun forgetQuotas(serverId: String) = prefs.edit().remove("quota_$serverId").apply()
 }

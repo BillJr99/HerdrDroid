@@ -67,14 +67,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     private class Reply(val exit: Int, val json: JSONObject?)
 
     private suspend fun Herdr.code(connection: Any, serverId: String, input: String, vararg args: String): Reply {
-        val command = toolScript(askToolFinder(vm.codeTool(serverId), CODE_TOOL), """exec "${'$'}q" "${'$'}@"""", "approval-code", *args)
+        val command = toolScript(askToolFinder(CODE_TOOL), """exec "${'$'}q" "${'$'}@"""", "approval-code", *args)
         val r: ExecResult = commands?.input(command, input.toByteArray(), connection) ?: ssh.execInputNow(command, input.toByteArray(), CODE_SECONDS, connection)
         return Reply(r.exit, runCatching { JSONObject(r.out) }.getOrNull()?.takeIf { it.optInt("v") == 1 })
     }
 
     /** Where a tool is on the server; blank: nowhere. */
-    private suspend fun Herdr.where(connection: Any, name: String, default: String): String {
-        val command = toolScript(askToolFinder(name, default), """printf "%s" "${'$'}q"; exit 0""", "find-tool")
+    private suspend fun Herdr.where(connection: Any, tool: String): String {
+        val command = toolScript(askToolFinder(tool), """printf "%s" "${'$'}q"; exit 0""", "find-tool")
         val r = commands?.immediate(command, CODE_SECONDS, connection) ?: ssh.execNow(command, CODE_SECONDS, connection)
         if (r.exit != 0 && r.exit != NO_ASK_QUEUE) throw java.io.IOException("not read")
         return r.out.trim().takeIf { r.exit == 0 }.orEmpty()
@@ -94,8 +94,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity ?: return CodeStatus(CodeState.AWAY)
         return try {
-            val queue = client.where(connection, vm.approvalTool(serverId), QUEUE_TOOL)
-            val tool = client.where(connection, vm.codeTool(serverId), CODE_TOOL)
+            val queue = client.where(connection, QUEUE_TOOL)
+            val tool = client.where(connection, CODE_TOOL)
             // The code tool also serves "Run as me", so it counts without a queue (2.3.0).
             if (tool.isEmpty()) return CodeStatus(if (queue.isEmpty()) CodeState.NO_QUEUE else CodeState.NO_TOOL, queue)
             val r = client.code(connection, serverId, "", "status", "--json")

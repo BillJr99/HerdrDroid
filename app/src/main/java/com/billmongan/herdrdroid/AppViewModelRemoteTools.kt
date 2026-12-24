@@ -1309,7 +1309,9 @@ internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text
         // 2.2.7: a dictated message too long to type goes as a checked file.
         override suspend fun upload(name: String, bytes: ByteArray) = h.uploadVerified(name, bytes)
     }
+    val checkpoint = pane(target.pane)?.takeIf { target.server == current?.id }?.let { undoHere.before(h, target.server, it, text) }
     val result = localPromptSend.send(target.server, target.occupant, text, ::allowedHere, port)
+    if (result.outcome == LocalPromptSend.Outcome.SENT) undoHere.sent(checkpoint)
     (result.failure as? LinkDown)?.let { if (herdr === h) linkLostForPaneRead(it) }
     val o = result.outcome
     // 2.2.15 (B): queued (it still holds for a draft), not dropped.

@@ -38,12 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.billmongan.herdrdroid.asksPermission
-import com.billmongan.herdrdroid.herdr.ApprovalScope
-import com.billmongan.herdrdroid.herdr.Choice
-import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionParts
-import com.billmongan.herdrdroid.herdr.approvalScope
 import kotlinx.coroutines.launch
 
 /**
@@ -90,48 +85,13 @@ private class Opened {
     }
 }
 
-internal const val READ_FIRST = "Read from the start, then tap again."
-
-/**
- * 2.3.0: whether the text of the card on the screen was seen from its first line to its last ([onceSeen]). A card opens at
- * its end, so the start of a long command may never have been on the screen: then the first tap that would allow it
- * sends nothing and shows that start, and the next one sends. A refusal, and any question that allows nothing, goes at once.
- */
-internal class BodyRead(private val approval: Boolean) {
-    /** What has to be seen: the text, and each script that scrolls in a box of its own. */
-    var parts: Set<Any> = setOf(Unit)
-    private val seen = HashSet<Any>()
-    fun saw(part: Any) { seen += part }
-
-    /** A tap found it unread: the card says what to do. */
-    var asked by mutableStateOf(false)
-        private set
-    /** The card is on its way to its start. */
-    var toStart by mutableStateOf(false)
-
-    /** Whether the answer [c] goes now. */
-    fun allows(c: Choice): Boolean {
-        if (!approval || asked || seen.containsAll(parts) || c.approvalScope() == ApprovalScope.REFUSAL) return true
-        asked = true
-        toStart = true
-        return false
-    }
-}
-
-/** The [BodyRead] of [p] in the pane or list entry [place]; another question starts afresh. */
-@Composable
-internal fun rememberBodyRead(place: Any?, p: Prompt?): BodyRead {
-    val identity = remember(p) { p?.let(::pressIdentity) }
-    return remember(place, identity) { BodyRead(p != null && asksPermission(p)) }
-}
-
 /**
  * A question card's body (2.1.1): the question bold and first, paragraphs rewrapped, lists as
  * lists, and commands, paths and diffs in monospace blocks. "Show raw" puts back the parser's text
  * exactly as before, so nothing is hidden or reworded.
  */
 @Composable
-internal fun CardBody(parts: QuestionParts, screen: String?, read: BodyRead? = null, showTop: suspend () -> Unit = {}) {
+internal fun CardBody(parts: QuestionParts, screen: String?) {
     val blocks = remember(parts, screen) { CardFormat.format(parts, screen) }
     var raw by remember(parts) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,26 +102,14 @@ internal fun CardBody(parts: QuestionParts, screen: String?, read: BodyRead? = n
         opened.shows(parts.blocks.joinToString("\n") { it.text })
         LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) opened.byHand = true } }
         LaunchedEffect(opened.words, scroll.maxValue) { if (!opened.byHand && scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
-        if (read != null) {
-            read.parts = buildSet { add(raw); if (!raw) addAll(blocks.filter { it.scrollsInside }) }
-            LaunchedEffect(read, read.toStart) {
-                if (!read.toStart) return@LaunchedEffect
-                opened.byHand = true
-                scroll.scrollTo(0)
-                showTop()
-                read.toStart = false
-            }
-        }
         SelectionContainer(Modifier.heightIn(max = cardBodyMax()).scrollMark(scroll).verticalScroll(scroll).testTag("card-body-scroll")) {
-            // Another question in its place is laid out anew: one of the same size would not be told where it is.
-            key(read) { Column(Modifier.fillMaxWidth().then(if (read == null) Modifier else Modifier.onceSeen(read to raw) { read.saw(raw) })
+            Column(Modifier.fillMaxWidth()
                 .padding(end = if (scroll.scrolls) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (raw) parts.blocks.forEach { b ->
                     Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                         modifier = Modifier.testTag("card-raw"))
-                } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0,
-                    seen = if (read == null || !b.scrollsInside) Modifier else Modifier.onceSeen(read to b) { read.saw(b) }) }
-            } }
+                } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
+            }
         }
         ScrollCue(scroll) { opened.byHand = true }
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {
@@ -171,7 +119,7 @@ internal fun CardBody(parts: QuestionParts, screen: String?, read: BodyRead? = n
 }
 
 @Composable
-internal fun CardBlockView(b: CardBlock, first: Boolean, seen: Modifier = Modifier) {
+internal fun CardBlockView(b: CardBlock, first: Boolean) {
     when (b) {
         is CardBlock.Headline -> Text(withInlineCode(b.text), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp,
             color = Palette.Ink, modifier = Modifier.testTag("card-headline"))
@@ -193,7 +141,7 @@ internal fun CardBlockView(b: CardBlock, first: Boolean, seen: Modifier = Modifi
                 }
             }
         }
-        is CardBlock.Code -> CardCode(b, seen)
+        is CardBlock.Code -> CardCode(b)
     }
 }
 
@@ -219,7 +167,7 @@ private fun diffKind(line: String): DiffKind {
  * command or path as well as a script.
  */
 @Composable
-internal fun CardCode(b: CardBlock.Code, seen: Modifier = Modifier) {
+internal fun CardCode(b: CardBlock.Code) {
     // 2.2.0: long-press the box to copy all of it, as it shows. 2.2.2: the lines are already clean
     // (BoxCopy.cleanBlock in CardFormat), so the copy is exactly what shows.
     val copy = rememberCopier()
@@ -242,7 +190,7 @@ internal fun CardCode(b: CardBlock.Code, seen: Modifier = Modifier) {
             val rows = rememberScrollState()
             val vScroll = if (b.scrollsInside) Modifier.heightIn(max = 320.dp).scrollMark(rows).verticalScroll(rows) else Modifier
             Text(text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Ink, softWrap = false,
-                modifier = Modifier.fillMaxWidth().then(vScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp).then(seen))
+                modifier = Modifier.fillMaxWidth().then(vScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
         }
     }
 }

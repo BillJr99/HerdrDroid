@@ -10,7 +10,6 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ASK_ALREADY
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.ASK_HELD_BACK
-import com.billmongan.herdrdroid.questions.ASK_CUT
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
@@ -89,30 +88,36 @@ class WaitingOnYou2233Test {
         assertEquals(1, a.decided.size)
     }
 
-    @Test fun aShortenedCommandIsApprovedOnlyAfterAllOfItWasOpened() = rig {
+    @Test fun theHistorySaysWhetherADecisionArrived() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
+        read()
+        a.decideExit = null
+        decide(row("Q-1"))
+        a.decideExit = 3
+        decide(row("Q-2"))
+        a.decideExit = 0
+        decide(row("Q-3"), approve = false)
+        val kept = answerHistory(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        assertEquals(listOf("Deny" to "arrived", "Approve" to "not sent", "Approve" to "not confirmed"), kept.map { it.answer to it.arrival.words })
+    }
+
+    @Test fun aShortenedCommandIsApprovedForExactlyThatRequestOpenedOrNot() = rig {
         a.ask("Q-1", command = "echo start", cut = true)
         a.whole["Q-1"] = "echo start; echo end"
         val r = read().single()
         assertNull(vm.waiting.wholeOf(r))
         decide(r)
-        assertEquals(ASK_CUT, said)
-        assertEquals(emptyList<List<String>>(), a.decided)
-        vm.waiting.openWhole(r); idle()
-        assertEquals("echo start; echo end", vm.waiting.wholeOf(r))
-        decide(r)
         assertEquals(listOf(sent("Q-1", true, r.item.digest)), a.decided)
     }
 
-    @Test fun aComputerThatCannotGiveTheWholeCommandLeavesOnlyDeny() = rig {
+    @Test fun aComputerThatCannotGiveTheWholeCommandSaysSoAndStillTakesAYes() = rig {
         a.ask("Q-1", command = "echo start", cut = true)
         a.hasShow = false
         val r = read().single()
         vm.waiting.openWhole(r); idle()
         assertEquals(ASK_NO_WHOLE, vm.waiting.noteOf(r))
         decide(r)
-        assertEquals(emptyList<List<String>>(), a.decided)
-        decide(r, approve = false)
-        assertEquals("deny", a.decided.single()[1])
+        assertEquals("approve", a.decided.single()[1])
     }
 
     @Test fun aCommandWithAHiddenPartIsShownButOnlyDenied() = rig {
@@ -335,6 +340,11 @@ class WaitingOnYou2233Test {
         assertEquals(listOf("000000\n", "123456\n"), a.stdin)
         assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
         assertEquals(1, a.decided.size)
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        assertEquals(2, answerHistory(app).count { it.arrival == com.billmongan.herdrdroid.herdr.Arrival.ARRIVED })
+        // The times are long numbers that could hold any six digits.
+        val log = com.billmongan.herdrdroid.store.AppPrefs(app).answerLog.replace(Regex("\"at\":\\d+"), "")
+        assertFalse("no code is in the history", "123456" in log || "000000" in log)
     }
 
     @Test fun aToolThatTakesNoCodeIsReachedThroughThePluginOnly() = rig {
@@ -373,7 +383,7 @@ class WaitingOnYou2233Test {
         assertEquals(2, a.plugins.ran.count { it.endsWith(" wait") })
     }
 
-    @Test fun afterTheAppWasEndedNothingIsRepeatedAndAShortenedCommandIsOpenedAgain() {
+    @Test fun afterTheAppWasEndedNothingIsRepeatedAndAShortenedCommandIsNotKept() {
         val a = AskSide("fixture-a")
         a.ask("Q-1", command = "echo start", cut = true); a.whole["Q-1"] = "echo start; echo end"
         AskRig(a).run {
@@ -391,7 +401,7 @@ class WaitingOnYou2233Test {
                 assertEquals("the one decision from before", 1, a.decided.size)
                 assertNull(vm.waiting.wholeOf(r))
                 decide(r)
-                assertEquals(ASK_CUT, said)
+                assertEquals("one more, for this tap", 2, a.decided.size)
             } finally { close() }
         }
     }

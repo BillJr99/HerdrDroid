@@ -62,6 +62,7 @@ class SendNowMenu227Test {
             return ExecResult(0, "", "")
         }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("checkpoint.py" in command) return ExecResult(1, "", "") // 2.3.1: no checkpoint here
             if (command.endsWith(" - probe")) {
                 return ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
             }

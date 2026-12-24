@@ -2,7 +2,7 @@
 
 Since 2.3.0 a command card can run its command with your own login, outside the agent. You type a 6-digit code on the form first, and the server checks it. This page describes how the app and the server do that.
 
-It is off until you turn it on for a server, under **Settings > Questions and approvals > Approval code**. It needs the server's code tool with a code set up (see [approval-code.md](approval-code.md)) and `python3`.
+It is off until you turn it on for a server, under **Plugins > Approvals**. It needs the server's code tool with a code set up (see [approval-code.md](approval-code.md)) and `python3`.
 
 ## One request, one program
 

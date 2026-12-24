@@ -113,7 +113,6 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
-            Section("Questions and approvals") { ApprovalCodeSettings(vm) }
             LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
             // Only the palettes for the look in use now (with System, whichever the phone shows).
             if (!Palette.dark) Section("Light palette") {
@@ -196,6 +195,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                     color = Palette.Muted, fontSize = 13.sp,
                 )
             }
+            Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
             Section("Timed default") {
                 Row(Modifier.fillMaxWidth().clickable { vm.changeTimedDefaultEnabled(!vm.timedDefaultEnabled) }, verticalAlignment = Alignment.CenterVertically) {
                     Text("Pick a reversible recommended option after a wait", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -223,6 +223,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
                 SavedMessagesSetting(vm)
                 Text("Messages you send often. Pick one from the menu next to the message box, or hold it there to send it.", color = Palette.Muted, fontSize = 13.sp)
             }
+            Section("Finished turns") { TurnProofSetting(vm) }
             Section("Diagnostics") {
                 ReportsSetting(vm)
                 PaneDiagnostics(vm, back)
