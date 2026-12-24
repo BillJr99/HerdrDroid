@@ -61,51 +61,97 @@ class WaitingAsChat234Test {
 
     @Test fun explore() {
         val out = StringBuilder()
-        fun shape(p: Prompt?) = p?.let { "[n=${it.choices.size} top=${it.topOffScreen} review=${it.terminalReview} reb=${it.rebuiltTallDialog} rec=${it.recoveredClaudeAsk}/${it.recoveredClippedApproval} hist=${it.historyReviewOnly} menu=${isMenu(it)} perm=${asksPermission(it)} id=${it.approvalIdentity?.length} cmd=${it.parts?.command?.length} blocks=${it.shownParts().blocks.map { b -> b.kind.name.take(3) + b.text.length }.take(6)} labels=${it.choices.map { c -> c.label.take(14) }}]" }
-        fun go(name: String, agent: String, a: String, b: String, before: String, after: String, pick: Int = 1) = both(agent, a) { list ->
-            out.append("$name list=$list ")
-            runCatching {
-                recentCapture = { n -> before.lines().takeLast(n).joinToString("\n") }
-                val card = card(list)
-                out.append("card=${shape(card)} ")
-                if (card == null || card.choices.size <= pick) { out.append("NO TAP\n"); return@both }
-                frame = b
-                recentCapture = { n -> after.lines().takeLast(n).joinToString("\n") }
-                afterSend = "● Done.\n\n❯ "
-                val from = DiagLog.size()
-                tap(card, card.choices[pick].label, list)
-                val end = System.nanoTime() + 1_500_000_000
-                drainWithTime { sent.isNotEmpty() || held().let { it == null || it.phase == AnswerPhase.DROPPED } || System.nanoTime() > end }
-                out.append("tap=$pick sent=$sent phase=${held()?.phase} note=${held()?.note?.take(50)} changed=${held()?.changed} carried=${vm.carriedChange} log=${DiagLog.text().lines().drop(from).filter { "[answer]" in it }.map { it.drop(13).take(170) }} ")
-                if (sent.isEmpty()) { frame = b; out.append("again=${shape(card(list))}") }
-            }.onFailure { out.append("EX $it ") }
-            out.append("\n")
+        val whole = res("long-dialog-2211/agy.txt").trimEnd('\n')
+        both("agy", whole.lines().takeLast(36).joinToString("\n")) { list ->
+            recentCapture = { n -> whole.lines().takeLast(n).joinToString("\n") }
+            val card = card(list)
+            out.append("list=$list entries=${vm.questionsFeed.entries.map { "${it.state} ${it.note} ${it.prompt?.toString()?.length}" }} card=${card.toString().take(1500)}\n${DiagLog.text().lines().takeLast(12)}\n")
         }
-        val tall = "captures/hd2215-tall"
-        for (n in listOf("long4-44x21", "long4-50x24-initial", "preview-t1", "multi3-t1", "multi3-submit")) {
-            val (v, r) = res("$tall/claude/$n.visible.ansi") to res("$tall/claude/$n.recent.ansi")
-            go("claude $n same", "claude", v, v, r, r, 0)
-            go("claude $n late history", "claude", v, v, v, r, 0)
-        }
-        val (p1, p2) = res("$tall/claude/preview-t1.visible.ansi") to res("$tall/claude/preview-focus2.visible.ansi")
-        go("claude preview focus", "claude", p1, p2, res("$tall/claude/preview-t1.recent.ansi"), res("$tall/claude/preview-focus2.recent.ansi"), 0)
-        val (l1, l2) = res("$tall/claude/long4-50x24-initial.visible.ansi") to res("$tall/claude/long4-50x24-focus4.visible.ansi")
-        go("claude long4 focus4", "claude", l1, l2, res("$tall/claude/long4-50x24-initial.recent.ansi"), res("$tall/claude/long4-50x24-focus4.recent.ansi"), 0)
-        for (agent in listOf("claude", "agy", "opencode")) {
-            val whole = res("long-dialog-2211/$agent.txt").trimEnd('\n')
-            val low = whole.lines().takeLast(36).joinToString("\n")
-            go("$agent long same", agent, low, low, whole, whole, 0)
-            go("$agent long late history", agent, low, low, low, whole, 0)
-            go("$agent long late history last", agent, low, low, low, whole, 2)
-            go("$agent long grown", agent, low, whole, low, whole, 0)
-            go("$agent long rebuilt then grown", agent, low, whole, whole, whole, 0)
-        }
-        for (agent in listOf("agy", "hermes", "grok")) {
-            fun f(n: String) = res("$tall/$agent/tall-$n.visible.ansi")
-            fun r(n: String) = runCatching { res("$tall/$agent/tall-$n.recent.ansi") }.getOrElse { f(n) }
-            for ((a, b) in listOf("44x21" to "44x21", "44x21" to "44x21-down", "44x21" to "134x47", "134x47" to "44x21")) go("$agent $a>$b", agent, f(a), f(b), r(a), r(b))
-        }
+        both("claude", screen(permission(parts))) { list -> out.append("claude list=$list ${card(list)}\n") }
         assertEquals("", out.toString())
     }
 
+    /** What went, as one line of keys. */
+    private val SuccessiveCardAnswerTest.Fixture.typedKeys get() = sent.joinToString(" ")
+    private fun SuccessiveCardAnswerTest.Fixture.said() = held()?.changed ?: vm.carriedChange
+    private fun screen(rows: List<String>) = rows.joinToString("\n")
+
+    private val rule = "─".repeat(94)
+    private val dashed = "╌".repeat(94)
+    private val parts = (1..6).map { "ls part$it &&" } + "ls end"
+    /** Claude's permission dialog as captured, with a command of [rows] rows. */
+    private fun permission(rows: List<String>) = listOf("● Listing the parts", "", rule, " Bash command", " List the parts", "", dashed) +
+        rows.map { " $it" } + listOf(dashed, "", " Rule Bash from command line arguments says to ask.", " /permissions to update rules", "",
+            " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel")
+
+    /** Codex's approval. Its [part] is what a low pane shows when the first rows are off the screen. */
+    private val command = listOf("  $ echo the-first-half-of-the-command-is-here &&", "    echo the-second-half-of-the-command-is-here")
+    private fun codex(rows: List<String> = command) = listOf("  Would you like to run the following command?", "") + rows +
+        listOf("", "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel")
+    private fun part(from: Int) = screen(codex().drop(from))
+
+    @Test fun aYesToAPartOfACommandWaitsForTheWholeOne() = both("codex", part(3)) { list ->
+        val part = checkNotNull(card(list))
+        assertTrue("$part", part.topOffScreen && part.choices.size == 2)
+        frame = screen(codex())
+        tap(part, "Yes", list); drainWithTime { said() != null }
+        assertEquals("list=$list $part", "The command is longer than the card showed.", said())
+        settle(500)
+        assertEquals(emptyList<String>(), sent)
+        val whole = checkNotNull(card(list))
+        assertTrue("$whole", "the-first-half" in whole.shownParts().command.orEmpty())
+        tap(whole, "Yes", list); drainWithTime { sent.isNotEmpty() }
+    }
+
+    @Test fun aNoToAPartOfACommandGoes() = both("codex", part(3)) { list ->
+        val part = checkNotNull(card(list))
+        frame = screen(codex())
+        tap(part, "No", list); drainWithTime { sent.isNotEmpty() || said() != null }
+        assertTrue("list=$list $typedKeys ${said()}", sent.isNotEmpty() && typedKeys != "enter" && typedKeys != "y")
+    }
+
+    /** Only the title was off the screen, so the command he saw is the whole one. */
+    @Test fun aYesToTheWholeCommandGoesWhenOnlyTheTitleWasCut() = both("codex", part(2)) { list ->
+        val part = checkNotNull(card(list))
+        assertTrue("$part", part.topOffScreen)
+        frame = screen(codex())
+        tap(part, "Yes", list); drainWithTime { sent.isNotEmpty() || said() != null }
+        assertTrue("list=$list ${said()} $part", sent.isNotEmpty())
+    }
+
+    /** Another command that ends in the same rows is not the one he saw. */
+    @Test fun anotherCommandGetsNoAnswerAndTheCardShowsIt() = both("claude", screen(permission(parts))) { list ->
+        val card = checkNotNull(card(list))
+        if (list) vm.questionsFeed.show()
+        frame = screen(permission(listOf("rm -r old &&") + parts.drop(1)))
+        tap(card, "Yes", list); drainWithTime { said() != null }
+        assertTrue("${said()} $card", said() in listOf("The command is different now.", "The request is different now."))
+        settle(500)
+        assertEquals(emptyList<String>(), sent)
+        val line = DiagLog.text().lines().last { "not sent from" in it || "marked on the new card from" in it }
+        assertTrue(line, "card whole; pane whole" in line && (if (list) "Waiting on you" else "the chat") in line)
+        assertFalse("no words of the question", "part1" in line || "rm -r" in line)
+        if (list) {
+            assertTrue("the list shows the new one", "rm -r old" in vm.questionsFeed.entries.single().prompt.toString())
+            settle(1_000)
+            assertEquals("and the note goes by itself", null to null, vm.questionsFeed.entries.single().note to held())
+        }
+    }
+
+    /** A menu approves nothing: the part of its text that was on the screen is enough. */
+    @Test fun aMenuReadInPartTakesItsAnswer() = both("agy", res("captures/hd2215-tall/agy/tall-44x21.visible.ansi")) { list ->
+        val part = checkNotNull(card(list))
+        assertTrue("$part", part.topOffScreen && part.choices.size == 5)
+        frame = res("captures/hd2215-tall/agy/tall-134x47.visible.ansi")
+        tap(part, "Remote cache", list); drainWithTime { "enter" in typedKeys || said() != null }
+        assertEquals("list=$list ${said()} $part", "down enter", typedKeys)
+    }
+
+    /** The highlight moved between the read and the tap: the same question on both paths. */
+    @Test fun aMovedHighlightChangesNothing() = both("claude", res("captures/hd2215-tall/claude/long4-50x24-initial.visible.ansi")) { list ->
+        val card = checkNotNull(card(list))
+        frame = res("captures/hd2215-tall/claude/long4-50x24-focus4.visible.ansi")
+        tap(card, "Named volume", list); drainWithTime { "enter" in typedKeys || said() != null }
+        assertTrue("list=$list ${said()} $typedKeys", typedKeys.endsWith("enter"))
+    }
 }

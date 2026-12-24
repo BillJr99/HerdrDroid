@@ -199,16 +199,16 @@ class SlowTap2232Test {
     /** 2.3.4: one other character, the next command or no such option: nothing goes, and the card says what is different. */
     @Test fun aQuestionThatDiffersGetsNothingAndSaysWhatIsDifferent() {
         for ((next, said) in listOf(
-            dialog.replace("ls -1", "ls -2") to "The command is different now.",
-            dialog.replace("ls -1", "rm -r out") to "The command is different now.",
-            dialog.replace("current directory, one", "another directory, one") to "The question is different now.",
+            dialog.replace("ls -1", "ls -2") to "The request is different now.",
+            dialog.replace("ls -1", "rm -r out") to "The request is different now.",
+            dialog.replace("current directory, one", "another directory, one") to "The request is different now.",
             dialog.replace("Yes", "Yes, and don't ask again") to "The options are different now.")) run(asks()) {
             val card = card()
             frame = plain(next)
             tap(card, "Yes")
             fun changed() = vm.carriedChange ?: vm.heldAnswer("fixture", "p1")?.changed
             drainWithTime { changed() != null }
-            assertEquals(said, changed())
+            assertEquals("$card", said, changed())
             settle()
             assertEquals(emptyList<String>(), sent)
         }

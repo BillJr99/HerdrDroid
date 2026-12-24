@@ -192,7 +192,7 @@ class AnswerRefresh234Test {
 
     @Test fun theDifferenceIsNamedInPlainWords() {
         assertEquals("The command is different now.", whatChanged(permission(), permission("make all")))
-        assertEquals("The question is different now.", whatChanged(permission(), permission(about = "Other")))
+        assertEquals("The request is different now.", whatChanged(permission(), permission(about = "Other")))
         assertEquals("The options are different now.", whatChanged(permission(), permission(choices = listOf(yes, no))))
         assertNull(whatChanged(permission(), permission(choices = moved)))
         assertEquals("Not sent. The command is different now. Choose an answer on the current card.", withChange(CURRENT_CARD_NOTE, "The command is different now."))

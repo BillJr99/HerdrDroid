@@ -62,14 +62,21 @@ private val NOTES = setOf(CLIPPED_TOP_UNAVAILABLE_NOTE, QUESTION_CONTINUES_ABOVE
 private const val WORDS_NEEDED = 40
 private val OPTION_ROW = Regex("""^[\s❯›▶>]*1[.)]\s+\S.*""")
 
+/** What stands above the options, row by row where the dialog was read that way, without the "$ " of a command. */
+private fun askRows(p: Prompt): List<String> = p.shownParts().blocks.takeWhile { it.kind == QKind.COMMAND || !OPTION_ROW.matches(it.text) }
+    .map { it.text.trim().removePrefix("$ ") }
+
+/** Whether the card had all of [command]: as its command, or as rows of a dialog whose title was off the screen. */
+private fun showedAll(shown: Prompt, command: List<String>): Boolean = command.any { it.isNotBlank() } && (commands(shown) == command ||
+    commands(shown).isEmpty() && askRows(shown).joinToString("\n").contains(command.joinToString("\n") { c -> c.lines().joinToString("\n") { it.trim() } }))
+
 /** Whether everything that [part] shows stands in [whole], in the same order, and its command is the end of the whole one. */
 private fun fitsInside(part: Prompt, whole: Prompt): Boolean {
     val tail = commands(part).joinToString("", transform = ::solid)
     if (!commands(whole).joinToString("", transform = ::solid).endsWith(tail)) return false
     val (tabs, all) = part.shownParts().tabs.map { solid(it.title) to it.current } to whole.shownParts().tabs.map { solid(it.title) to it.current }
     if (tabs.isNotEmpty() && all.isNotEmpty() && tabs != all) return false
-    val shown = part.shownParts().blocks.takeWhile { it.kind == QKind.COMMAND || !OPTION_ROW.matches(it.text) }
-        .map { solid(it.text) }.filter { it.isNotEmpty() && it !in NOTES }
+    val shown = askRows(part).map(::solid).filter { it.isNotEmpty() && it !in NOTES }
     // Every permission ends in the same few words, which prove nothing without some of its command or its reason.
     if (shown.isEmpty() || tail.isEmpty() && !isMenu(whole) && shown.sumOf { it.length } < WORDS_NEEDED) return false
     val text = whole.shownParts().blocks.joinToString("") { solid(it.text) }
@@ -89,8 +96,9 @@ private fun sameWhole(shown: Prompt, live: Prompt): Boolean {
         sameRows(shown.openCodeQuestionFrame, live.openCodeQuestionFrame)
 }
 
-/** A question that approves nothing, also one of an agent whose menus have no mark of their own. */
-private fun isPlain(p: Prompt): Boolean = isMenu(p) || !asksPermission(p) && !changesFiles(p)
+/** A question where [was] approves nothing, also one of an agent whose menus have no mark of their own. */
+private fun isPlain(p: Prompt, was: Choice?): Boolean = isMenu(p) || was != null && was.approvalScope() == ApprovalScope.UNKNOWN &&
+    p.approvalIdentity == null && !p.openCodePermission && commands(p).isEmpty() && p.choices.none { it.approvalScope() == ApprovalScope.ONCE } && !changesFiles(p)
 
 /** What an answer to one question is worth for the question on the screen now: [act] when it can go to it, else [why] not (for the log). */
 internal class Follow(val act: AnswerAct?, val why: String)
@@ -115,8 +123,8 @@ internal fun follow(shown: Prompt, live: Prompt, act: AnswerAct): Follow {
     if (places[0] != places[1] && places.any { p -> p.values.any { key -> key.isEmpty() || !key.all { it in '0'..'9' } } }) return no("option keys")
     // The copy that is whole says whether it lets the agent do something. Two parts need the mark of a question of its own.
     val menu = when {
-        !partlyRead(live) -> isPlain(live) && (partlyRead(shown) || isPlain(shown))
-        !partlyRead(shown) -> isPlain(shown)
+        !partlyRead(live) -> isPlain(live, was) && (partlyRead(shown) || isPlain(shown, was))
+        !partlyRead(shown) -> isPlain(shown, was)
         else -> isMenu(shown) && isMenu(live)
     }
     if (was == null) return if (menu) Follow(act, "") else no("typed answer")
@@ -124,22 +132,26 @@ internal fun follow(shown: Prompt, live: Prompt, act: AnswerAct): Follow {
     val same = live.choices.singleOrNull { said(it).label == said(was).label } ?: return no("options")
     if (!menu && was.approvalScope() != ApprovalScope.REFUSAL) {
         val command = commands(live)
-        if (partly && (partlyRead(live) || command.none { it.isNotBlank() } || commands(shown) != command)) return no("command not shown in full")
+        if (partly && (partlyRead(live) || !showedAll(shown, command))) return no("command not shown in full")
         // The name of a file says nothing about the change to it, unless the change is there too.
         if (changesFiles(shown) && command.none { '\n' in it.trim() }) return no("file change")
-        if (was.approvalScope() != ApprovalScope.UNKNOWN && command.none { it.isNotBlank() }) return no("no command")
+        // Some agents' commands are read as plain text, which was compared above. "Do you want to proceed?" alone names nothing.
+        if (command.none { it.isNotBlank() } && solid(texts(live)).length < WORDS_NEEDED) return no("no command")
     }
     return Follow(if (act is AnswerAct.Typed) act.copy(choice = same) else AnswerAct.Pick(same), "")
 }
 
 internal fun followAnswer(shown: Prompt, live: Prompt, act: AnswerAct): AnswerAct? = follow(shown, live, act).act
 
+/** What to call it: a permission's command can be part of its text, where nothing tells the two apart. */
+private fun named(p: Prompt): String = if (asksPermission(p)) "request" else "question"
+
 private fun difference(shown: Prompt, live: Prompt): String? {
     val (old, now) = commands(shown) to commands(live)
     fun labels(p: Prompt) = p.choices.map { said(it).label }.sorted()
     return when {
         old.isNotEmpty() && now.isNotEmpty() && old != now -> "command"
-        words(shown.question) != words(live.question) || texts(shown) != texts(live) -> "question"
+        words(shown.question) != words(live.question) || texts(shown) != texts(live) -> named(live)
         labels(shown) != labels(live) -> "options"
         else -> null
     }
@@ -149,7 +161,7 @@ private fun difference(shown: Prompt, live: Prompt): String? {
 internal fun whatChanged(shown: Prompt, live: Prompt): String? = when {
     // The card had only a part of it: not another question, but there is more to read.
     partlyRead(shown) && !live.terminalReview && live.choices.map { said(it).label } == shown.choices.map { said(it).label } && fitsInside(shown, live) ->
-        if (commands(live).any { it.isNotBlank() }) "The command is longer than the card showed." else "The question is longer than the card showed."
+        if (commands(live).any { it.isNotBlank() }) "The command is longer than the card showed." else "The ${named(live)} is longer than the card showed."
     // Nothing can be said about what is not on the screen.
     partlyRead(live) && (live.choices.isEmpty() || fitsInside(live, shown)) -> null
     else -> difference(shown, live)?.let { "The $it ${if (it == "options") "are" else "is"} different now." }
