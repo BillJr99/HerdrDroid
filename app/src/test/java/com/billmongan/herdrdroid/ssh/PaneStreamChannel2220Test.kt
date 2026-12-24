@@ -93,18 +93,21 @@ class PaneStreamChannel2220Test {
                 reads[0].onExit(0)
                 assertEquals(0, first.await().exit)
                 until { open.get() == 1 }
+                // 2.3.4: the last place is kept for what the user sends.
+                assertEquals(NO_CHANNEL, stream())
+                reads[1].onExit(0)
+                assertEquals(0, second.await().exit)
+                until { open.get() == 0 }
                 assertEquals(0, stream())
                 assertEquals(listOf("{\"ready\":0}"), lines)
                 assertSame(link, ssh.connectionIdentity)
-                reads[1].onExit(0)
-                assertEquals(0, second.await().exit)
                 val client = link as net.schmizz.sshj.SSHClient
-                val replace = HerdrSsh::class.java.getDeclaredMethod("replace", net.schmizz.sshj.SSHClient::class.java)
+                val replace = HerdrSsh::class.java.getDeclaredMethod("replace", net.schmizz.sshj.SSHClient::class.java, Boolean::class.javaPrimitiveType)
                     .apply { isAccessible = true }
                 var delivered = false
                 ssh.execStream("__panes__", ByteArray(0), link) {
                     delivered = true
-                    replace.invoke(ssh, client)
+                    replace.invoke(ssh, client, false)
                     assertTrue("active stream was disconnected", client.isConnected)
                 }
                 assertTrue(delivered)

@@ -106,7 +106,8 @@ class WaitingAsChat234Test {
         assertTrue(line, "card whole; pane whole" in line && (if (list) "Waiting on you" else "the chat") in line)
         assertFalse("no words of the question", "part1" in line || "rm -r" in line)
         if (list) {
-            assertTrue("the list shows the new one", "rm -r old" in vm.questionsFeed.entries.single().prompt.toString())
+            // The list shows the new one by itself.
+            drainWithTime { "rm -r old" in vm.questionsFeed.entries.single().prompt.toString() }
             drainWithTime { vm.questionsFeed.entries.single().note == null && held() == null }
             assertEquals("and the note goes by itself", null to null, vm.questionsFeed.entries.single().note to held())
         }

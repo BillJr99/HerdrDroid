@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
@@ -173,8 +174,9 @@ class InstantCards2220UiTest {
         // The card says it for a minute, and settle() lets more than that pass.
         drainWithTime { rule.waitForIdle(); shown("card-carried") || shown("held-answer-note") }
         assertEquals(emptyList<String>(), sent)
-        rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
-            hasText("The question on screen is different now", substring = true)).assertIsDisplayed()
+        runCatching { rule.onNode(hasText("This is a new request. Your choice is marked: tap to send.", substring = true) or
+            hasText("The question on screen is different now", substring = true)).assertIsDisplayed() }.onFailure {
+            throw AssertionError(it.message + "\n" + rule.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(40), it) }
         rule.onNodeWithText("Will send when connected").assertDoesNotExist()
         option("Yes").assertIsEnabled()
     }

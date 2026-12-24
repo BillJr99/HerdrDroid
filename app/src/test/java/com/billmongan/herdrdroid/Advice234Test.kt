@@ -469,7 +469,8 @@ class Advice234Test {
         look(); later(); later()
         assertEquals(emptyList<String>(), a.prompts)
         fun quiet() {
-            assertEquals(false, vm.recommendations().shows)
+            val r = vm.recommendations()
+            assertEquals("no button or line of the coordinator's; the agents' own may stay", Triple(0, 0, null), Triple(r.total, r.coordinator.size, r.note))
             assertEquals(listOf(null, null), vm.waiting.open().map(vm.waiting.batch.advice::note))
             assertNull(vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         }

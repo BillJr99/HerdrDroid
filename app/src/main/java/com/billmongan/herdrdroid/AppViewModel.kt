@@ -711,7 +711,7 @@ class AppViewModel internal constructor(
      */
     internal fun reconnectForFallback(h: Herdr) {
         val s = h.transport
-        val stalled = s.connectionIdentity
+        val stalled = s.socketIdentity
         val net = NetworkWatch.changes
         viewModelScope.launch {
             val start = System.currentTimeMillis()
@@ -725,7 +725,7 @@ class AppViewModel internal constructor(
                     (if (s.sendsRunning > 0) "abandoned" else "done") + " ms=${System.currentTimeMillis() - start}")
             if (herdr !== h) return@launch
             val skip = when {
-                s.connectionIdentity !== stalled -> "connection-replaced"
+                s.socketIdentity !== stalled -> "connection-replaced"
                 NetworkWatch.changes != net -> "network-change"
                 else -> null
             }
@@ -8379,10 +8379,14 @@ class AppViewModel internal constructor(
         fun unrebuilt(): Pair<Prompt, CardGuard?>? {
             val there = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             if (there == null) onGone()
-            else if (!partlyRead(there) && !fits(shown, there)) {
+            else if (!there.terminalReview && !there.clipped && !there.topOffScreen) {
+                // For the caller, whose rule may note a mismatch.
+                fits(shown, there)
                 // Whole on the screen now: another question, or this one on a taller screen ([HeldAnswer.follow]).
-                answerAttempt.get()?.live = there
-                onReplaced()
+                if (!cardAnswerStillFits(shown, there)) {
+                    answerAttempt.get()?.live = there
+                    onReplaced()
+                }
             }
             return null
         }

@@ -426,7 +426,7 @@ internal fun QuestionsList(
     onProseSend: (com.billmongan.herdrdroid.ProseWait, String) -> Unit = { _, _ -> },
     proseFailed: (com.billmongan.herdrdroid.ProseWait) -> String? = { null },
     place: WaitingPlace = remember { WaitingPlace() },
-    /** 2.3.0: over the list, what one tap answers ([RecommendedBar]). */
+    /** 2.3.0: over the list, or under a request that waits alone, what one tap answers ([RecommendedBar]). */
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
@@ -450,7 +450,9 @@ internal fun QuestionsList(
         bang.mapTo(this) { Waiting.Command(it) }
     })
     val slots = buildList<Slot> {
-        if (top != null) add(Slot("recommended") { top() })
+        // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
+        val lone = rows.singleOrNull() is Waiting.Approval
+        if (top != null && !lone) add(Slot("recommended") { top() })
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -497,6 +499,7 @@ internal fun QuestionsList(
                 remind(w)
             })
         }
+        if (top != null && lone) add(Slot("recommended") { top() })
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
     }
