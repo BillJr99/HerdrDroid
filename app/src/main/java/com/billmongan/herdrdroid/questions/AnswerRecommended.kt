@@ -19,6 +19,7 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.isMenu
+import com.billmongan.herdrdroid.ui.ownName
 import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -42,69 +43,103 @@ internal class Recommended(
     /** What the choice says it does, when it says so. */
     val effect: String? = null,
     val hint: AskHint? = null,
+    /** 2.3.2: the coordinator recommends it, not the agent that asks or another one. */
+    val coordinator: Boolean = false,
 )
 
-/** [others]: how many waiting ones need their own answer. */
-internal class Recommendations(val picks: List<Recommended>, val others: Int)
+/** Why a waiting one needs its own answer, in the words shown under the button. */
+internal enum class OwnWhy(val said: String) {
+    NONE("no recommendation"), VIEW("not all in view"), TICKS("boxes or words to fill in"), HIGHLIGHT("the highlight is elsewhere"),
+    PERMISSION("permission"), LASTING("lasting or unnamed permission"), RISKY("risky yes"), BLOCKED("choice not available"),
+    HIDDEN("hidden or look-alike text"), PRIVATE("private pane"), BUSY("already chosen or on its way"),
+}
+
+/** [why]: one for each waiting one that needs its own answer. [note]: the coordinator can't be reached, or hasn't answered. */
+internal class Recommendations(val picks: List<Recommended>, val why: List<OwnWhy>, val note: String? = null) {
+    val others get() = why.size
+    val coordinator get() = picks.filter { it.coordinator }
+    /** The agents' own get a button from two, or from one beside the coordinator's. */
+    val agents get() = picks.filterNot { it.coordinator }.let { own -> if (own.size >= 2 || picks.any { it.coordinator }) own else emptyList() }
+    val shows get() = coordinator.isNotEmpty() || agents.isNotEmpty() || note != null
+}
 
 /** [leftOut]: by server, pane and approval note key (null for a pane's question), what the screen shows elsewhere. */
 internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) -> Boolean)? = null): Recommendations {
-    if (locked) return Recommendations(emptyList(), 0)
+    if (locked) return Recommendations(emptyList(), emptyList())
     val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null && leftOut?.invoke(it.source.serverId, it.source.pane.id, null) != true }
     val asks = waiting.open().filter { leftOut?.invoke(it.serverId, "", it.noteKey) != true }
-    val picks = questions.mapNotNull { recommendedQuestion(it) } + asks.mapNotNull { recommendedRequest(it) }
-    return Recommendations(picks, questions.size + asks.size - picks.size)
+    val why = mutableListOf<OwnWhy>()
+    val picks = questions.mapNotNull { recommendedQuestion(it, why::add) } + asks.mapNotNull { recommendedRequest(it, why::add) }
+    val notes = questions.mapNotNull { questionNote(it.source.serverId, it.source.pane.id, checkNotNull(it.prompt)) } +
+        asks.mapNotNull { waiting.batch.advice.note(it) }
+    return Recommendations(picks, why, notes.firstOrNull { it == NO_COORDINATOR } ?: notes.firstOrNull())
 }
 
 /**
  * Null where a second look is needed: a yes that looks risky, a permission that lasts or one the app can't name, a request not wholly in view,
  * a form with several ticks, or words to type.
  */
-internal fun batchChoice(p: Prompt, advice: QuestionAdvice?): Choice? {
-    if (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion || addsUp(p)) return null
-    val c = if (advice == null) recommendedChoice(p) ?: return null else {
+internal fun batchChoice(p: Prompt, advice: QuestionAdvice?, why: (OwnWhy) -> Unit = {}): Choice? {
+    fun own(w: OwnWhy): Choice? { why(w); return null }
+    if (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion) return own(OwnWhy.VIEW)
+    if (addsUp(p)) return own(OwnWhy.TICKS)
+    val c = if (advice == null) recommendedChoice(p) ?: return own(OwnWhy.NONE) else {
         // Advice replaces only the label marker. Keep the same independent highlight check as recommendedChoice.
-        val label = advice.answers.singleOrNull() ?: return null
-        val hit = p.choices.singleOrNull { it.label == label } ?: return null
+        val label = advice.answers.singleOrNull() ?: return own(OwnWhy.TICKS)
+        val hit = p.choices.singleOrNull { it.label == label } ?: return own(OwnWhy.NONE)
         if (p.selected != null && !p.selectedAssumed) {
-            if (p.selected != hit.keys) return null
-        } else if (!p.appOwned) return null
+            if (p.selected != hit.keys) return own(OwnWhy.HIGHLIGHT)
+        } else if (!p.appOwned) return own(OwnWhy.HIGHLIGHT)
         hit
     }
     val scope = c.approvalScope()
-    if (scope == ApprovalScope.STANDING || !isMenu(p) && scope != ApprovalScope.ONCE && scope != ApprovalScope.REFUSAL) return null
-    if (scope != ApprovalScope.REFUSAL && (asksPermission(p) && advice != null || riskOf(p) == Risk.HIGH)) return null
-    if (isTypedAnswerChoice(c.label) || cardChoiceBlockedReason(p, c) != null || approveAllAsk(p, c) != null) return null
+    if (scope == ApprovalScope.STANDING || !isMenu(p) && scope != ApprovalScope.ONCE && scope != ApprovalScope.REFUSAL) return own(OwnWhy.LASTING)
+    if (scope != ApprovalScope.REFUSAL) {
+        if (asksPermission(p) && advice != null) return own(OwnWhy.PERMISSION)
+        if (riskOf(p) == Risk.HIGH) return own(OwnWhy.RISKY)
+    }
+    if (isTypedAnswerChoice(c.label)) return own(OwnWhy.TICKS)
+    if (cardChoiceBlockedReason(p, c) != null) return own(OwnWhy.BLOCKED)
+    if (approveAllAsk(p, c) != null) return own(OwnWhy.LASTING)
     return c
 }
 
-private fun AppViewModel.recommendedQuestion(e: QuestionEntry): Recommended? {
-    val p = e.prompt ?: return null
-    if (e.target == null) return null
+private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy) -> Unit): Recommended? {
+    fun own(w: OwnWhy): Recommended? { why(w); return null }
+    val p = e.prompt ?: return own(OwnWhy.VIEW)
+    if (e.target == null) return own(OwnWhy.VIEW)
     val pane = e.source.pane
     val server = e.source.serverId
     val advice = questionAdvice(server, pane.id, p)
-    val c = batchChoice(p, advice) ?: return null
-    if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return null
+    val c = batchChoice(p, advice, why) ?: return null
+    if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return own(OwnWhy.BUSY)
     val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")
     val effect = listOfNotNull(c.description, advice?.reason).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
     val by = if (advice == null) pane.agentName else "the coordinator"
     return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
-        c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c, effect = effect)
+        c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c, effect = effect,
+        coordinator = advice != null)
 }
 
-private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
+private fun AppViewModel.recommendedRequest(row: AskRow, why: (OwnWhy) -> Unit): Recommended? {
+    fun own(w: OwnWhy): Recommended? { why(w); return null }
     val batch = waiting.batch
-    val hint = waiting.hintOf(row) ?: return null
-    val pick = if (hint.approve) AskPick.YES else AskPick.NO
-    // [ApprovalBatch.pickOf] has the user's own choice first, and a yes only where the form may mark one.
-    if (hint.odd || batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.putOff(row) || waiting.chat.heldFor(row) != null) return null
+    val hint = waiting.hintOf(row) ?: return own(OwnWhy.NONE)
     val item = row.item
-    if (hint.approve && (needsOwnAnswer(item) || !item.approveCanBeMarked() || waiting.hidden(row))) return null
-    return Recommended("ask:" + row.key, row.serverId, row.serverLabel, waiting.chat.nameOf(row),
+    if (hint.odd) return own(OwnWhy.HIDDEN)
+    if (hint.approve) {
+        if (waiting.hidden(row)) return own(OwnWhy.HIDDEN)
+        if (item.command.isBlank()) return own(OwnWhy.PRIVATE)
+        if (needsOwnAnswer(item) || !item.approveCanBeMarked()) return own(OwnWhy.RISKY)
+    }
+    // [ApprovalBatch.pickOf] has the user's own choice first, and a yes only where the form may mark one.
+    val pick = if (hint.approve) AskPick.YES else AskPick.NO
+    if (batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.putOff(row) || waiting.chat.heldFor(row) != null) return own(OwnWhy.BUSY)
+    val name = waiting.chat.nameOf(row)
+    return Recommended("ask:" + row.key, row.serverId, row.serverLabel, name,
         listOf(inertLine(item.summary), inert(item.command)).filter { it.isNotBlank() }.joinToString("\n"),
         if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row,
-        hint = hint)
+        hint = hint, coordinator = hint.coordinator && !ownName(hint, item, name))
 }
 
 /** The one line that says what came of the tap; it goes by itself. */

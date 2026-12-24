@@ -59,4 +59,20 @@ class BatchAdvice231Test {
             assertNull(label, batchChoice(menu.copy(choices = listOf(first.copy(label = label), second)), advice(label)))
         }
     }
+
+    @Test fun eachOneLeftOutSaysWhy() {
+        fun why(p: Prompt, a: QuestionAdvice?): OwnWhy? {
+            var said: OwnWhy? = null
+            batchChoice(p, a) { said = it }
+            return said
+        }
+        assertNull(why(menu, advice(first.label)))
+        assertEquals(OwnWhy.NONE, why(menu, null))
+        assertEquals(OwnWhy.VIEW, why(menu.copy(clipped = true), advice(first.label)))
+        assertEquals(OwnWhy.TICKS, why(menu, advice(first.label, second.label)))
+        assertEquals(OwnWhy.HIGHLIGHT, why(menu.copy(selected = "2"), advice(first.label)))
+        assertEquals(OwnWhy.PERMISSION, why(permission, advice("Allow once")))
+        val yes = first.copy(label = "Yes (Recommended)")
+        assertEquals(OwnWhy.RISKY, why(menu.copy(question = "Delete the old data?", choices = listOf(yes, second)), null))
+    }
 }

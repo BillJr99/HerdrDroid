@@ -3000,7 +3000,7 @@ internal fun PromptCard(
                 color = Palette.Muted,
                 fontSize = 12.sp,
             )
-            if (advice != null) QuestionAdviceLines(advice, p.choices.map { it.label })
+            QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p))
         }
     } }
 }

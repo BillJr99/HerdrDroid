@@ -141,4 +141,21 @@ class QuestionAdvice231UiTest {
         show { waiting(questions = listOf(wait)) }
         answer("No", "Yes", reason)
     }
+
+    @Test fun theCardSaysThatAdviceIsAwaitedAndTheAdviceReplacesIt() {
+        val waiting = "Waiting for the coordinator's advice."
+        val noted = QuestionAdviceSource({ advice.value }, { advice.value }, { waiting }, { waiting })
+        rule.setContent {
+            CompositionLocalProvider(LocalQuestionAdvice provides noted) {
+                PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+            }
+        }
+        val blue = rule.onNodeWithText("Blue")
+        val before = blue.getUnclippedBoundsInRoot()
+        rule.onNodeWithText(waiting).assertExists()
+        rule.runOnIdle { advice.value = QuestionAdvice(listOf("Blue"), reason) }
+        rule.onNodeWithText(waiting).assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends: Blue").assertExists()
+        assertEquals(before, blue.getUnclippedBoundsInRoot())
+    }
 }
