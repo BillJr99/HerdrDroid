@@ -279,7 +279,14 @@ internal class FakePlugins {
             ExecResult(0, p.files.joinToString("\n") { "${edited["${p.key}/$it"] ?: "-"} $it" } + "\nlook-done", "") }
         "# plugin-place" in command -> { ran += command; val p = AppPlugin.entries.first { "/${it.home}\"" in command }
             val here = edited.filterKeys { it.startsWith(p.key + "/") && "/" + it.substringAfter('/') + "\"" in command }
-            if (here.values.any { "= $it ]" !in command }) ExecResult(9, "", "changed during the install") else { edited -= here.keys; ExecResult(0, "", "") } }
+            if (here.values.any { "= $it ]" !in command }) ExecResult(9, "", "changed during the install") else {
+                edited -= here.keys
+                // herdr reads the manifest in the folder, so a copy that is linked there has the new version at once.
+                herdr[p.id]?.takeIf { it.root.endsWith("/" + p.home) }?.let { e ->
+                    uploaded["${p.key}/${p.manifest}"]?.let { e.version = com.billmongan.herdrdroid.plugins.manifestVersion(it.toString(Charsets.UTF_8))!!; e.files = PluginFiles.SAME }
+                }
+                ExecResult(0, "", "")
+            } }
         "# plugin-undo" in command || "# plugin-files-remove" in command -> { ran += command; ExecResult(0, "", "") }
         "grep -qF" in command && "'unlink'" in command -> { ran += command; herdr.remove(command.substringAfter("'unlink' '").substringBefore('\'')); ExecResult(0, "", "") }
         "'plugin' 'list'" in command -> {

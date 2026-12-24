@@ -181,7 +181,7 @@ class ToolPlugin231Test {
     @Test fun theLinkIsMadeOnceAndTakenAway() = home { home ->
         install(home)
         assertEquals(0 to "", sh(home, linkProbe(p)).let { it.first * 0 to it.second })
-        repeat(2) { assertEquals(0 to "", sh(home, linkCheckCommand(p))); assertEquals(0 to "", sh(home, linkCommand(p))) }
+        for (said in listOf("link-made", "")) { assertEquals(0 to "", sh(home, linkCheckCommand(p))); assertEquals(0 to said, sh(home, linkCommand(p))) }
         assertEquals(File(home, p.home + "/user-totp").path, Files.readSymbolicLink(link(home).toPath()).toString())
         assertEquals("link-user-totp", sh(home, linkProbe(p)).second)
         assertEquals("starting it for the check saves nothing", false, File(home, ".local/state").exists())

@@ -224,7 +224,7 @@ elif a[:2] == ["plugin", "link"]:
 elif a[:2] == ["plugin", "unlink"]: del s["plugins"][a[2]]; save()
 elif a[:2] in (["plugin", "enable"], ["plugin", "disable"]): s["plugins"][a[2]]["on"] = a[1] == "enable"; save()
 elif a[:3] == ["plugin", "action", "invoke"]:
-    root = s["plugins"][a[5]]["root"]; c = re.search(r'id = "%s"[^\[]*?command = (\[.+\])' % a[3], open(root + "/herdr-plugin.toml").read(), re.S)[1]
+    root = s["plugins"][a[5]]["root"]; c = re.search(r'id = "%s".*?command = (\[[^\]]+\])' % a[3], open(root + "/herdr-plugin.toml").read(), re.S)[1]
     sys.exit(subprocess.run(json.loads(c), cwd=root, env={**os.environ, "HERDR_BIN_PATH": os.path.abspath(__file__), "HERDR_PLUGIN_STATE_DIR": here + "/state"}).returncode)
 elif a[:2] == ["pane", "list"]: print(json.dumps({"result": {"panes": s["panes"]}}))
 elif a[:3] == ["plugin", "pane", "open"]: s["panes"].append({"pane_id": "w1:p1", "title": "Hermes Telegram"}); save()
