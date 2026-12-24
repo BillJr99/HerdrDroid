@@ -1059,6 +1059,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
+                        ChatMenuKeys.PULL -> vm.screen = Screen.Pull(paneId, Screen.Agent(paneId))
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
                         ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId, ask = true)
                         ChatMenuKeys.MODEL -> choosingModel = true
