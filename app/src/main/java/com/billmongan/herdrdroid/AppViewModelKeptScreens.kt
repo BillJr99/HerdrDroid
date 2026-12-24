@@ -180,6 +180,10 @@ internal fun AppViewModel.warmBehind() {
     }
 }
 
+/** 2.3.1: the panes of the copy kept for [serverId], for "Search chats". No screen and no row of one leaves here. */
+internal fun AppViewModel.keptPaneList(serverId: String): List<Pane>? =
+    chatStore?.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), SystemClock.elapsedRealtime())?.panes }
+
 /** How much the phone keeps for showing panes at once, in bytes. */
 internal suspend fun AppViewModel.keptBytes(): Long = withContext(Dispatchers.IO) { chatStore?.cacheBytes() ?: 0L }
 

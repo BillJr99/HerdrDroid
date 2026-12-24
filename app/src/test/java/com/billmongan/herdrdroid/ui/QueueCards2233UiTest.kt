@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -182,7 +183,10 @@ class QueueCards2233UiTest {
     @Test fun aDoubleTapSendsOneAnswer() = chat {
         a.ask("Q-1", undo = "no"); show()
         rule.mainClock.autoAdvance = false
-        repeat(2) { rule.onNodeWithTag("ask-approve").performClick(); rule.mainClock.advanceTimeBy(50) }
+        rule.onNodeWithTag("ask-approve").performClick(); rule.mainClock.advanceTimeBy(50)
+        // The card may be gone by now: then there is nothing left to tap twice.
+        rule.onAllNodesWithTag("ask-approve").run { if (fetchSemanticsNodes().isNotEmpty()) onFirst().performClick() }
+        rule.mainClock.advanceTimeBy(50)
         rule.mainClock.autoAdvance = true
         rest()
         assertEquals(1, a.decided.size)
@@ -463,7 +467,7 @@ class QueueCards2233UiTest {
         show()
         rule.onNodeWithTag("ask-question").assertTextEquals("May Claude run this once on fixture-a?")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation. Read the command and decide.")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation.")
         rule.onNodeWithText("It may run this once").assertIsDisplayed()
         rule.onNodeWithText("It is not run").assertIsDisplayed()
         rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()

@@ -931,6 +931,7 @@ class AppViewModel internal constructor(
     }
     internal val changesScript: ByteArray by lazy { getApplication<Application>().assets.open("changes.py").use { it.readBytes() } }
     internal val changeComments by lazy { openChangeComments(getApplication()) }
+    internal val chatSearch by lazy { ChatSearchState(getApplication()) }
     internal val doneWhen by lazy { openDoneWhen(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
     internal val runAsMeProgram: ByteArray by lazy {
@@ -1264,6 +1265,7 @@ class AppViewModel internal constructor(
     }
 
     fun connect(server: Server, password: String?, remember: Boolean, openAgent: Boolean = false, voice: Boolean = false) {
+        chatSearch.target = null
         if (connecting) {
             val want = pendingOpen
             cancelConnect()
@@ -3552,6 +3554,8 @@ class AppViewModel internal constructor(
     private var chatShownVisit = -1L
 
     fun openPane(paneId: String, why: String = "tap") {
+        // 2.3.1: only the connection a search result made keeps its message.
+        dropFoundFor(paneId.takeIf { why == "after connecting" })
         current?.id?.let { prefs.lastAgent = "$it|$paneId" }
         val from = (screen as? Screen.Agent)?.paneId
         if (from == paneId) chatVisit.reopen()

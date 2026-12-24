@@ -150,11 +150,11 @@ class Herdr internal constructor(
      * The transcript reader sent compressed (about a quarter of its size): python3 inflates it
      * from standard input and runs it, with the same arguments as before.
      */
-    private val PYZ = "$PY -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))'"
+    internal val PYZ = "$PY -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))'"
     private var zFrom: ByteArray? = null
     private var zTo: ByteArray? = null
 
-    private fun z(script: ByteArray): ByteArray {
+    internal fun z(script: ByteArray): ByteArray {
         if (zFrom === script) return zTo!!
         val out = java.io.ByteArrayOutputStream()
         java.util.zip.DeflaterOutputStream(out, java.util.zip.Deflater(9)).use { it.write(script) }

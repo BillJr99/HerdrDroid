@@ -1193,7 +1193,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 r.findable()?.contains(findText.trim(), ignoreCase = true) == true
             }.map { it.index to it.value.key }
         }
-        LaunchedEffect(matches) { findAt = (matches.size - 1).coerceAtLeast(0) }
+        // 2.3.1: the message a search result opened stays the one shown when the matches change, until the words do.
+        var foundKey by remember(paneId, findText, finding) { mutableStateOf<String?>(null) }
+        LaunchedEffect(matches, foundKey) { findAt = matches.indexOfFirst { it.second == foundKey }.takeIf { it >= 0 } ?: (matches.size - 1).coerceAtLeast(0) }
+        GoToFound(vm, paneId, matches, structured, find = { findText = it; finding = true }) { foundKey = it }
         LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
         if (finding && structured) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1383,7 +1386,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
-                mark = vm.readMark("${vm.current?.id}|$paneId", pane?.namedSession, settled = !vm.paneUpdating(paneId), cardUp = cardUp),
+                mark = vm.readMark("${vm.current?.id}|$paneId", pane?.namedSession, settled = !vm.paneUpdating(paneId), cardUp = cardUp,
+                    found = foundKey != null || vm.chatSearch.target?.let { t -> t.paneId == paneId && matches.any { it.second == t.key } } == true),
             ) } }
                 if (vm.paneUpdating(paneId)) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
                 else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)

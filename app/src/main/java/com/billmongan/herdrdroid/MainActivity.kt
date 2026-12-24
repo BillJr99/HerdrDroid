@@ -386,6 +386,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.SearchScreen(vm)
             }
+            Screen.SearchAll -> {
+                BackHandler { vm.goHome() }
+                com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
+            }
             Screen.WhatsNew -> {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)

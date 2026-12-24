@@ -93,7 +93,7 @@ class ComposerDraft227Test {
         val saved = rule.runOnUiThread {
             vm.setComposerDraft("p1", "typed just before leaving")
             vm.onBackground()
-            app.getSharedPreferences("composer-drafts", 0).all.values.toString()
+            app.getSharedPreferences("composer-drafts", 0).all.values.joinToString { String(java.util.Base64.getDecoder().decode(it as String)) }
         }
         assertTrue(saved, "typed just before leaving" in saved)
     }

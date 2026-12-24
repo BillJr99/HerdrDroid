@@ -20,12 +20,13 @@ import com.billmongan.herdrdroid.transcript.ReadMarks
 
 /**
  * What a chat needs for its "New" line: the message last read in it, whether the log was read this visit ([settled]),
- * whether a question card is up (the chat then opens at its end), and where to note how far you have read.
+ * whether a question card is up (the chat then opens at its end), and where to note how far you have read. [found]: the
+ * chat shows a search result's message, which wins over the line and the end.
  */
-class ReadMark(val chat: String, val last: String?, val settled: Boolean, val cardUp: Boolean, val onRead: (String) -> Unit)
+class ReadMark(val chat: String, val last: String?, val settled: Boolean, val cardUp: Boolean, val found: Boolean = false, val onRead: (String) -> Unit)
 
-internal fun AppViewModel.readMark(chat: String, session: String?, settled: Boolean, cardUp: Boolean) =
-    ReadMark(chat, ReadMarks.of(prefs.readMarks, chat, session), settled, cardUp) { key ->
+internal fun AppViewModel.readMark(chat: String, session: String?, settled: Boolean, cardUp: Boolean, found: Boolean = false) =
+    ReadMark(chat, ReadMarks.of(prefs.readMarks, chat, session), settled, cardUp, found) { key ->
         prefs.readMarks = ReadMarks.put(prefs.readMarks, chat, session, key)
     }
 

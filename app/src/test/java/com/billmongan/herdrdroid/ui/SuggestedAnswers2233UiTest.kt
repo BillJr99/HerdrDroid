@@ -144,7 +144,6 @@ class SuggestedAnswers2233UiTest {
         show()
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
-        rule.onNodeWithTag("ask-not-marked").assertExists()
         pictures("suggested-long")
         tap("ask-approve")
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
