@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.heldRowsMark
 import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
+import com.billmongan.herdrdroid.sentNoteFor
 import com.billmongan.herdrdroid.sendKeyOnceLive
 import com.billmongan.herdrdroid.herdr.Checkpoints
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
@@ -1367,7 +1368,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 actions = ChatActions(
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
-                    queuedNote = "Queued in ${pane?.agentName ?: "the agent"} · it reads these when its current step ends",
+                    queuedNote = vm.sentNoteFor(paneId),
                     heldNote = vm.heldNoteFor(paneId),
                     pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
                     onOpen = { t -> opened = t },

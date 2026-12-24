@@ -1464,6 +1464,7 @@ To keep a new test class safe:
 ### 2.3.2
 
 - **Terminal view keeps earlier rows.** For an agent that fills the whole screen (Claude Code, Codex, Copilot, Grok, pi, Vibe), Terminal view now shows the rows that scrolled away while the app was connected, joined without repeats, with a line above them that says that earlier ones are not available. Before, they showed only after a scroll near the top, which a screen that fits on the phone does not allow. Your place stays when you turn the phone or go to the chat and back. Tokens and keys in these rows are masked, and the rows are kept in memory only.
+- **"Queued" only when it is.** A message you sent says **Queued in Claude** only while Claude's own screen shows that it holds the message. The same goes for Codex, pi, Oh My Pi, Muse Code, Kiro and Hermes. Until the agent's log has it, any other message says **Sent to Claude · not in its chat yet**. The line now also goes after `/clear`, after a new session, when the agent joined several messages into one, and when a message whose delivery was not confirmed turns up in the log. A message that the agent still holds is never marked as not delivered, so nothing offers to send it twice.
 
 ### 2.3.1
 

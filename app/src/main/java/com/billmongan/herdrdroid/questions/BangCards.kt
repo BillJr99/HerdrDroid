@@ -315,11 +315,13 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         if (uncertain && ran) tell(at)
     }
     for (row in queued) {
-        if (!row.command || !row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
+        if (!row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
             (row.occupant ?: row.writtenFor)?.sameCardOccupant(pane) != true) continue
         val at = typedAt(row)
-        if (at < 0 && !held(row.text)) continue
+        if (at < 0 && !(row.command && held(row.text))) continue
         DiagLog.log("command", "taken ${pane.id} row")
+        // 2.3.2: a message whose delivery was not confirmed: the log shows it sent, so its row goes and nothing offers it again.
+        if (!row.command) { leaveQueue(row.id); continue }
         bangCards.endRow(row.id, ran = true)
         leaveQueue(row.id)
         if (at >= 0) tell(at)

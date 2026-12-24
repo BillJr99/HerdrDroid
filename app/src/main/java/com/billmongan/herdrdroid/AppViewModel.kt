@@ -4355,11 +4355,12 @@ class AppViewModel internal constructor(
         if (mine.isNotEmpty()) {
             // A slash command is logged as a note naming it ("/model opus" shows as "model opus" or
             // "/model opus"), not as your message: a note that came in after it was sent clears it.
-            val notes = transcriptItems.thisSession().takeLast(30).filterIsInstance<com.billmongan.herdrdroid.transcript.NoteItem>().map { norm(it.text.removePrefix("/")) }
+            fun noted(p: PendingSend) = (logAfter(p) ?: transcriptItems.thisSession().takeLast(30)).any {
+                it is com.billmongan.herdrdroid.transcript.NoteItem && norm(it.text.removePrefix("/")).startsWith(norm(p.text.removePrefix("/").substringBefore(' ')))
+            }
             // A send still waiting (1.4.4) was never typed: a copy of it in the log is another message (from Grok's review).
             val seen = mine.filter { p -> (!p.waiting || p.again) && !p.awaitingLink && (
-                sameTextCount(p.text) > p.seenBefore ||
-                    (p.text.startsWith("/") && notes.any { n -> n.startsWith(norm(p.text.removePrefix("/").substringBefore(' '))) }))
+                logShows(p) || p.text.startsWith("/") && noted(p))
             }
             // Safety net: an agent that is idle again has taken every message queued before it went
             // idle, so anything sent more than ten seconds ago is no longer waiting.
@@ -4369,7 +4370,7 @@ class AppViewModel internal constructor(
             // doesn't show more than ten seconds after it was sent was not delivered. It stays,
             // marked, with Resend and Dismiss, instead of disappearing.
             // A send still waiting for the input line to clear (1.4.4) was never typed, so it can't be stale.
-            val stale = if (idle) mine.filter { it !in seen && !it.removable && now - it.at > 10_000 } else emptyList()
+            val stale = if (idle) mine.filter { it !in seen && !it.removable && now - it.at > 10_000 && !agentHolds(paneId, it.text) } else emptyList()
             if (stale.isNotEmpty()) DiagLog.log("pending", "${stale.size} sent message(s) not in the agent's log after it went idle: marked as not seen")
             if (seen.isNotEmpty() || stale.isNotEmpty()) {
                 pendingSends = pendingSends.filter { it !in seen }.map { if (it in stale) it.copy(undelivered = true) else it }
@@ -4442,6 +4443,8 @@ class AppViewModel internal constructor(
                            /** 2.2.8: a message queued behind a question, for its pane's occupant only (see [BoundSend]). */
                            internal val bound: BoundSend? = null,
                            internal val recipient: Pane? = null,
+                           /** 2.3.2: where the agent's log stood when it went ([logAfter]): its session, and its last entry's key. */
+                           internal val logSession: String = "", internal val logEnd: String? = null,
                            internal val onDelivered: () -> Unit = {}, internal val wrote: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong()) {
         internal fun stashFailed(uncertain: Boolean) =
             copy(waiting = false, undelivered = true, held = if (uncertain) MAY_HAVE_SENT else "the send failed after saving the draft")
@@ -4681,6 +4684,7 @@ class AppViewModel internal constructor(
     /** The note under a greyed message (see [sayOnRow]), or null. */
     internal fun greyedNote(paneId: String, text: String, at: Long): String? =
         pendingSends.firstOrNull { it.isFor(current?.id, paneId) && it.text == text && it.at == at }?.said
+            ?.takeUnless { it == IN_CLAUDES_QUEUE && !agentHolds(paneId, text) }
 
     /** Remove on a held message: true when it is gone and was never typed; else its row says why. */
     fun removeHeld(id: Long): Boolean {
@@ -4723,11 +4727,26 @@ class AppViewModel internal constructor(
     private fun norm(t: String) = t.filter { it.isLetterOrDigit() }.lowercase().let { if (SecretDrop.isSecretPath(t)) it else it.take(60) }
 
     /** How many of your messages in the open conversation match [text]. */
-    private fun sameTextCount(text: String): Int {
-        val want = norm(text)
+    private fun sameTextCount(text: String): Int = transcriptItems.thisSession().count { it.says(text) }
+
+    /** Whether this is your message [text], or (2.3.2) one that an agent joined it into. */
+    private fun com.billmongan.herdrdroid.transcript.Item.says(text: String): Boolean {
+        if (this !is UserItem) return false
         // 2.2.17: Hermes logs a typed file path (a Send a secret path) as "[User attached file: <path>]".
-        return transcriptItems.thisSession().count { it is UserItem && norm(com.billmongan.herdrdroid.herdr.hermesTypedTextOf(it.text)) == want }
+        val said = com.billmongan.herdrdroid.herdr.hermesTypedTextOf(this.text)
+        return norm(said) == norm(text) || com.billmongan.herdrdroid.herdr.joinedIn(said, text)
     }
+
+    /** 2.3.2: what the log took in after [p] went, however much of it is read since; null when that place isn't in what was read. */
+    private fun logAfter(p: PendingSend) = p.logEnd?.let { end -> transcriptItems.indexOfLast { it.key == end } }
+        ?.takeIf { it >= 0 && !logMoved(p) }?.let { transcriptItems.drop(it + 1) }
+
+    /** The agent is in another session than when [p] went (/clear, a restart), so nothing in its log is older than [p]. */
+    private fun logMoved(p: PendingSend): Boolean =
+        p.logSession.isNotEmpty() && transcriptCursor.isNotEmpty() && Transcript.sessionOf(transcriptCursor) != p.logSession
+
+    private fun logShows(p: PendingSend): Boolean =
+        logAfter(p)?.any { it.says(p.text) } ?: (sameTextCount(p.text) > if (logMoved(p)) 0 else p.seenBefore)
 
     /**
      * Every message sent from this phone that the agent's log doesn't show yet, oldest first. An
@@ -5851,14 +5870,17 @@ class AppViewModel internal constructor(
             if (guarded) tookCopy(pendingId)
             delivered()
         }
+        val first = retryOf?.takeIf { it.again }
         pendingSends = pendingSends + PendingSend(
             pendingId, pane.id, text, lastSentAt,
-            retryOf?.takeIf { it.again }?.seenBefore ?: if (transcriptPane == pane.id) sameTextCount(text) else 0,
+            first?.seenBefore ?: if (transcriptPane == pane.id) sameTextCount(text) else 0,
             again = retryOf?.again == true,
             hermesTarget = pane.takeIf { it.agent == "hermes" },
             serverId = serverId,
             bound = if (retryOf == null) bound else retryOf.bound,
             recipient = pane,
+            logSession = first?.logSession ?: if (transcriptPane == pane.id && transcriptCursor.isNotEmpty()) Transcript.sessionOf(transcriptCursor) else "",
+            logEnd = if (first != null) first.logEnd else if (transcriptPane == pane.id) transcriptItems.lastOrNull()?.key else null,
             onDelivered = ::acknowledge,
         )
         DiagLog.log("send", "to ${pane.id} (${pane.agent ?: "shell"}, ${pane.status}): ${text.length} chars; link ${link}, ${if (herdr == null) "no client" else "client ready"}", serverId)
@@ -6886,6 +6908,8 @@ class AppViewModel internal constructor(
         val problem: String? = null,
         val prepended: Int = 0,
         val seq: Int = 0,
+        /** The terminal the rows are from: a new one in the same pane starts afresh. */
+        val terminal: String? = null,
     )
     private var terminalHistoryState by mutableStateOf<TerminalHistory?>(null)
 
@@ -6910,8 +6934,6 @@ class AppViewModel internal constructor(
         terminalHistoryState = start.copy(loading = true, problem = null)
         viewModelScope.launch {
             val page = quietly { h ->
-        /** The terminal the rows are from: a new one in the same pane starts afresh. */
-        val terminal: String? = null,
                 if (h !== frame.source.client) null else h.readHistoryRows(frame.live.id, range, frame.source.connection)
             }
             val now = terminalHistoryState
@@ -12413,7 +12435,7 @@ class AppViewModel internal constructor(
                             internal val tries: Int = 0,
                             /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
                             internal val ownBang: Boolean = false,
-                            /** 2.2.33: for a [command]: when its last try began to type, by the computer's clock; 0 before that. */
+                            /** 2.2.33: when its last try began to type, by the computer's clock; 0 before that. 2.3.2: for a message too. */
                             internal val sentAt: Long = 0L,
                             /** The user asked to submit this row when a live Codex composer accepts steering. */
                             internal val steerWhenReady: Boolean = false,
@@ -13057,7 +13079,7 @@ class AppViewModel internal constructor(
         }
         val token = System.nanoTime()
         updateQueued(item.id) {
-            it.copy(sending = true, leaving = true, sendToken = token, sendingSince = System.currentTimeMillis(), needsTap = true, note = null)
+            it.copy(sending = true, leaving = true, sendToken = token, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = true, note = null)
         }
         fun ownsRow() = queuedById(item.id)?.sendToken == token
         fun allowed() = ownsRow() && !locked && foreground && current?.id == server && herdr === h &&
@@ -13137,7 +13159,7 @@ class AppViewModel internal constructor(
         val now = queuedById(item.id) ?: return
         if (token != null && now.sendToken != token) return
         if (occupantChanged(now, target)) return
-        updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false, note = null) }
+        updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
         sendMessage(target, item.text, bound = item.bound(),
             onHold = if (automatic) ({ updateQueued(item.id) { it.copy(sending = false, leaving = false) } }) else null,
             delivered = {
@@ -13594,7 +13616,7 @@ class AppViewModel internal constructor(
      * page now refreshes too), else the chat's own fresh read of this pane. Before, Chat never refreshed
      * [workScreens], so Send immediately stayed greyed there.
      */
-    private fun claudeSendNowScreen(paneId: String): String? =
+    internal fun queueScreen(paneId: String): String? =
         workScreens[paneId]?.takeIf { it.isNotBlank() }
             ?: paneText.takeIf { paneTextPane == paneId && paneReadProblem == null && it.isNotBlank() }
 
@@ -13605,7 +13627,7 @@ class AppViewModel internal constructor(
     /** Whether Send now (Claude's own send-now key) is offered for [paneId]'s queued messages now (2.2.18: running tasks allowed). */
     internal fun claudeSendNowOffer(paneId: String): ClaudeOffer {
         val p = pane(paneId) ?: return ClaudeOffer.Refused("that pane isn't open on the computer just now")
-        val screen = claudeSendNowScreen(paneId) ?: return ClaudeOffer.Refused("Claude's screen hasn't been read yet")
+        val screen = queueScreen(paneId) ?: return ClaudeOffer.Refused("Claude's screen hasn't been read yet")
         return claudeSendNowOfferOn(p, screen)
     }
 
@@ -13723,7 +13745,7 @@ class AppViewModel internal constructor(
     fun cancelClaudeSendNow() { claudeSendNowAsk = null }
 
     /** Asks to confirm Send now (interrupt) for [paneId] (the Running under page's button), bound to the screen shown. */
-    fun askClaudeSendNow(paneId: String) = raiseClaudeSendNow(paneId, claudeSendNowScreen(paneId), claudeSendNowOffer(paneId))
+    fun askClaudeSendNow(paneId: String) = raiseClaudeSendNow(paneId, queueScreen(paneId), claudeSendNowOffer(paneId))
 
     /**
      * 2.2.19 (2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"): Send immediately on a
@@ -13782,7 +13804,7 @@ class AppViewModel internal constructor(
     /** Why Send immediately on a greyed message would not type it again now (2.2.19), or null; never when Claude shows a queue, which its own key sends. */
     fun resendUnderWay(text: String, at: Long): String? = JUST_SENT.takeIf {
         pendingSends.any { it.text == text && it.at == at && sentOrWriting(it.id) && !it.removable &&
-            com.billmongan.herdrdroid.herdr.claudeQueuedMessages(claudeSendNowScreen(it.paneId).orEmpty()).isEmpty() }
+            com.billmongan.herdrdroid.herdr.claudeQueuedMessages(queueScreen(it.paneId).orEmpty()).isEmpty() }
     }
 
     /** A message's first row as Claude draws it, for comparing (2.2.19): its first letters and digits, or the row itself when it has none. */
