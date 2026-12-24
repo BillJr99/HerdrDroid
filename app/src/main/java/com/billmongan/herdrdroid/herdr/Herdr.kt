@@ -3855,7 +3855,9 @@ fun grantsStandingPermission(label: String): Boolean = label.replace('\u2019', '
 
 /** A choice that means "I'll type my own answer" ("Type something.", "Other", "Something else"), 1.4.0. */
 /** 2.2.8: Oh My Pi's tool approval footer, and the card's typed answer that denies the tool and steers. */
-internal val OMP_APPROVAL_FOOTER = Regex("""↑/↓ choose · ⏎ select\b.*⎋ deny""")
+// 2.3.1: a narrow pane cuts the row with "…", also before "⎋ deny".
+internal const val OMP_APPROVAL_FOOTER_PATTERN = """↑/↓ choose · ⏎ select\b.*(?:⎋ deny|…\s*│?\s*$)"""
+internal val OMP_APPROVAL_FOOTER = Regex(OMP_APPROVAL_FOOTER_PATTERN)
 private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
@@ -7834,17 +7836,19 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * isn't proven (two box tops, a row inside it that isn't the box's, no bottom edge), no row is left out.
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
-private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> (.* > )?📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
 /**
  * 2.2.13 (Codex review): only the status row's two changing cells (the spinner and the running time) are left
  * out; the model, folder, Git segment (branch and dirty counts) and the gauge stay in the digest, so a changed
  * branch or dirty count refuses the send. The second cell is present only while the agent is working. The
  * same steps in [CARD_SEND_CHECK] and card-check.sh.
+ * 2.3.1: the gauge fills the row, so it is a "─" shorter once the time goes from "9m" to "10m": a run of "─" counts as one.
  */
+private val CARD_OMP_GAUGE = Regex("─+")
 internal fun cardOmpStatusRow(row: String): String {
     var rest = row.substringAfter(' ')
     if (!rest.startsWith("> ")) rest = rest.substringAfter(' ')
-    return "<status> $rest"
+    return "<status> " + CARD_OMP_GAUGE.replace(rest, "─")
 }
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
 private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$""")

@@ -7815,6 +7815,8 @@ class AppViewModel internal constructor(
             val styled = com.billmongan.herdrdroid.herdr.isOpenCode(agent) || agent.equals("muse", true)
             val gate = com.billmongan.herdrdroid.herdr.QuestionConfirm()
             var reviewPreview: Prompt? = null
+            // 2.3.1: the log is read once for all looks at the screen. A tap reads it again.
+            var ompCalls: List<com.billmongan.herdrdroid.herdr.PiCall>? = null
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
@@ -7876,7 +7878,11 @@ class AppViewModel internal constructor(
                             target.takeUnless { recovered.terminalReview || recovered.historyReviewOnly })
                     }
                 }
-                if (agent == "omp" && com.billmongan.herdrdroid.herdr.isOmpCut(parsed)) parsed = withPiLogNow(client, parsed, fresh)
+                if (agent == "omp" && com.billmongan.herdrdroid.herdr.isOmpCut(parsed)) {
+                    val calls = ompCalls ?: ompCallsNow(client, fresh).also { ompCalls = it }
+                    if (!stillCurrent()) return null
+                    parsed = com.billmongan.herdrdroid.herdr.withOmpLog(parsed, calls)
+                }
                 if (agent == "pi" && isPiCut(parsed)) {
                     val cut = parsed
                     parsed = withPiLogRead(cut, src.serverId, pane.id)?.takeIf { it.piCall != "" } ?: withPiLogNow(client, cut, fresh)
@@ -8247,8 +8253,10 @@ class AppViewModel internal constructor(
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             val evaluated = if (currentPane.agent.equals("claude", true)) {
                 com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
-            } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) withPiLogNow(h, detected, currentPane).also { p ->
-                if (!isCurrent(h) || shown.ompFromLog && p?.ompFromLog != true) return null
+            } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) {
+                // 2.3.1: a card that shows only the part in the box is answered for that box, whatever the log says by now.
+                if (!shown.ompFromLog) com.billmongan.herdrdroid.herdr.withOmpLog(detected, emptyList())
+                else withPiLogNow(h, detected, currentPane).also { p -> if (!isCurrent(h) || p?.ompFromLog != true) return null }
             } else detected
             evaluated ?: if (currentPane.status == Status.NEEDS_YOU &&
                 (shown.topOffScreen || shown.rebuiltTallDialog) &&
