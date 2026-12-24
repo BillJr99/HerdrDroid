@@ -513,6 +513,10 @@ Agents finish, lists refresh and questions get answered elsewhere while your fin
 - **Background it** and **Send now (interrupt)** are both always shown when Claude has something running or queued. The one that can't be used is grey.
 - **The card of a temporary pane** keeps **Open** and **Close it** where they were when the agent finishes. **Keep** comes after them.
 
+### What's new
+
+After an update the app offers a **What's new** line under the title bar, once per version: tap it to open the page, and the x closes it. The page lists the last three versions, newest first, each with a few one-line changes; a change that has a screen of its own has a button to open it. The same page is in the left menu, under **What's new**, any time. A first install shows nothing, and a version you have closed does not offer itself again.
+
 ### Board
 
 HerdrDroid checks each connected server for the [Herdr Board plugin](plugins/board/README.md).
@@ -1437,6 +1441,7 @@ To keep a new test class safe:
 - **See what an agent changed, and comment on the lines.** **Changes** in an agent's menu lists every changed file with its added and removed lines. Tap a line to write a comment. All comments go to the agent as one message, after you have seen it and tapped **Send**. See **Changes** under [Usage, files and work](#usage-files-and-work).
 - **Proof under a finished turn.** One line shows the tests that ran and their result, the commits made and whether they were pushed, and the files not committed. It comes from the agent's log and from Git, never from what the agent says. You can turn it off in **Settings › Finished turns**.
 - **Let another agent check the work.** Write **Done when…** criteria into a message. When the work is done, tap **Challenge this** and choose another agent on the same server. It checks each point for itself, and the app shows met, not met or can't tell, with the evidence. See **"Done when…" and "Challenge this"** under [Usage, files and work](#usage-files-and-work).
+- **What's new.** After an update a quiet line under the title bar offers the changes in the last three versions, once per version; tap it to open the page, or the x to close it. The page is also in the left menu, under **What's new**, any time.
 
 ### 2.3.0
 

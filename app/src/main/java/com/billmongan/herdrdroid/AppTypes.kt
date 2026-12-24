@@ -52,6 +52,8 @@ sealed interface Screen {
     data class ParserSelfCheck(val back: Screen) : Screen
     /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
     data class Bench(val back: Screen) : Screen
+    /** 2.3.1: what is new in the last three versions. */
+    data object WhatsNew : Screen
 }
 
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */

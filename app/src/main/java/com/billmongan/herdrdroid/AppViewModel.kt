@@ -65,6 +65,8 @@ import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.TmpProbeStore
 import com.billmongan.herdrdroid.herdr.TypedFallback
 import com.billmongan.herdrdroid.herdr.UpdateRun
+import com.billmongan.herdrdroid.herdr.WhatsNewStore
+import com.billmongan.herdrdroid.herdr.WhatsNewTarget
 import com.billmongan.herdrdroid.herdr.WriteRevoked
 import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
@@ -10712,6 +10714,10 @@ class AppViewModel internal constructor(
     internal var keptCheckDue = false
     var watchOthers by mutableStateOf(prefs.watchOthers)
         private set
+    /** 2.3.1: the quiet What's new line under the title bar, offered once per version. */
+    private val whatsNewStore = WhatsNewStore(prefs)
+    var whatsNewOffer by mutableStateOf(false)
+        private set
     var alertDone by mutableStateOf(prefs.alertDone)
         private set
     var darkPalette by mutableStateOf(runCatching { DarkPalette.valueOf(prefs.darkPalette) }.getOrDefault(DarkPalette.STANDARD))
@@ -11556,9 +11562,43 @@ class AppViewModel internal constructor(
     }
 
     init {
+        whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME, appUpdated())
         viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
+    }
+
+    /** 2.3.1: Android's own firstInstallTime != lastUpdateTime, for the What's new offer. */
+    private fun appUpdated(): Boolean = try {
+        val app = getApplication<Application>()
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        info.firstInstallTime != info.lastUpdateTime
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 2.3.1: open the What's new page from the quiet line, marking this version seen. */
+    fun openWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+        screen = Screen.WhatsNew
+    }
+
+    /** 2.3.1: the x on the quiet line; this version is seen and the line does not come back. */
+    fun dismissWhatsNew() {
+        whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
+        whatsNewOffer = false
+    }
+
+    /** 2.3.1: a What's new button opens its feature's screen. */
+    fun openWhatsNewTarget(target: WhatsNewTarget) {
+        val back = screen
+        screen = when (target) {
+            WhatsNewTarget.QUESTIONS -> Screen.Questions
+            WhatsNewTarget.USAGE -> Screen.Usage
+            WhatsNewTarget.PLUGINS -> Screen.Plugins(back)
+            WhatsNewTarget.SETTINGS -> Screen.Settings(back)
+        }
     }
 
     internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any,
