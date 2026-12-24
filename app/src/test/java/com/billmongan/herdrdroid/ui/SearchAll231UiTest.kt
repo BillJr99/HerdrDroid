@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.ChatTarget
+import com.billmongan.herdrdroid.SearchRow
+import com.billmongan.herdrdroid.TARGET_LIFE_MS
+import com.billmongan.herdrdroid.openFound
+import com.billmongan.herdrdroid.searchAllChats
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
@@ -28,6 +33,7 @@ import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.FoundMessage
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -156,6 +162,36 @@ class SearchAll231UiTest {
         rule.runOnIdle { assertNull(v.chatSearch.asked) }
     }
 
+    private fun row(server: String, pane: String) = SearchRow(server, server, pane, "agent", FoundMessage(pane, "c5", null, true, "lantern"), false)
+
+    @Test fun aResultWhoseChatWasNotShownDoesNotJumpLater() {
+        val v = vm()
+        rule.runOnUiThread {
+            v.chatSearch.query = "lantern"
+            v.searchAllChats()
+            // A server that can't be signed in to: nothing is kept for a later opening.
+            v.openFound(row(away.id, "p3"))
+            assertNull(v.chatSearch.target)
+            // Opened, then something else or the same chat again by hand.
+            v.openFound(row(here.id, "p1"))
+            assertEquals("c5", v.chatSearch.target?.key)
+            v.openPane("p1", "drawer")
+            assertNull(v.chatSearch.target)
+        }
+    }
+
+    @Test fun leavingTheChatOrWaitingTooLongGivesTheMessageUp() {
+        val v = vm()
+        var shown by mutableStateOf(true)
+        var find = ""
+        rule.setContent { if (shown) GoToFound(v, "p1", emptyList(), true, find = { find = it }) { } }
+        rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c5", "lantern") }
+        rule.runOnIdle { shown = false }
+        rule.runOnIdle { assertNull(v.chatSearch.target); shown = true; find = "" }
+        rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c5", "lantern", SystemClock.elapsedRealtime() - TARGET_LIFE_MS - 1) }
+        rule.runOnIdle { assertNull(v.chatSearch.target); assertEquals("", find) }
+    }
+
     @Test fun theChatGoesToTheMessageAndSaysWhenItIsNotThere() {
         val v = vm()
         var matches by mutableStateOf(emptyList<Pair<Int, String>>())
@@ -171,6 +207,6 @@ class SearchAll231UiTest {
         went = ""
         rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c9", "lantern") }
         rule.mainClock.advanceTimeBy(6_000)
-        rule.runOnIdle { assertEquals("", went); assertNull(v.chatSearch.target); assertEquals(FOUND_NOT_HERE, v.toast) }
+        rule.runOnIdle { assertEquals("", went); assertNull(v.chatSearch.target); assertEquals(FOUND_NOT_HERE, v.notice) }
     }
 }

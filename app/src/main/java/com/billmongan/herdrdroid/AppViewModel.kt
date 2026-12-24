@@ -1275,6 +1275,7 @@ class AppViewModel internal constructor(
     }
 
     fun connect(server: Server, password: String?, remember: Boolean, openAgent: Boolean = false, voice: Boolean = false) {
+        chatSearch.target = null
         if (connecting) {
             val want = pendingOpen
             cancelConnect()
@@ -3562,6 +3563,8 @@ class AppViewModel internal constructor(
     private var chatShownVisit = -1L
 
     fun openPane(paneId: String, why: String = "tap") {
+        // 2.3.1: only the connection a search result made keeps its message.
+        dropFoundFor(paneId.takeIf { why == "after connecting" })
         current?.id?.let { prefs.lastAgent = "$it|$paneId" }
         val from = (screen as? Screen.Agent)?.paneId
         if (from == paneId) chatVisit.reopen()

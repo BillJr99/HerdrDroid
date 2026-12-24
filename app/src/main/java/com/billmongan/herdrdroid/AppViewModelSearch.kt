@@ -41,8 +41,14 @@ internal data class SearchedServer(
     val capped: Boolean = false,
 )
 
-/** The message a result was tapped for, until the chat has shown it. */
-internal data class ChatTarget(val serverId: String, val paneId: String, val key: String, val query: String)
+/**
+ * The message a result was tapped for, until the chat has shown it. It goes when the chat is left, when something else
+ * is opened, and after [TARGET_LIFE_MS], so a chat opened later opens as usual.
+ */
+internal data class ChatTarget(val serverId: String, val paneId: String, val key: String, val query: String,
+    val madeAt: Long = SystemClock.elapsedRealtime())
+
+internal const val TARGET_LIFE_MS = 120_000L
 
 /** The search's words, kept sealed so they outlive the app's process, and what it found, which does not. */
 internal class ChatSearchState(app: Application) {
@@ -119,8 +125,7 @@ private suspend fun AppViewModel.searchKept(s: Server, q: String, problem: Strin
     val known: List<Pane>? = (if (s.id == current?.id) panes else fleetStates[s.id]?.panes)?.takeIf { it.isNotEmpty() } ?: serverPanes[s.id]
     return withContext(Dispatchers.IO) {
         val store = chatStore
-        val listed = (known ?: store?.loadScreens(s.id)?.let { KeptScreens.decode(it, System.currentTimeMillis(), SystemClock.elapsedRealtime())?.panes })
-            .orEmpty().filter { it.agent != null && !it.isProbe }
+        val listed = (known ?: keptPaneList(s.id)).orEmpty().filter { it.agent != null && !it.isProbe }
         val rows = ArrayList<SearchRow>()
         val older = ArrayList<String>()
         val unread = ArrayList<String>()
@@ -141,8 +146,21 @@ private suspend fun AppViewModel.searchKept(s: Server, q: String, problem: Strin
 /** Opens a result's chat, on its server; the chat then goes to the message ([ChatTarget]). */
 internal fun AppViewModel.openFound(row: SearchRow) {
     val q = chatSearch.asked ?: return
-    chatSearch.target = ChatTarget(row.serverId, row.paneId, row.hit.key, q)
+    // Set after the opening is asked for: every other opening or connection drops it.
+    val target = ChatTarget(row.serverId, row.paneId, row.hit.key, q)
     if (row.serverId == current?.id && herdr != null) {
-        if (pane(row.paneId) == null) { chatSearch.target = null; flashNote("That agent is gone.") } else openPane(row.paneId, "search")
-    } else switchTo(row.serverId, row.paneId)
+        if (pane(row.paneId) == null) { flashNote("That agent is gone."); return }
+        openPane(row.paneId, "search")
+        chatSearch.target = target
+    } else {
+        val reachable = servers.firstOrNull { it.id == row.serverId }?.let(::canSignInSilently) == true
+        switchTo(row.serverId, row.paneId)
+        if (reachable) chatSearch.target = target
+    }
+}
+
+/** Something is being opened: a search result's message is kept only for the opening that result itself asked for. */
+internal fun AppViewModel.dropFoundFor(paneId: String?) {
+    val t = chatSearch.target ?: return
+    if (paneId != t.paneId || current?.id != t.serverId) chatSearch.target = null
 }
