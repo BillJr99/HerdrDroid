@@ -139,7 +139,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
         show(if (connection == null) unknown(OFFLINE) else emptyMap())
         return vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
-            val got = try { client.readPlugins(connection, copies(), vm.approvalTool(server)) } catch (e: CancellationException) { throw e }
+            val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
             val still = vm.clientFor(server) === client && client.connectionIdentity === connection
             if (still && looks[server] == look) keep(server, got)
@@ -170,8 +170,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
             if (plugin == AppPlugin.COGLOAD) vm.cogloadSession.forgetRoot()
             if (plugin == AppPlugin.APPROVALS) vm.waiting.batch.lookAgain(server)
             if (plugin == AppPlugin.BOARD) vm.discoverBoard(server, manual = true)
-            val there = now is PluginState.Installed && now.enabled
-            val gone = now is PluginState.Absent || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
+            if (plugin == AppPlugin.APPROVAL_CODE) vm.waiting.code.refresh(server)
+            val there = now is PluginState.Installed && now.enabled && !now.theirs
+            val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
             work[key] = when {
                 error != null -> PluginWork(error, failed = true)
                 if (act == PluginAct.REMOVE) !gone else !there -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
@@ -180,12 +181,15 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     PluginAct.INSTALL -> "Installed and checked."
                     PluginAct.UPDATE -> "Updated and checked."
                     PluginAct.ENABLE -> "Turned on."
-                    PluginAct.REMOVE -> "Removed."
+                    PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."
                 } + (when (act) {
                     PluginAct.INSTALL -> turn(server, plugin, true).joinToString("") { " Turned on: $it." }
                     else -> ""
                 }) + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")
             }
+            // Only your own Install opens the setup, and only on a server that has no code yet.
+            if (plugin == AppPlugin.APPROVAL_CODE && act == PluginAct.INSTALL && error == null && there)
+                vm.servers.firstOrNull { it.id == server }?.let { vm.waiting.code.offer(it) }
         }
     }
 

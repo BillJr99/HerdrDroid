@@ -1,0 +1,99 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AskRig
+import com.billmongan.herdrdroid.FakePlugins
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginAct
+import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.pluginChecks
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** 2.3.1: the approval code and "Run as me" sit under the Approval code plugin, for the servers that they concern. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w360dp-h1600dp")
+class ApprovalCodePlugins231UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    /** Neither server has a tool until [setup] says so. */
+    private fun screen(setup: AskRig.() -> Unit, test: AskRig.() -> Unit) {
+        val rig = AskRig()
+        for (side in listOf(rig.a, rig.b)) { side.plugins.listWorks = true; side.hasTool = false; side.codeTool.there = false }
+        rig.setup()
+        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { PluginsSettings(rig.vm) } }
+        try {
+            rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { s ->
+                rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } } }
+            rule.waitForIdle()
+            rig.test()
+        } finally { rule.runOnUiThread { rig.close() } }
+    }
+
+    private fun AskRig.plugin() {
+        a.plugins.herdr[AppPlugin.APPROVAL_CODE.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approval-code")
+        a.plugins.links += "user-totp"
+    }
+    private fun lines(id: String) = rule.onNode(hasTestTag("approval-code-$id") and hasAnyAncestor(hasTestTag("plugin-approval-code")))
+    private fun own(tag: String) = rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("approval-code-fixture-a")))
+
+    @Test fun onlyAServerWithThePluginHasLines() = screen({ plugin() }) {
+        lines(a.server.id).assertExists()
+        lines(b.server.id).assertDoesNotExist()
+    }
+
+    @Test fun aServerWithItsOwnToolSaysInstalledAndOffersNoChange() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
+        rule.onNodeWithTag("plugin-state-approval-code").performScrollTo().assertTextEquals("Installed. This server has its own copy; the app leaves it as it is.")
+        rule.onNodeWithTag("plugin-button-approval-code").assertIsNotEnabled().assertTextEquals("Installed")
+        rule.onNodeWithTag("plugin-remove-approval-code").assertDoesNotExist()
+        own("code-create").assertExists()
+        assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)
+    }
+
+    @Test fun anInstallOpensTheSetupForThatServer() = screen({ a.codeTool.there = true }) {
+        rule.runOnUiThread { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVAL_CODE, PluginAct.INSTALL) }
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.waiting.code.setup != null } }
+        rule.onNodeWithText("${a.server.label} makes a new key", substring = true).assertExists()
+        assertEquals("no key before the phone's lock was opened", 0, a.codeTool.made)
+        rule.runOnUiThread { vm.waiting.code.close() }; rule.waitForIdle()
+        own("code-create").performScrollTo().assertExists()
+    }
+
+    @Test fun nothingThereShowsNothing() = screen({}) {
+        lines(a.server.id).assertDoesNotExist()
+        lines(b.server.id).assertDoesNotExist()
+    }
+
+    @Test fun aServerWithRunAsMeOnKeepsItsLines() = screen({ vm.changeRunAsMe(a.server.id, true) }) {
+        lines(a.server.id).assertExists()
+        own("run-as-me-switch").performScrollTo().assertIsOn()
+    }
+
+    @Test fun aServerWithAToolHasCreateAndRunAsMeWithoutThePlugin() = screen({ a.codeTool.there = true }) {
+        lines(a.server.id).assertExists()
+        own("run-as-me-switch").performScrollTo().assertIsOff().performClick()
+        assertEquals(setOf(a.server.id), vm.runAsMeServers)
+        own("code-create").performScrollTo().performClick()
+        rule.onNodeWithTag("code-make").assertExists()
+    }
+}

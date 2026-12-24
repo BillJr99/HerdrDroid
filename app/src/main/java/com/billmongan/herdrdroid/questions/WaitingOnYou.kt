@@ -235,7 +235,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A server without the tool is asked once on each connection.
         if (last != null && (last.without || !now && !chat.near(serverId) && clock() - last.at < QUIET_MS)) return
         val asOf = decisions[serverId] ?: 0
-        val r = try { client.askQueueList(connection, vm.approvalTool(serverId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val r = try { client.askQueueList(connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val list = r?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -336,7 +336,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val client = vm.clientFor(row.serverId)
         val connection = client?.connectionIdentity ?: return note(row, ASK_OFFLINE)
         vm.viewModelScope.launch {
-            val r = try { client.askQueueShow(connection, row.item, vm.approvalTool(row.serverId)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val r = try { client.askQueueShow(connection, row.item) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             val got = r?.takeIf { it.exit == 0 }?.let { parseAskWhole(it.out) }
             when {
                 r?.exit == CHANGED_EXIT -> { note(row, ASK_CHANGED); poke() }
@@ -371,7 +371,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         picks.forEach { deciding[it.first.key] = true }
         decided(serverId)
         try {
-            val r = try { client.askQueueAnswer(connection, picks.map { it.first.item to it.second }, code, vm.approvalTool(serverId)) }
+            val r = try { client.askQueueAnswer(connection, picks.map { it.first.item to it.second }, code) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             val ends = picks.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
             return when {
@@ -428,7 +428,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val client = vm.clientFor(row.serverId)
         val connection = client?.connectionIdentity ?: return ASK_OFFLINE.also { note(row, it) }
         return deciding(listOf(row)) {
-            val r = try { client.askQueueDecide(connection, row.item, approve, vm.approvalTool(row.serverId)) }
+            val r = try { client.askQueueDecide(connection, row.item, approve) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             // The connection broke, or the computer had no room or time: the next list tells whether it arrived.
             if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
@@ -441,7 +441,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A list read that began before this may still have the row.
         decided(row.serverId)
         val by = if (exit != ALREADY_EXIT) null else
-            try { parseAskList(client.askQueueList(connection, vm.approvalTool(row.serverId)).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            try { parseAskList(client.askQueueList(connection).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
         if (mine) taken += row.key
         val text = when {

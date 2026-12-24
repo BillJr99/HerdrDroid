@@ -181,6 +181,9 @@ fun keepResealed(incoming: Server, stored: Server?, oldKeysGone: Boolean = true,
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
+    // 2.3.1: the tool names that could be typed are gone, so an old one must not stay behind.
+    init { if (prefs.contains("toolNames")) prefs.edit().remove("toolNames").apply() }
+
     var agentMessagingEnabled: Boolean
         get() = prefs.getBoolean("agentMessagingEnabled", false)
         set(v) = prefs.edit().putBoolean("agentMessagingEnabled", v).apply()
@@ -286,11 +289,6 @@ class AppPrefs(context: Context) {
     var approvalNoticeHours: Int
         get() = prefs.getInt("approvalNoticeHours", 0)
         set(v) = prefs.edit().putInt("approvalNoticeHours", v).apply()
-
-    /** 2.2.33: the names that the user gave the approval and code tools, by kind and server. */
-    var toolNames: Map<String, String>
-        get() = runCatching { org.json.JSONObject(prefs.getString("toolNames", "{}").orEmpty()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
-        set(v) = prefs.edit().putString("toolNames", org.json.JSONObject(v).toString()).apply()
 
     /** 2.2.33: the user's own words for it; blank: the default. */
     var approvalNoticeText: String
@@ -413,10 +411,20 @@ class AppPrefs(context: Context) {
         get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()
 
-    /** Pinned sessions, one "serverId|tab label" per line, kept at the top of their group. */
+    /** Pinned sessions ([Pins]), one per line, in the order pinned. */
     var pinnedSessions: String
         get() = prefs.getString("pinnedSessions", "") ?: ""
         set(v) = prefs.edit().putString("pinnedSessions", v).apply()
+
+    /** The servers whose "Temporary" line is open. */
+    var openTemporary: Set<String>
+        get() = prefs.getStringSet("openTemporary", null).orEmpty()
+        set(v) = prefs.edit().putStringSet("openTemporary", v).apply()
+
+    /** The last message read in each chat ([com.billmongan.herdrdroid.transcript.ReadMarks]). */
+    var readMarks: String
+        get() = prefs.getString("readMarks", "") ?: ""
+        set(v) = prefs.edit().putString("readMarks", v).apply()
 
     /** When each pane turned done and when it was last open in the app: {"done": {...}, "seen": {...}}. */
     var seenPanes: String

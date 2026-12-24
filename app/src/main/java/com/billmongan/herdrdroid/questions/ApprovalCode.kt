@@ -67,14 +67,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     private class Reply(val exit: Int, val json: JSONObject?)
 
     private suspend fun Herdr.code(connection: Any, serverId: String, input: String, vararg args: String): Reply {
-        val command = toolScript(askToolFinder(vm.codeTool(serverId), CODE_TOOL), """exec "${'$'}q" "${'$'}@"""", "approval-code", *args)
+        val command = toolScript(askToolFinder(CODE_TOOL), """exec "${'$'}q" "${'$'}@"""", "approval-code", *args)
         val r: ExecResult = commands?.input(command, input.toByteArray(), connection) ?: ssh.execInputNow(command, input.toByteArray(), CODE_SECONDS, connection)
         return Reply(r.exit, runCatching { JSONObject(r.out) }.getOrNull()?.takeIf { it.optInt("v") == 1 })
     }
 
     /** Where a tool is on the server; blank: nowhere. */
-    private suspend fun Herdr.where(connection: Any, name: String, default: String): String {
-        val command = toolScript(askToolFinder(name, default), """printf "%s" "${'$'}q"; exit 0""", "find-tool")
+    private suspend fun Herdr.where(connection: Any, tool: String): String {
+        val command = toolScript(askToolFinder(tool), """printf "%s" "${'$'}q"; exit 0""", "find-tool")
         val r = commands?.immediate(command, CODE_SECONDS, connection) ?: ssh.execNow(command, CODE_SECONDS, connection)
         if (r.exit != 0 && r.exit != NO_ASK_QUEUE) throw java.io.IOException("not read")
         return r.out.trim().takeIf { r.exit == 0 }.orEmpty()
@@ -94,8 +94,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity ?: return CodeStatus(CodeState.AWAY)
         return try {
-            val queue = client.where(connection, vm.approvalTool(serverId), QUEUE_TOOL)
-            val tool = client.where(connection, vm.codeTool(serverId), CODE_TOOL)
+            val queue = client.where(connection, QUEUE_TOOL)
+            val tool = client.where(connection, CODE_TOOL)
             // The code tool also serves "Run as me", so it counts without a queue (2.3.0).
             if (tool.isEmpty()) return CodeStatus(if (queue.isEmpty()) CodeState.NO_QUEUE else CodeState.NO_TOOL, queue)
             val r = client.code(connection, serverId, "", "status", "--json")
@@ -109,6 +109,15 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { CodeStatus(CodeState.AWAY) }
     }
 
+    /** Servers whose setup opens when the one on screen is closed. */
+    private val next = ArrayDeque<Server>()
+
+    /** After an install on [server]: opens the setup when the server says that it has no code. A code that is there is left alone. */
+    suspend fun offer(server: Server) {
+        if (check(server.id).state != CodeState.NONE) return
+        if (open == null) begin(server) else if (open?.server?.id != server.id && next.none { it.id == server.id }) next.add(server)
+    }
+
     fun begin(server: Server) {
         val state = status[server.id]?.state
         if (vm.locked || state != CodeState.SET && state != CodeState.NONE) return
@@ -120,6 +129,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val id = open?.server?.id
         ending?.cancel(); open = null
         id?.let(::refresh)
+        // The server is asked again: it may have got a code meanwhile, or be gone.
+        vm.viewModelScope.launch { while (open == null) { val s = next.removeFirstOrNull() ?: break; if (vm.servers.any { it.id == s.id }) offer(s) } }
     }
 
     /** Has the server make a key: only after the phone's own lock was opened. [code]: the current one, to replace a key. */

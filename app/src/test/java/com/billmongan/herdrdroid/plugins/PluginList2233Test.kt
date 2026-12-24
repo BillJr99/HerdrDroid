@@ -42,7 +42,7 @@ class PluginList2233Test {
             // The manifest herdr reads carries the same version as the one the app reads.
             assertEquals(p.key, manifestVersion(File(repo, "${p.source}/${p.manifest}").readText()), manifestVersion(toml))
             assertNotNull(p.key, manifestVersion(toml))
-            val code = File(repo, p.source).listFiles().orEmpty().filter { it.isFile && it.extension in setOf("py", "toml", "yaml", "md") }.map { it.name } - "plugin.toml"
+            val code = File(repo, p.source).listFiles().orEmpty().filter { it.isFile }.map { it.name } - "plugin.toml"
             assertEquals(p.key, code.sorted(), p.files.sorted())
             // The switches are the manifest's, with the manifest's words and scope.
             assertEquals(p.key, PluginSpecs.spec(p.key).settings.map { it.key }, p.settings.map { it.key })
@@ -93,11 +93,11 @@ class PluginList2233Test {
         )
         val stateFile = Regex("""["'](\.?[a-z][a-z-]*(?:\.(?:json|log|lock|tsv)|-user)|\.board[a-z.-]*|\.rev-cache\.json)["']""")
         val code = File(repo, "app/src/main/java").walk().filter { it.extension == "kt" } + File(repo, "app/src/main/assets").walk().filter { it.extension == "py" } +
-            AppPlugin.entries.asSequence().flatMap { p -> p.program.asSequence().filter { it.endsWith(".py") }.map { File(repo, "${p.source}/$it") } }
+            AppPlugin.entries.asSequence().flatMap { p -> p.program.asSequence().filter { it.endsWith(".py") || it.startsWith("user-") }.map { File(repo, "${p.source}/$it") } }
         val missing = sortedMapOf<String, String>()
         for (file in code) for (line in file.readLines().map { it.trim() }) {
             if (listOf("//", "*", "/*", "#").any(line::startsWith) || readLines.any(line::contains)) continue
-            for (pattern in if (file.extension == "py") home + stateFile else home) for (hit in pattern.findAll(line)) {
+            for (pattern in if (file.extension != "kt") home + stateFile else home) for (hit in pattern.findAll(line)) {
                 val path = hit.groupValues[1]
                 if (path !in onlyRead && path.trimEnd('.') !in section) missing[path] = file.name
             }

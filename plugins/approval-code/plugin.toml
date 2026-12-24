@@ -25,7 +25,7 @@ sha256 = "d8f79e14dbfbc4d6380f19748f95cf227ff271b261fed602b419531cb0ffc3e3"
 
 [[files]]
 path = "README.md"
-sha256 = "cc1854a13cb0c9829fe4440edebee9135c901607e2fe34c49f26e69d79afe259"
+sha256 = "a9267c4f85b11f65509f908c18cbbcd98d8bdbe90d1e3c6068229692908cdf46"
 
 [[links]]
 name = "user-totp"

@@ -403,21 +403,6 @@ class AppViewModel internal constructor(
     fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
     fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
 
-    /** 2.2.33: what the user calls a server's approval tool ("queue|id") and code tool ("code|id"), where it isn't the usual name. */
-    private var toolNames by mutableStateOf(prefs.toolNames)
-    /** Blank: the app looks for the usual names. */
-    fun approvalTool(server: String): String = toolNames["queue|$server"].orEmpty()
-    fun codeTool(server: String): String = toolNames["code|$server"].orEmpty()
-    fun changeApprovalTool(server: String, name: String) = nameTool("queue", server, name)
-    fun changeCodeTool(server: String, name: String) = nameTool("code", server, name)
-    private fun nameTool(kind: String, server: String, name: String) {
-        toolNames = if (name.isBlank()) toolNames - "$kind|$server" else toolNames + ("$kind|$server" to name.trim())
-        prefs.toolNames = toolNames
-        if (server in deletedServers) return
-        waiting.forget(server)
-        waiting.code.refresh(server)
-    }
-
     /** The default's own text is not kept, so that a later app's default counts. */
     fun changeApprovalNoticeText(text: String) {
         approvalNoticeText = com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(text)
@@ -1160,7 +1145,7 @@ class AppViewModel internal constructor(
         prefs.forgetQuotas(server.id)
         openCodeUsage.forget(server.id)
         changeCoordinatorAdvice(server.id, true)
-        changeApprovalTool(server.id, ""); changeCodeTool(server.id, ""); changeRunAsMe(server.id, false)
+        changeRunAsMe(server.id, false)
         widgetForget(server.id)
         prose.forget(server.id)
         reloadServers()
@@ -12012,9 +11997,7 @@ class AppViewModel internal constructor(
 
     fun sessions(includeShells: Boolean = false): List<Session> {
         fun listed(p: Pane) = p.agent != null || (includeShells && !p.isProbe)
-        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
-        if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
+        val pins = pins()
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter(::listed).forEach { p ->
@@ -12069,9 +12052,22 @@ class AppViewModel internal constructor(
     var modelsVersion by mutableStateOf(0)
         private set
 
+    /** The pins, brought up to date with every complete pane list. */
+    fun pins(): Set<String> {
+        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
+        if (pins.toList() != saved.toList()) prefs.pinnedSessions = pins.joinToString("\n")
+        return pins
+    }
+
+    /** Opens or closes a server's "Temporary" line; redrawn with the pins. */
+    fun toggleTemporary(serverId: String) {
+        prefs.openTemporary = prefs.openTemporary.let { if (serverId in it) it - serverId else it + serverId }
+        pinVersion++
+    }
+
     fun togglePin(server: Server, pane: Pane) {
-        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins, server.id, pane).joinToString("\n")
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins(), server.id, pane).joinToString("\n")
         pinVersion++
     }
     /** Bumped when pins change, so the drawer redraws. */

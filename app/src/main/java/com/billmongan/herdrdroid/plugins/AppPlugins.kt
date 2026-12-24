@@ -57,12 +57,16 @@ internal enum class PluginSetting(val key: String, val label: String, val does: 
 internal enum class AppPlugin(
     val key: String, val id: String, val label: String, val host: PluginHost,
     val needsText: String,
+    /** What the plugin's own program saves on the server and a removal leaves there. */
+    val keeps: String = "",
 ) {
     BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3 and Git"),
     COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, "herdr and Python 3"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
         "herdr, Python 3 and Hermes"),
     APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, "herdr and Python 3"),
+    APPROVAL_CODE("approval-code", "herdrdroid.approval-code", "Approval code", PluginHost.HERDR, "herdr and Python 3",
+        keeps = "The key for your codes"),
     HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES, "Hermes");
 
     /** The manifest, as read at startup. */
@@ -85,6 +89,8 @@ internal enum class AppPlugin(
     val source: String get() = "plugins/$key"
     /** The files that decide which version a copy is: all but the README. */
     val program: List<String> get() = files - "README.md"
+    /** The commands that it puts in ~/.local/bin, each a link to one of [files]. */
+    val links: List<PluginLink> get() = spec.links
     /** What the app may offer to delete after an uninstall, from the manifest. */
     val leaves: List<String> get() = spec.leaves
     val manifest: String get() = if (host == PluginHost.HERDR) "herdr-plugin.toml" else "plugin.yaml"
@@ -237,17 +243,65 @@ internal sealed interface PluginState {
      * when that can take its place. [changed]: its files are no version that this repository ever had.
      */
     data class Installed(val version: String?, val enabled: Boolean, val own: String? = null, val newer: String? = null, val changed: Boolean = false,
-        val less: String? = null) : PluginState
+        val less: String? = null,
+        /** The server has a program of this kind that the app did not put there. The app uses it and changes nothing. */
+        val theirs: Boolean = false) : PluginState
 }
 
 private const val PROBE_END = "probe-done"
 
-/** What the plugins need that is there, one word a line. [queue]: the approval tool that the user set, or "". It only looks. */
-private fun pluginProbeCommand(queue: String): String = "sh -c " + shq(
+// ---- the commands that a plugin puts in ~/.local/bin ----
+
+private fun PluginLink.at() = "\"\$HOME/.local/bin/$name\""
+/** Whether the link is there and is the app's: it points to exactly the plugin's own file. */
+private fun PluginLink.ours(plugin: AppPlugin) = "{ [ -L ${at()} ] && [ \"\$(readlink ${at()})\" = \"\$HOME/${plugin.home}/$file\" ]; }"
+/** Finds the program that the app would use, as the app does when it uses it, and runs [then] when it is not the app's. */
+private fun PluginLink.ifTheirs(plugin: AppPlugin, then: String) =
+    "for q in ${askToolFinder(name)}; do if [ -x \"\$q\" ]; then if [ \"\$q\" = ${at()} ] && ${ours(plugin)}; then :; else $then; fi; break; fi; done"
+
+/** Says of each link whether it is the app's, and whether the server has a program of its own in its place. It only looks. */
+internal fun linkProbe(plugin: AppPlugin): String = plugin.links.joinToString("") { l ->
+    "${l.ours(plugin)} && echo link-${l.name}; ${l.ifTheirs(plugin, "echo theirs-${l.name}")}; "
+}
+
+/** Fails, and changes nothing, when a link can't be made without touching something that is not the app's. */
+internal fun linkCheckCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
+    "${l.ifTheirs(plugin, "echo 'This server has its own copy. The app uses that one and leaves it as it is.' >&2; exit 1")}; " +
+        "if ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ]; }; then :; else echo 'Something else has the name of its command in ~/.local/bin. The app leaves it as it is.' >&2; exit 1; fi; "
+} + "exit 0") + " # link-check"
+
+/** Makes the links and starts each program through its link once, so that a link that does not work is taken back. `ln` never replaces anything. */
+internal fun linkCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
+    val file = "\"\$HOME/${plugin.home}/${l.file}\""
+    "chmod 755 $file && mkdir -p \"\$HOME/.local/bin\" || exit 1; ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ] && ln -s $file ${l.at()}; } || { echo 'The link could not be made.' >&2; exit 1; }; " +
+        "${l.at()} info </dev/null >/dev/null || { ${l.ours(plugin)} && rm ${l.at()}; echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; "
+} + "exit 0") + " # link-make"
+
+/** Takes the app's links away, and nothing else that has their names. */
+internal fun unlinkCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
+    "if ${l.ours(plugin)}; then rm ${l.at()} || exit 1; fi; "
+} + "exit 0") + " # link-remove"
+
+/** [state], as herdr's list gives it, with what [there] says of the plugin's commands: without them it does nothing. */
+private fun withLinks(plugin: AppPlugin, state: PluginState, there: Set<String>?): PluginState {
+    if (plugin.links.isEmpty() || there == null) return state
+    val theirs = plugin.links.any { "theirs-${it.name}" in there }
+    val linked = plugin.links.all { "link-${it.name}" in there }
+    return when {
+        state !is PluginState.Installed -> if (theirs) PluginState.Installed(null, true, theirs = true) else state
+        theirs -> state.copy(less = "This server also has its own copy, and the app uses that one.")
+        linked -> state
+        state.own != null -> state.copy(less = "Its command is not in ~/.local/bin, so the app can't use it.")
+        else -> PluginState.Absent(less = "Its command is missing from ~/.local/bin. Install puts it back.")
+    }
+}
+
+/** What the plugins need that is there, one word a line. It only looks. */
+private fun pluginProbeCommand(): String = "sh -c " + shq(
     """for p in python3 git; do command -v "${'$'}p" >/dev/null 2>&1 && echo "${'$'}p"; done; """ +
         """{ command -v hermes >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/hermes" ]; } && echo hermes; """ +
-        """for q in ${askToolFinder(queue, QUEUE_TOOL)}; do [ -x "${'$'}q" ] && echo queue && break; done; """ +
-        """[ -L "${'$'}HOME/${AppPlugin.HERDR_BRIDGE.home}" ] && echo bridge-link; echo $PROBE_END""",
+        """for q in ${askToolFinder(QUEUE_TOOL)}; do [ -x "${'$'}q" ] && echo queue && break; done; """ +
+        """[ -L "${'$'}HOME/${AppPlugin.HERDR_BRIDGE.home}" ] && echo bridge-link; ${AppPlugin.entries.joinToString("", transform = ::linkProbe)}echo $PROBE_END""",
 )
 
 /** Prints the hash of each program file of the plugins in [roots]. It only looks. */
@@ -281,11 +335,11 @@ private const val NO_LIST = "The server's plugin list could not be read."
 private const val CORE_ONLY = "This connection uses herdr-core, which runs no herdr plugins."
 
 /** Looks at one server. Each part stands alone, so one that fails leaves the other plugins' states as they are. */
-internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, PluginCopy>, queue: String = ""): Map<AppPlugin, PluginState> = coroutineScope {
+internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, PluginCopy>): Map<AppPlugin, PluginState> = coroutineScope {
     suspend fun <T> part(block: suspend () -> T?): T? = try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     val list = async { part { pluginList(connection) } }
     val hermes = async { part { now("$HERMES plugins list --json --user", connection).takeIf { it.exit == 0 }?.let { JSONArray(it.out.trim()) } } }
-    val probe = async { part { now(pluginProbeCommand(queue), connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
+    val probe = async { part { now(pluginProbeCommand(), connection).out.lines().map { it.trim() }.takeIf { PROBE_END in it }?.toSet() } }
     val there = probe.await()
     fun absent(p: AppPlugin): PluginState = if (there == null) PluginState.Unknown("What this server has could not be read.")
         else PluginState.Absent(p.needs.firstOrNull { it.key !in there }?.why, p.better?.takeIf { it.key !in there }?.why)
@@ -314,7 +368,7 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
                 }
             }
         }
-    }
+    }.mapValues { (p, state) -> withLinks(p, state, there) }
     val roots = found.filterValues { it is PluginState.Installed }.keys.mapNotNull { p ->
         (if (p.host == PluginHost.HERMES) p.folder else list.await()?.let { parsePluginInfo(it, p.id) }?.root)?.let { p to it }
     }.toMap()
@@ -373,6 +427,9 @@ private suspend fun install(
     plugin.files.firstOrNull { files[it]?.isNotEmpty() != true }?.let { return failed("Bundle", "Bundled plugin file $it is missing.") }
 
     if (!stillCurrent()) return disconnected()
+    if (plugin.links.isNotEmpty()) herdr.now(linkCheckCommand(plugin), connection).let {
+        if (it.exit != 0) return failed("Looking at ~/.local/bin", it.said("Nothing was installed"))
+    }
     onProgress("Creating plugin folder on server...")
     val dir = plugin.shellFolder
     val mkdir = herdr.now("if [ -L $dir ]; then echo 'It is a link to another folder, which the app leaves alone.' >&2; exit 1; fi; mkdir -p $dir", connection)
@@ -443,6 +500,12 @@ private suspend fun install(
         } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The plugin did not answer `info`." }
         if (error != null) return failed("Verifying plugin", error)
     }
+    // Last, so that the app never finds a program that did not answer.
+    if (plugin.links.isNotEmpty()) {
+        if (!stillCurrent()) return disconnected()
+        val made = herdr.now(linkCommand(plugin), connection)
+        if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
+    }
     return PluginInstallResult.Success(now, initialize)
 }
 
@@ -474,9 +537,13 @@ private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): Stri
     else -> herdr.cmd("plugin", if (act == PluginAct.ENABLE) "enable" else "unlink", plugin.id)
 }
 
-/** Turns [plugin] on, or takes it out of herdr or Hermes. Its files stay. Null when it worked, else the server's words. */
-internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? =
-    herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
+/** Turns [plugin] on, or takes it out of herdr or Hermes. Its files stay, but not its links. Null when it worked, else the server's words. */
+internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? {
+    if (act == PluginAct.REMOVE && plugin.links.isNotEmpty()) herdr.now(unlinkCommand(plugin), connection).let {
+        if (it.exit != 0) return it.said("Nothing was removed. The command in ~/.local/bin could not be deleted")
+    }
+    return herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit == 0) null else it.said("${act.label} didn't work") }
+}
 
 /** A manifest path without its trailing slashes, which the shell must never see. */
 internal fun trimmedLeaf(path: String): String = path.trimEnd('/')
@@ -562,7 +629,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             val had = state as? PluginState.Installed
             val own = had?.own
             listOfNotNull(
-                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}, and nothing else.",
+                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty()) "" else ", and a link to its program in ~/.local/bin"}, and nothing else.",
                 "Then it runs:\n" + if (hermes) "$command validate ${plugin.folder}\n$command enable --no-allow-tool-override ${plugin.id}"
                     else "$command link ${plugin.folder}" + if (plugin.answersInfo != null) "\npython3 ${plugin.folder}/${plugin.answersInfo} info" else "",
                 "This copy was changed on $server, and the app's copy does not have those changes.".takeIf { had?.changed == true },
@@ -575,6 +642,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             ).joinToString("\n\n") + restart
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart
-        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. Its files stay in ${plugin.folder}, and you can install it again here. Its settings stay as they are, and show again if you install it again." + restart
+        PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. ${if (plugin.links.isEmpty()) "" else "The app also deletes its own link in ~/.local/bin. "}Its files stay in ${plugin.folder}, and you can install it again here. Its settings stay as they are, and show again if you install it again." +
+            (if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} stays on the server too, and works again after a new install.") + restart
     }
 }

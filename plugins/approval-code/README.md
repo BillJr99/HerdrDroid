@@ -9,7 +9,8 @@ This plugin puts the code tool, `user-totp`, on a server. The tool makes a key f
 ## Install, update and remove
 
 In the app, open **Plugins** in the menu, choose the server and tap **Install** in the **Approval code** row. The app
-shows what it will do and asks once. Then tap **Create** under the same row to set up a code.
+shows what it will do and asks once. If the server has no code yet, the setup then opens by itself, with a QR code for your
+authenticator app. If you close it, **Create** under the same row opens it again.
 
 The app copies the files to `~/.local/share/herdrdroid/plugins/approval-code`, links the plugin in herdr, and makes one
 link, `~/.local/bin/user-totp`, that points to the program. It never puts that link over a file or a link that is
@@ -37,7 +38,7 @@ mkdir -p ~/.local/bin && ln -s "$PWD/user-totp" ~/.local/bin/user-totp
 
 ## What it saves
 
-The key is made on the server when you tap **Create**. No key comes with the app or the repository. It is kept in
+The key is made on the server while you set up a code, never by the install. No key comes with the app or the repository. It is kept in
 `~/.local/state/user-totp`, a folder that only your user can open (mode 0700), in `state.json` (mode 0600), with the
 times of recent wrong codes and the codes that were used. The tool refuses a key file that is a link, belongs to someone
 else or can be read by other users. In that case, make it private again with `chmod 600`, or replace the key if somebody

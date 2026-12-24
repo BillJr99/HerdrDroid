@@ -68,7 +68,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
                 val root = vm.pluginChecks.approvalsRoot(client, connection) ?: return@launch
                 val items = JSONArray()
                 for (row in pending) items.put(JSONObject().put("id", row.item.id).put("digest", row.item.digest))
-                val body = JSONObject().put("items", items).put("tool", vm.approvalTool(server))
+                val body = JSONObject().put("items", items)
                 val reply = client.callPlugin(root, checkNotNull(AppPlugin.APPROVALS.answersInfo), "advice", body,
                     connection, "approvals", optional = true)
                 val panes = vm.sessions().filter { it.server.id == server }.map { it.pane }

@@ -81,6 +81,21 @@ scope = "all"
 `key` is one of `approval-notice` or `message-pause`. `scope` is `per-server` (the switch
 belongs to one server) or `all` (one switch for the whole app).
 
+`[[links]]` puts a command in `~/.local/bin`, for a tool that the app or an agent starts by name:
+
+```toml
+[[links]]
+name = "user-demo"
+file = "user-demo"
+```
+
+Only a `herdr` plugin can have one. `name` is `user-` and then plain words of lower-case letters, digits and hyphens, so
+it can never stand in for another program. `file` is one of the plugin's files, and it must answer `info` with exit code
+0 without changing anything. The folder is fixed. The app makes a symbolic link to the file in the plugin's `home` as
+the last step of an install. It never puts it over a file or a link that is not its own, and it installs nothing when the
+server already has a program of that kind. **Remove** deletes the link only if it still points to the plugin's file.
+What the program itself saves, such as a key, belongs outside the plugin's `home`, and the plugin's README says where.
+
 `[[leaves]]` lists the folders and files the plugin leaves on a server, so a removal can
 find them:
 
