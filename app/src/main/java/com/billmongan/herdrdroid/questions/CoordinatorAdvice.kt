@@ -31,6 +31,19 @@ internal data class AdviceBatch(val target: Pane, val keys: Set<String>, val not
     fun current(open: List<AskRow>) = keys.all { key -> open.any { it.key == key } }
 }
 
+/** 2.3.4 (the user: "always make recommendations on questions and approvals etc, or only when busy, or never. Default always"): when a server's coordinator is asked. */
+enum class AdviceMode(val key: String, val label: String) {
+    ALWAYS("always", "Always"),
+    IDLE("idle", "Only when the coordinator isn't busy"),
+    NEVER("never", "Never"),
+}
+
+/** In a turn, or with work in the background. */
+internal val Pane.adviceBusy: Boolean get() = status == Status.WORKING || backgroundBusy
+
+internal fun AppViewModel.adviceReady(server: String, pane: Pane, clear: Boolean): Boolean =
+    adviceReady(pane, clear) && (coordinatorAdvice(server) == AdviceMode.ALWAYS || !pane.adviceBusy)
+
 /**
  * 2.3.4: also while it works, where the agent keeps typed text for after its current step ([takesForcedInput]). A coordinator
  * hardly ever stands idle, so before, it was never asked.
@@ -99,17 +112,22 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     /** The requests of [server] that went to the coordinator. */
     fun asked(server: String, keys: Set<String>) { askedKeys[server] = keys }
 
-    fun note(row: AskRow): String? = when {
-        vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true -> null
-        vm.noCoordinator(row.serverId) -> NO_COORDINATOR
-        else -> ADVICE_WAITING.takeIf { row.key in askedKeys[row.serverId].orEmpty() }
-    }
+    private val late = mutableStateMapOf<String, Set<String>>()
+    private val lateClocks = mutableMapOf<String, AdviceClock>()
 
-    /** A coordinator is there to ask about [row], which is not its own: its card keeps room for the advice. */
-    fun mayCome(row: AskRow): Boolean {
-        if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId)) return false
-        val lead = vm.coordinatorSync.files[row.serverId]?.target(vm.sessions().filter { it.server.id == row.serverId }.map { it.pane }) ?: return false
-        return row.item.command.isNotBlank() && !row.item.asksAs(lead)
+    /** The one line for a request with no advice of the coordinator: why there is none yet. */
+    fun note(row: AskRow): String? {
+        if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
+        vm.adviceHold(row.serverId)?.let { return it }
+        val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
+        return when {
+            row.item.asksAs(lead) -> ADVICE_OWN
+            row.item.command.isBlank() -> ADVICE_LEFT_OUT
+            row.key !in askedKeys[row.serverId].orEmpty() && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
+            row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
+            row.key in askedKeys[row.serverId].orEmpty() -> ADVICE_WAITING
+            else -> ADVICE_SOON
+        }
     }
 
     fun tend(server: String) {
@@ -120,8 +138,12 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         fun open() = vm.waiting.open().filter { it.serverId == server && !vm.waiting.busy(it) }
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
+        val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
+        val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
+        late[server] = overdue
+        val again = sent.toAskAgain(overdue)
         val pending = clocks.getOrPut(server) { AdviceClock() }
-            .ready(open().filter { it.key !in sent && vm.waiting.hintOf(it)?.coordinator != true }, SystemClock.elapsedRealtime()) { it.key }.take(50)
+            .ready(unadvised.filter { it.key !in sent || it.key in again }, SystemClock.elapsedRealtime()) { it.key }.take(50)
         if (pending.isEmpty()) return
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
@@ -142,7 +164,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
                 fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection && batch.current(open())
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
                     // Persist identifiers only. A request can be visible again after a reconnect.
-                    prefs.edit().putStringSet(server, sent + batch.keys).apply()
+                    prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
                     asked(server, sent + batch.keys)
                 }
             } catch (e: CancellationException) {

@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.questions.adviceReady
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
@@ -1005,6 +1006,10 @@ else relayPort(s.server.id)?.connectionIdentity != null
 private fun AppViewModel.noticeRecipients(): List<Session> =
     sessions().filter { !it.pane.isProbe && noticeReachable(it) }
 
+/** [pane]'s account is held, or used up to the limit from which the app sends it no notices. */
+internal fun AppViewModel.adviceQuotaHold(server: String, pane: Pane): Boolean = pane.quotaHold?.active(java.time.Instant.now()) == true ||
+    com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(quotaFor(server, pane, server == current?.id), crossServerNoticeQuota)
+
 private fun AppViewModel.noticeQuota(s: Session): QuotaReading? =
     quotaFor(s.server.id, s.pane, s.current)
 
@@ -1192,7 +1197,7 @@ internal suspend fun AppViewModel.sendAdvice(
         fun allowed(): Boolean {
             val pane = paneOn(server, s.pane.id) ?: return false
             return current() && sameOccupant(pane, s.pane) && paneIsPrivate(server, pane) != true &&
-                com.billmongan.herdrdroid.questions.adviceReady(pane, promptTurnClear(server, pane.id)) &&
+                adviceReady(server, pane, promptTurnClear(server, pane.id)) &&
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }
         if (!allowed()) return false
@@ -1231,7 +1236,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
-        if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(route.pane, true)) return held
+        if (advice != null && !adviceReady(s.server.id, route.pane, true)) return held
         // 2.2.15: an agent out of usage, or with a question open, is told nothing (its screen is read first).
         val screen = try { route.port.viewport(route.pane.id, route.connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // Fail closed: a screen that can't be read is not known to be free of a limit or a question.
@@ -1273,7 +1278,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
             withoutProvenSuggestion(h, fresh, viewport, connection, allowed)
         override fun blocked(fresh: Pane, viewport: String): Boolean {
             if (advice != null || !noticeIncludeNow) com.billmongan.herdrdroid.herdr.usageLimitScreen(viewport)?.let { limitedNow = it; return true }
-            if (advice != null && !com.billmongan.herdrdroid.questions.adviceReady(fresh, true)) return true
+            if (advice != null && !adviceReady(server, fresh, true)) return true
             if (blocksNormalSend(fresh, viewport)) { waitingNow = true; return true }
             if ((fresh.backgroundBusy && !takesInputDuringBackgroundWork(fresh.agent)) ||
                 blocksNormalSend(fresh, viewport)) return true

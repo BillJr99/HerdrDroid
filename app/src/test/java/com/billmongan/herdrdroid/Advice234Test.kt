@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,7 +27,18 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
+import com.billmongan.herdrdroid.questions.ADVICE_BUSY
+import com.billmongan.herdrdroid.questions.ADVICE_LATE
+import com.billmongan.herdrdroid.questions.AdviceMode
+import com.billmongan.herdrdroid.questions.ADVICE_LEFT_OUT
+import com.billmongan.herdrdroid.questions.ADVICE_OFF
+import com.billmongan.herdrdroid.questions.ADVICE_OWN
+import com.billmongan.herdrdroid.questions.ADVICE_PAUSED
+import com.billmongan.herdrdroid.questions.ADVICE_QUIET
+import com.billmongan.herdrdroid.questions.ADVICE_QUOTA
+import com.billmongan.herdrdroid.questions.ADVICE_SOON
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
+import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.questionAdvice
@@ -229,15 +242,15 @@ class Advice234Test {
         assertTrue(a.prompts.last(), "\"Q-2\"" in a.prompts.last() && "\"Q-3\"" in a.prompts.last() && "\"Q-1\"" !in a.prompts.last())
     }
 
-    @Test fun nothingIsAskedOrSaidWithoutACoordinatorOrWithTheSwitchOff() = adviceRig {
+    @Test fun nothingIsAskedWithoutACoordinatorOrWithTheSwitchOffAndItSaysWhy() = adviceRig {
         a.named = false
         question(a, menu); a.ask("Q-1")
-        b.ask("Q-2"); vm.changeCoordinatorAdvice(b.server.id, false)
+        b.ask("Q-2"); vm.changeCoordinatorAdvice(b.server.id, AdviceMode.NEVER)
         look(); later(); later()
         assertEquals(emptyList<String>(), a.prompts + b.prompts)
-        assertNull(vm.recommendations().note)
+        assertEquals(NO_COORDINATOR, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(listOf(NO_COORDINATOR, null), vm.waiting.open().sortedBy { it.item.id }.map(vm.waiting.batch.advice::note))
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp) } }
-        rule.onAllNodesWithTag("ask-advice").assertCountEquals(0)
         rule.onAllNodesWithTag("send-recommended").assertCountEquals(0)
     }
 
@@ -361,5 +374,155 @@ class Advice234Test {
         assertEquals(listOf("approved", "denied"), listOf("Q-4", "Q-5").map { b.items.getValue(it).getString("status") })
         assertEquals(listOf("open", "open"), listOf("Q-2", "Q-3").map { a.items.getValue(it).getString("status") })
         assertTrue("${vm.recommendedRun.line}", vm.recommendedRun.line!!.let { it.startsWith("5 answered, 1 still open:") && "Makes Q-2." in it })
+    }
+
+    private fun AdviceRig.bar() = rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list") } }
+    private fun answerAll(of: String) = rule.onNodeWithTag("answer-coordinator").assertTextContains("Answer all with the coordinator's recommendations ($of)")
+
+    /** The user: "I have yet to see this option in waiting for you". It is there before there is any advice, and advice moves it nowhere. */
+    @Test fun theButtonIsThereFromTheFirstRequestAndStaysInItsPlace() = adviceRig {
+        look(); bar()
+        rule.onAllNodesWithTag("answer-coordinator").assertCountEquals(0)
+        question(a, menu); a.ask("Q-1"); a.ask("Q-2")
+        look(); rule.waitForIdle()
+        answerAll("0 of 3 ready").assertIsNotEnabled()
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_SOON)
+        val before = rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot()
+        later(); later(); rule.waitForIdle()
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
+        assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
+        a.leadAnswers("Which cleanup", "Keep everything"); a.leadAnswers("Q-1", "no")
+        later(); rule.waitForIdle()
+        answerAll("2 of 3").assertIsEnabled()
+        assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
+    }
+
+    @Test fun afterFiveMinutesItSaysSoAndAsksOnceMore() = adviceRig {
+        question(a, menu); a.ask("Q-1")
+        look(); later(); later()
+        assertEquals(2, a.prompts.size)
+        val row = vm.waiting.open().single()
+        fun notes() = setOf(vm.waiting.batch.advice.note(row), vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        later(200)
+        assertEquals(setOf(ADVICE_WAITING), notes())
+        later(120); later(30); later(70)
+        assertEquals(setOf(ADVICE_LATE), notes())
+        assertEquals("each once more", 4, a.prompts.size)
+        later(400); later(400)
+        assertEquals("and no more", 4, a.prompts.size)
+        assertEquals(setOf(ADVICE_LATE), notes())
+        assertEquals("a late answer still counts", 2, a.leadAnswers("Which cleanup", "Keep everything"))
+        later()
+        assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
+    }
+
+    @Test fun eachReasonForNoAdviceHasItsWords() = adviceRig {
+        a.ask("Q-1"); a.ask("Q-2", tab = "t9")
+        question(a, menu); look()
+        val (other, own) = vm.waiting.open().sortedBy { it.item.id }
+        fun note() = vm.waiting.batch.advice.note(other)
+        val p = checkNotNull(entry(a).prompt)
+        assertEquals(ADVICE_SOON, note())
+        assertEquals("what stops one does not hide what the others wait for", ADVICE_SOON, vm.recommendations().note)
+        assertEquals(ADVICE_OWN, vm.waiting.batch.advice.note(own))
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
+        val file = vm.coordinatorSync.files.getValue(a.server.id)
+        vm.coordinatorSync.files[a.server.id] = file.copy(paused = true)
+        assertEquals(ADVICE_PAUSED, note())
+        vm.coordinatorSync.files[a.server.id] = file
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, true)
+        assertEquals(ADVICE_QUIET, note())
+        com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, false)
+        ask.state("panes", a.panes().map { if (it.id == "p9") it.copy(quotaHold = HOLD) else it })
+        assertEquals(ADVICE_QUOTA, note())
+        assertEquals(ADVICE_QUOTA, vm.questionNote(a.server.id, "p1", p))
+    }
+
+    /** "Only when it isn't busy", as before 2.3.4: it waits, says so, and a tap on the line leads to the setting. */
+    @Test fun inTheSecondModeOnlyAnIdleCoordinatorIsAsked() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.IDLE)
+        a.ask("Q-1"); question(a, menu)
+        look(); later(); later(400)
+        assertEquals(emptyList<String>(), a.prompts)
+        assertEquals("also after five minutes: nobody asked it yet", ADVICE_BUSY, vm.recommendations().note)
+        assertEquals(ADVICE_BUSY, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list"); ApprovalForm(vm, "chat", vm.waiting.open(), 1200.dp)
+        } }
+        for (tag in listOf("recommended-advice", "ask-advice")) {
+            vm.screen = Screen.Tabs
+            rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()
+            rule.waitForIdle()
+            assertTrue(tag, vm.screen is Screen.Plugins)
+        }
+        a.lead.status = "idle"; a.lead.frame = "❯ "; a.lead.title = ""
+        later(); later()
+        assertEquals("both kinds, now that it is idle", 2, a.prompts.size)
+    }
+
+    /** Never: nothing is asked and nothing shows, also of advice that is there already. The agents' own suggestions stay. */
+    @Test fun neverAsksNothingShowsNothingAndCanBeChangedWhileSomethingWaits() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.NEVER)
+        a.ask("Q-1"); a.ask("Q-2"); a.suggest("Q-2"); question(a, menu)
+        look(); later(); later()
+        assertEquals(emptyList<String>(), a.prompts)
+        fun quiet() {
+            assertEquals(false, vm.recommendations().shows)
+            assertEquals(listOf(null, null), vm.waiting.open().map(vm.waiting.batch.advice::note))
+            assertNull(vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        }
+        quiet()
+        assertNotNull("the agent's own", vm.waiting.hintOf(vm.waiting.open().single { it.item.id == "Q-2" }))
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { ApprovalForm(vm, "chat", vm.waiting.open().filter { it.item.id == "Q-1" }, 1900.dp) } }
+        rule.onAllNodesWithTag("ask-advice").assertCountEquals(0)
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        later(); later()
+        assertEquals("asked at once after the change", 2, a.prompts.size)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ask-advice").assertTextContains(ADVICE_WAITING)
+        a.leadAnswers("Q-1", "no"); a.leadAnswers("Which cleanup", "Keep everything")
+        later()
+        assertEquals(2, vm.recommendations().coordinator.size)
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.NEVER)
+        quiet()
+        assertEquals(0, vm.recommendations().coordinator.size)
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        later()
+        assertEquals("not asked again", listOf(2, 2), listOf(a.prompts.size, vm.recommendations().coordinator.size))
+    }
+
+    /** One server off and one on: the line of the bar leads to the setting. */
+    @Test fun theBarNamesAServerThatIsSwitchedOff() = adviceRig {
+        a.ask("Q-1"); b.ask("Q-2")
+        vm.changeCoordinatorAdvice(b.server.id, AdviceMode.NEVER)
+        look(); later()
+        a.leadAnswers("Q-1", "no")
+        later(); bar()
+        answerAll("1 of 1")
+        vm.screen = Screen.Tabs
+        rule.onNodeWithTag("recommended-advice").performScrollTo().assertTextContains(ADVICE_OFF).performClick()
+        rule.waitForIdle()
+        assertTrue(vm.screen is Screen.Plugins)
+    }
+
+    /** The old switch, turned off by hand, is Never now. On or untouched is Always. */
+    @Test fun theOldSwitchKeepsItsMeaning() {
+        AppPrefs(androidx.test.core.app.ApplicationProvider.getApplicationContext()).coordinatorAdviceOff = setOf("fixture-b")
+        adviceRig {
+            assertEquals(listOf(AdviceMode.ALWAYS, AdviceMode.NEVER), listOf(a, b).map { vm.coordinatorAdvice(it.server.id) })
+        }
+    }
+
+    @Test fun theQuestionCardSaysWhyThereIsNoButtonYet() = adviceRig {
+        question(a, menu); look()
+        val p = checkNotNull(entry(a).prompt)
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { WithQuestionAdvice(vm, a.server.id, "p1") {
+            PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+        } } }
+        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_SOON)
+        later(); rule.waitForIdle()
+        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_WAITING)
     }
 }

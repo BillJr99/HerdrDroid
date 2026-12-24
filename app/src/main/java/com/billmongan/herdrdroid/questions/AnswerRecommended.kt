@@ -56,14 +56,15 @@ internal enum class OwnWhy(val said: String) {
 /** A waiting one that needs its own answer: which it is, in the words of its card, and why. */
 internal class LeftOut(val name: String, val why: OwnWhy)
 
-/** [left]: those that need their own answer. [note]: the coordinator can't be reached, or hasn't answered. */
-internal class Recommendations(val picks: List<Recommended>, val left: List<LeftOut>, val note: String? = null) {
+/** [left]: those that need their own answer. [note]: why the coordinator gives no advice (yet). [total]: all that wait where recommendations are on. */
+internal class Recommendations(val picks: List<Recommended>, val left: List<LeftOut>, val note: String? = null, val total: Int = 0) {
     val why get() = left.map { it.why }
     val others get() = left.size
     val coordinator get() = picks.filter { it.coordinator }
     /** The agents' own get a button from two, or from one beside the coordinator's. */
     val agents get() = picks.filterNot { it.coordinator }.let { own -> if (own.size >= 2 || picks.any { it.coordinator }) own else emptyList() }
-    val shows get() = coordinator.isNotEmpty() || agents.isNotEmpty() || note != null
+    /** 2.3.4: whenever something waits on a server with recommendations on, so the button is known before there is advice. */
+    val shows get() = total > 0 || agents.isNotEmpty()
 }
 
 /** [leftOut]: by server, pane and approval note key (null for a pane's question), what the screen shows elsewhere. */
@@ -74,9 +75,14 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
     val left = mutableListOf<LeftOut>()
     val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(sessionName(e.source.pane), e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
         asks.mapNotNull { r -> recommendedRequest(r) { left += LeftOut(brief(waiting.chat.nameOf(r), r.serverLabel, r.item.summary), it) } }
+    // A question in words takes an answer in words.
+    val prose = prose.open().filter { !it.moved && leftOut?.invoke(it.serverId, it.pane.id, null) != true }
+    prose.mapTo(left) { LeftOut(brief(sessionName(it.pane), it.serverLabel, it.question.words), OwnWhy.TICKS) }
     val notes = questions.mapNotNull { questionNote(it.source.serverId, it.source.pane.id, checkNotNull(it.prompt)) } +
-        asks.mapNotNull { waiting.batch.advice.note(it) }
-    return Recommendations(picks, left, notes.firstOrNull { it == NO_COORDINATOR } ?: notes.firstOrNull())
+        asks.mapNotNull { waiting.batch.advice.note(it) } + prose.mapNotNull { questionNote(it.serverId, it.pane.id, it.question) }
+    val (on, off) = (questions.map { it.source.serverId } + asks.map { it.serverId } + prose.map { it.serverId }).partition(::coordinatorAdviceEnabled)
+    val note = (if (on.isEmpty() || off.isEmpty()) notes else notes + ADVICE_OFF).minByOrNull(adviceNotes::indexOf)
+    return Recommendations(picks, left, note, on.size)
 }
 
 /** One waiting question or request in a few words. */

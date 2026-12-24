@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
-import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.ASK_MASKED
 import com.billmongan.herdrdroid.questions.ASK_NO_WHOLE
 import com.billmongan.herdrdroid.questions.AskHint
@@ -208,7 +207,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = if (advice == ADVICE_WAITING) "No recommendation yet." else advice)
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = advice?.let { "No recommendation yet." })
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
@@ -249,9 +248,9 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
         // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
         val recommended = hint?.takeIf { lead && !it.odd && !(it.approve && terminal) }
-        if (recommended != null || waiting.batch.advice.mayCome(row)) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        if (recommended != null || advice != null) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
             if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
-            else advice?.let { Text(it, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-advice")) }
+            else advice?.let { AdviceNote(it, "ask-advice") { vm.screen = com.billmongan.herdrdroid.Screen.Plugins(vm.screen) } }
         }
     }
 }

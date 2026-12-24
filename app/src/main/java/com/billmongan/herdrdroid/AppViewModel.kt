@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardFailure
@@ -378,11 +379,21 @@ class AppViewModel internal constructor(
 
     private var coordinatorAdviceOff by mutableStateOf(prefs.coordinatorAdviceOff)
 
-    fun coordinatorAdviceEnabled(server: String): Boolean = server !in coordinatorAdviceOff
+    private var coordinatorAdviceIdle by mutableStateOf(prefs.coordinatorAdviceIdle)
 
-    fun changeCoordinatorAdvice(server: String, on: Boolean) {
-        coordinatorAdviceOff = if (on) coordinatorAdviceOff - server else coordinatorAdviceOff + server
+    fun coordinatorAdvice(server: String): AdviceMode = when (server) {
+        in coordinatorAdviceOff -> AdviceMode.NEVER
+        in coordinatorAdviceIdle -> AdviceMode.IDLE
+        else -> AdviceMode.ALWAYS
+    }
+
+    fun coordinatorAdviceEnabled(server: String): Boolean = coordinatorAdvice(server) != AdviceMode.NEVER
+
+    fun changeCoordinatorAdvice(server: String, mode: AdviceMode) {
+        coordinatorAdviceOff = if (mode == AdviceMode.NEVER) coordinatorAdviceOff + server else coordinatorAdviceOff - server
+        coordinatorAdviceIdle = if (mode == AdviceMode.IDLE) coordinatorAdviceIdle + server else coordinatorAdviceIdle - server
         prefs.coordinatorAdviceOff = coordinatorAdviceOff
+        prefs.coordinatorAdviceIdle = coordinatorAdviceIdle
     }
 
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
@@ -1195,7 +1206,7 @@ class AppViewModel internal constructor(
         openCodeUsage.forget(server.id)
         TaskBudgets.forget(prefs, server.id)
         askTwoForget(server.id)
-        changeCoordinatorAdvice(server.id, true)
+        changeCoordinatorAdvice(server.id, AdviceMode.ALWAYS)
         changeRunAsMe(server.id, false)
         widgetForget(server.id)
         prose.forget(server.id)

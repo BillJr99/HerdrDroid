@@ -187,7 +187,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
     fun hintOf(row: AskRow): AskHint? {
         val hint = if (vm.locked) null else hints[row.key]
-        return if (hint?.coordinator != true || fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
+        if (hint?.coordinator != true) return hint
+        // Recommendations switched off: nothing of the coordinator's shows.
+        if (!vm.coordinatorAdviceEnabled(row.serverId)) return null
+        return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
     }
 
     /**

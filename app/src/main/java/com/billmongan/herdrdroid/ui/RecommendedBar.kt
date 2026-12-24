@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,12 +13,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.questions.Recommendations
 import com.billmongan.herdrdroid.questions.Recommended
 import com.billmongan.herdrdroid.questions.answerRecommended
@@ -47,21 +50,28 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             }
             @Composable
             fun advice() {
-                r.note?.let { Text(it, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag("recommended-advice")) }
+                r.note?.let { AdviceNote(it, "recommended-advice") { vm.screen = Screen.Plugins(vm.screen) } }
             }
-            if (coordinator.isNotEmpty()) Text("The coordinator recommends an answer to ${kinds(coordinator)}.", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("recommended-count"))
+            // 2.3.4: this button and the line under it are always there, in the same room, so advice that comes moves neither.
+            if (r.total > 0) {
+                Button(onClick = { vm.answerRecommended(coordinator, place) }, enabled = coordinator.isNotEmpty(), shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue, disabledContainerColor = Palette.Line, disabledContentColor = Palette.Muted),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
+                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else ""})",
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, minLines = 2)
+                }
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                    if (coordinator.isNotEmpty()) Text("The coordinator recommends an answer to ${kinds(coordinator)}.", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.polite().testTag("recommended-count"))
+                    else if (r.note != null) advice()
+                    else Text("None of them can go with one tap.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag("recommended-none"))
+                }
+            }
             coordinator.forEach { PickRow(it) }
             // A name in a suggestion is only what its file says.
             if (coordinator.any { it.hint != null }) HintNote()
-            // Under them all, where reading ends.
-            if (coordinator.isNotEmpty()) Button(onClick = { vm.answerRecommended(coordinator, place) }, shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
-                Text("Answer all with the coordinator's recommendations (${coordinator.size})", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (coordinator.isNotEmpty()) others()
-            advice()
+            if (coordinator.isNotEmpty() || agents.isNotEmpty() || r.note == null) others()
+            if (coordinator.isNotEmpty()) advice()
             agents.forEach { PickRow(it) }
             if (agents.any { it.hint != null }) HintNote()
             if (agents.isNotEmpty()) {
@@ -73,7 +83,6 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue), modifier = wide) {
                         Text(words, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    others()
                 } else OutlinedButton(onClick = tap, shape = RoundedCornerShape(14.dp), modifier = wide) {
                     Text(words, color = Palette.Ink, fontSize = 14.sp)
                 }

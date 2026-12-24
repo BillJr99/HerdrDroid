@@ -55,7 +55,7 @@ class Answers232Test {
         assertEquals(listOf("Q-1"), r.coordinator.map { it.row!!.item.id })
         assertEquals(listOf("Q-2"), r.agents.map { it.row!!.item.id })
         bar()
-        rule.onNodeWithText("Answer all with the coordinator's recommendations (1)").assertExists()
+        rule.onNodeWithText("Answer all with the coordinator's recommendations (1 of 2)").assertExists()
         rule.onNodeWithText("Answer 1 as the agents recommend").assertExists()
         // A list that just changed takes no tap.
         rule.onNodeWithTag("answer-coordinator").performScrollTo()
@@ -69,7 +69,7 @@ class Answers232Test {
     @Test fun oneAgentsOwnAloneStaysOnItsCard() = rig {
         a.ask("Q-1"); a.suggest("Q-1")
         read()
-        assertEquals(false, vm.recommendations().shows)
+        vm.recommendations().let { assertEquals(listOf(0, 0, 1), listOf(it.coordinator.size, it.agents.size, it.total)) }
     }
 
     /** The coordinator's own request: what it says about it is no second opinion. */
@@ -121,7 +121,7 @@ class Answers232Test {
     @Test fun theButtonSaysWhenNoCoordinatorCanBeReached() = rig {
         a.ask("Q-1")
         read()
-        assertNull("none is set", vm.recommendations().note)
+        assertEquals("none is set", NO_COORDINATOR, vm.recommendations().note)
         vm.coordinatorSync.files[a.server.id] = CoordinatorFile(name = "lead")
         assertEquals(NO_COORDINATOR, vm.recommendations().note)
         bar()
@@ -133,7 +133,7 @@ class Answers232Test {
         a.ask("Q-1")
         read()
         val open = row("Q-1")
-        assertNull(vm.waiting.batch.advice.note(open))
+        assertEquals(com.billmongan.herdrdroid.questions.ADVICE_SOON, vm.waiting.batch.advice.note(open))
         vm.waiting.batch.advice.asked(a.server.id, setOf(open.key))
         assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(open))
         assertEquals(ADVICE_WAITING, vm.recommendations().note)

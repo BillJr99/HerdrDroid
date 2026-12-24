@@ -268,6 +268,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()
 
+    /** 2.3.4: the servers whose coordinator is asked only when it is idle. One that was switched off before stays off. */
+    var coordinatorAdviceIdle: Set<String>
+        get() = prefs.getStringSet("coordinatorAdviceIdle", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("coordinatorAdviceIdle", v).apply()
+
     var coordinatorAdviceOff: Set<String>
         get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()

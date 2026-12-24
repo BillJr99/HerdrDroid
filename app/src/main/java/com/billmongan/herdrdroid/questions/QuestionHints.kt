@@ -13,7 +13,9 @@ import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.tmpProbe
+import com.billmongan.herdrdroid.adviceQuotaHold
 import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.sendAdvice
 import com.billmongan.herdrdroid.ui.TextQuestion
@@ -33,11 +35,19 @@ private val AdviceQuestion.key get() = "$id:$digest"
 internal class AdviceClock {
     private val since = mutableMapOf<String, Long>()
     fun ready(open: List<AdviceQuestion>, now: Long): List<AdviceQuestion> = ready(open, now) { it.key }
-    fun <T> ready(open: List<T>, now: Long, key: (T) -> String): List<T> {
+    fun <T> ready(open: List<T>, now: Long, wait: Long = 20_000, key: (T) -> String): List<T> {
         since.keys.retainAll(open.map(key).toSet())
-        return open.filter { now - since.getOrPut(key(it)) { now } >= 20_000 }
+        return open.filter { now - since.getOrPut(key(it)) { now } >= wait }
     }
+
+    /** Those of [open], all without advice, that wait for five minutes: since the coordinator was asked, or for it to be asked. */
+    fun <T> late(open: List<T>, sent: Set<String>, now: Long, key: (T) -> String): Set<String> =
+        ready(open, now, 300_000) { (if (key(it) in sent) "asked " else "") + key(it) }.mapTo(HashSet(), key)
 }
+
+/** Asked once and [late]: it may go once more. */
+internal fun Set<String>.toAskAgain(late: Set<String>): Set<String> = late.filterTo(HashSet()) { it in this && "again $it" !in this }
+internal fun Set<String>.withAsked(keys: Set<String>): Set<String> = this + keys + keys.filter { it in this }.map { "again $it" }
 
 internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<String>): AdviceBatch? {
     val notice = StringBuilder(
@@ -91,12 +101,30 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("question-advice", Context.MODE_PRIVATE) }
     /** Asked about, with no answer yet. */
     private val awaited = mutableStateMapOf<String, List<AdviceQuestion>>()
+    /** The questions that can go to the coordinator, those of them without an answer for five minutes, and what the server said about private panes. */
+    private val known = mutableStateMapOf<String, List<AdviceQuestion>>()
+    private val late = mutableStateMapOf<String, Set<String>>()
+    private val probes = mutableStateMapOf<String, TmpProbeResult>()
+    private val lateClocks = mutableMapOf<String, AdviceClock>()
 
-    /** The one line for a question with no advice: no coordinator can be reached, or its answer is still to come. */
-    fun note(server: String, matches: (AdviceQuestion) -> Boolean): String? = when {
-        vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null -> null
-        vm.noCoordinator(server) -> NO_COORDINATOR
-        else -> ADVICE_WAITING.takeIf { awaited[server].orEmpty().any(matches) }
+    /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
+    fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
+        if (vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null) return null
+        vm.adviceHold(server)?.let { return it }
+        val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
+        if (paneId == lead.id) return ADVICE_OWN
+        known[server].orEmpty().firstOrNull(matches)?.let { q ->
+            return when {
+                awaited[server].orEmpty().none(matches) && vm.adviceWaitsForIdle(server, lead) -> ADVICE_BUSY
+                q.key in late[server].orEmpty() -> ADVICE_LATE
+                awaited[server].orEmpty().any(matches) -> ADVICE_WAITING
+                else -> ADVICE_SOON
+            }
+        }
+        val probe = probes[server] ?: return ADVICE_SOON
+        val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
+        val private = vm.paneIsPrivate(server, pane, probe) ?: return ADVICE_UNSURE
+        return if (pane.canShareAdvice(lead, private) && asks(pane).any(matches)) ADVICE_SOON else ADVICE_LEFT_OUT
     }
 
     fun lookup(server: String, matches: (AdviceQuestion) -> Boolean): QuestionAdvice? {
@@ -111,6 +139,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
         val live = vm.servers.map { it.id }.filter { enabled(it) && vm.hasAdviceQuestions(it) }.toSet()
         for (server in clocks.keys.toList() - live) {
             clocks.remove(server)
+            lateClocks.remove(server)
+            known.remove(server)
+            late.remove(server)
             replies.remove(server)
             awaited.remove(server)
             jobs.remove(server)?.cancel()
@@ -146,15 +177,19 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     }
                     replies[server] = found
                     awaited[server] = asked.filter { it !in found }
-                    val batch = questionNotice(lead, ready, sent) ?: return@launch
+                    known[server] = questions
+                    probes[server] = probe
+                    val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
+                    late[server] = overdue
+                    val batch = questionNotice(lead, ready, sent - sent.toAskAgain(overdue)) ?: return@launch
                     fun allowed() = current() && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, lead, probe) == false &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
                         open().map { it.key }.containsAll(batch.keys)
-                    if (!allowed() || !adviceReady(lead, true)) return@launch
+                    if (!allowed() || !vm.adviceReady(server, lead, true)) return@launch
                     if (client.coordinatorFile(connection, JSONObject())?.target(panes())?.id != lead.id) return@launch
                     if (allowed() && vm.sendAdvice(server, batch, ::allowed)) {
-                        prefs.edit().putStringSet(server, sent + batch.keys).apply()
+                        prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
                         awaited[server] = questions.filter { it.key in sent + batch.keys && it !in found }
                     }
                 } catch (e: CancellationException) {
@@ -175,19 +210,45 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? =
     waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
 
+internal const val ADVICE_OFF = "Recommendations are switched off for a server here. Tap to change that."
 internal const val NO_COORDINATOR = "No coordinator can be reached."
+internal const val ADVICE_PAUSED = "The coordinator is paused, so it gives no advice now."
+internal const val ADVICE_OFFLINE = "Not connected, so the coordinator can't be asked now."
+internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordinator isn't asked now."
+internal const val ADVICE_QUOTA = "The coordinator is on a quota hold, so it isn't asked now."
+internal const val ADVICE_UNSURE = "The server doesn't say which panes are private, so the coordinator isn't asked."
+internal const val ADVICE_LATE = "The coordinator has not answered yet."
 internal const val ADVICE_WAITING = "Waiting for the coordinator's advice."
+internal const val ADVICE_SOON = "The coordinator is asked as soon as it can take a message."
+internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
+internal const val ADVICE_OWN = "The coordinator asks this itself, so it gives no advice on it."
+internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
 
-/** A coordinator is set for [server] and no pane of it is there to ask. None set says nothing. */
-internal fun AppViewModel.noCoordinator(server: String): Boolean {
-    val file = coordinatorSync.files[server] ?: return false
-    val panes = sessions().filter { it.server.id == server }.map { it.pane }
-    return file.name != null && panes.isNotEmpty() && file.target(panes) == null
+/** Which of several reasons one line gives: first what stops all of them. */
+internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA, ADVICE_UNSURE,
+    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_OFF)
+
+internal fun AppViewModel.adviceWaitsForIdle(server: String, lead: Pane) = coordinatorAdvice(server) == AdviceMode.IDLE && lead.adviceBusy
+
+internal fun AppViewModel.adviceLead(server: String): Pane? =
+    coordinatorSync.files[server]?.target(sessions().filter { it.server.id == server }.map { it.pane })
+
+/** Why the coordinator of [server] is asked nothing at all now, or null when it is. */
+internal fun AppViewModel.adviceHold(server: String): String? {
+    val file = coordinatorSync.files[server] ?: return NO_COORDINATOR
+    if (file.paused) return ADVICE_PAUSED
+    val lead = adviceLead(server) ?: return NO_COORDINATOR
+    return when {
+        !serverLive(server) -> ADVICE_OFFLINE
+        CogloadPrefs.quiet(getApplication()) -> ADVICE_QUIET
+        adviceQuotaHold(server, lead) -> ADVICE_QUOTA
+        else -> null
+    }
 }
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, prompt: Prompt): String? =
     if (prompt.hermesClarify || prompt.hermesTelegram) null
-    else waiting.batch.questionHints.note(serverId) { it.matches(serverId, paneId, prompt) }
+    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt) }) { it.matches(serverId, paneId, prompt) }
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, question: TextQuestion): String? =
-    waiting.batch.questionHints.note(serverId) { it.matches(serverId, paneId, question) }
+    waiting.batch.questionHints.note(serverId, paneId, { adviceForProse(serverId, it, question) }) { it.matches(serverId, paneId, question) }
