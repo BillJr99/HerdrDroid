@@ -1044,6 +1044,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.FIND -> finding = true
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
+                        ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
                         ChatMenuKeys.MODEL -> choosingModel = true
                         ChatMenuKeys.SESSIONS -> choosingSession = true
                         ChatMenuKeys.THINKING -> choosingThinking = true
@@ -1331,6 +1332,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         } else if (structured) {
             val rows = rowsNow
             val family: FontFamily = vm.readingFont.family
+            val over = status == Status.IDLE || status == Status.DONE
+            val proofs by androidx.compose.runtime.produceState(emptyMap<String, com.billmongan.herdrdroid.herdr.Turn>(), rows, vm.transcriptLogTimes, over, vm.turnProofs.on) {
+                val (items, times) = vm.transcriptItems to vm.transcriptLogTimes
+                value = if (!vm.turnProofs.on) emptyMap() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    turnsByRow(rows, com.billmongan.herdrdroid.herdr.TurnProof.turns(items, times, over))
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { androidx.compose.runtime.CompositionLocalProvider(LocalChatZoom provides liveSize / 12.5f) { TranscriptChat(
                 rows = rows,
                 working = status == Status.WORKING,
@@ -1339,6 +1347,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 pending = vm.pendingFor(paneId),
                 chatQueue = chatQueue,
                 lastQueuedId = lastQueuedId,
+                under = { key -> proofs[key]?.let { TurnProofLine(vm, paneId, it) } },
                 itemTimes = chatTimes,
                 more = vm.transcriptMore,
                 size = liveSize,

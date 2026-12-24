@@ -200,6 +200,8 @@ fun TranscriptChat(
     itemTimes: Map<String, Long> = emptyMap(),
     chatQueue: (@Composable () -> Unit)? = null,
     lastQueuedId: Long? = null,
+    /** 2.3.1: what stands under the row with this key (the proof of a finished turn). */
+    under: (@Composable (String) -> Unit)? = null,
     /** Given by the live chats: they open at the first message not read yet. */
     mark: ReadMark? = null,
 ) {
@@ -397,19 +399,18 @@ fun TranscriptChat(
                 // Rows slide into place but never fade: a re-read that rebuilt a row made it blink.
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(
                     if (focused) Modifier.border(BorderStroke(2.dp, Palette.Blue), RoundedCornerShape(12.dp)).padding(6.dp) else Modifier,
-                )) {
-                    Column {
-                        opening.line?.takeIf { row.key == opening.lineKey }?.let { NewLineRule(it.older) }
-                        when (row) {
-                            is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                val item = row.item
-                                ItemView(item, rows, size, family, actions, itemTimes)
-                                if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
-                            }
-                            is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
+                )) { Column {
+                    opening.line?.takeIf { row.key == opening.lineKey }?.let { NewLineRule(it.older) }
+                    when (row) {
+                        is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val item = row.item
+                            ItemView(item, rows, size, family, actions, itemTimes)
+                            if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
                         }
+                        is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
                     }
-                }
+                    under?.invoke(row.key)
+                } }
             }
             // Grok's live card answers the pane's current question, not anything in its queue.
             // Keep the queue below the complete card in its own bounded, labelled section.

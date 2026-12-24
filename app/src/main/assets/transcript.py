@@ -221,13 +221,41 @@ def tool_item(key, call_id, name, args, out=None, err=None, state="run"):
                              ASK_IN_CHARS if (low in ASK_TOOLS or (state == "run" and low in SHELL)) else IN_CHARS)
     if out is not None:
         item["out"] = clip(out, OUT_CHARS)
+        item.update(cut_tests(out))
         item["err"] = bool(err)
         item["state"] = "err" if err else "ok"
     return item
 
 
-def result_item(key, ref, out, err=False):
-    return {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err)}
+# 2.3.1: lines a test program ends with. The app reads them (herdr/TurnProof.kt); this only picks the ones it may need.
+TEST_LINE = re.compile(r"\d (passed|failed|passing|failing|errors?|total)\b|^(?:\W|\u2139)*(?:[A-Z]+\] *)?(Ran \d+ tests?|OK\b|FAILED\b|FAIL\b|ok\s|--- FAIL|test result:"
+                       r"|(Tests|Test Suites|Test Files)\b|Tests run|Passed!|Failed!|pass \d|fail \d|\d+% tests|\d+ (examples?|tests?)\b)|BUILD (SUCC|FAIL)")
+TEST_LINES = 100
+
+
+def cut_tests(out):
+    """The lines about tests in the part of a tool's output that [clip] leaves out: they stand at its end."""
+    if not isinstance(out, str) or len(out) <= OUT_CHARS:
+        return {}
+    rest = re.sub(r"\x1b\[[0-9;]*m", "", out[out.rfind("\n", 0, OUT_CHARS) + 1:]).splitlines()
+    return {"tests": "\n".join([s[:300] for s in rest if TEST_LINE.search(s)][-TEST_LINES:])}
+
+
+def exit_in(text):
+    """The exit status an agent wrote around a command's output, or None."""
+    m = re.match(r"(?:(?:Chunk ID|Wall time):.*\n)*(?:Process exited with code|Exit code:?) (\d+)\s*(?:\n|$)", text) \
+        or re.search(r"\n\s*Command exited with code (\d+)\s*$", text)
+    return int(m.group(1)) if m else None
+
+
+def result_item(key, ref, out, err=False, code=None):
+    """[code]: the command's exit status, only where the agent's log gives it."""
+    item = {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err), **cut_tests(out)}
+    if code is None and isinstance(out, str):
+        code = exit_in(out)
+    if isinstance(code, int) and not isinstance(code, bool):
+        item["exit"] = code
+    return item
 
 
 def image_of(b):
@@ -558,7 +586,10 @@ def claude(cwd, cur):
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "tool_result":
-                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), text_of(b.get("content")), b.get("is_error")))
+                        said = text_of(b.get("content"))
+                        # A command that ended well has no status in the text. One moved to the background has not ended.
+                        ended = b.get("is_error") is False and not re.match(r"Command (running in|did not|was manually)", said)
+                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), said, b.get("is_error"), 0 if ended else None))
                         if isinstance(b.get("content"), list):
                             for j, x in enumerate(b["content"]):
                                 im = image_item("c%d.%d.%d" % (off, i, j), path, off, [i, j], x)
@@ -656,16 +687,17 @@ def codex(cwd, cur):
             items.append(tool_item(k, p.get("call_id") or p.get("id"), p.get("name") or "shell", args))
         elif pt in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
             o = p.get("output")
-            err = False
+            err, code = False, None
             if isinstance(o, str):
                 try:
                     j = json.loads(o)
                     if isinstance(j, dict):
-                        err = ((j.get("metadata") or {}).get("exit_code") or 0) != 0
+                        code = (j.get("metadata") or {}).get("exit_code")
+                        err = (code or 0) != 0
                         o = j.get("output", o)
                 except Exception:
                     pass
-            items.append(result_item(k, p.get("call_id"), text_of(o), err))
+            items.append(result_item(k, p.get("call_id"), text_of(o), err, code))
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": None}
 
 
@@ -1738,17 +1770,18 @@ def muse(cwd, cur):
             for i, res in enumerate(e.get("results") or []):
                 if isinstance(res, dict):
                     txt = str(res.get("text") or "")
-                    err = txt.startswith("tool failed")
+                    err, code = txt.startswith("tool failed"), None
                     # A shell result is JSON text: {"command", "exit_code", "output", ...}.
                     if txt.startswith("{"):
                         try:
                             j = json.loads(txt)
                             if isinstance(j, dict) and "output" in j:
-                                err = err or (j.get("exit_code") or 0) != 0
+                                code = j.get("exit_code")
+                                err = err or (code or 0) != 0
                                 txt = str(j.get("output") or "")
                         except Exception:
                             pass
-                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err))
+                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err, code))
         elif ek == "terminal" and e.get("terminal") not in (None, "completed"):
             items.append({"k": k, "t": "note", "text": "Turn ended: %s" % first_line(str(e.get("reason") or e.get("terminal")), 160)})
         t = r.get("recorded_at")
@@ -2306,7 +2339,7 @@ def freehand(cwd, cur):
                 pending = k
         elif kind == "tool_result":
             err = (r.get("exit_code") or 0) != 0 or bool(r.get("killed"))
-            items.append(result_item(k, pending, freehand_output(path, r), err))
+            items.append(result_item(k, pending, freehand_output(path, r), err, None if r.get("killed") else r.get("exit_code")))
             pending = None
         elif kind == "finish":
             items.append({"k": k, "t": "note", "text": str(r.get("summary") or "")})
