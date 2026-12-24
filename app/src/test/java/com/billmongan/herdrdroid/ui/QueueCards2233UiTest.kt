@@ -152,46 +152,55 @@ class QueueCards2233UiTest {
         gone("ask-form")
     }
 
-    @Test fun aYesThatCannotBeUndoneSaysSoAndTakesASecondTap() = chat {
-        a.ask("Q-1", undo = "no"); show()
-        choose("approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone. Nothing is sent yet.")
-        rule.onNodeWithText("Approve anyway").assertExists()
-        assertEquals(0, a.decided.size)
-        // Another answer instead, and nothing went out in between.
-        choose("deny")
-        assertEquals("deny", a.decided.single()[1])
+    private fun approvedByOneTap() {
+        choose("approve"); rest()
     }
 
-    /** The second tap of a double tap on Approve comes before the card stands still with its warning. */
-    @Test fun aDoubleTapIsNotTheSecondLook() = chat {
+    @Test fun oneTapApprovesWhatCannotBeUndone() = chat {
+        a.ask("Q-1", undo = "no"); show()
+        rule.onNodeWithTag("ask-undo").assertTextEquals("This can't be undone.")
+        approvedByOneTap()
+        assertEquals("approve", a.decided.single()[1])
+        gone("ask-why")
+        rule.onNodeWithText("Approve anyway").assertDoesNotExist()
+    }
+
+    @Test fun oneTapApprovesWhereItIsNotKnownWhetherItCanBeUndone() = chat {
+        a.ask("Q-1", undo = "unknown"); show()
+        gone("ask-undo")
+        rule.onAllNodesWithText("undone", substring = true).assertCountEquals(0)
+        approvedByOneTap()
+        assertEquals("approve", a.decided.single()[1])
+    }
+
+    @Test fun oneTapApprovesACommandThatRemovesThings() = chat {
+        a.ask("Q-1", command = "rm notes.txt", summary = "Removes a file."); show()
+        approvedByOneTap()
+        assertEquals("approve", a.decided.single()[1])
+    }
+
+    @Test fun aDoubleTapSendsOneAnswer() = chat {
         a.ask("Q-1", undo = "no"); show()
         rule.mainClock.autoAdvance = false
         repeat(2) { rule.onNodeWithTag("ask-approve").performClick(); rule.mainClock.advanceTimeBy(50) }
         rule.mainClock.autoAdvance = true
         rest()
-        assertEquals(0, a.decided.size)
-        rule.onNodeWithTag("ask-why").assertExists()
-        choose("approve")
-        assertEquals("approve", a.decided.single()[1])
+        assertEquals(1, a.decided.size)
     }
 
-    @Test fun aLongCommandIsReadToItsEndBeforeApproveCounts() = chat {
+    @Test fun oneTapApprovesAShortenedCommandThatWasNeverOpened() = chat {
         a.ask("Q-1", command = "echo line 1", cut = true); a.whole["Q-1"] = long
         show()
         rule.onNodeWithTag("ask-command").assertTextEquals("echo line 1")
-        choose("approve")
-        assertEquals("the first tap opens it", null, vm.waiting.batch.pickOf(row("Q-1")))
-        rule.onNodeWithTag("ask-command").assertTextEquals(long)
-        rule.onNodeWithTag("ask-read-first").assertExists()
-        pictures("long") { rule.onNodeWithTag("ask-show").performScrollTo(); tap("ask-show") }
-        if (rule.onAllNodesWithText("Show less").fetchSemanticsNodes().isEmpty()) tap("ask-show")
-        // Every part of it passes over the screen.
-        repeat(16) { rule.onNodeWithTag("ask-details").performTouchInput { swipeUp(durationMillis = 600) }; rest() }
+        approvedByOneTap()
+        assertEquals("approve", a.decided.single()[1])
         gone("ask-read-first")
-        choose("approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It is a long command. Check that you have read all of it. Nothing is sent yet.")
-        choose("approve")
+    }
+
+    @Test @Config(qualifiers = SHORT) fun oneTapApprovesALongUnreadCommandOnASmallScreen() = chat {
+        a.ask("Q-1", command = long, undo = "unknown"); height = 640.dp
+        show()
+        approvedByOneTap()
         assertEquals("approve", a.decided.single()[1])
     }
 
@@ -228,10 +237,7 @@ class QueueCards2233UiTest {
 
     @Test fun aChangedRequestShowsTheNewCommandAndSaysSo() = chat {
         a.ask("Q-1", command = "touch one.txt", undo = "no"); show()
-        choose("approve")
-        rule.onNodeWithTag("ask-why").assertExists()
         a.ask("Q-1", command = "touch two.txt", undo = "no"); look(); rest()
-        gone("ask-why")
         rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_CHANGED)
         rule.onNodeWithTag("ask-command").assertTextEquals("touch two.txt")
         assertEquals(0, a.decided.size)
@@ -275,9 +281,9 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-command").assertTextEquals("rm \u2039U+202E\u203Atxt.exe\u2039U+0007\u203A\nnext")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Removes\u2039U+202E\u203A a file.")
         pictures("inert")
-        choose("approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals(com.billmongan.herdrdroid.questions.ODD_COMMAND + " Nothing is sent yet.")
-        assertEquals(0, a.decided.size)
+        rule.onNodeWithTag("ask-odd").assertTextEquals(com.billmongan.herdrdroid.questions.ODD_COMMAND)
+        choose("approve"); rest()
+        assertEquals("approve", a.decided.single()[1])
     }
 
     /** Their one line is under the title bar ([WaitingLine230UiTest]). */
@@ -355,14 +361,11 @@ class QueueCards2233UiTest {
 
     @Test fun withoutTheCodeNothingIsSentAndTheCardTakesAnAnswerAgain() = chat {
         a.ask("Q-1", undo = "no"); a.decideExit = 5; show()
-        choose("approve"); choose("approve")
+        choose("approve")
         rule.onNodeWithTag("code-field").performTextInput("123")
         tap("code-back"); rest()
         gone("code-field")
         rule.onNodeWithText("Nothing is sent yet. Tap to send", useUnmergedTree = true).assertExists()
-        choose("approve")
-        gone("code-field")
-        rule.onNodeWithTag("ask-why").assertExists()
         choose("approve")
         rule.onNodeWithTag("code-field").assertContentDescriptionContains("0 of 6 typed", substring = true)
         assertEquals("known now: not tried without a code again", 1 to 0, a.decided.size to a.stdin.size)
@@ -537,14 +540,10 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by \u201Cthe app\u201D: \u201CFine.' The app checked it.\u201D")
     }
 
-    @Test @Config(qualifiers = SHORT) fun aShortCommandThatIsBelowTheFoldIsReadBeforeApproveCounts() = chat {
+    @Test @Config(qualifiers = SHORT) fun aShortCommandThatIsBelowTheFoldIsApprovedByOneTap() = chat {
         a.ask("Q-1", summary = "It does a great many things to the folder, one after the other, and says so. ".repeat(4))
         height = 640.dp
         show()
-        choose("approve")
-        assertEquals(0, a.decided.size)
-        rule.onNodeWithTag("ask-read-first").assertIsDisplayed()
-        rule.onNodeWithTag("ask-command").performScrollTo(); rest()
         choose("approve"); rest()
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
     }

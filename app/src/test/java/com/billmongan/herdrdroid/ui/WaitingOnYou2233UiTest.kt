@@ -198,9 +198,8 @@ class WaitingOnYou2233UiTest {
         rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
         picture("list-all")
         tap("ask-approve")
-        rule.onNodeWithTag("ask-why").assertTextEquals("It can't be undone. Nothing is sent yet.")
-        assertEquals("not with one tap", 0, a.decided.size + b.decided.size)
-        tap("ask-approve")
+        rule.onNodeWithTag("ask-why").assertDoesNotExist()
+        assertEquals("one tap tried it", 1, a.decided.size)
         rule.onNodeWithTag("code-field").assertExists()
         tap("ask-deny", 1); tap("ask-approve", 2)
         title("Code for fixture-a")
@@ -239,13 +238,13 @@ class WaitingOnYou2233UiTest {
         }
         picture("list-narrow-large")
         for (tag in listOf("ask-approve", "ask-deny", "ask-later")) fits(tag)
-        tap("ask-approve"); tap("ask-approve"); tap("ask-deny", 1)
+        tap("ask-approve"); tap("ask-deny", 1)
         assertEquals("the second one is not even tried", 1, a.decided.size)
         fits("code-field"); fits("code-back")
         picture("list-code-narrow-large")
     }
 
-    /** A long command, and a request that changes before the code: nothing goes to its server, and then all of it with one code. */
+    /** A long command that nobody opens, and a request that changes before the code: nothing goes to its server, and then all of it with one code. */
     @Test fun aRequestThatChangedBeforeTheCodeStopsAllOfItAndThenItGoesWithOneCode() = screen {
         val long = (1..20).joinToString("\n") { "echo $it" }
         a.ask("Q-1", command = long, age = 600); a.ask("Q-2", command = "touch old.txt", age = 500); b.ask("Q-3", age = 30)
@@ -253,10 +252,8 @@ class WaitingOnYou2233UiTest {
         rule.runOnUiThread { read() }
         rule.setContent { QuestionsScreen(vm) }
         tap("ask-approve")
-        assertEquals("a yes needs all of the command on the screen", 0, a.decided.size)
-        rule.onAllNodesWithTag("ask-command")[0].assertTextEquals(long)
-        assertTrue("Approve is under it", rule.onAllNodesWithTag("ask-approve")[0].getUnclippedBoundsInRoot().top >= rule.onAllNodesWithTag("ask-details")[0].getUnclippedBoundsInRoot().bottom)
-        tap("ask-approve"); tap("ask-deny", 2); tap("ask-approve", 1)
+        assertEquals("one tap, with a long command nobody opened", 1, a.decided.size)
+        tap("ask-deny", 2); tap("ask-approve", 1)
         assertEquals("the server without a code has its answer", listOf("Q-3" to "deny"), b.decided.map { it[0] to it[1] })
         a.ask("Q-2", command = "touch new.txt", age = 500)
         rule.onNodeWithTag("code-field").performTextInput("123456"); rest()

@@ -16,7 +16,6 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.notify.Notify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -220,16 +219,16 @@ class AskQueue2233Test {
             AskRow("s1", "One", item("Q-tag").copy(command = "ls"), 0).shownAs(card(null, question = "Also see: tools")))
     }
 
-    // ---- a second look ----
+    // ---- answered alone ----
 
-    @Test fun onlyAPlainUndoableRequestNeedsNoSecondLook() {
+    @Test fun onlyAPlainUndoableRequestGoesWithTheOthers() {
         val plain = item("Q-tag").copy(command = "touch notes.txt", summary = "Makes a file.")
-        assertNull(askConfirmWhy(plain))
-        assertNotNull(askConfirmWhy(plain.copy(undo = Undo.NO)))
-        assertNotNull(askConfirmWhy(plain.copy(undo = Undo.UNKNOWN)))
-        assertNotNull("only its beginning is known here", askConfirmWhy(plain.copy(cut = true)))
-        assertNotNull("a high-risk word", askConfirmWhy(plain.copy(command = "rm notes.txt")))
-        assertEquals("text that can't be seen", ODD_COMMAND, askConfirmWhy(plain.copy(command = "echo a\u202Eb")))
+        assertFalse(needsOwnAnswer(plain))
+        assertTrue(needsOwnAnswer(plain.copy(undo = Undo.NO)))
+        assertTrue(needsOwnAnswer(plain.copy(undo = Undo.UNKNOWN)))
+        assertTrue("only its beginning is known here", needsOwnAnswer(plain.copy(cut = true)))
+        assertTrue("a high-risk word", needsOwnAnswer(plain.copy(command = "rm notes.txt")))
+        assertTrue("text that can't be seen", needsOwnAnswer(plain.copy(command = "echo a\u202Eb")))
     }
 
     // ---- the list line and the code ----

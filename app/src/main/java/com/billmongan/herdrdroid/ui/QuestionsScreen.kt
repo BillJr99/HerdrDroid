@@ -656,9 +656,6 @@ private fun QuestionEntryCard(
     canWait: (Prompt) -> Boolean = { true },
 ) {
     val prompt = e.prompt
-    // 2.3.0: buttons and swipes both go through it.
-    val read = rememberBodyRead(e.key, prompt)
-    @Suppress("NAME_SHADOWING") val onChoice = { p: Prompt, c: Choice -> if (read.allows(c)) onChoice(p, c) }
     val choices = prompt?.let { approvalChoices(it) }
     val allow = choices?.allow
     val deny = choices?.deny
@@ -686,18 +683,17 @@ private fun QuestionEntryCard(
                 },
             )
             SwipeToDismissBox(state = state, modifier = guard?.watchSwipe ?: Modifier, backgroundContent = { Box(Modifier.fillMaxSize().background(Palette.Ground)) }) {
-                QuestionEntryCardContent(e, now, sending, read, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
+                QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
             }
         }
     } else {
-        QuestionEntryCardContent(e, now, sending, read, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
+        QuestionEntryCardContent(e, now, sending, carried, policyProposer, policyCard, whole, scanningTallAsk, onScanTallAsk, onReconnect, onOpen, onPress, onChoice, onKey, onType, onStep, onBack, timedRemainingMs, onKeepWaiting, held, canWait)
     }
 }
 
 @Composable
 private fun QuestionEntryCardContent(
     e: QuestionEntry, now: Long, sending: Boolean,
-    read: BodyRead,
     carried: String?,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
@@ -769,7 +765,7 @@ private fun QuestionEntryCardContent(
                 else -> {
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
                     val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
-                    PromptQuestion(p, pane.agentName, onStep = stepHandler, read = read)
+                    PromptQuestion(p, pane.agentName, onStep = stepHandler)
                     val why = cannotAnswerWhy(e)
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
