@@ -200,7 +200,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { vm.watchRowFailures() }
                 com.billmongan.herdrdroid.update.UpdatePrompt(vm.updates)
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
-                com.billmongan.herdrdroid.ui.SendAnywayPrompt()
+                com.billmongan.herdrdroid.ui.SendAnywayPrompt(openPaneId = (vm.screen as? Screen.Agent)?.paneId)
                 // The next start after a crash or freeze offers the report once.
                 com.billmongan.herdrdroid.ui.CrashReportOffer()
                 // 2.2.15: keep the coordinator typing hold fresh while the app is open.
