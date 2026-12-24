@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
+
 /**
  * hd232-ask-two: ask two agents the same question and compare their answers side by side.
  * Step 1: the two pickers. Every pane with an agent on a connected server is offered, except a
@@ -46,7 +50,12 @@ internal data class AskTwoSide(
     /** Why it could not be sent. */
     var note: String? = null,
     var answer: String? = null,
+    /** When its answer was last read, so the page polls gently. */
+    var lastReadAt: Long = 0,
 )
+
+/** How often one side's answer is read while it has none. */
+internal const val ASK_TWO_READ_MS = 10_000L
 
 /** One side's line under the question: waiting, answering, answered, could not be sent, or stopped on a question. */
 internal enum class AskTwoSideState { WAITING, ANSWERING, STOPPED, FAILED, ANSWERED }
@@ -64,3 +73,20 @@ internal fun askTwoSideState(answered: Boolean, error: String?, status: Status?)
 
 /** Marks the sent message so the answer is read after it. */
 internal fun askTwoMarker(id: String) = "ASK TWO $id"
+
+/** Cap for one kept answer, as the checking agent's. */
+internal const val ASK_TWO_ANSWER_MAX = 20_000
+
+/**
+ * What the agent said after the marked message: the text rows after it, until its next message.
+ * Null when the message is not in the log yet, or when nothing followed it and it is still working.
+ */
+internal fun askTwoReply(items: List<Item>, marker: String, over: Boolean): String? {
+    val asked = items.indexOfLast { it is UserItem && marker in it.text }
+    if (asked < 0) return null
+    val texts = items.drop(asked + 1).takeWhile { it !is UserItem }.filterIsInstance<TextItem>().map { it.text }
+    if (texts.isEmpty()) return null
+    val whole = texts.joinToString("\n")
+    if (whole.isBlank() && !over) return null
+    return redactSecrets(whole).let { if (it.length > ASK_TWO_ANSWER_MAX) it.take(ASK_TWO_ANSWER_MAX) + "…" else it }
+}

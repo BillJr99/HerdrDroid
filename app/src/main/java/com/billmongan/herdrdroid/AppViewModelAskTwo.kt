@@ -73,6 +73,20 @@ internal suspend fun AppViewModel.askTwoSendSide(session: AskTwoSession, side: A
     }
 }
 
+/** Polls each side without an answer yet: a failed send may still have reached the agent. */
+internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long = System.currentTimeMillis()) {
+    askTwoRefresh(session)
+    for (side in session.sides) {
+        if (side.answer != null) continue
+        if (now - side.lastReadAt < ASK_TWO_READ_MS) continue
+        side.lastReadAt = now
+        if (askTwoReadSide(session, side)) {
+            side.state = AskTwoSideState.ANSWERED
+            side.note = null
+        }
+    }
+}
+
 /** Re-reads each side's line from the panes now listed: an answer wins, then a send failure, then what the pane does. */
 internal fun AppViewModel.askTwoRefresh(session: AskTwoSession) {
     for (side in session.sides) {
@@ -96,4 +110,26 @@ internal fun AppViewModel.askTwoRefresh(session: AskTwoSession) {
 /** Opens one side's chat, switching servers when it is elsewhere. */
 internal fun AppViewModel.openAskTwoSide(side: AskTwoSide) {
     switchTo(side.serverId, side.paneId)
+}
+
+/** Reads one side's answer since the question was sent. True when an answer is now kept. */
+internal suspend fun AppViewModel.askTwoReadSide(session: AskTwoSession, side: AskTwoSide): Boolean {
+    val h = clientFor(side.serverId) ?: return false
+    val pane = paneOn(side.serverId, side.paneId) ?: return false
+    if (paneIsPrivate(side.serverId, pane) == true) return false
+    if (com.billmongan.herdrdroid.herdr.ruleAgent(pane.agent) !in readers) return false
+    val read = try {
+        h.transcript(paneForLogRead(pane), "", transcriptScript)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+    if (read?.ok != true) return false
+    val over = shownStatus(pane, side.serverId).let { it == Status.IDLE || it == Status.DONE }
+    askTwoReply(com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), read.items, true), askTwoMarker(session.id), over)?.let {
+        side.answer = it
+        return true
+    }
+    return false
 }

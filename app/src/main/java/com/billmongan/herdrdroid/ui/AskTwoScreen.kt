@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +37,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.askTwoRefresh
+import com.billmongan.herdrdroid.askTwoPoll
 import com.billmongan.herdrdroid.askTwoSend
 import com.billmongan.herdrdroid.askTwoPanes
 import com.billmongan.herdrdroid.herdr.AskTwoPick
@@ -90,22 +96,43 @@ fun AskTwoScreen(vm: AppViewModel) {
     }
 }
 
-/** Each side's line under the question: what it does now, and the chat when it stopped on a question. */
+/** The two answers: side by side at 600 dp and wider, else two tabs with the agent's name. Scrolling stays separate. */
 @Composable
 private fun AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
     LaunchedEffect(session.id) {
+        vm.askTwoPoll(session)
         while (true) {
-            vm.askTwoRefresh(session)
             delay(3_000)
+            vm.askTwoPoll(session)
         }
     }
-    session.sides.forEach { side ->
-        key(side.serverId, side.paneId) { AskTwoSideRow(vm, side) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 600.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                session.sides.forEach { side ->
+                    key(side.serverId, side.paneId) { Box(Modifier.weight(1f)) { AskTwoSideColumn(vm, side) } }
+                }
+            }
+        } else {
+            var tab by rememberSaveable(session.id) { mutableStateOf(0) }
+            Column(Modifier.fillMaxWidth()) {
+                TabRow(selectedTabIndex = tab) {
+                    session.sides.forEachIndexed { i, side ->
+                        Tab(selected = i == tab, onClick = { tab = i }, text = { Text(side.agentName) },
+                            modifier = Modifier.testTag("ask-two-tab-${side.paneId}"))
+                    }
+                }
+                AskTwoSideColumn(vm, session.sides[tab])
+            }
+        }
     }
 }
 
 @Composable
-private fun AskTwoSideRow(vm: AppViewModel, side: AskTwoSide) {
+private fun AskTwoSideColumn(vm: AppViewModel, side: AskTwoSide) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(side.serverId, side.paneId, side.answer) { mutableStateOf(false) }
+    if (copied) LaunchedEffect(Unit) { delay(1500); copied = false }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text("${side.agentName} · ${side.serverLabel}", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         when (side.state) {
@@ -117,6 +144,11 @@ private fun AskTwoSideRow(vm: AppViewModel, side: AskTwoSide) {
             }
             AskTwoSideState.FAILED -> Text("Could not be sent${side.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
             AskTwoSideState.ANSWERED -> Text("Answered.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+        }
+        side.answer?.let { answer ->
+            MarkdownText(answer, 15f, Fonts.Sans, Modifier.testTag("ask-two-answer-${side.paneId}"))
+            TextButton(onClick = { clipboard.setText(AnnotatedString(answer)); copied = true },
+                modifier = Modifier.testTag("ask-two-copy-${side.paneId}")) { Text(if (copied) "Copied" else "Copy") }
         }
     }
 }
