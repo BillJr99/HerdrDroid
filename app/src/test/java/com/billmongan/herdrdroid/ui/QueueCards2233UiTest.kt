@@ -496,6 +496,7 @@ class QueueCards2233UiTest {
     }
 
     @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingButtonsOrSending() = chat {
+        coordinator("codex")
         a.ask("Q-1"); a.suggest("Q-1", by = "worker")
         show()
         fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
@@ -516,6 +517,16 @@ class QueueCards2233UiTest {
         look(); rest()
         rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
         assertEquals(0, a.decided.size)
+    }
+
+    @Test fun theCoordinatorsFolderAloneMarksNothing() = chat {
+        a.ask("Q-1"); a.suggest("Q-1", "no", by = "helper", reason = "It deletes a file.")
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        coordinator("lead")
+        show()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Deny. Suggested by \u201Chelper\u201D: \u201CIt deletes a file.\u201D")
+        rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Suggested by \u201Chelper\u201D")
     }
 
     /** The line "3 answers below" moves the answers, so wherever the list is scrolled to it must not come and go for ever. */

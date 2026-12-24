@@ -392,4 +392,11 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         vm.viewModelScope.cancel()
         idle()
     }
+
+    /** The open server's coordinator file names [name], and a pane with that tab is there. */
+    fun coordinator(name: String = "lead") {
+        state("panes", listOf(a.pane(), com.billmongan.herdrdroid.herdr.Pane("p9", "t9", "w1", "codex",
+            com.billmongan.herdrdroid.herdr.Status.IDLE, "", "/work", tabLabel = name, terminalId = "t9")))
+        vm.coordinatorSync.files[a.server.id] = com.billmongan.herdrdroid.cogload.CoordinatorFile(name = name)
+    }
 }

@@ -54,8 +54,9 @@ class SuggestedAnswers2233Test {
     }
 
     @Test fun coordinatorAdviceWinsOnlyWhenValidAndCurrent() = rig {
+        coordinator()
         a.ask("Q-1")
-        a.suggest("Q-1", "no", by = "claude", reason = "It is not needed.")
+        a.suggest("Q-1", "no", by = "lead", reason = "It is not needed.")
         val directory = File(a.hints, "coordinator").apply { mkdirs() }
         val file = File(directory, "Q-1.json")
         File(a.hints, "Q-1.json").copyTo(file)
@@ -63,7 +64,7 @@ class SuggestedAnswers2233Test {
         read()
         val advice = requireNotNull(hint())
         assertTrue(advice.coordinator)
-        assertEquals("claude", advice.by)
+        assertEquals("lead", advice.by)
         assertEquals(false, advice.approve)
         assertEquals(NO, pick())
         assertTrue(a.decided.isEmpty() && a.answers.isEmpty() && form.pending.isEmpty())

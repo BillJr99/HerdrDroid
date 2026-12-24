@@ -19,7 +19,6 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.isMenu
-import com.billmongan.herdrdroid.ui.ownName
 import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -139,7 +138,7 @@ private fun AppViewModel.recommendedRequest(row: AskRow, why: (OwnWhy) -> Unit):
     return Recommended("ask:" + row.key, row.serverId, row.serverLabel, name,
         listOf(inertLine(item.summary), inert(item.command)).filter { it.isNotBlank() }.joinToString("\n"),
         if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row,
-        hint = hint, coordinator = hint.coordinator && !ownName(hint, item, name))
+        hint = hint, coordinator = hint.coordinator)
 }
 
 /** The one line that says what came of the tap; it goes by itself. */

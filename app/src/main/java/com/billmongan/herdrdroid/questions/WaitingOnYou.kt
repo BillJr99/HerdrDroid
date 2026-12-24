@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.cogload.coordinatorTab
+import com.billmongan.herdrdroid.ui.ownName
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -163,7 +165,21 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val masked = mutableStateMapOf<String, Boolean>()
     /** What agents suggest, by row key, so only for the exact text each one is about. */
     private val hints = mutableStateMapOf<String, AskHint>()
-    fun hintOf(row: AskRow): AskHint? = if (vm.locked) null else hints[row.key]
+    /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
+    fun hintOf(row: AskRow): AskHint? {
+        val hint = if (vm.locked) null else hints[row.key]
+        return if (hint?.coordinator != true || fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
+    }
+
+    /**
+     * Any agent can write into the coordinator's folder, so the name in the file must be the tab of the coordinator named
+     * now, as for a question's advice, and never the asking agent's. It is still a label and no proof.
+     */
+    private fun fromCoordinator(row: AskRow, hint: AskHint): Boolean {
+        val panes = vm.sessions().filter { it.server.id == row.serverId }.map { it.pane }
+        val lead = vm.coordinatorSync.files[row.serverId]?.target(panes) ?: return false
+        return hint.by == lead.coordinatorTab && !ownName(hint, row.item, chat.nameOf(row))
+    }
     /** Rows with a decision on its way. */
     private val deciding = mutableStateMapOf<String, Boolean>()
     /** Why nothing was decided, on the row itself: by server and request, so that it is there on the changed row too. */

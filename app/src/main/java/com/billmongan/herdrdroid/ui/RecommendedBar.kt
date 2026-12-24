@@ -93,7 +93,7 @@ private fun PickRow(p: Recommended) = Column(Modifier.fillMaxWidth().testTag("re
         Text(p.about, color = Palette.Ink, fontSize = 13.sp)
         p.effect?.let { Text("${p.answer}: $it", color = Palette.Muted, fontSize = 13.sp) }
     }
-    val source = if (p.hint != null && p.row != null) suggestedText(p.hint.copy(coordinator = p.coordinator), p.row.item, p.agent)
+    val source = if (p.hint != null && p.row != null) suggestedText(p.hint, p.row.item, p.agent)
         else if (p.coordinator) "Coordinator recommends" else "recommended by ${p.by}"
     Text("${p.answer} · $source", color = if (p.coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }

@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.OwnWhy
+import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.recommendations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,6 +47,7 @@ class Answers232Test {
     }
 
     @Test fun theCoordinatorButtonShowsFromOneAndSendsOnlyTheCoordinators() = rig {
+        coordinator()
         a.ask("Q-1"); coordinatorSays("Q-1")
         b.ask("Q-2"); b.suggest("Q-2", "no")
         read()
@@ -70,14 +72,41 @@ class Answers232Test {
         assertEquals(false, vm.recommendations().shows)
     }
 
-    /** A suggestion in the coordinator's folder under the asking pane's own name is no second opinion. */
-    @Test fun theAskingAgentsOwnNameIsNeverTheCoordinator() = rig {
+    /** The coordinator's own request: what it says about it is no second opinion. */
+    @Test fun theCoordinatorsOwnRequestIsNeverMarkedAsTheCoordinators() = rig {
+        coordinator("worker")
         a.ask("Q-1"); coordinatorSays("Q-1", by = "worker")
         read()
+        assertEquals(false, vm.waiting.hintOf(row("Q-1"))!!.coordinator)
         assertEquals(0, vm.recommendations().coordinator.size)
     }
 
+    /** Any agent can write into the folder, so it alone says nothing. */
+    @Test fun onlyTheNameOfTheCoordinatorNamedNowCounts() = rig {
+        a.ask("Q-1"); coordinatorSays("Q-1", by = "helper")
+        read()
+        fun counts() = vm.waiting.hintOf(row("Q-1"))!!.coordinator to vm.recommendations().coordinator.size
+        assertEquals("no coordinator file", false to 0, counts())
+        coordinator("lead")
+        assertEquals("another name in the folder", false to 0, counts())
+        coordinator("helper")
+        assertEquals(true to 1, counts())
+    }
+
+    @Test fun aSuggestionOfAFormerCoordinatorNoLongerCountsAlsoForWhatWasDrawn() = rig {
+        coordinator()
+        a.ask("Q-1"); coordinatorSays("Q-1")
+        read()
+        val drawn = vm.recommendations().coordinator
+        assertEquals(1, drawn.size)
+        coordinator("other")
+        assertEquals(0, vm.recommendations().coordinator.size)
+        vm.answerRecommended(drawn); idle()
+        assertEquals(0, a.decided.size)
+    }
+
     @Test fun itSaysHowManyNeedAnOwnAnswerAndWhy() = rig {
+        coordinator()
         a.ask("Q-1"); coordinatorSays("Q-1")
         a.ask("Q-2", undo = "no"); coordinatorSays("Q-2")
         a.ask("Q-3")
@@ -99,6 +128,7 @@ class Answers232Test {
     }
 
     @Test fun theButtonAndTheCardSayWhileAdviceIsAwaited() = rig {
+        coordinator()
         a.ask("Q-1")
         read()
         val open = row("Q-1")
