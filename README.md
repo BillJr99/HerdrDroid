@@ -1467,13 +1467,13 @@ To keep a new test class safe:
 - **Remind me later.** Put a waiting question aside for an hour or until 8:00 tomorrow. It stays in **Waiting on you**, its alerts stay quiet, and one notification brings it back. See [Remind me later](#remind-me-later).
 - **Your answers.** A list on the phone of what you answered and whether it arrived. See [Your answers](#your-answers).
 - **See what an agent changed, and comment on the lines.** **Changes** in an agent's menu lists every changed file with its added and removed lines. Tap a line to write a comment. All comments go to the agent as one message, after you have seen it and tapped **Send**. See **Changes** under [Usage, files and work](#usage-files-and-work).
-- **Proof under a finished turn.** One line shows the tests that ran and their result, the commits made and whether they were pushed, and the files not committed. It comes from the agent's log and from Git, never from what the agent says. You can turn it off in **Settings › Finished turns**.
+- **Proof under a finished turn.** One line shows the tests and their result, the commits, and the files not committed, from the agent's log and from Git. You can turn it off in **Settings › Finished turns**.
 - **Let another agent check the work.** Write **Done when…** criteria into a message. When the work is done, tap **Challenge this** and choose another agent on the same server. It checks each point for itself, and the app shows met, not met or can't tell, with the evidence. See **"Done when…" and "Challenge this"** under [Usage, files and work](#usage-files-and-work).
-- **What's new.** After an update a quiet line under the title bar offers the changes in the last three versions, once per version; tap it to open the page, or the x to close it. The page is also in the left menu, under **What's new**, any time.
-- **A typed answer is never sent twice.** Antigravity, Claude Code and other agents kept your words in the answer box when Enter went but nothing confirmed it. Now they are used up once Enter was sent, and stay only when it surely was not. See [Questions](#questions).
-- **One tap on Approve always sends.** The app no longer asks you to read a command or a question to its end first, and no longer asks for a second tap because it can't be undone or can't tell. This holds on approval queue cards and on permission cards in Chat and **Waiting on you**. **Answer all as recommended** counts every recommendation, and **Run** in the command editor works without scrolling. A permission that lasts, such as **Always allow**, still asks you to confirm.
-- **Question cards no longer swipe.** A drag to the left or right on a card in **Waiting on you** does nothing; a wide command still scrolls inside its own box. Answer with the buttons.
-- **You can answer Oh My Pi's approval of a long command again.** When Oh My Pi showed only a part of the command, the card never came up with its answers, in chat or in **Waiting on you**. Now it does, with the whole command from Oh My Pi's log when the app finds it there.
+- **What's new.** After an update a quiet line under the title bar offers the changes in the last three versions, once per version. The page is also in the left menu.
+- **A typed answer is never sent twice.** Your words leave the answer box once Enter was sent, and stay only when it surely was not. See [Questions](#questions).
+- **One tap on Approve always sends.** The app no longer makes you read to the end first or tap twice, on approval queue cards and on permission cards. **Answer all as recommended** counts every recommendation, and **Run** in the command editor works without scrolling. A permission that lasts, such as **Always allow**, still asks you to confirm.
+- **Question cards no longer swipe** in **Waiting on you**. A wide command still scrolls inside its own box.
+- **You can answer Oh My Pi's approval of a long command again**, with the whole command from its log when the app finds it there.
 - **Search chats** in the left drawer searches every agent's current chat on every server and opens the chat at the message.
 
 ### 2.3.0
@@ -1839,61 +1839,9 @@ To keep a new test class safe:
 - **Editing a typed answer.** Going back to a Claude question you answered under **Type something.** shows the card again with your answer filled in. A new answer replaces the old one only after the app reads it back; when it cannot, the earlier answer is kept or put back.
 - **No red card for your own words.** A message of yours that wraps and contains words such as "out of credits" no longer raises an error card.
 
-### 2.2.12
-
-- **Question cards.** OpenCode's getting-started sidebar stays out of its question and permission cards. Styled multi-question forms can switch tabs, confirm or toggle an answer, and submit the reviewed choices. Hermes shows Other consistently and lets you answer from an empty native text editor. A clipped Oh My Pi list sends no choice until all options are visible. The pane list also detects a live pi approval while the harness reports that it is working.
-- **Long approvals.** A recovered approval can accept an answer only when the live screen still shows all the native choices and a clear highlight. The app reads the history again before sending and checks the live screen on the server. Unverified previews still open in Terminal.
-- **Board plugin.** Set up a new board from the server menu, or browse and edit each server's existing git-versioned board. The Board follows live changes while open and queues edits across disconnects. The plugin replaces agent-based sync and the phone-only board, with no migration of phone-only cards.
-- **Pane warnings and Needs you.** Read supported notices directly from the terminal screen. When Herdr misses a recognizable native approval or question, its pane still appears under Needs you.
-- **Hermes sessions.** The Sessions list rechecks a session before switching. Choose a gateway conversation from the Hermes title menu, or open **All conversations** for the full gateway list. Telegram and other external conversations update while open and support replies through their exact gateway session. The app shows admission receipts and offers a same-ID manual retry if it cannot confirm a reply. Choose **This pane** to return to the terminal session.
-- **Hermes gateway prompts.** Review approvals and clarification questions in an attached Telegram or other gateway conversation. Answer buttons require the herdr-bridge plugin. Session and permanent approval require confirmation.
-- **Hermes prompts in Questions.** Waiting gateway approvals and questions on the open server show in the Questions view and as alerts. **Show question** loads the prompt with its answer controls; **Open conversation** opens it in the Hermes chat.
-
-- **Hermes chat and Telegram.** Chat preserves wrapped messages, quotes and tables on narrow panes. The optional Hermes Telegram pane follows a messaging session and accepts replies there. With the Hermes bridge installed, its prompts appear in Questions and standing approvals ask for confirmation.
-- **OpenCode in Chat.** Permission cards handle wrapped commands with no blank line before the choices. The app checks the dialog itself when the sidebar or footer redraws, and clears the permission status once the live pane shows the tool running or the idle composer.
-- **Native dialogs and status.** Claude Code's background-work exit dialog offers **Stay**. Muse workspace trust, Kiro V3 approvals and Oh My Pi one-field forms have native cards. Antigravity file access and Copilot hook permissions mark a pane as needing you while the prompt is open.
-- **Terminal and session refresh.** Terminal follows live output and brings a verified dialog highlight into view. Scrolling back lets you read earlier output. Opening a pane starts a check for stale herdr session data so chat can refresh without reopening it.
-- **Context use.** A pie beside the agent name shows the percentage of the context window in use. Servers can supply the optional JSON snapshot documented under [Usage, files and work](#usage-files-and-work). Both the percentage and window size must be known and current.
-- **Screen regression tests.** The [golden screen corpus](app/src/test/resources/golden/README.md) pairs captured screens with expected results and records harness versions so parser changes can be checked against previous layouts.
-
-### 2.2.11
-
-- **Two-way Board sync.** Pull down on a server tab to sync that board, or on **All** to sync every board with an agent configured. HerdrDroid sends queued edits first, then requests changes since the last export. Manual pulls can refresh within five minutes. Requests wait for an idle pane with an empty composer.
-- **Phone card targets.** Choose a board when creating or editing a phone card, then pull to sync it. If a server card already has the same normalized title, choose whether to link it or create a separate card. Notes merge in time order without duplicates. A remote deletion of a locally edited card requires a decision.
-- **Warning details.** Tap the chat warning badge to read the warnings and choose an action. HerdrDroid opens a supported native panel only after a tap and after it verifies that the pane is idle, the composer is empty, and no approval or question is open. Dismiss hides a warning in the app. Use the chat menu to check again when every warning is hidden.
-
-- **Drawer and chat controls.** Board and Questions scroll with Settings and retain their badges. The Stop button uses a light red accent in light mode and a muted red accent in dark mode.
-- **More dialogs in chat.** Claude Code's tabbed questions, Kiro's startup picker, Vibe's update dialog, Codex's hook review, and Copilot's permission picker can appear as cards. Trusting hooks and selecting Allow All require confirmation. The app verifies the live dialog before sending any keys.
-- **OpenCode permissions.** The card shows wrapped commands separately from sidebar text. After a terminal answer, a fresh read clears the card and its alert when the running tool or the empty session composer replaces the permission box.
-- **Antigravity file access.** Antigravity's File access prompt shows as a question card with the reason, whether it reads or writes, and the path, and the pane is marked as waiting for you even while Herdr reports it working. Choose allow once, always allow non-workspace access (asks you to confirm first), deny, or cancel. The card clears when the prompt closes.
-- **Long question cards.** When a question or approval dialog is on screen but its beginning has scrolled out of the recent read, HerdrDroid reads further back in the pane's scrollback in bounded steps until it finds the dialog's start, then shows the whole dialog as a card to read, with **Show terminal** to answer it there (a card rebuilt from the scrollback sends no keys). A dialog that is already complete on screen stays an answerable card. When the beginning still cannot be found, the card says it is cut off and offers Terminal.
-
-### 2.2.10
-
-- **Updates.** HerdrDroid checks for a new release once on launch when online, and you can also check from Settings. Installation still opens the Android installer for confirmation.
-- **Pane warnings.** A recognized live Codex warning footer shows its count in the pane list and chat header. HerdrDroid reads the footer without opening the warning panel.
-- **Pane quota.** Set an optional **Pane quota command** in a server's settings. Use a trusted read-only command that prints one JSON object keyed by current pane IDs. Each value has a number `used_percent` from 0 to 100 and an ISO 8601 instant `observed_at`. Valid readings appear with their age in the pane list and chat header. Missing or failed reads leave the badge hidden.
-- **Board.** Introduced the Board screen and shared card editing.
-- **Pane alerts.** When a complete Herdr TUI pane list confirms a pane has closed, its waiting alert clears. A partial list cannot clear it.
-- **SSH reconnects.** Authentication and host-key errors from a replaced connection no longer disconnect the active connection. Errors from the client that ran a read or send still surface when it is current.
-- **SSH over WebSocket.** After the WebSocket server closes, the bridge delivers already received bytes before closing the SSH connection, even if the SSH client writes or closes its sending side.
-
-### 2.2.9
-
-- **Claude Code cards.** Long single questions and wrapped option descriptions appear in chat when the app can read them. If part of a question is missing, the card can show the text and choices it found and offer **Show terminal** for answering. The standalone `/fast` card shows availability or the displayed price for eligible fast mode. **Cancel** closes the notice after the app checks that it is still the same dialog. The native model-switch cache warning offers a guarded **No** action.
-- **Codex and Copilot activity.** A fresh Codex screen with only queued follow-ups or running activity clears an outdated question card. Copilot's recall hint for pending input stays out of the choices on a question card.
-- **Terminal submission.** For actions that type text and press Enter immediately, HerdrDroid can submit both in one native request on Herdr TUI. If the acknowledgement is lost, the app reports uncertain delivery and leaves the composer alone. Grok picker actions that need time to settle and herdr-core use their existing input paths.
-- **Question actions.** After a notification answer advances to another question, the notification offers the next question's choices. An incomplete Oh My Pi or pi Ask dialog offers only Cancel.
-- **Antigravity approvals.** When Antigravity clips a shell command, the card shows the visible portion and directs you to the terminal to review the full command. Native subagent questions and approval pickers show the visible details and direct you to the terminal to answer.
-- **OpenCode notices.** The app keeps receipt checks tied to the selected pane across chat refreshes. Another OpenCode session in the same project cannot confirm delivery.
-- **Grok privacy settings.** When the privacy picker overlays older transcript rows, the app offers terminal review and waits for the picker to close before it sends text to the composer.
-- **Muse background work.** Move to background sends Ctrl+B only when the selected pane shows a running shell, its background hint, and an empty composer. The app checks for a new matching background receipt before reporting success.
-- **Running work.** The pill displays subagent counts when the app can verify them. Open **Running under** to see the available details, including when the subagent count is unavailable.
-- **Local discovery.** The app limits reverse DNS work and discards results from cancelled scans. Missing local network access ends the scan cleanly. On a /31 link, discovery checks only the other endpoint. A /32 address has no neighbors to scan.
-
 ### Earlier releases
 
-The history of 2.2.8 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
+The history of 2.2.12 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
 
 ## Project layout
 
