@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,11 +52,11 @@ internal fun AnswerHistoryPage(onClose: () -> Unit) {
     val time = remember { DateTimeFormatter.ofPattern("d MMM, H:mm", Locale.US).withZone(ZoneId.systemDefault()) }
     BackHandler { onClose() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().testTag("answer-history")) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose, modifier = Modifier.testTag("history-close")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Your answers", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).semantics { heading() })
             if (entries.isNotEmpty()) TextButton(onClick = { asking = true }, modifier = Modifier.testTag("history-clear")) { Text("Clear") }
-            TextButton(onClick = onClose, modifier = Modifier.testTag("history-close")) { Text("Close") }
         }
         Text("Kept on this phone for 30 days, at most 200. Password and code prompts are never kept.", color = Palette.Muted,
             fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

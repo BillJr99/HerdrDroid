@@ -332,7 +332,7 @@ internal fun ServerSignInDialogs(vm: AppViewModel) {
                             "the agents of each). The choice is saved and can be changed in the server's settings.",
                     )
                     Button(onClick = { vm.chooseBackend(core = false) }, modifier = Modifier.fillMaxWidth()) { Text("herdr (TUI)") }
-                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("Herdr App (herdr-core)") }
+                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("herdr-core (Herdr App)") }
                     OutlinedButton(onClick = { vm.chooseBothBackends() }, modifier = Modifier.fillMaxWidth()) { Text("Both, as two entries") }
                 }
             },
@@ -813,8 +813,8 @@ private fun LanFinderDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text("  Checking ${net.first.substringBeforeLast('.')}.x for SSH… $checked of $total", color = Palette.Muted, fontSize = 13.sp)
                     }
-                    found.isEmpty() -> Text("No machine on this network answered SSH on port 22.", color = Palette.Muted)
-                    else -> Text("Machines that answer SSH. Tap one to add it; herdr is checked when you first connect.", color = Palette.Muted, fontSize = 13.sp)
+                    found.isEmpty() -> Text("No server on this network answered SSH on port 22.", color = Palette.Muted)
+                    else -> Text("Servers that answer SSH. Tap one to add it; herdr is checked when you first connect.", color = Palette.Muted, fontSize = 13.sp)
                 }
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(found.sortedBy { h -> h.ip.split('.').map { it.toIntOrNull() ?: 0 }.fold(0L) { a, b -> a * 256 + b } }, key = { it.ip }) { h ->

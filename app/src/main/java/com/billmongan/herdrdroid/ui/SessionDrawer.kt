@@ -193,7 +193,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             for ((serverId, rows) in arranged.temporary.entries.sortedBy { it.value.first().server.label.lowercase() }) {
                 val unfolded = serverId in vm.prefs.openTemporary
-                item(key = "tmp:$serverId") { TemporaryLine(serverId, rows.size, unfolded, rows.first().server.label) { vm.toggleTemporary(serverId) } }
+                item(key = "tmp:$serverId") { TemporaryLine(serverId, rows.size, unfolded) { vm.toggleTemporary(serverId) } }
                 if (unfolded) items(rows, key = { it.server.id + "|" + it.pane.id }) { row(it) }
             }
             if (shown.isEmpty()) item { Text(if (all.isEmpty()) "No agents yet. Start one with New session." else "Nothing matches.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }

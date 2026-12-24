@@ -334,7 +334,7 @@ class StableLayout2220Test {
         rule.onNodeWithText("server a").performClick()
         step(); step()
         // The first row may change its own words; every edge must stay.
-        fun places() = listOf("server b", "server c", "All servers…").map { it to rule.onNode(hasText(it, substring = true) and inMenu).fetchSemanticsNode().box() }
+        fun places() = listOf("server b", "server c", "Servers").map { it to rule.onNode(hasText(it, substring = true) and inMenu).fetchSemanticsNode().box() }
         val before = places()
         rule.runOnUiThread {
             state<Map<String, AppViewModel.ServerHealth>>(v, "serverHealth").value =

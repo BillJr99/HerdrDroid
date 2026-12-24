@@ -1606,14 +1606,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 },
                 placeholder = if (modifiersOn) "Type a letter to send it with ${listOfNotNull("Ctrl".takeIf { ctrl != Hold.OFF }, "Alt".takeIf { alt != Hold.OFF }, "Shift".takeIf { shift != Hold.OFF }).joinToString("+")}"
                 else if (fullTerminal && (usageBlocksInput || backgroundDrawer)) "Paste into Terminal. Use Enter to submit."
-                else if (fullTerminal) "Message ${pane?.agentName ?: "this tab"}"
+                else if (fullTerminal) "Message ${pane?.agentName ?: "this pane"}"
                 else if (typingAnswer) if (vm.answerInFlight(paneId)) "Checking answer…" else "Type your answer"
                 else if (backgroundDrawer || usageBlocksInput) "Send when the panel is closed"
                 else if (waitingForHermes) "Send when Hermes is ready"
                 else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (questionCard != null) "Send after answer"
                 else if (pane != null && vm.sendWaits(pane) && !steers) "Send when ${pane.agentName} is ready"
-                else "Message ${pane?.agentName ?: "this tab"}",
+                else "Message ${pane?.agentName ?: "this pane"}",
                 // 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it
                 // from the app at least"): Send stays on while a question is open; the message waits in
                 // the app's queue (see [send]) and goes once the question is answered or gone.
@@ -1806,7 +1806,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             AlertDialog(
                 onDismissRequest = { confirmCtrlC = false },
                 title = { Text("Send Ctrl+C?") },
-                text = { Text("This interrupts whatever ${pane?.agentName ?: "the tab"} is doing right now.") },
+                text = { Text("This interrupts whatever ${pane?.agentName ?: "the pane"} is doing right now.") },
                 confirmButton = {
                     Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
                 },
@@ -3382,11 +3382,13 @@ internal fun runningPill(w: com.billmongan.herdrdroid.herdr.WorkInfo, agent: Str
     val shells = w.shellCount(agent)
     val done = w.subagents.count { !it.active } + w.tasks.count { !it.running } + endedProcs
     fun n(k: Int, one: String) = "$k $one" + if (k == 1) "" else "s"
+    val shellWords = n(shells, "shell")
     if (subs == null && shells > 0) {
-        return RunningPill("$shells sh", n(shells, "shell") + " running; subagent count unavailable", true)
+        return RunningPill(shellWords, shellWords + " running; subagent count unavailable", true)
     }
     if (subs != null && (subs > 0 || shells > 0)) {
-        return RunningPill("$shells sh - $subs sub", n(shells, "shell") + " and " + n(subs, "subagent") + " running", true)
+        val label = if (subs > 0) shellWords + ", " + n(subs, "subagent") else shellWords
+        return RunningPill(label, n(shells, "shell") + " and " + n(subs, "subagent") + " running", true)
     }
     return if (done > 0) RunningPill("$done done", "Nothing running, $done finished", false) else null
 }

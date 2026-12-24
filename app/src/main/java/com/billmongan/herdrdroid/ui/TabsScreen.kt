@@ -157,7 +157,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 )
                             } }
                             // 2.2.5: the list opens over this server, so Back returns here instead of leaving the app.
-                            DropdownMenuItem(text = { Text("All servers…") }, onClick = { machines = false; vm.showAllServers() })
+                            DropdownMenuItem(text = { Text("Servers") }, onClick = { machines = false; vm.showAllServers() })
                         }
                     }
                     LinkLabel(vm, " · ${panes.size} tabs · v${com.billmongan.herdrdroid.BuildConfig.VERSION_NAME}")
@@ -170,7 +170,7 @@ fun TabsScreen(vm: AppViewModel) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
-                        DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
+                        DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
                         // 2.2.20: the open menu keeps the items it opened with; one that no longer applies is grey.
                         val setup = vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)
