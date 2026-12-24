@@ -114,7 +114,7 @@ A card has the choices **Approve**, **Deny** and **Not now**. One tap on **Appro
 
 What came of an answer takes the place of its card and goes by itself. If the answer did not go through, the reason stays on the card until you answer again or the request is gone.
 
-A long command shows its first lines, and **Show the whole command** opens the rest; **Approve** sends whether or not you opened it. If the server can't give the whole command, the card says that only its beginning is shown. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, though digits already typed have to be typed again. A request that changed has no choice any more.
+A long command shows its first lines, and **Show the whole command** opens the rest; **Approve** sends whether or not you opened it. If the server can't give the whole command, the card says that only its beginning is shown. The choices belong to the requests, so they are the same in the list and in the chat, and they stay when you leave. They are in memory only. Leaving ends the wait for a code, and no typed digit is kept; turning the phone or changing the theme does not count as leaving, and digits already typed stay (in memory only, until they are sent, you tap **Do not send** or the app locks). A request that changed has no choice any more.
 
 | What happens | What the card says or does |
 |---|---|

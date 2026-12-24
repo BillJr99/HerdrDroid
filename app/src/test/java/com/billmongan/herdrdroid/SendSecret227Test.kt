@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -39,6 +40,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.CommandForm
 import com.billmongan.herdrdroid.ui.SEND_SECRET_ITEM
+import com.billmongan.herdrdroid.ui.SecretDraft
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Before
@@ -180,6 +182,81 @@ class SendSecret227Test {
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
+    }
+
+    // ---- 2.3.2: a turn of the phone ----
+
+    private fun chat(test: (AppViewModel, androidx.compose.ui.test.junit4.StateRestorationTester) -> Unit) {
+        val vm = setUp(Computer())
+        try {
+            val page = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+            page.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            test(vm, page)
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    private fun turn(page: androidx.compose.ui.test.junit4.StateRestorationTester) { page.emulateSavedInstanceStateRestore(); rule.waitForIdle() }
+    private fun kept(vm: AppViewModel) = vm.keptPane.at("secret-fixture", "p1")
+    private fun openSecret(vm: AppViewModel) {
+        rule.runOnUiThread { relink(vm) }
+        rule.onNodeWithText("⋯").performClick()
+        rule.onNodeWithText(SEND_SECRET_ITEM).performClick()
+        rule.onNodeWithContentDescription("Secret text").performTextInput(secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsTheSecretDialogAndCancelClearsIt() = chat { vm, page ->
+        openSecret(vm)
+        turn(page)
+        rule.onNodeWithContentDescription("Secret text").assertExists()
+        assertEquals(secret, kept(vm).secret?.secret)
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        assertNull(kept(vm).secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun savingTheSecretClearsIt() = chat { vm, _ ->
+        openSecret(vm)
+        rule.runOnUiThread { relink(vm) }
+        rule.onNodeWithText("Save on server").performClick()
+        rule.waitForIdle()
+        assertNull(kept(vm).secret)
+    }
+
+    @Test fun theAppLockClearsTheSecret() = chat { vm, _ ->
+        rule.runOnUiThread { kept(vm).secret = SecretDraft().also { it.secret = secret }; vm.refreshAppLock(needsUnlock = true) }
+        assertNull(kept(vm).secret)
+    }
+
+    @Test fun leavingTheServerClearsTheSecret() = chat { vm, _ ->
+        val held = kept(vm)
+        rule.runOnUiThread { held.secret = SecretDraft(); vm.disconnect() }
+        assertNull(held.secret)
+    }
+
+    @Test fun anotherPaneClearsTheSecret() = chat { vm, _ ->
+        val held = kept(vm)
+        rule.runOnUiThread { held.secret = SecretDraft(); vm.openPane("p2") }
+        assertNull(held.secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsWaitingForTheModelListAndCancelEndsIt() = chat { vm, page ->
+        rule.runOnUiThread { kept(vm).reading = true }
+        rule.waitForIdle()
+        turn(page)
+        rule.onNodeWithText("Reading the model menu…").assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Reading the model menu…").assertDoesNotExist()
+        assertEquals(false, kept(vm).reading)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsAMessageOpenFullScreen() = chat { vm, page ->
+        rule.runOnUiThread { kept(vm).opened = "A long reply to read" }
+        rule.waitForIdle()
+        turn(page)
+        rule.onNodeWithText("A long reply to read", substring = true).assertExists()
     }
 
     @Test fun runMenuDefaultsToOpenPaneAndLetsMeChooseAnotherWithoutSending() {

@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,6 +101,11 @@ internal data class BoardSetupRow(
 
 private data class BoardSelection(val server: String, val id: String)
 private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null, val initial: JSONObject? = null)
+/** The open cards, as saved state: server and card id in turn. */
+private val SELECTIONS = listSaver<List<BoardSelection>, String>(
+    save = { all -> all.flatMap { listOf(it.server, it.id) } },
+    restore = { flat -> flat.chunked(2).map { BoardSelection(it[0], it[1]) } },
+)
 
 @Composable
 internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
@@ -142,7 +148,8 @@ internal fun BoardScreen(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
-    var navigation by remember(initialCard) {
+    // 2.3.2: saved, so a turn of the phone stays on the card (and on the note being written there).
+    var navigation by rememberSaveable(initialCard, stateSaver = SELECTIONS) {
         mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
     }
     var chartVisible by remember { mutableStateOf(false) }
@@ -360,7 +367,7 @@ private fun BoardCardDetail(
     card: BoardCard?, detail: BoardDetail?, board: BoardServer?, online: Boolean, id: String,
     onOpen: (String) -> Unit, onEdit: (BoardCard) -> Unit, onNote: (BoardCard, String) -> Unit, onResolve: (String, Boolean) -> Unit,
 ) {
-    var noteFor by remember(id, board?.storeId, board?.replaced) { mutableStateOf<BoardCard?>(null) }
+    var noting by rememberSaveable(id, board?.storeId, board?.replaced) { mutableStateOf(false) }
     val replaced = board?.replaced == true
     LazyColumn(Modifier.fillMaxSize()) {
         items(board?.edits.orEmpty().filter { it.id == id }, key = { it.token }) { edit ->
@@ -381,7 +388,7 @@ private fun BoardCardDetail(
                 links.forEach { BoardText(it) }
                 Row {
                     TextButton(onClick = { onEdit(card) }, enabled = card.rev != null && !replaced) { Text("Edit card") }
-                    TextButton(onClick = { noteFor = card }, enabled = !replaced) { Text("Add note") }
+                    TextButton(onClick = { noting = true }, enabled = !replaced) { Text("Add note") }
                 }
             }
             item { BoardText("Waiting on", bold = true) }
@@ -460,14 +467,15 @@ private fun BoardCardDetail(
             if (detail == null) item { BoardText("Connect to read the full history.") }
         }
     }
-    val original = noteFor
+    val original = card?.takeIf { noting }
     if (original != null && !replaced) {
-        var text by remember(original) { mutableStateOf("") }
+        var text by rememberSaveable(original.id) { mutableStateOf("") }
+        val (value, change) = atEnd(text) { text = it }
         FieldDialog(
-            onDismissRequest = { noteFor = null }, title = { Text("Add note") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = { onNote(original, text); noteFor = null }, enabled = text.isNotBlank()) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Cancel") } },
+            onDismissRequest = { noting = false }, title = { Text("Add note") },
+            text = { OutlinedTextField(value, change, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { onNote(original, text); noting = false }, enabled = text.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { noting = false }) { Text("Cancel") } },
         )
     }
 }

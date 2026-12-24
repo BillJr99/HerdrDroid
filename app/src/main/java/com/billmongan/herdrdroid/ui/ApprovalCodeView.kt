@@ -157,21 +157,20 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
 
 /**
  * One setup: what it does, the phone's lock, the key, and the first code. The window and the screen behind it are kept
- * out of screenshots and the recents view while it is open. The typed code is in this composition only.
+ * out of screenshots and the recents view while it is open. The typed code is in memory only ([ApprovalCode.typed]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLock) {
     val context = LocalContext.current
     val code = vm.waiting.code
-    var typed by remember(setup.step, setup.from) { mutableStateOf("") }
     var problem by remember(setup) { mutableStateOf(setup.error) }
     KeepOffScreenshots()
-    val ready = typed.length == 6
-    fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(typed) else code.create(typed) } }
-    fun confirm() { if (ready) { val c = typed; typed = ""; code.confirm(c) } }
+    val ready = code.typed.length == 6
+    fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(code.typed) else code.create(code.typed) } }
+    fun confirm() { if (ready) { val c = code.typed; code.typed = ""; code.confirm(c) } }
     val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
-        CodeField(label, typed, "code-setup-field", { typed = it }, done)
+        CodeField(label, code.typed, "code-setup-field", { code.typed = it }, done)
     }
     FieldDialog(
         onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
@@ -230,14 +229,16 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     )
 }
 
-/** Where a 6-digit code is typed. The caller keeps it in its composition only. */
+/** Where a 6-digit code is typed. The caller keeps it in memory only. */
 @Composable
-internal fun CodeField(label: String, typed: String, tag: String, onTyped: (String) -> Unit, onDone: () -> Unit) =
-    OutlinedTextField(typed, { onTyped(it.filter { c -> c in '0'..'9' }.take(6)) }, label = { Text(label) }, singleLine = true,
+internal fun CodeField(label: String, typed: String, tag: String, onTyped: (String) -> Unit, onDone: () -> Unit) {
+    val (value, change) = atEnd(typed) { onTyped(it.filter { c -> c in '0'..'9' }.take(6)) }
+    OutlinedTextField(value, change, label = { Text(label) }, singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
             imeAction = androidx.compose.ui.text.input.ImeAction.Done),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
         modifier = Modifier.fillMaxWidth().testTag(tag))
+}
 
 /** Black on white in both themes, with the quiet edge that scanners need. */
 @Composable

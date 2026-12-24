@@ -100,8 +100,13 @@ internal data class BangRun(val state: BangState, val rowId: Long? = null, val n
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
 internal class BangCardStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
+    /** 2.3.2: the code half typed on that form, so a turn of the phone keeps it. Memory only; another form starts empty. */
+    val shellCode = mutableStateOf("")
+    private var asked by mutableStateOf<ShellAsk?>(null)
     /** 2.3.0: the "Run as me" form that is up, and the runs and their output, by card key; neither is stored, and no code is in them. */
-    var shellAsk by mutableStateOf<ShellAsk?>(null)
+    var shellAsk: ShellAsk?
+        get() = asked
+        set(value) { if (value !== asked) shellCode.value = ""; asked = value }
     var shells by mutableStateOf<Map<String, ShellRun>>(emptyMap())
     /** The Command tab whose output is offered. */
     var output by mutableStateOf<CommandTab?>(null)

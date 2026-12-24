@@ -237,7 +237,7 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
         onEdit = { vm.editBangCard(card) })
     vm.bangCards.shellAsk?.takeIf { it.card.key == card.key && !vm.locked }?.let { ask ->
-        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask, it) }, onCancel = { vm.bangCards.shellAsk = null })
+        ShellConfirm(ask, onRun = { vm.confirmShellRun(ask, it) }, onCancel = { vm.bangCards.shellAsk = null }, code = vm.bangCards.shellCode)
     }
 }
 
