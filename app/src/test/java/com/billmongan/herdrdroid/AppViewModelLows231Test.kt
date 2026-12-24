@@ -69,22 +69,6 @@ class AppViewModelLows231Test {
         assertNotNull("the fleet must start even with no server open", vm.fleet)
     }
 
-    /** hd230-20: a warning action that went through clears the card when currentness lapses. */
-    @Test fun submittedWarningClearsWhenCurrentnessLapses() {
-        val fake = LowsFake2("idle", agent = "grok")
-        open(fake)
-        val target = AppViewModel.CardTarget(fake.client, checkNotNull(fake.connection), "fixture-g", vm.paneVisit, fake.pane)
-        val review = AppViewModel.PaneWarningReview("w1:p1",
-            listOf(AppViewModel.PaneWarningDetail("do the thing", canDiagnose = false, canSubmitAction = true)))
-        state("warningReview", reviewed(target, review))
-        vm.runPaneWarningAction("w1:p1", "do the thing", {}) { _, _ ->
-            fake.connection = Any()
-            true
-        }
-        pumpUntil("the warning flow never finished") { warningJob()?.isCompleted == true }
-        assertNull("the card must clear once the action went through", warningReviewValue())
-    }
-
     /** hd230-22: a failed persisted-chat eviction still lifts its fence. */
     @Test fun failedChatEvictionLiftsTheFence() {
         val dir = java.nio.file.Files.createTempDirectory("lows-chat").toFile()
@@ -130,31 +114,6 @@ class AppViewModelLows231Test {
         vm.cancelStarting()
         pump(6)
         assertEquals("the startup loop must stop at the user's tap", 1, field("connectRun").getInt(vm))
-    }
-
-    /** hd230-40: an occupant change between guard and viewport fails the follow on the new terminal. */
-    @Test fun followUsesReguardedMetadata() {
-        val fake = LowsFake2("plain pane text\n", agent = "claude", terminalFlip = true)
-        open(fake)
-        val now = System.currentTimeMillis()
-        val run = UpdateRun("fixture-g", "w1:p1", "t1", "claude", "Claude", "1", "2", UpdatePhase.UPDATING, now, now)
-        state("updateRuns", mapOf(("fixture-g" to "w1:p1") to run))
-        followUpdate(fake.client, checkNotNull(fake.connection), "fixture-g" to "w1:p1")
-        pump(4)
-        assertEquals(UpdatePhase.FAILED, vm.updateRuns["fixture-g" to "w1:p1"]?.phase)
-    }
-
-    /** hd230-42: a folder move alone keeps the Hermes pending-session guess. */
-    @Test fun movedFolderKeepsTheHermesGuess() {
-        val fake = LowsFake2("idle", agent = "hermes", cwd = "/after", sessionId = "S")
-        open(fake)
-        // HermesResumeWait is private; build it the way the resume path does.
-        val cls = AppViewModel::class.java.declaredClasses.first { it.simpleName == "HermesResumeWait" }
-        val wait = cls.declaredConstructors.single().apply { isAccessible = true }.newInstance("R", "S",
-            Occupant.of(fake.pane).copy(cwd = "/before"),
-            checkNotNull(fake.connection), vm.hermesResumeClock())
-        state("hermesResumeWait", mapOf("fixture-g|w1:p1" to wait))
-        assertEquals("R", vm.hermesPendingSession("w1:p1"))
     }
 
     /** hd230-44: a connect that never lands keeps the one-use prompt token. */

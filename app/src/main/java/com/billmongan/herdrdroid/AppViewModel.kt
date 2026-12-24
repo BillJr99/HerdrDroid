@@ -2945,11 +2945,11 @@ class AppViewModel internal constructor(
                 warningReview = dispatching
                 try {
                     if (submit(target, ::allowed)) {
-                        // The action went through: the card clears even when the pane stopped
-                        // being current during the send; only opening its terminal stays gated.
-                        warningReview = null
-                        warningRestart = null
-                        if (current()) onSubmitted()
+                        if (current()) {
+                            warningReview = null
+                            warningRestart = null
+                            onSubmitted()
+                        }
                     } else {
                         val guidance = paneWarningGuidance(target.pane.agent, warning)?.instruction.orEmpty()
                         report("The warning or composer could not be verified. $guidance".trimEnd())
@@ -3092,13 +3092,8 @@ class AppViewModel internal constructor(
                     return@launch
                 }
                 val read = try {
-                    h.cardPaneGuarded(paneId, connection)?.let { (live, digest) ->
-                        val screen = h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
-                        // Only the re-guarded metadata describes the screen just read; a null
-                        // re-guard means the pane is gone: skip, don't use the old one.
-                        val reguarded = h.cardPaneGuarded(paneId, connection)
-                            ?.takeIf { it.second != digest }?.first
-                        if (reguarded == null) null else reguarded to screen
+                    h.cardPaneGuarded(paneId, connection)?.let { (live, _) ->
+                        live to h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null } ?: continue
                 val (live, screen) = read
@@ -14406,7 +14401,7 @@ class AppViewModel internal constructor(
      * An app /resume herdr has not confirmed. Bound to the occupant and connection the command was
      * sent to, and to the agent session herdr reported then. [at] is [hermesResumeClock].
      */
-    internal data class HermesResumeWait(
+    private data class HermesResumeWait(
         val requestedId: String,
         val reportedSession: String?,
         val occupant: Occupant,
@@ -14544,8 +14539,7 @@ class AppViewModel internal constructor(
     /** True while herdr still reports the session the /resume was sent against. The clock is separate. */
     private fun HermesResumeWait.matches(p: Pane): Boolean {
         if (herdr?.connectionIdentity !== connection) return false
-        // A working agent's folder moves on its own: compare the seat, not the full occupant.
-        if (logSeat(p) != occupant.copy(cwd = "", sessionId = null)) return false
+        if (Occupant.of(p) != occupant) return false
         return p.sessionId == reportedSession
     }
 

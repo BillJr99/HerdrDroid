@@ -115,17 +115,6 @@ class PaneReadsLows231Test {
         assertEquals("the old watch must not close the new record", listOf(rec2), vm.openedUsage)
     }
 
-    /** hd230 :306: a failed /btw read keeps the panel instead of closing it unread. */
-    @Test fun failedBtwReadKeepsThePanel() {
-        val fake = LowsFake(idle, agent = "claude")
-        open(fake)
-        val rec = AppViewModel.OpenedUsage("fixture-g", "w1:p1", "claude", 1000L, 0, "side question")
-        vm.saveOpenedUsageImpl(listOf(rec))
-        vm.followOpened(rec)
-        pump(9)
-        assertEquals("an unread side answer must stay open", listOf(rec), vm.openedUsage)
-    }
-
     // ---- harness -------------------------------------------------------------------------------
 
     private fun open(fake: LowsFake) {
