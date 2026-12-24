@@ -89,7 +89,7 @@ class Link232Test {
         until("open") { vm.current != null && vm.panes.size == 10 }
         vm.screen = Screen.Questions
         vm.switchTo(dead.id, "w9:p9")
-        until("back") { vm.error?.contains("didn't answer") == true }
+        until("back") { vm.current?.id == far.server.id && !vm.connecting && vm.error?.startsWith("Locked didn't answer") == true }
         assertEquals(far.server.id, vm.current?.id)
         assertEquals("not another agent's chat", Screen.Questions, vm.screen)
     }

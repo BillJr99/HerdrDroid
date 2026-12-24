@@ -1603,7 +1603,7 @@ class SuccessiveCardAnswerTest {
         @Suppress("UNCHECKED_CAST") (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.RECONNECTING
         vm.stopPane(checkNotNull(vm.pane("p1")))
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not stopped"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().startsWith("Not stopped"))
         (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.CONNECTED
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("not sent after the reconnect either", sent.isEmpty())

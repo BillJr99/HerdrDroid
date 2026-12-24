@@ -297,7 +297,7 @@ internal const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen chang
 /** The same refusal when the pane's last read failed, so the user is not told to wait for a read that came back with a problem. */
 internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last read of this pane failed, so the card on screen can't be checked. Try again once the pane reads."
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
-private const val NOT_STOPPED_OFFLINE = "Not stopped:"
+private const val NOT_CONNECTED_END = " isn't connected just now."
 private const val NOTICE_TICK_MS = 30_000L
 /** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
 private const val KEY_REREADS = 7
@@ -532,8 +532,8 @@ class AppViewModel internal constructor(
         }
         link = to
         // 2.3.2: the link is back, so "Not stopped: ... isn't connected" has had its say.
-        if (to == Link.CONNECTED && sendNotices.any { it.text.startsWith(NOT_STOPPED_OFFLINE) })
-            sendNotices = sendNotices.filterNot { it.text.startsWith(NOT_STOPPED_OFFLINE) }
+        if (to == Link.CONNECTED && sendNotices.any { it.text.endsWith(NOT_CONNECTED_END) })
+            sendNotices = sendNotices.filterNot { it.text.endsWith(NOT_CONNECTED_END) }
     }
     var linkProblem by mutableStateOf<String?>(null)
         private set
@@ -4766,7 +4766,7 @@ class AppViewModel internal constructor(
         val h = herdr
         val connection = h?.connectionIdentity
         if (h == null || connection == null || link != Link.CONNECTED || locked) {
-            val why = "$NOT_STOPPED_OFFLINE ${pane.agentName} isn't connected just now."
+            val why = "Not stopped: ${pane.agentName} isn't connected just now."
             val sid = current?.id
             // 2.3.2: while the link is down the note stays until it is back or closed. Stop is never sent later.
             if (link != Link.CONNECTED && sid != null) {
@@ -8734,7 +8734,7 @@ class AppViewModel internal constructor(
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
         if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
-        if (server != null) keptAnswers.remove(server to paneId)
+        if (server != null && draft != null) keptAnswers.remove(server to paneId)
         saveDrafts()
         chatDraftMismatch?.takeIf { it.server == server && it.paneId == paneId && it.draft != draft }?.let { chatDraftMismatch = null }
     }

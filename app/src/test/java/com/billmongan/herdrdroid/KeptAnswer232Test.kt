@@ -68,7 +68,8 @@ class KeptAnswer232Test {
             status(Status.IDLE)
             restart()
             assertNull(vm.chatAnswerDraft("fixture", "p1"))
-            assertEquals("my own words", vm.composerDraft("p1"))
+            assertEquals("status ${vm.pane("p1")?.status}, read ${vm.paneTextPane} ${vm.paneReadProblem} ${vm.paneText.length}, listed ${vm.panesComplete}, link ${vm.link}, notice ${vm.sendNoticeFor("p1")}",
+                "my own words", vm.composerDraft("p1"))
             assertEquals("Your words are in the message box.", vm.sendNoticeFor("p1"))
             assertEquals(emptyList<String>(), sent)
         }

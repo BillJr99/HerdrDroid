@@ -132,7 +132,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: {}.` | A-guard | Claude's screen shows nothing the key could act on (no running command, no queued message), and names it. |
 | `Not stopped: the app locked or the server changed before it went.` | A-guard | Guard 4 / A-gone: the app locked (Bill's lock setting) or the server changed during the read. |
 | `Not stopped: the connection changed. Tap Stop again.` | B-soft | Stop: a changed connection is now retried once by itself; this text only when the retry also met a new connection. |
-| `Not stopped: {} isn't connected just now.` | A-guard | A-gone: no connection at the tap; Stop is never kept for after a reconnect (2.2.7). |
+| `Not stopped: {} isn't connected just now.` | A-guard | A-gone: no connection at the tap; Stop is never kept for after a reconnect (2.2.7). Since 2.3.2 the note stays until the link is back or it is closed. |
 | `Not submitted. The typed text could not be read back in the answer field, so Enter was not pressed; check the terminal.` | A-guard | Guard 1 / 3: the typed text could not be read back, so Enter could submit something else; check the terminal. |
 | `{}: the draft changed at the computer. Nothing was typed. Check the new text and try again.` | A-guard | Guard 1: the text in the box is not the one the card showed. |
 | `{}: {} isn't ready (a question, a scrolled-back screen, another send, or a screen that couldn't be read). Nothing was typed.` | B-soft | Kept for a Clear draft that ends because another session took the pane. Otherwise Clear draft waits and tries again (2.2.32). |
