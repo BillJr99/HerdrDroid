@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun TemporaryLine(serverId: String, count: Int, open: Boolean, server: String? = null, onToggle: () -> Unit) {
     Text(
-        (if (open) "▾ " else "▸ ") + "Temporary ($count)" + server?.let { " · $it" }.orEmpty(),
+        (if (open) "▾ " else "▸ ") + "Temporary panes ($count)" + server?.let { " · $it" }.orEmpty(),
         color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().testTag("temporary-$serverId").clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 10.dp),

@@ -56,7 +56,7 @@ class PinnedTemporary231UiTest {
         rule.setContent { SessionDrawer(vm) }
         val list = rule.onNodeWithTag("session-drawer-list")
         list.performScrollToNode(hasText("! pi · pi-tmp2"))
-        list.performScrollToNode(hasText("Temporary (1)", substring = true))
+        list.performScrollToNode(hasText("Temporary panes (1)", substring = true))
         rule.onNodeWithText("pi · pi-tmp1").assertDoesNotExist()
         rule.onNodeWithTag("temporary-${server.id}").performClick()
         list.performScrollToNode(hasText("pi · pi-tmp1"))
