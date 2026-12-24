@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.openIssue
+import com.billmongan.herdrdroid.saveCrash
 import com.billmongan.herdrdroid.BuildConfig
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
@@ -227,7 +229,7 @@ fun SettingsScreen(vm: AppViewModel, back: Screen) {
             Section("Diagnostics") {
                 ReportsSetting(vm)
                 PaneDiagnostics(vm, back)
-                Diagnostics()
+                Diagnostics(vm)
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { vm.screen = Screen.Bench(Screen.Settings(back)) },
@@ -432,7 +434,7 @@ private fun Double.fmt(): String = if (this % 1.0 == 0.0) toInt().toString() els
  * It holds no addresses of WebSocket servers, keys, passwords or file contents.
  */
 @Composable
-private fun Diagnostics() {
+private fun Diagnostics(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
@@ -471,7 +473,7 @@ private fun Diagnostics() {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-    ReportProblemRow()
+    ReportProblemRow(vm::openIssue, vm::saveCrash)
 }
 
 /**

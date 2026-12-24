@@ -202,7 +202,7 @@ class MainActivity : FragmentActivity() {
                 // 2.2.15: a held action's Send anyway / Show terminal choice, over any screen.
                 com.billmongan.herdrdroid.ui.SendAnywayPrompt()
                 // The next start after a crash or freeze offers the report once.
-                com.billmongan.herdrdroid.ui.CrashReportOffer()
+                com.billmongan.herdrdroid.ui.CrashReportOffer(vm::openIssue, vm::saveCrash)
                 // 2.2.15: keep the coordinator typing hold fresh while the app is open.
                 LaunchedEffect(Unit) {
                     while (true) {
