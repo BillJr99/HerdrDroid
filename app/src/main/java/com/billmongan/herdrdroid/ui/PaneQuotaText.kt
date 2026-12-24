@@ -45,7 +45,8 @@ internal fun paneQuotaLabel(reading: PaneQuotaReading, now: Instant): String =
 /** "week 55%", or "55%" for a window without a name; "week 55% from Studio" for a figure read on another server. */
 internal fun quotaFigure(reading: PaneQuotaReading): String =
     reading.window?.let { "$it " }.orEmpty() + quotaShort(reading) +
-        if (reading.estimated) " (estimated)" else ""
+        listOfNotNull("estimated".takeIf { reading.estimated }, "limit set by you".takeIf { reading.manual })
+            .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
 
 /** The percent and where it was read, for a place with no room for more. */
 internal fun quotaShort(reading: PaneQuotaReading): String =

@@ -82,6 +82,7 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     serverQuotas = serverQuotas + (s.id to serverQuotas[s.id].orEmpty().withNewest(stored, now))
     // 2.3.0: every server keeps the reading a newer one replaced, for estimates of its own figures.
     for ((key, r) in stored) rememberQuotaPrevious(s.id, key, previousStored[key], r)
+    if (s.id != current?.id) readOpenCodeUse(s.id, h, fresh)
     // The open server's cards take the new readings at once.
     if (s.id == current?.id) quotas = quotas.withNewest(stored, now)
 }

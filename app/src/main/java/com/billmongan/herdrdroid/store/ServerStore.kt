@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.ssh.SmallPackets
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
@@ -513,6 +514,13 @@ class AppPrefs(context: Context) {
         }
         prefs.edit().putString("quota_$serverId", o.toString()).apply()
     }
+
+    /** 2.3.1: the limits and prices the user set for [serverId]'s OpenCode ([UseSettings]). No secrets. */
+    fun useSettings(serverId: String): UseSettings = UseSettings.parse(optionalString("use_$serverId").orEmpty())
+
+    /** Null forgets them, with the server. */
+    fun saveUseSettings(serverId: String, settings: UseSettings?) =
+        prefs.edit().apply { if (settings == null) remove("use_$serverId") else putString("use_$serverId", settings.toJson()) }.apply()
 
     fun forgetQuotas(serverId: String) = prefs.edit().remove("quota_$serverId").apply()
 }
