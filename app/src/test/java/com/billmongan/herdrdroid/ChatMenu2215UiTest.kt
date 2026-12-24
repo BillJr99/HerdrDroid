@@ -73,12 +73,16 @@ class ChatMenu2215UiTest {
 
     @Test fun itemsComeInThreeGroupsMostUsedFirst() {
         val items = chatMenuItems(full)
-        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Challenge this…",
+        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Second opinion (say done when)",
             "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
             "Export as Markdown", "Warning details", "Usage history, all agents"), items.map { it.label })
         assertEquals(listOf(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
+    }
+
+    @Test fun secondOpinionSaysWhatItDoes() {
+        assertEquals("Another agent checks this work", chatMenuItems(full).single { it.key == ChatMenuKeys.CHALLENGE }.note)
     }
 
     // 2.2.17 (the user: "model picker isn't in the three dot menu"): it is there with a model in the header too.

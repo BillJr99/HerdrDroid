@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
 
 /**
  * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
@@ -20,7 +22,9 @@ import androidx.compose.ui.platform.testTag
  * long-press menu in the left drawer. The temporary-pane close (S2, PLAN 3.2) is here in group 3 as well
  * as in the drawer, offered only for a verified registered temporary pane and never as a generic close.
  */
-internal data class ChatMenuItem(val key: String, val label: String, val group: Int, val enabled: Boolean = true)
+internal data class ChatMenuItem(val key: String, val label: String, val group: Int, val enabled: Boolean = true,
+    /** A plain line under the label. */
+    val note: String? = null)
 
 /**
  * A verified temporary-close offer: the exact session a fresh pinned status read matched.
@@ -88,7 +92,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.CHANGES, "Changes", 1))
-    if (!s.live && s.hasAgent) add(ChatMenuItem(ChatMenuKeys.CHALLENGE, "Challenge this…", 1))
+    if (!s.live && s.hasAgent) add(ChatMenuItem(ChatMenuKeys.CHALLENGE, SECOND_OPINION, 1, note = "Another agent checks this work"))
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
     // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
     // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.
@@ -141,7 +145,12 @@ internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDi
         rows.forEachIndexed { k, (item, here) -> key(item.key) {
             if (k > 0 && rows[k - 1].item.group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
             DropdownMenuItem(
-                text = { Text(item.label) },
+                text = {
+                    Column {
+                        Text(item.label)
+                        item.note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+                    }
+                },
                 enabled = here && item.enabled,
                 modifier = Modifier.testTag("chat-menu-" + item.key),
                 onClick = { if (here && item.enabled) onPick(item) },
