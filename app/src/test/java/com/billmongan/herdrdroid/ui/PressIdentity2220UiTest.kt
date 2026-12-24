@@ -54,12 +54,15 @@ class PressIdentity2220UiTest {
         assertEquals(emptyList<String>(), taps)
     }
 
-    /** 2.3.2: the finger went down on the new question, so the tap is its answer. */
-    @Test fun aTapRightAfterTheCardChangedAnswersTheNewQuestion() {
+    @Test fun aTapRightAfterTheCardChangedDoesNothing() {
         show()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { card = ask("Delete everything?"); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        rule.runOnUiThread { card = ask("Delete everything?") }
         rule.mainClock.advanceTimeBy(100)
+        yes.performClick()
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(400)
         yes.performClick()
         rule.mainClock.advanceTimeByFrame()
         assertEquals(listOf("Delete everything? Yes"), taps)
@@ -79,6 +82,27 @@ class PressIdentity2220UiTest {
         show()
         yes.performClick()
         assertEquals(listOf("Delete a.txt? Yes"), taps)
+    }
+
+    /** Seen on the emulator: the app answered one question, the next was drawn in its place, and the tap meant for the first answered it. */
+    @Test fun aTapRightAfterTheNextQuestionIsDrawnDoesNothing() {
+        var open by mutableStateOf(true)
+        rule.setContent {
+            if (open) PromptCard(card, agent = "Claude", onChoice = { taps += "${card.question} ${it.label}" }, onKey = {}, onTypeAnswer = {})
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { open = false }
+        rule.mainClock.advanceTimeBy(100)
+        rule.runOnUiThread { card = ask("Delete everything?"); open = true }
+        rule.mainClock.advanceTimeBy(100)
+        yes.performClick()
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(400)
+        yes.performClick()
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(listOf("Delete everything? Yes"), taps)
     }
 
     /** Claude's edit approval reads Shift+Tab as "yes, and accept edits", and the button sat right under "No". */
@@ -116,13 +140,13 @@ class PressIdentity2220UiTest {
         var screen by mutableStateOf("Pick one\n❯ 1. Red\n  2. Green")
         rule.setContent { RawAnswerPanel(screen, "Reading", onKey = { taps += it }, onText = {}, onShowTerminal = null) }
         rule.waitForIdle()
-        rule.onNodeWithTag("raw-key-2").performTouchInput { down(center) }
-        rule.runOnIdle { screen = "Pick one\n❯ 1. Keyboard\n  2. Mouse" }
-        rule.waitForIdle()
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("raw-key-2").performTouchInput { up() }
+        rule.runOnUiThread { screen = "Pick one\n❯ 1. Keyboard\n  2. Mouse" }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithTag("raw-key-2").performClick()
         rule.mainClock.advanceTimeByFrame()
         assertEquals(emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(400)
         rule.onNodeWithTag("raw-key-2").performClick()
         rule.mainClock.advanceTimeByFrame()
         assertEquals(listOf("2"), taps)

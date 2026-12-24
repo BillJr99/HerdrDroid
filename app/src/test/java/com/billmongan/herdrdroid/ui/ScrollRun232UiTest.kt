@@ -147,6 +147,64 @@ class ScrollRun232UiTest {
         saysChanged("card")
     }
 
+    /** A list of requests, each a card of its own: the answered one goes and the next slides into its place. */
+    private var requests by mutableStateOf(listOf("Q-1", "Q-2", "Q-3"))
+    private val answered = mutableListOf<String>()
+    private fun list() {
+        rule.setContent {
+            Column {
+                for (id in requests) androidx.compose.runtime.key(id) {
+                    Box(Modifier.sameCardTaps(id).testTag(id)) {
+                        Button(onClick = { answered += id; requests = requests - id }, modifier = Modifier.height(80.dp)) { Text("Approve") }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+    }
+    private fun first() = rule.onNodeWithTag(requests.first())
+    /** A tap on the first card, in the place the card before it had. */
+    private fun tapFirst() { first().performTouchInput { down(center); up() }; change {}; frames() }
+
+    @Test fun aSecondFastTapAnswersOneRequestOnly() {
+        list()
+        tapFirst()
+        tapFirst()
+        assertEquals(listOf("Q-1"), answered)
+        saysChanged("Q-2")
+        rule.mainClock.advanceTimeBy(400)
+        tapFirst()
+        assertEquals(listOf("Q-1", "Q-2"), answered)
+    }
+
+    @Test fun aCardReplacedJustBeforeTheTapDoesNotCount() {
+        list()
+        change { requests = listOf("Q-2") }
+        rule.mainClock.advanceTimeBy(50)
+        tapFirst()
+        assertEquals(emptyList<String>(), answered)
+        saysChanged("Q-2")
+    }
+
+    @Test fun aCardReplacedAWhileAgoTakesTheTap() {
+        list()
+        change { requests = listOf("Q-2") }
+        rule.mainClock.advanceTimeBy(400)
+        tapFirst()
+        assertEquals(listOf("Q-2"), answered)
+    }
+
+    /** Only a place that another card had: one that simply comes up takes its tap at once. */
+    @Test fun aCardThatComesUpWhereNoneWasTakesTheTap() {
+        requests = emptyList()
+        list()
+        change { requests = listOf("Q-1") }
+        frames()
+        tapFirst()
+        assertEquals(listOf("Q-1"), answered)
+    }
+
     private val long = Prompt((1..60).joinToString("\n") { "Line $it of the question." } + "\nGo on?",
         listOf(Choice("Yes", "1", false), Choice("No", "2", false)), selected = "1")
 

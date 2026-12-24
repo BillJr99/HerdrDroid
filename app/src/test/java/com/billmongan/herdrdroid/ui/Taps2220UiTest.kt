@@ -420,8 +420,14 @@ class Taps2220UiTest {
         change { asked = ask("Delete it?") }
         rule.mainClock.advanceTimeBy(100)
         tapAt(middle("No"))
+        frames(2)
+        assertEquals("too soon", emptyList<String>(), taps)
+        rule.onNode(hasDescription("Tap again")).assertExists()
+        // 0.3 s still, and the tap counts, every time.
+        rule.mainClock.advanceTimeBy(300)
+        tapAt(middle("No"))
         frames(1)
-        assertEquals("at once", listOf("No"), taps)
+        assertEquals(listOf("No"), taps)
         repeat(5) { n ->
             change { asked = if (n % 2 == 0) colours else ask("Delete it?") }
             rule.mainClock.advanceTimeBy(400)
@@ -432,6 +438,6 @@ class Taps2220UiTest {
             assertEquals("question ${n + 2}", listOf(last), taps.toList())
         }
     }
-    @Test fun aReplacedQuestionTakesATapAtOnceInTheLogChat() = replaced(lazy = true)
-    @Test fun aReplacedQuestionTakesATapAtOnceInTheScreenChat() = replaced(lazy = false)
+    @Test fun aReplacedQuestionTakesATapOnceStillInTheLogChat() = replaced(lazy = true)
+    @Test fun aReplacedQuestionTakesATapOnceStillInTheScreenChat() = replaced(lazy = false)
 }
