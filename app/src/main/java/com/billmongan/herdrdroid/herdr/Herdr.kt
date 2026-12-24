@@ -214,11 +214,7 @@ class Herdr internal constructor(
      */
     suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, over: Any? = null, onLine: suspend (String) -> Unit): Int {
         val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
-        return commands?.follow(command, z(script), onLine) ?: try {
-            ssh.execStream(command, z(script), over, onLine)
-        } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
-            NO_CHANNEL
-        }
+        return commands?.follow(command, z(script), onLine) ?: ssh.execStream(command, z(script), over, onLine)
     }
 
     internal suspend fun run(command: String): String {
@@ -1931,7 +1927,7 @@ class Herdr internal constructor(
         val command = pluginCommand(root, "board.py", operation.wire)
         val payload = body.toString().toByteArray(Charsets.UTF_8)
         val result = commands?.input(command, payload, connection)
-            ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection)
+            ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection, gives = operation == BoardCommand.Wait)
         val reply = runCatching { JSONObject(result.out) }.getOrNull()
         if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
             throw HerdrError("The Board plugin did not return a valid reply.", result.exit)

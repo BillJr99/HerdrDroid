@@ -460,6 +460,8 @@ internal suspend fun AppViewModel.watchBoardImpl(server: String, endpoint: Board
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            // 2.3.4: the wait gave its place to another command, or found none. Nothing is wrong with the board.
+            if (e is com.billmongan.herdrdroid.herdr.HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) { delay(5_000); continue }
             boardOperationFailed(server, endpoint, e, "Could not follow changes. Showing the saved board.")
             if (readyBoardEndpoint(server) !== endpoint) return
             delay(5_000)

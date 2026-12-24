@@ -104,7 +104,9 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
     val held = chat.heldFor(row)
     if (held != null) FormCard(null) {
         Text(inertLine(row.item.summary), color = Palette.Ink, fontSize = 14.sp)
-        Text("Not connected. Your ${if (held.approve) "yes" else "no"} is kept and goes out when the app is connected again, if the request is still the same.",
+        val yours = "Your ${if (held.approve) "yes" else "no"} is kept and goes out"
+        Text(if (vm.serverLive(row.serverId)) "Waiting for the server. $yours by itself, if the request is still the same."
+            else "Not connected. $yours when the app is connected again, if the request is still the same.",
             color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-held"))
         OutlinedButton(onClick = { chat.cancelHold(row) }, modifier = Modifier.testTag("ask-cancel")) { Text("Take it back") }
     } else if (!open) result?.let { r -> FormCard(null) {

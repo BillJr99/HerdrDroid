@@ -77,6 +77,8 @@ internal class HeldAnswer(
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
+    /** What it waits for is a free channel on the computer. */
+    var noPlace by mutableStateOf(false)
     /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
     var above: List<String>? = null
     var call: String? = null
@@ -159,6 +161,8 @@ internal class AskIsNew : Exception()
 internal val answerAttempt = ThreadLocal<AnswerAttempt?>()
 
 internal const val ANSWER_NO_LINK = "Not sent. Reconnect and check the question before trying again."
+/** 2.3.4: the computer had no free channel, so nothing was sent. The answer waits and goes by itself; this is the title of its card. */
+internal const val ANSWER_NO_PLACE = "Waiting for the server"
 internal const val ANSWER_LANE_BUSY = "Another input is already being sent to this pane."
 internal const val ANSWER_LINK_CHANGED = "Not sent. Refresh the question before trying again."
 internal const val ANSWER_PANE_UNCHECKED = "The pane could not be checked. Refreshing the question in Chat."
@@ -187,7 +191,7 @@ internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswe
 /** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     AnswerPhase.SENDING -> "Sending"
-    AnswerPhase.HELD -> if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
+    AnswerPhase.HELD -> if (a.noPlace && serverLive(a.server)) ANSWER_NO_PLACE else if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {
         a.mayHaveGone -> "May have been sent"
@@ -496,13 +500,14 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 // The question was not there, or not whole: a later one with its words needs proof.
                 if (stop == AnswerStop.SETTLE) a.strict = true
                 if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS
+                a.noPlace = why == ANSWER_NO_PLACE
                 refused = why
             }
         } else if (!serverLive(a.server) || locked || !foreground) seen = waited()
         else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
         a.waited = true
         // Nothing to prove it by later: say so now instead of promising to send it.
-        if (a.strict && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        if (a.strict && !a.noPlace && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }

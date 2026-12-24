@@ -9169,12 +9169,12 @@ class AppViewModel internal constructor(
             } catch (e: CardCheckFailed) {
                 DiagLog.log("answer", "$paneId: the check before the keys failed; not sent", server)
                 attempt?.moved = true
-                say(if (key in typedNoEnter) CARD_TYPED_NO_ENTER else if (e.busy) e.message.orEmpty() else "The pane could not be checked. Refreshing the question in Chat.")
+                say(if (key in typedNoEnter) CARD_TYPED_NO_ENTER else if (e.busy) { if (attempt != null) ANSWER_NO_PLACE else e.message.orEmpty() } else "The pane could not be checked. Refreshing the question in Chat.")
                 if (same()) readAfter(server, paneId)
             } catch (e: Exception) {
                 if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) attempt?.moved = true
                 if (e is LinkDown && herdr === client && server == current?.id) linkLost(e)
-                say(if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) "Not sent. ${e.message}"
+                say(if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) { if (attempt != null) ANSWER_NO_PLACE else "Not sent. ${e.message}" }
                     else "Could not confirm delivery. Refresh the question before trying again.")
                 if (same()) readAfter(server, paneId)
             } finally {

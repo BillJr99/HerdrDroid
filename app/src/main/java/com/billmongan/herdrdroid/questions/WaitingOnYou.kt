@@ -13,6 +13,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.recordAnswer
 import com.billmongan.herdrdroid.updateNoticeLoop
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -411,12 +413,21 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         go.forEach { deciding[it.first.noteKey] = true }
         decided(serverId)
         try {
-            val r = try { client.askQueueAnswer(connection, go.map { it.first.item to it.second }, code) }
+            suspend fun send() = try { client.askQueueAnswer(connection, go.map { it.first.item to it.second }, code) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            var r = send()
+            // 2.3.4: the computer had no free channel, so the code never left the phone and may still go, for what is still the same.
+            for (again in 1..RESENDS) {
+                if (r?.exit != NO_CHANNEL) break
+                delay(PLACE_MS)
+                if (client.connectionIdentity !== connection || go.any { (row, yes) -> refusal(row, yes) != null }) break
+                r = send()
+            }
             val ends = go.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
                     pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = r?.let { answeredText(it, pick.first.item.id) }) }
+                r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
                 r == null || r.exit < 0 -> all("The app couldn't tell whether your answers arrived. The list is read again. Use a new code for what is still here.")
                 r.exit == CODE_EXIT -> all("The $CODE_REFUSED" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
                     .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed.")
@@ -484,7 +495,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 r = send(row)
             }
             // The connection broke, or the computer had no room or time: the next list tells whether it arrived.
-            if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
+            // 2.3.4: with no free channel nothing was sent, so that is no try.
+            if (hold != null && r?.exit == NO_CHANNEL) { chat.hold(row, approve, hold); null }
+            else if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
             else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0)
         }
     }
@@ -556,6 +569,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         /** How often, and for how long, an answer is sent again after the computer said that the request changed. */
         private const val RESENDS = 2
         private const val RESEND_MS = 5_000L
+        private const val PLACE_MS = 2_000L
         /** How often one tap in a chat is sent, each time only after a list that still has the same request. */
         private const val TRIES = 3
         private const val OPEN_MS = 5_000L

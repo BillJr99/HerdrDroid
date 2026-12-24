@@ -119,8 +119,8 @@ class ChannelRefused2220Test {
         }
     }
 
-    private fun with(block: suspend CoroutineScope.(Computer, HerdrSsh, Any) -> Unit) = runBlocking {
-        val computer = Computer()
+    private fun with(limit: Int = 9, block: suspend CoroutineScope.(Computer, HerdrSsh, Any) -> Unit) = runBlocking {
+        val computer = Computer(limit)
         computer.server.use {
             computer.server.start()
             val ssh = HerdrSsh(
@@ -146,7 +146,7 @@ class ChannelRefused2220Test {
         computer.waitFor { computer.started.size == 10 }
         val before = computer.refused.get()
         assertNull("a usage read gives up", Herdr(ssh, "herdr").savedReport())
-        assertEquals("a usage read asks for a channel once", 1, computer.refused.get() - before)
+        assertEquals("a usage read leaves the last two places alone, so it does not even ask (2.3.4)", 0, computer.refused.get() - before)
         assertSame("the link is the same", identity, ssh.connectionIdentity)
         assertTrue("the send is still running", send.isActive)
         assertTrue("the reads are still running", reads.all { it.isActive })
@@ -190,17 +190,18 @@ class ChannelRefused2220Test {
         assertTrue("read outcomes: $summary", outcomes.all { it.error == null && it.exit == 0 })
     }
 
-    @Test fun anAnswerThatNeverGetsAChannelIsAFailureThatSentNothing() = with { computer, ssh, identity ->
+    /** 2.3.4 (the user: "refused to send an answer because it said the computer has as many tasks as it can take, never refuse"). */
+    @Test fun anAnswerThatFindsEveryPlaceTakenGoesOutOnceOnANewConnection() = with { computer, ssh, identity ->
         val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
         computer.waitFor { computer.started.size == 10 }
         val permit = WritePermit()
         val answer = ssh.execNow("answer", 30, identity, permit)
-        // -2 would say it may have gone through.
-        assertEquals(-3, answer.exit)
-        assertFalse(permit.submitted)
-        assertFalse("answer" in computer.started)
+        assertEquals(0, answer.exit)
+        assertTrue(permit.submitted)
+        assertEquals("once", 1, computer.started.count { it == "answer" })
+        assertSame("the same link for the app's checks", identity, ssh.connectionIdentity)
         assertTrue("the reads in flight go on", reads.all { it.isActive })
-        assertEquals("the next answer goes out", 0, ssh.execNow("answer", 5).exit)
+        assertEquals("the next answer of the same link", 0, ssh.execNow("answer", 5, identity, WritePermit()).exit)
         repeat(9) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
@@ -239,5 +240,111 @@ class ChannelRefused2220Test {
         assertEquals(0, send.await().exit)
         assertEquals("the send ran once", 1, computer.started.count { it == "send" })
         computer.waitFor { computer.server.activeSessions.size == 1 }
+    }
+
+    // ---- 2.3.4: places are kept free for what the user does ----
+
+    private fun CoroutineScope.follow(ssh: HerdrSsh, identity: Any) = async { ssh.execStream("follow", ByteArray(0), identity) {} }
+
+    @Test fun aFollowGivesItsPlaceToAnAnswer() = with(limit = 10) { computer, ssh, identity ->
+        val follow = follow(ssh, identity)
+        computer.waitFor { "follow" in computer.started }
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
+        computer.waitFor { computer.runningCount("read") == 9 }
+        assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
+        assertEquals("it ended without an error", -3, follow.await())
+        assertEquals("the app knew that there was no place", 0, computer.refused.get())
+        assertTrue(reads.all { it.isActive })
+        assertEquals("no new connection was needed", 1, computer.server.activeSessions.size)
+        repeat(9) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun aLongWaitGivesItsPlaceTooAndSaysThatItHasNoAnswer() = with(limit = 10) { computer, ssh, identity ->
+        val wait = async { ssh.execInputNow("wait", ByteArray(0), 60, identity, gives = true) }
+        computer.waitFor { "wait" in computer.started }
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
+        computer.waitFor { computer.runningCount("read") == 9 }
+        assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
+        assertEquals(-3, wait.await().exit)
+        assertSame(identity, ssh.connectionIdentity)
+        repeat(9) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun followsLeaveTwoPlacesFree() = with(limit = 10) { computer, ssh, identity ->
+        val follows = List(8) { follow(ssh, identity) }
+        computer.waitFor { computer.runningCount("follow") == 8 }
+        assertEquals(listOf(-3, -3), List(2) { ssh.execStream("follow", ByteArray(0), identity) {} })
+        assertEquals(0, computer.refused.get())
+        assertEquals(0, ssh.execNow("answer", 5, identity, WritePermit()).exit)
+        assertTrue("nothing had to give way", follows.all { it.isActive })
+        follows.forEach { it.cancel() }
+    }
+
+    /** A message is held and its pane is read again, so it is refused at once. The place is free for its next try. */
+    @Test fun aMessageThatFindsNoPlaceMakesRoomForItsNextTry() = with(limit = 10) { computer, ssh, identity ->
+        val follow = follow(ssh, identity)
+        computer.waitFor { "follow" in computer.started }
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
+        computer.waitFor { computer.runningCount("read") == 9 }
+        val first = WritePermit()
+        assertEquals(-3, withContext(ChannelNow.MARK) { ssh.execNow("answer", 30, identity, first) }.exit)
+        assertFalse(first.submitted)
+        assertEquals(-3, follow.await())
+        assertEquals(0, withContext(ChannelNow.MARK) { ssh.execNow("answer", 30, identity, WritePermit()) }.exit)
+        assertEquals(1, computer.started.count { it == "answer" })
+        repeat(9) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun aProgramThatThePersonStartsAtATerminalGetsAPlaceToo() = with { computer, ssh, identity ->
+        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
+        computer.waitFor { computer.runningCount("read") == 9 }
+        val typed = kotlinx.coroutines.channels.Channel<String>()
+        assertEquals(0, ssh.execTerminal("answer", identity, typed, pty = false) {})
+        assertEquals(1, computer.started.count { it == "answer" })
+        repeat(9) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun aComputerThatTakesTwoAtOnceIsLearned() = with(limit = 2) { computer, ssh, identity ->
+        val follow = follow(ssh, identity)
+        computer.waitFor { "follow" in computer.started }
+        val read = async { ssh.execInputNow("read", ByteArray(0), 60, identity) }
+        computer.waitFor { computer.runningCount("read") == 1 }
+        assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
+        assertEquals(-3, follow.await())
+        assertEquals(2, ssh.mostChannels)
+        val before = computer.refused.get()
+        assertEquals("the second place is kept for an answer", -3, ssh.execStream("follow", ByteArray(0), identity) {})
+        assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
+        assertEquals("no refusal any more", before, computer.refused.get())
+        assertTrue(read.isActive)
+        computer.end("read")
+        assertEquals(0, read.await().exit)
+    }
+
+    @Test fun aComputerThatTakesOneAtATimeStillGetsEachAnswerOnce() = with(limit = 1) { computer, ssh, identity ->
+        val read = async { ssh.execInputNow("read", ByteArray(0), 60, identity) }
+        computer.waitFor { computer.runningCount("read") == 1 }
+        val answers = List(2) { async { ssh.execNow("answer", 30, identity, WritePermit()) } }
+        answers.forEach { assertEquals(0, it.await().exit) }
+        assertEquals(2, computer.started.count { it == "answer" })
+        assertTrue("the read goes on", read.isActive)
+        assertSame(identity, ssh.connectionIdentity)
+        computer.end("read")
+        assertEquals(0, read.await().exit)
+    }
+
+    /** Only a replacement by the app itself is the same link. One that was reset is another, and an answer bound to the old one stays unsent. */
+    @Test fun aConnectionThatEndedIsNoLongerTheSameLink() = with { computer, ssh, identity ->
+        ssh.reset()
+        assertNull(ssh.connectionIdentity)
+        assertEquals(0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        val permit = WritePermit()
+        assertTrue(runCatching { ssh.execNow("answer", 5, identity, permit) }.exceptionOrNull() is ConnectionChanged)
+        assertFalse(permit.submitted)
+        assertFalse("answer" in computer.started)
     }
 }

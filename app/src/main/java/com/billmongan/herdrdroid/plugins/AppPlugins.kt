@@ -228,10 +228,10 @@ internal fun Herdr.pluginCommand(root: String, script: String, command: String):
     "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(pluginLauncher(ShippedPlugins.of(script)))} ${shq(root.trimEnd('/') + "/" + script)} $command"
 
 /** One command of a plugin's script over the SSH session: JSON in, JSON out. Exit 2 with `ok` false is the plugin's own error. */
-internal suspend fun Herdr.callPlugin(root: String, script: String, command: String, body: JSONObject, connection: Any, name: String, seconds: Long = 20, optional: Boolean = false): JSONObject {
+internal suspend fun Herdr.callPlugin(root: String, script: String, command: String, body: JSONObject, connection: Any, name: String, seconds: Long = 20, optional: Boolean = false, gives: Boolean = false): JSONObject {
     val shell = pluginCommand(root, script, command)
     val payload = body.toString().toByteArray(Charsets.UTF_8)
-    val result = commands?.input(shell, payload, connection) ?: transport.execInputNow(shell, payload, seconds, connection, optional = optional)
+    val result = commands?.input(shell, payload, connection) ?: transport.execInputNow(shell, payload, seconds, connection, optional = optional, gives = gives)
     val reply = runCatching { JSONObject(result.out) }.getOrNull()
     if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
         throw HerdrError("The $name plugin did not return a valid reply.", result.exit)

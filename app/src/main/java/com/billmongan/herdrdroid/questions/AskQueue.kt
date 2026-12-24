@@ -4,6 +4,8 @@ import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.WriteCommand
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /*
@@ -113,14 +115,14 @@ internal suspend fun Herdr.askQueueShow(connection: Any, item: AskItem): ExecRes
     askQueue(connection, "show", item.id, "--digest", item.digest, "--json")
 
 internal suspend fun Herdr.askQueueDecide(connection: Any, item: AskItem, approve: Boolean): ExecResult =
-    askQueue(connection, "decide", item.id, if (approve) "approve" else "deny", "--digest", item.digest, "--via", "app")
+    withContext(WriteCommand.MARK) { askQueue(connection, "decide", item.id, if (approve) "approve" else "deny", "--digest", item.digest, "--via", "app") }
 
 /** Answers [picks] in one go with a [code] from the user's authenticator, which goes over standard input and into no command line. */
 internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskItem, Boolean>>, code: String): ExecResult {
     fun part(word: String, yes: Boolean) = picks.filter { it.second == yes }.map { "${it.first.id}:${it.first.digest}" }.let { if (it.isEmpty()) it else listOf(word) + it }
     val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray())
     val typed = "$code\n".toByteArray()
-    return commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection)
+    return withContext(WriteCommand.MARK) { commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection) }
 }
 
 /**

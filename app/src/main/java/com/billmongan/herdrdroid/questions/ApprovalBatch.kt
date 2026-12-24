@@ -17,6 +17,9 @@ import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.callPlugin
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.herdr.HerdrError
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.ssh.WriteCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -24,6 +27,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,6 +41,10 @@ internal data class AskResult(val row: AskRow, val approve: Boolean, val text: S
 internal enum class AskPick { YES, NO, LATER }
 
 internal const val ASK_KEPT = "Not connected. Your answer is kept and goes out when the app is connected again, if the request is still the same."
+/** The code never left the phone. */
+internal const val ASK_NO_PLACE = "Nothing was sent: the computer took no command from the app just now. Answer again, with a code."
+/** How long a long wait stays away once its place was needed. */
+private const val PLACE_AGAIN_MS = 30_000L
 private const val KEPT = " Your answers are kept."
 internal const val ASK_ON_ITS_WAY = "An answer to it is already on its way."
 internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; the Plugins screen has it."
@@ -298,7 +306,10 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val connection = client?.connectionIdentity ?: return all(ASK_OFFLINE)
         val root = vm.pluginChecks.approvalsRoot(client, connection) ?: return all(ASK_NO_CODE_WAY)
         return waiting.deciding(go.map { it.row }) {
-            val reply = try { client.approvalsAnswer(root, connection, go, code) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val reply = try { client.approvalsAnswer(root, connection, go, code) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (e is HerdrError && e.exit == NO_CHANNEL) return@deciding all(ASK_NO_PLACE)
+                null
+            }
             reply?.optJSONObject("error")?.let { return@deciding all(it.optString("message").ifBlank { ASK_TROUBLE }) }
             val rows = reply?.optJSONArray("results") ?: JSONArray()
             val by = (0 until rows.length()).mapNotNull(rows::optJSONObject).associateBy { it.optString("id") }
@@ -340,8 +351,12 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
                 var mark: String? = null
                 while (root != null && (vm.inFront || vm.watching) && vm.serverLive(s.id) && vm.clientFor(s.id)?.connectionIdentity === connection) {
                     val body = JSONObject().put("seconds", WAIT_SECONDS).apply { mark?.let { put("mark", it) } }
-                    val reply = try { client.callPlugin(root, SCRIPT, "wait", body, connection, "approvals", WAIT_SECONDS + 30, optional = true) }
-                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    val reply = try { client.callPlugin(root, SCRIPT, "wait", body, connection, "approvals", WAIT_SECONDS + 30, gives = true) }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) {
+                            // It gave its place to another command, or found none: it waits again later, and the turns go on.
+                            if (e is HerdrError && e.exit == NO_CHANNEL) { delay(PLACE_AGAIN_MS); continue }
+                            null
+                        }
                     val now = reply?.optString("mark")?.ifBlank { null } ?: break
                     if (now != mark) waiting.poke()
                     // A plugin that answers at once every time must not be asked in a circle.
@@ -380,5 +395,5 @@ private suspend fun Herdr.approvalsAnswer(root: String, connection: Any, answers
     val body = JSONObject().put("code", code).put("answers", JSONArray(answers.map {
         JSONObject().put("id", it.row.item.id).put("digest", it.row.item.digest).put("approve", it.approve)
     }))
-    return callPlugin(root, SCRIPT, "answer", body, connection, "approvals", 60 + 45L * answers.size)
+    return withContext(WriteCommand.MARK) { callPlugin(root, SCRIPT, "answer", body, connection, "approvals", 60 + 45L * answers.size) }
 }

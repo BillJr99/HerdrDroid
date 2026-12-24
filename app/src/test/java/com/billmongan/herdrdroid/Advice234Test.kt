@@ -59,6 +59,15 @@ internal class AdviceSide(id: String) : AskSide(id) {
     var named = true
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
+    /** So many times the computer has no free channel for an answer: it never runs. */
+    var noPlace = 0
+    var askedForAPlace = 0
+    /** Runs right after such a refusal. */
+    var afterNoPlace: (() -> Unit)? = null
+    private fun refused(): ExecResult? = if (noPlace <= 0) null else {
+        noPlace--; askedForAPlace++; afterNoPlace?.invoke()
+        ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
+    }
     private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"w1","tab_id":"${r.tab}","agent":"claude","agent_status":"${r.status}","terminal_title":"${r.title}","cwd":"/work","terminal_id":"t-${r.id}-${server.id}","scroll":{"offset_from_bottom":0}}"""
     private fun ok(out: String) = ExecResult(0, out, "")
     fun panes(): List<Pane> = runBlocking { client.panes() }
@@ -73,12 +82,15 @@ internal class AdviceSide(id: String) : AskSide(id) {
         command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
         "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"lead","pane_id":"p9"}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
+        " 'answer' " in command -> refused() ?: super.input(command, input, expectedConnection)
         else -> super.input(command, input, expectedConnection)
     }
 
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+        if (" 'decide' " in command) refused()?.let { return it }
         val r = rows.firstOrNull { "'${it.id}'" in command } ?: return super.immediate(command, timeoutSeconds, expectedConnection)
         Regex("""(?s)'${r.id}' '([0-9a-f]{64})' '((?:r:[0-9]+:[0-9]+:)?[0-9a-f]{64}|-)'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
+            if ("'send-keys'" in m.groupValues[3]) refused()?.let { return it }
             if (cardOccupantDigest(JSONObject(json(r))) != m.groupValues[1] || m.groupValues[2] != "-" && !cardGuardScreenMatches(r.frame, m.groupValues[2], "claude"))
                 return ExecResult(CARD_CHANGED_EXIT, "$CARD_REFUSED_MARK\n", "")
             var out = ""
@@ -113,6 +125,42 @@ internal class AdviceSide(id: String) : AskSide(id) {
     }
 }
 
+/** Two such servers and the app that reads them. */
+internal class AdviceRig(val a: AdviceSide = AdviceSide("fixture-a"), val b: AdviceSide = AdviceSide("fixture-b")) {
+    val ask = AskRig(a, b)
+    val vm = ask.vm
+    init { look(); vm.agentMessagingForeground = true }
+    /** The app's own reads of both servers: panes, coordinator files, questions, queues; then what the advice does. */
+    fun look() {
+        ask.state("panes", a.panes())
+        val field = ask.field("fleet").get(vm) as com.billmongan.herdrdroid.fleet.Fleet
+        field.seedForTest(b.server, b.ssh, b.client, com.billmongan.herdrdroid.fleet.FleetState(b.server, b.panes(), null, System.currentTimeMillis()))
+        vm.coordinatorSync.refresh(a.server.id)
+        runBlocking { vm.coordinatorSync.readPeer(b.server.id, b.client, b.panes()); vm.questionsFeed.refreshNow() }
+        ask.idle()
+        round()
+    }
+    fun round() {
+        runBlocking { vm.waiting.round() }
+        // The script is read off the main thread.
+        repeat(20) { ask.idle(); Thread.sleep(5) }
+    }
+    fun later(seconds: Long = 21) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds)); look() }
+    fun entry(side: AdviceSide) = vm.questionsFeed.entries.single { it.source.serverId == side.server.id && it.source.pane.id == "p1" }
+    fun question(side: AdviceSide, frame: String) { side.worker.status = "blocked"; side.worker.frame = frame }
+    fun settle(until: () -> Boolean) {
+        val end = System.nanoTime() + 8_000_000_000L
+        while (!until() && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)); Thread.sleep(1) }
+    }
+}
+
+internal fun adviceRig(test: AdviceRig.() -> Unit) {
+    val r = AdviceRig()
+    try { r.test() } finally { r.ask.close(); r.a.home.deleteRecursively(); r.b.home.deleteRecursively() }
+}
+
+internal val cleanupMenu: String get() = checkNotNull(AdviceRig::class.java.getResource("/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt")).readText()
+
 /**
  * 2.3.4 (the user: "Make sure 2.3.4 has coordinator recommendations on question and approval cards in chat and in waiting for
  * you panes and a button to send the recommended answers to each"): the whole way, from a question or a request to the
@@ -124,46 +172,13 @@ class Advice234Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    private val menu = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single-longq/longq-60.visible.txt")).readText()
+    private val menu = cleanupMenu
     private val permission = (listOf("● Listing the parts", "", "─".repeat(94), " Bash command", " List the parts", "", "╌".repeat(94), " ls part1 part2", "╌".repeat(94), "",
         " Rule Bash from command line arguments says to ask.", " /permissions to update rules", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "",
         " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel")).joinToString("\n")
 
-    private class Rig(val a: AdviceSide = AdviceSide("fixture-a"), val b: AdviceSide = AdviceSide("fixture-b")) {
-        val ask = AskRig(a, b)
-        val vm = ask.vm
-        init { look(); vm.agentMessagingForeground = true }
-        /** The app's own reads of both servers: panes, coordinator files, questions, queues; then what the advice does. */
-        fun look() {
-            ask.state("panes", a.panes())
-            val field = ask.field("fleet").get(vm) as com.billmongan.herdrdroid.fleet.Fleet
-            field.seedForTest(b.server, b.ssh, b.client, com.billmongan.herdrdroid.fleet.FleetState(b.server, b.panes(), null, System.currentTimeMillis()))
-            vm.coordinatorSync.refresh(a.server.id)
-            runBlocking { vm.coordinatorSync.readPeer(b.server.id, b.client, b.panes()); vm.questionsFeed.refreshNow() }
-            ask.idle()
-            round()
-        }
-        fun round() {
-            runBlocking { vm.waiting.round() }
-            // The script is read off the main thread.
-            repeat(20) { ask.idle(); Thread.sleep(5) }
-        }
-        fun later(seconds: Long = 21) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds)); look() }
-        fun entry(side: AdviceSide) = vm.questionsFeed.entries.single { it.source.serverId == side.server.id && it.source.pane.id == "p1" }
-        fun question(side: AdviceSide, frame: String) { side.worker.status = "blocked"; side.worker.frame = frame }
-        fun settle(until: () -> Boolean) {
-            val end = System.nanoTime() + 8_000_000_000L
-            while (!until() && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)); Thread.sleep(1) }
-        }
-    }
-
-    private fun rig(test: Rig.() -> Unit) {
-        val r = Rig()
-        try { r.test() } finally { r.ask.close(); r.a.home.deleteRecursively(); r.b.home.deleteRecursively() }
-    }
-
     /** Why nothing ever showed: a coordinator in a turn was never asked. No plugin is installed on either server here. */
-    @Test fun aQuestionReachesAWorkingCoordinatorOnceAndItsAnswerComesBack() = rig {
+    @Test fun aQuestionReachesAWorkingCoordinatorOnceAndItsAnswerComesBack() = adviceRig {
         question(a, menu); question(b, menu)
         look()
         assertEquals(EntryState.READY, entry(a).state)
@@ -188,7 +203,7 @@ class Advice234Test {
         }
     }
 
-    @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = rig {
+    @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
         question(a, menu); a.ask("Q-1")
         a.lead.frame = "✳ Working…\n❯ half a sentence"
         look(); later(); later()
@@ -201,7 +216,7 @@ class Advice234Test {
         assertEquals("both kinds, once it is free", 2, a.prompts.size)
     }
 
-    @Test fun whatComesWhileTheCoordinatorWorksGoesInOneMessage() = rig {
+    @Test fun whatComesWhileTheCoordinatorWorksGoesInOneMessage() = adviceRig {
         a.ask("Q-1")
         look(); later()
         assertEquals(1, a.prompts.size)
@@ -214,7 +229,7 @@ class Advice234Test {
         assertTrue(a.prompts.last(), "\"Q-2\"" in a.prompts.last() && "\"Q-3\"" in a.prompts.last() && "\"Q-1\"" !in a.prompts.last())
     }
 
-    @Test fun nothingIsAskedOrSaidWithoutACoordinatorOrWithTheSwitchOff() = rig {
+    @Test fun nothingIsAskedOrSaidWithoutACoordinatorOrWithTheSwitchOff() = adviceRig {
         a.named = false
         question(a, menu); a.ask("Q-1")
         b.ask("Q-2"); vm.changeCoordinatorAdvice(b.server.id, false)
@@ -227,7 +242,7 @@ class Advice234Test {
     }
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */
-    @Test fun aRequestIsAskedAboutWithItsMaskedPartStillMasked() = rig {
+    @Test fun aRequestIsAskedAboutWithItsMaskedPartStillMasked() = adviceRig {
         a.ask("Q-1", command = "tool --key [masked] run"); a.items.getValue("Q-1").put("masked", true)
         a.ask("Q-2", tab = "t9")
         look(); later()
@@ -248,7 +263,7 @@ class Advice234Test {
 
     @Test fun theApprovalCardInTheListDoesTheSame() = approvalCard(alone = false) { r, _ -> rule.setContent { Box(Modifier.width(360.dp).height(1900.dp)) { QuestionsScreen(r.vm) } } }
 
-    private fun approvalCard(alone: Boolean, show: (Rig, String) -> Unit) = rig {
+    private fun approvalCard(alone: Boolean, show: (AdviceRig, String) -> Unit) = adviceRig {
         a.ask("Q-1")
         look()
         show(this, "chat")
@@ -272,7 +287,7 @@ class Advice234Test {
     }
 
     /** The same button on a question, with the option's own keys. The card's caller sends it as a tap on the option. */
-    @Test fun theQuestionCardInTheChatGivesExactlyTheRecommendedOption() = rig {
+    @Test fun theQuestionCardInTheChatGivesExactlyTheRecommendedOption() = adviceRig {
         question(a, menu)
         look(); later()
         a.leadAnswers("Which cleanup", "Keep everything")
@@ -288,7 +303,7 @@ class Advice234Test {
         assertEquals(listOf("Keep everything"), got)
     }
 
-    @Test fun theQuestionInTheListIsAnsweredInOneTap() = rig {
+    @Test fun theQuestionInTheListIsAnsweredInOneTap() = adviceRig {
         question(a, menu)
         look(); later()
         a.leadAnswers("Which cleanup", "Keep everything")
@@ -302,7 +317,7 @@ class Advice234Test {
     }
 
     /** An agent's own permission dialog is an approval too. The advice is for this command and no other. */
-    @Test fun aPermissionIsAdvisedOnWithItsWholeCommandAndNeverGoesWithTheOthers() = rig {
+    @Test fun aPermissionIsAdvisedOnWithItsWholeCommandAndNeverGoesWithTheOthers() = adviceRig {
         question(a, permission)
         look(); later()
         assertTrue(a.prompts.single(), "ls part1 part2" in a.prompts.single())
@@ -318,7 +333,7 @@ class Advice234Test {
     }
 
     /** Two servers, one with a code: questions and requests, one Deny, one that changed, one without advice. */
-    @Test fun oneTapAnswersQuestionsAndRequestsOnBothServers() = rig {
+    @Test fun oneTapAnswersQuestionsAndRequestsOnBothServers() = adviceRig {
         b.decideExit = 5
         question(a, menu); question(b, menu)
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
