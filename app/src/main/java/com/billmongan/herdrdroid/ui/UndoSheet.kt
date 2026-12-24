@@ -84,7 +84,7 @@ internal fun UndoSheetHost(vm: AppViewModel, paneId: String) {
     // The list was read while someone worked here, so it is old by now.
     LaunchedEffect(working.isEmpty()) { if (working.isNotEmpty()) waited = true else if (waited && s.done == null) { waited = false; undo.look() } }
     val sent = awayClock(LocalContext.current, s.mark.at + vm.hostOffsetMs())
-    UndoSheetView(s, sent, working, vm.panes.any { it.id == s.pane.id && it.backgroundBusy }, onStop = { vm.stopPane(it) },
+    UndoSheetView(s, sent, working, Checkpoints.shared(vm.panes, s.mark.root, s.pane.id), vm.panes.any { it.id == s.pane.id && it.backgroundBusy }, onStop = { vm.stopPane(it) },
         onUndo = undo::undo, onLook = undo::look, onAgain = { undo.open(s.pane, s.mark, again = true) }, onClose = undo::close)
 }
 
@@ -92,7 +92,7 @@ private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else
 
 @Composable
 internal fun UndoSheetView(
-    s: UndoSheet, sent: String, working: List<Pane>, background: Boolean,
+    s: UndoSheet, sent: String, working: List<Pane>, shared: Boolean, background: Boolean,
     onStop: (Pane) -> Unit, onUndo: () -> Unit, onLook: () -> Unit, onAgain: () -> Unit, onClose: () -> Unit,
 ) {
     val look = s.look
@@ -120,6 +120,7 @@ internal fun UndoSheetView(
                         Files("${count(look.changed.count, "changed file goes", "changed files go")} back", look.changed)
                         Files("${count(look.deleted.count, "deleted file comes", "deleted files come")} back", look.deleted)
                         Files("${count(look.new.count, "new file is", "new files are")} removed", look.new)
+                        if (shared && !look.nothing) Text("Other agents work in this repository. Their changes since then go back too.", color = Palette.OrangeInk, fontSize = 14.sp)
                         if (look.commits > 0) Note("${count(look.commits, "commit", "commits")} made since then stay in git. Only the files change.")
                         if (look.moved) Note("The branch or its history changed since then. That stays as it is.")
                         if (look.leftCount > 0) Files("Left alone, because the app kept no copy", look.left.map { "${it.first}: ${it.second}" }, look.leftCount, Palette.Muted)

@@ -67,6 +67,13 @@ class CheckpointTest {
         assertEquals("its own pane counts wherever it went", listOf("beside"), Checkpoints.working(panes, "/other", "beside").map { it.id })
     }
 
+    @Test fun anotherAgentInTheRepositoryIsNoticedAlsoWhenIdle() {
+        fun pane(id: String, cwd: String, agent: String? = "claude") = Pane(id, "t", "w", agent, Status.IDLE, "", cwd)
+        val own = pane("own", "/work/repo")
+        assertTrue(Checkpoints.shared(listOf(own, pane("below", "/work/repo/app")), "/work/repo", "own"))
+        assertFalse(Checkpoints.shared(listOf(own, pane("beside", "/work/repo2"), pane("shell", "/work/repo", null)), "/work/repo", "own"))
+    }
+
     @Test fun namesFromTheServerAreMadeSafeToShow() {
         val look = undoLook(JSONObject("""{"ok":true,"plan":"p","commits":2,"moved":false,"changed":{"n":300,"names":["a\nb","x\u202Etxt.exe"]},
             "deleted":{"n":0,"names":[]},"new":{"n":0,"names":[]},"left":{"n":1,"names":[["big.bin","larger than 20 MB"]]}}"""))

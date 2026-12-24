@@ -36,8 +36,8 @@ class UndoSheet231UiTest {
     private val look = UndoLook("plan", UndoFiles(1, listOf("a.txt")), UndoFiles(2, listOf("b.txt", "c.txt")), UndoFiles(1, listOf("new.txt")),
         listOf("big.bin" to "larger than 20 MB"), 1, 2, moved = false)
 
-    private fun show(s: UndoSheet, working: List<Pane> = emptyList()) = rule.setContent {
-        UndoSheetView(s, "10:30", working, background = false, onStop = { taps += "stop ${it.id}" }, onUndo = { taps += "undo" }, onLook = { taps += "look" },
+    private fun show(s: UndoSheet, working: List<Pane> = emptyList(), shared: Boolean = false) = rule.setContent {
+        UndoSheetView(s, "10:30", working, shared, background = false, onStop = { taps += "stop ${it.id}" }, onUndo = { taps += "undo" }, onLook = { taps += "look" },
             onAgain = { taps += "again" }, onClose = { taps += "close" })
     }
 
@@ -51,6 +51,18 @@ class UndoSheet231UiTest {
         assertEquals(emptyList<String>(), taps)
         button("Undo").performClick()
         assertEquals(listOf("undo"), taps)
+    }
+
+    private val others = "Other agents work in this repository. Their changes since then go back too."
+
+    @Test fun otherAgentsInTheRepositoryAreNamed() {
+        show(UndoSheet(pane, mark, again = false, look = look), shared = true)
+        seen(others)
+    }
+
+    @Test fun anAgentAloneInTheRepositoryIsToldNothingOfOthers() {
+        show(UndoSheet(pane, mark, again = false, look = look))
+        rule.onNodeWithText(others).assertDoesNotExist()
     }
 
     @Test fun aWorkingAgentIsStoppedFirst() {

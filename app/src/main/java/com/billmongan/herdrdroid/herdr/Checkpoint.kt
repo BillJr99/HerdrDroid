@@ -67,7 +67,12 @@ internal object Checkpoints {
 
     /** The agents that work in [root] or below it now: an undo under their hands would mix two states. */
     fun working(panes: List<Pane>, root: String, own: String): List<Pane> =
-        panes.filter { it.status == Status.WORKING && !it.agent.isNullOrBlank() && (it.id == own || "${it.cwd.trimEnd('/')}/".startsWith("${root.trimEnd('/')}/")) }
+        panes.filter { it.status == Status.WORKING && !it.agent.isNullOrBlank() && (it.id == own || inside(it, root)) }
+
+    /** Whether another agent than [own] is in [root], busy or not: an undo takes back its changes too. */
+    fun shared(panes: List<Pane>, root: String, own: String): Boolean = panes.any { it.id != own && !it.agent.isNullOrBlank() && inside(it, root) }
+
+    private fun inside(pane: Pane, root: String) = "${pane.cwd.trimEnd('/')}/".startsWith("${root.trimEnd('/')}/")
 }
 
 /** Files of one kind in the list of what an undo changes: [names] are the first of [count]. */
