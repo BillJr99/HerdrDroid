@@ -194,6 +194,11 @@ jobs:
       - name: Run as me program tests
         run: python3 -I tools/run-as-me/test_run_as_me.py
 
+      - name: Undo to here program tests
+        run: |
+          python3 -I tools/checkpoint/test_checkpoint.py
+          python3 -I tools/checkpoint/test_checkpoint_secrets.py
+
       - name: OpenCode use reader tests
         run: python3 -I tools/opencode-use/test_opencode_use.py
 

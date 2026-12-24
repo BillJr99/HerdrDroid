@@ -25,11 +25,12 @@ internal const val LOCK_HOLD = "HerdrDroid is locked"
 internal const val AWAY_HOLD = "you are not in the app"
 internal const val LINK_HOLD = "the computer isn't connected"
 internal const val UNLISTED_HOLD = "the pane isn't listed just now"
+internal const val CHECKPOINT_HOLD = "a checkpoint of its folder was being made"
 internal const val EARLIER_HOLD = "an earlier message to it is still waiting"
 
 /** Reasons that pass without you. Any other one (a question, a draft, an open panel) is shown at once. */
 private val PASSING_HOLDS = setOf(
-    TYPING_HOLD, BUSY_HOLD, LOCK_HOLD, AWAY_HOLD, LINK_HOLD, UNLISTED_HOLD, EARLIER_HOLD,
+    TYPING_HOLD, BUSY_HOLD, LOCK_HOLD, AWAY_HOLD, LINK_HOLD, UNLISTED_HOLD, EARLIER_HOLD, CHECKPOINT_HOLD,
     "its screen couldn't be read", "its screen couldn't be read first", "Hermes's composer isn't visible yet",
     "its screen changed just then", "the agent isn't ready in its pane yet",
 )

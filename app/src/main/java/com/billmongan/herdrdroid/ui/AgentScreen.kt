@@ -29,6 +29,7 @@ import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
 import com.billmongan.herdrdroid.sendKeyOnceLive
+import com.billmongan.herdrdroid.herdr.Checkpoints
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.screenLinks
@@ -1181,6 +1182,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, questionsNow, vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen)
                 .filterNot { cardUp && com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(it, questionCard, questionsNow.lastOrNull()) }
         }
+        val undoMarks = remember(vm.undoHere.marks, chatItems, vm.transcriptLogTimes, vm.transcriptShown) {
+            Checkpoints.match(vm.undoHere.of(vm.current?.id, paneId), chatItems, vm.chatTimes)
+        }
         val rowsNow = remember(chatItems) { rowsOf(chatItems) }
         val matches = remember(rowsNow, findText, finding) {
             if (!finding || findText.trim().length < 2) emptyList() else rowsNow.withIndex().filter { (_, r) ->
@@ -1369,6 +1373,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onRemovePending = { t, at -> vm.removePendingInAgent(t, at) },
                     removePendingOff = vm.removePendingOff(paneId),
                     sendPendingNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote(pane?.agent),
+                    undo = pane?.let { p -> { key -> undoOffer(vm.undoHere, p, undoMarks[key]) } },
                 ),
                 header = {},
                 footer = promptCard,
@@ -1663,6 +1668,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
 
     AgentScreenPart {
         if (showCommand) RunCommandDialog(vm, paneId) { showCommand = false }
+        UndoSheetHost(vm, paneId)
         if (showSecret) SendSecretDialog(vm, paneId) { showSecret = false }
         tmpSendOrigin?.let { origin ->
             AgentTmpSendHost(
