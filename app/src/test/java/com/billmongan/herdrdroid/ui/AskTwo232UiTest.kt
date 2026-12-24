@@ -107,7 +107,7 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-first-p1").assertIsDisplayed()
         rule.onNodeWithTag("ask-two-first-p4").assertDoesNotExist()
         rule.onNodeWithTag("ask-two-first-p3").assertIsNotEnabled()
-        rule.onNode(hasText("busy", substring = true)).assertIsDisplayed()
+        rule.onAllNodes(hasText("busy", substring = true))[0].assertIsDisplayed()
         // A busy pane cannot be picked; two different idle ones can.
         rule.onNodeWithTag("ask-two-first-p3").performClick()
         rule.onNodeWithTag("ask-two-first-p3").assertIsNotSelected()
