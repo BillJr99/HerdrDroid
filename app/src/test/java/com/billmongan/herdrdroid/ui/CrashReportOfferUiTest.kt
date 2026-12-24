@@ -1,8 +1,12 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,9 +23,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
-/** The next start after a crash or freeze: the offer is shown once and cleared after send or dismiss. */
+/** The next start after a crash or freeze: the offer is shown once, and the report stays until it is deleted. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
 class CrashReportOfferUiTest {
@@ -34,34 +39,110 @@ class CrashReportOfferUiTest {
         File(app.cacheDir, "shared").deleteRecursively()
     }
 
-    @Test fun dismissClearsTheOffer() {
-        CrashReport.write(app, "crash", "stack", "agents")
+    private fun one() = CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "claude")
+
+    @Test fun notNowKeepsTheReport() {
+        one()
         rule.setContent { CrashReportOffer() }
-        rule.onNodeWithText("Report a problem").assertExists()
-        rule.onNodeWithText("Dismiss").performClick()
+        rule.onNodeWithText("It is kept in Settings, Diagnostics.", substring = true).assertExists()
+        rule.onNodeWithText("Not now").performClick()
         rule.onNodeWithText("Report a problem").assertDoesNotExist()
-        assertTrue(CrashReport.pending(app).isEmpty())
+        assertEquals(1, CrashReport.pending(app).size)
+        assertTrue(CrashReport.unoffered(app).isEmpty())
     }
 
-    /** 2.3.2: Back, or a tap beside it, only puts it away: the report stays in Settings, Report a problem. */
+    /** 2.3.2: Back, or a tap beside it, only puts it away: the report stays in Settings, Crash reports. */
     @Test fun backKeepsTheReport() {
         CrashReport.write(app, "crash", "stack", "agents")
         rule.setContent { CrashReportOffer() }
-        rule.onNodeWithText("Dismiss").assertExists()
+        rule.onNodeWithText("Not now").assertExists()
         rule.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         rule.onNodeWithText("Report a problem").assertDoesNotExist()
         assertEquals(1, CrashReport.pending(app).size)
     }
 
-    @Test fun sendDeletesTheReportAndStartsTheChooser() {
-        CrashReport.write(app, "crash", "stack", "agents")
+    @Test fun theBoxShowsOncePerReport() {
+        one()
+        CrashReport.markOffered(CrashReport.pending(app).single())
+        rule.setContent { CrashReportOffer() }
+        rule.onNodeWithText("Report a problem").assertDoesNotExist()
+    }
+
+    @Test fun aRotationKeepsTheBoxThatIsUp() {
+        one()
+        val restore = StateRestorationTester(rule)
+        restore.setContent { CrashReportOffer() }
+        rule.onNodeWithText("Report a problem").assertExists()
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Report a problem").assertExists()
+    }
+
+    @Test fun sendStartsTheChooserAndKeepsTheReport() {
+        one()
         rule.setContent { CrashReportOffer() }
         rule.onNodeWithText("Send crash report").performClick()
         rule.onNodeWithText("Report a problem").assertDoesNotExist()
-        assertTrue(CrashReport.pending(app).isEmpty())
+        assertEquals(1, CrashReport.pending(app).size)
         val started = rule.runOnIdle { shadowOf(rule.activity).nextStartedActivity }
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         assertTrue(File(app.cacheDir, "shared").listFiles().orEmpty().isNotEmpty())
+    }
+
+    @Test fun postToGitHubAsksForThePageAndKeepsTheReport() {
+        one()
+        var asked = 0
+        rule.setContent { CrashReportOffer(onPost = { asked++ }) }
+        rule.onNodeWithText("Post to GitHub").performClick()
+        rule.onNodeWithText("Report a problem").assertDoesNotExist()
+        assertEquals(1, asked)
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
+    @Test fun aTapBesideOrBackKeepsTheReport() {
+        one()
+        rule.setContent { CrashReportOffer() }
+        rule.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Report a problem").assertDoesNotExist()
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
+    @Test fun savingOnTheServerSaysWhatHappenedAndKeepsTheReport() {
+        one()
+        rule.setContent { CrashReportOffer(onSave = { _, done -> done("Saved on box: /inbox/crash.txt", true) }) }
+        rule.onNodeWithText("Save on server").performClick()
+        rule.onNodeWithText("Saved on box: /inbox/crash.txt").assertExists()
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
+    @Test fun withNoReportsTheRowSaysSo() {
+        rule.setContent { Column { CrashReportsRow() } }
+        rule.onNodeWithText("Crash reports (0)").assertExists()
+        rule.onNodeWithText("No crashes recorded").assertExists()
+    }
+
+    @Test fun theListShowsViewsCopiesAndDeletes() {
+        one()
+        CrashReport.markOffered(CrashReport.pending(app).single())
+        val text = CrashReport.pending(app).single().text
+        rule.setContent { Column { CrashReportsRow() } }
+        rule.onNodeWithText("Crash reports (1)").performClick()
+        rule.onNodeWithText("· crash · ", substring = true).assertExists()
+        rule.onNodeWithText("thread main: java.lang.IllegalStateException").assertExists()
+        rule.onNodeWithText("Copy").performClick()
+        rule.onNodeWithText("Copied.").assertExists()
+        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        assertEquals(text, clip)
+        rule.onNodeWithText("View").performClick()
+        rule.onNodeWithTag("crash-text").assertExists()
+        rule.onNodeWithText("Done").performClick()
+        assertEquals(1, CrashReport.pending(app).size)
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(1, CrashReport.pending(app).size)
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithText("Delete report").performClick()
+        assertTrue(CrashReport.pending(app).isEmpty())
     }
 }

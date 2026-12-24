@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ui.Speaker
+import androidx.core.app.ServiceCompat
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
@@ -49,27 +50,27 @@ class HandsFreeService : Service() {
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
-        if (intent == null || command == null || admitStart?.invoke() != true) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         notificationManager.createNotificationChannel(NotificationChannel(CHANNEL, "Hands-free voice", NotificationManager.IMPORTANCE_LOW))
-        if (!notificationManager.areNotificationsEnabled() ||
-            notificationManager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
-            problem = "Enable Hands-free voice notifications so the Stop action stays available."
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        try {
+        // 2.3.2: first of all, also when the start is refused below: Android crashes an app whose foreground service
+        // stops before it called this.
+        val foreground = runCatching {
             val n = notification("Preparing offline voice recognition")
             if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(ID, n)
+        }.isSuccess
+        if (intent == null || command == null || admitStart?.invoke() != true) return refuse()
+        if (!notificationManager.areNotificationsEnabled() ||
+            notificationManager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            problem = "Enable Hands-free voice notifications so the Stop action stays available."
+            return refuse()
+        }
+        val awake = foreground && runCatching {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HerdrDroid:voice").apply { acquire(SESSION_MS) }
-        } catch (e: Exception) {
+        }.isSuccess
+        if (!awake) {
             problem = "Could not start the microphone. Open HerdrDroid and allow microphone access."
-            stopSelf()
-            return START_NOT_STICKY
+            return refuse()
         }
         running = true
         val session = ++generation
@@ -95,6 +96,12 @@ class HandsFreeService : Service() {
                 }
             }
         }, "HerdrDroid voice").apply { start() }
+        return START_NOT_STICKY
+    }
+
+    private fun refuse(): Int {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
         return START_NOT_STICKY
     }
 
@@ -340,7 +347,9 @@ class HandsFreeService : Service() {
 
         /** Revoke the session on the main thread before Android delivers onDestroy. */
         internal fun stop(context: Context) {
-            activeService?.endSession()
+            // One that was asked for but has not begun refuses by itself ([admitStart]); stopping it now would crash the app.
+            val service = activeService ?: return
+            service.endSession()
             context.stopService(Intent(context, HandsFreeService::class.java))
         }
 

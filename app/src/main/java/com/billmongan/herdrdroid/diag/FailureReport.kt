@@ -29,6 +29,9 @@ internal data class Failure(
     val at: Long,
 )
 
+/** The line above a report's screen rows. It stays in, so the rows are always known for what they are. */
+internal const val SCREEN_MARK = "Screen at that moment:"
+
 /**
  * 2.2.33: a failure as it was when it happened. It waits on the phone as a moment until the user reviews it; once saved
  * or shared it is [kept], in the Reports list. [lines] is all of its text but the first two lines and [note].
@@ -39,6 +42,10 @@ internal data class FailureReport(
     val leftOut: String? = null, val note: String = "", val kept: Boolean = false,
     /** Where it was saved on its server. */
     val path: String? = null,
+    /** 2.3.2: whether its pane was known not to be private then, so its screen may go into a public issue; null before 2.3.2. */
+    val open: Boolean? = null,
+    /** 2.3.2: the public issue's address, "" when a post may or may not have gone, null when none was tried. */
+    val issue: String? = null,
 ) {
     val fileName: String get() = "report-$agent-${stamp("yyyyMMdd-HHmm", at)}.txt"
 
@@ -126,7 +133,8 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
         if (f.leftOut != null && f.screen != null) screens[id] = f.screen else screens.remove(id)
         return put(FailureReport(id, key, base, f.serverId, f.paneId, INSTALLED_AGENT_NAMES.firstOrNull { it == f.agent } ?: "agent",
             f.lines.firstOrNull().orEmpty(), f.at, f.at, (old?.count ?: 0) + 1,
-            f.lines + if (f.leftOut == null) screenLines(f.screen) else emptyList(), f.leftOut))
+            f.lines + if (f.leftOut == null) screenLines(f.screen) else emptyList(), f.leftOut, open = f.leftOut == null,
+            issue = old?.issue))
     }
 
     /** The newest report of [reason] in [paneId]. */
@@ -156,6 +164,8 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
     suspend fun stored(id: String): Boolean = suspendCancellableCoroutine { c -> disk.execute { c.resume(synchronized(this) { now(id) } !in unwritten) } }
 
     @Synchronized fun saved(id: String, path: String) { get(id)?.let { put(it.copy(path = path)) } }
+
+    @Synchronized fun issue(id: String, url: String?) { get(id)?.let { put(it.copy(issue = url)) } }
 
     @Synchronized fun delete(report: String) {
         val id = now(report)
@@ -208,18 +218,20 @@ internal class FailureReports(private val dir: File, private val disk: Executor 
 
         fun screenLines(rows: List<String>?): List<String> =
             if (rows == null) listOf("Screen: the app was not reading this pane then.")
-            else listOf("Screen at that moment:") + rows
+            else listOf(SCREEN_MARK) + rows
 
         private fun write(r: FailureReport) = JSONObject().put("id", r.id).put("key", r.key).put("base", r.base).put("server", r.serverId)
             .put("pane", r.paneId).put("agent", r.agent).put("title", r.title).put("at", r.at).put("last", r.lastAt).put("count", r.count)
             .put("lines", JSONArray(r.lines)).put("leftOut", r.leftOut).put("note", r.note).put("kept", r.kept).put("path", r.path)
+            .put("open", r.open).put("issue", r.issue)
 
         private fun read(o: JSONObject): FailureReport {
             fun text(name: String) = if (o.isNull(name)) null else o.getString(name)
             val lines = o.getJSONArray("lines")
             return FailureReport(o.getString("id"), o.getString("key"), o.getString("base"), o.getString("server"), text("pane"),
                 o.getString("agent"), o.getString("title"), o.getLong("at"), o.getLong("last"), o.getInt("count"),
-                List(lines.length()) { lines.getString(it) }, text("leftOut"), o.getString("note"), o.getBoolean("kept"), text("path"))
+                List(lines.length()) { lines.getString(it) }, text("leftOut"), o.getString("note"), o.getBoolean("kept"), text("path"),
+                if (o.isNull("open")) null else o.getBoolean("open"), text("issue"))
         }
     }
 }

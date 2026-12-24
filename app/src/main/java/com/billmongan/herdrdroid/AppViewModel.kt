@@ -1151,6 +1151,7 @@ class AppViewModel internal constructor(
         dropAnswers(server.id)
         com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
         failureReports.forgetScreens()
+        issues.draft = null
         store.delete(server.id)
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
@@ -2021,6 +2022,7 @@ class AppViewModel internal constructor(
             cardCache.clear()
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             failureReports.forgetScreens()
+            issues.draft = null
             stopHermesGatewayObserver()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
@@ -7708,6 +7710,9 @@ class AppViewModel internal constructor(
 
     /** 2.2.33: what went wrong, for Report this ([noteFailure]). */
     internal val failureReports get() = getApplication<HerdrApp>().reports
+
+    /** 2.3.2: the page before a report is posted on GitHub, and how each post went. */
+    internal val issues = Issues()
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 

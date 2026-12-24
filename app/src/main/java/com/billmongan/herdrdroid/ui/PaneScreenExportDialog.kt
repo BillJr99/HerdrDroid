@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.openIssue
 import com.billmongan.herdrdroid.diag.PaneScreenExport
 import com.billmongan.herdrdroid.diag.PaneScreenExports
 
@@ -106,14 +107,16 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
     }
     ScreenFixturePreview(file, failed, onDone, onShare = {
         shareBytes(context, it.bytes, it.fileName, "text/plain", open = false)
-    })
+    }, onPost = { file?.let { vm.openIssue(session.server.id, session.pane, it.fileName, it.text) } })
 }
 
 /** The check before a report leaves the phone. [body] replaces the plain text where the report can be edited and saved. */
 @Composable
 internal fun ScreenFixturePreview(
     file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
-    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel", body: (@Composable () -> Unit)? = null,
+    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel",
+    /** 2.3.2: opens the page before a public issue; [postLabel] names what a tap does. */
+    onPost: (() -> Unit)? = null, postLabel: String = "Post to GitHub", body: (@Composable () -> Unit)? = null,
 ) {
     FieldDialog(
         onDismissRequest = onDone,
@@ -128,6 +131,7 @@ internal fun ScreenFixturePreview(
         },
         confirmButton = {
             onSave?.let { TextButton(onClick = it) { Text("Save") } }
+            onPost?.let { TextButton(onClick = it, enabled = file != null) { Text(postLabel) } }
             TextButton(enabled = file != null, onClick = {
                 file?.let(onShare)
                 if (body == null) onDone()

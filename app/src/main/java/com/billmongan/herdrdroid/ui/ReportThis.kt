@@ -53,8 +53,11 @@ import com.billmongan.herdrdroid.WRONG_CARD
 import com.billmongan.herdrdroid.diag.FailureReport
 import com.billmongan.herdrdroid.diag.FailureReports
 import com.billmongan.herdrdroid.diag.PaneScreenExport
+import com.billmongan.herdrdroid.diag.SCREEN_MARK
+import com.billmongan.herdrdroid.diag.issueNumber
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.noteFailure
+import com.billmongan.herdrdroid.openIssue
 import com.billmongan.herdrdroid.reportOf
 import com.billmongan.herdrdroid.saveReport
 import kotlinx.coroutines.CancellationException
@@ -83,6 +86,8 @@ internal fun WithReports(vm: AppViewModel, content: @Composable () -> Unit) {
     val open = remember(vm) { { report: String -> vm.failureReports.reviewing = report; id = report } }
     CompositionLocalProvider(LocalReportReview provides open, content = content)
     id?.let { ReportReview(vm, it) { id = null } }
+    // Last, so it opens over whatever asked for it.
+    IssuePageHost(vm)
 }
 
 /** Notes in [content] are about [paneId] on [serverId], or about no single pane when it is null. */
@@ -169,6 +174,10 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
         onShare = { lines, note ->
             store.keep(id, lines, note)?.let { shareBytes(context, it.text().toByteArray(), it.fileName, "text/plain", open = false) }
         },
+        onPost = { lines, note ->
+            val url = report.issue?.takeIf { issueNumber(it) != null }
+            if (url != null) openWeb(context, url) else vm.openIssue(report, lines, note)
+        },
         onDone = {
             // A card is reported by a tap, not by a failure the app saw: cancelled, it leaves nothing.
             if (store.get(id)?.let { !it.kept && it.title == WRONG_CARD } == true) store.delete(id)
@@ -182,6 +191,7 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
 internal fun ReportReviewDialog(
     report: FailureReport, leftOut: List<String>?, server: String, saving: Boolean, result: String?,
     onSave: (List<String>, String) -> Unit, onShare: (List<String>, String) -> Unit, onDone: () -> Unit,
+    onPost: ((List<String>, String) -> Unit)? = null,
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -195,6 +205,8 @@ internal fun ReportReviewDialog(
         onShare = { onShare(left(), note) },
         onSave = { onSave(left(), note) }.takeIf { !saving && report.path == null },
         doneLabel = if (report.kept) "Close" else "Cancel",
+        onPost = onPost?.let { post -> { post(left(), note) } },
+        postLabel = issueNumber(report.issue)?.let { "Open issue #$it" } ?: "Post to GitHub",
     ) {
         Text(report.times(), color = Palette.Ink, fontSize = 13.sp)
         result?.let { Text(it, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("report-result").semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -214,6 +226,10 @@ internal fun ReportReviewDialog(
         Column(Modifier.fillMaxWidth()) {
             lines.forEachIndexed { i, line ->
                 if (line.isBlank()) return@forEachIndexed
+                if (line == SCREEN_MARK) {
+                    Text(line, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                    return@forEachIndexed
+                }
                 val here = i !in removed
                 key(i) {
                     Text(
@@ -254,6 +270,7 @@ internal fun ReportsList(
     onDelete: (FailureReport) -> Unit, onClose: () -> Unit,
 ) {
     var deleting by remember { mutableStateOf<FailureReport?>(null) }
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Reports") },
@@ -268,7 +285,8 @@ internal fun ReportsList(
                         Text("${r.agent} · ${r.times()} · ${if (r.path != null) "saved on its server" else "on this phone only"}",
                             color = Palette.Muted, fontSize = 12.5.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf<Pair<String, (FailureReport) -> Unit>>("View" to onView, "Share" to onShare, "Delete" to { gone: FailureReport -> deleting = gone }).forEach { (label, act) -> key(label) {
+                            val issue = issueNumber(r.issue)?.let { "Open issue #$it" to { posted: FailureReport -> openWeb(context, posted.issue.orEmpty()); Unit } }
+                            listOfNotNull<Pair<String, (FailureReport) -> Unit>>(issue, "View" to onView, "Share" to onShare, "Delete" to { gone: FailureReport -> deleting = gone }).forEach { (label, act) -> key(label) {
                                 TextButton(onClick = { act(r) }, modifier = Modifier.semantics { contentDescription = "$label report: ${r.title}" }) { Text(label) }
                             } }
                         }
