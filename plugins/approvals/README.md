@@ -17,6 +17,8 @@ This switch in **Plugins** is on by default for each server. If you set a coordi
 draft or hold. It skips the coordinator's own requests. The phone groups open requests and
 sends each id and digest once. It can retry while the request waits. You can answer at any time.
 
+In HerdrDroid 2.3.1 the switch also covers questions in chat and **Waiting on you**. The app groups questions that stay open for 20 seconds. It includes the choices and a short excerpt from the message. You can still answer while the coordinator considers them. See [Coordinator recommendations](../../docs/question-cards.md#coordinator-recommendations) for privacy settings and the reply format.
+
 The notice includes the asking agent, folder, reason and command as the queue displays it,
 with masking intact. The app treats the fenced command as data. It asks the coordinator to
 recommend no if anything is hidden or unclear, and never to run the command or answer for you.

@@ -26,7 +26,7 @@ sha256 = "c26b6bd794553b7bc10996991b757582239f49db7a503417517c128730a947be"
 
 [[files]]
 path = "README.md"
-sha256 = "78b68c0144912457b9f542ba9bd67cf6aa1bd0f17444cb883a323daed73810fb"
+sha256 = "bc1a304f4189becb43dba3bcb2727084f6b0ed23a2eb2b894ec5e0b75823f3ec"
 
 [[settings]]
 key = "approval-notice"
@@ -37,7 +37,7 @@ scope = "per-server"
 [[settings]]
 key = "coordinator-advice"
 label = "Ask the coordinator for a recommendation"
-text = "If you set a coordinator, it can suggest an answer. You decide whether to approve."
+text = "The coordinator can suggest answers to approval requests and open questions. You decide what to send."
 scope = "per-server"
 
 [[leaves]]
