@@ -91,7 +91,7 @@ object Changes {
     private fun <T> JSONArray?.map(f: (JSONArray, Int) -> T?): List<T> = if (this == null) emptyList() else (0 until length()).mapNotNull { f(this, it) }
 
     /** The reply, or its reason as the error. */
-    private fun answer(json: String): JSONObject {
+    internal fun answer(json: String): JSONObject {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: throw HerdrError("The server's answer could not be read.", 0)
         if (!o.optBoolean("ok")) throw HerdrError(o.text("why") ?: "The changes could not be read.", 0)
         return o

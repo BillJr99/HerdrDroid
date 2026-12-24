@@ -3,6 +3,8 @@
 The app sends this file over standard input. The arguments are a mode and one JSON object:
   list {"cwd"}                               every changed file: staged, not staged and untracked
   diff {"cwd", "repo", "id", "from", "part"} the lines of one of them
+  proof {"cwd", "since", "until"}            the commits made between two times (in ms; until 0 is now), whether they were
+                                             pushed, and how many files are not committed now
 The reply is one JSON object. A file's "id" is its path in base64, since a name can hold any byte; "path" is for reading.
 
 Nothing the folder's own Git settings name is ever run: no hook, pager, filter, file watcher, diff or text program, and no
@@ -425,7 +427,65 @@ def new_file(repo, raw):
     return {"ok": True, "cut": cut, "lines": [line_of("+", 0, i + 1, r) for i, r in enumerate(rows[:DIFF_LINES])]}
 
 
-MODES = {"list": changes, "diff": one_diff}
+COMMITS = 20
+REFLOG = 500
+# What HEAD's own log says when a commit was made, and not when a branch was switched, reset or moved forward.
+MADE = re.compile(rb"^(commit\b|cherry-pick\b|revert\b|am\b|.*: Merge made by )")
+REWROTE = re.compile(rb"^rebase\b.*\((pick|reword|edit|squash|fixup|continue)\)")
+
+
+def proof(ask, until):
+    repo = open_folder(ask["cwd"], until)
+    reply = {"ok": True, "root": shown(repo.root, True)}
+    if not ask.get("until"):
+        out, cut = repo.git("status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--find-renames")
+        count, old = 0, False
+        for entry in out.split(b"\0")[:-1]:
+            # A renamed file's old name follows it.
+            count, old = count + (0 if old else 1), not old and entry.startswith(b"2 ")
+        reply["files"], reply["files_more"] = count, cut
+    if ask.get("since"):
+        reply.update(commits_made(repo, ask["since"] // 1000, (ask.get("until") or 0) // 1000))
+    return reply
+
+
+def commits_made(repo, since, end):
+    head, _ = repo.git("rev-parse", "-q", "--verify", "HEAD", fine=(0, 1))
+    if not head.strip():
+        return {"commits": []}
+    out, cut = repo.git("log", "-g", "-z", "-n", str(REFLOG), "--date=unix", "--format=%H%n%gd%n%at%n%gs%n%s", "HEAD")
+    if not out.strip(b"\0\n"):
+        return {"why": "Git keeps no log of the commits in this folder."}
+    rows, found, oldest = out.split(b"\0"), {}, None
+    for row in rows:
+        bits = row.strip(b"\n").split(b"\n", 4)
+        m = re.search(rb"@\{(\d+)\}$", bits[1]) if len(bits) == 5 else None
+        if not m:
+            continue
+        at = oldest = int(m.group(1))
+        if at < since or end and at > end or bits[0] in found:
+            continue
+        # A rebase writes old commits again: only the ones first written since then count.
+        if MADE.match(bits[3]) or REWROTE.match(bits[3]) and int(bits[2]) >= since:
+            found[bits[0]] = bits[4]
+    remote, _ = repo.git("remote")
+    fetched, _ = repo.git("config", "--get-regexp", r"^remote\..*\.fetch$", fine=(0, 1))
+    commits, left = [], 0
+    for commit, subject in found.items():
+        name = commit.decode()
+        refs, _ = repo.git("for-each-ref", "--contains", name, "--format=%(refname)", "refs/heads", "refs/tags", "refs/remotes")
+        if not refs and repo.git("rev-list", "-n", "1", name, "--not", "HEAD")[0]:
+            continue  # amended or thrown away since
+        if len(commits) == COMMITS:
+            left = 1
+            break
+        commits.append({"id": name[:9], "subject": shown(subject, True)[:200],
+                        "pushed": any(r.startswith(b"refs/remotes/") for r in refs.split(b"\n"))})
+    more = cut or left or len(rows) >= REFLOG and oldest is not None and oldest >= since
+    return {"commits": commits, "more": bool(more), "remote": "none" if not remote.strip() else "known" if fetched.strip() else "unknown"}
+
+
+MODES = {"list": changes, "diff": one_diff, "proof": proof}
 
 
 def main(argv):

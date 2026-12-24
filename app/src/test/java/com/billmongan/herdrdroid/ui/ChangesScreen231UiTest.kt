@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.OCCUPANT_REFUSAL
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.ChangeList
 import com.billmongan.herdrdroid.herdr.ChangePart
