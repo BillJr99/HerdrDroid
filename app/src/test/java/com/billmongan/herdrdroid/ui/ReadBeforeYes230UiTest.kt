@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -109,6 +112,8 @@ class ReadBeforeYes230UiTest {
         show(approval(long))
         rule.onNodeWithTag("card-body-more").performScrollTo().performClick() // to its start
         rule.waitForIdle()
+        rule.onNodeWithTag("card-headline").performScrollTo() // and the list, which opens at its end too
+        rule.waitForIdle()
         repeat(30) {
             if (range().value() < range().maxValue()) { rule.onNodeWithTag("card-body-more").performScrollTo().performClick(); rule.waitForIdle() }
         }
@@ -149,6 +154,17 @@ class ReadBeforeYes230UiTest {
         assertEquals(0f, range().value())
         swipe()
         sent("1")
+    }
+
+    @Test fun anotherShortApprovalInItsPlaceGoesWithOneTapToo() {
+        var p by mutableStateOf(approval("It changes one file.", command = "make plan-a"))
+        lateinit var read: BodyRead
+        rule.setContent { read = rememberBodyRead("p1", p); PromptQuestion(p, "Claude", read = read) }
+        rule.waitForIdle()
+        val first = read
+        p = approval("It changes one file.", command = "make plan-b")
+        rule.waitForIdle()
+        rule.runOnIdle { assertTrue("a new one", read !== first); assertTrue("seen", read.allows(yesNo[0])) }
     }
 
     /** The real chat, over a permission prompt of Claude Code whose command is made long. */

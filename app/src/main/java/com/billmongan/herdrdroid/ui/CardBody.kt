@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,14 +153,15 @@ internal fun CardBody(parts: QuestionParts, screen: String?, read: BodyRead? = n
             }
         }
         SelectionContainer(Modifier.heightIn(max = cardBodyMax()).scrollMark(scroll).verticalScroll(scroll).testTag("card-body-scroll")) {
-            Column(Modifier.fillMaxWidth().then(if (read == null) Modifier else Modifier.onceSeen(read to raw) { read.saw(raw) })
+            // Another question in its place is laid out anew: one of the same size would not be told where it is.
+            key(read) { Column(Modifier.fillMaxWidth().then(if (read == null) Modifier else Modifier.onceSeen(read to raw) { read.saw(raw) })
                 .padding(end = if (scroll.scrolls) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (raw) parts.blocks.forEach { b ->
                     Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                         modifier = Modifier.testTag("card-raw"))
                 } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0,
                     seen = if (read == null || !b.scrollsInside) Modifier else Modifier.onceSeen(read to b) { read.saw(b) }) }
-            }
+            } }
         }
         ScrollCue(scroll) { opened.byHand = true }
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {
