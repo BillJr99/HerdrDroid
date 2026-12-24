@@ -6074,7 +6074,9 @@ private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
     // 2.2.33: blank rows padded to the pane's width read as blank, whatever parser takes them ([emptyBlankRows]).
-    emptyBlankRows(text, agent).let { t -> PromptMemo.of(t, blocked, agent, version) { detectPromptNow(t, blocked, agent, version) } }
+    PromptMemo.of(text, blocked, agent, version) {
+        detectPromptNow(emptyBlankRows(text, agent), blocked, agent, version)
+    }
 
 private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
