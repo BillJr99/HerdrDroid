@@ -1464,6 +1464,7 @@ To keep a new test class safe:
 ### 2.3.2
 
 - **Run as me no longer closes the app.** One text pattern behind the button was one that Android refuses.
+- **A chat no longer closes the app over a huge number** in a test result, a picker or a reset time.
 
 ### 2.3.1
 

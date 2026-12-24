@@ -52,6 +52,9 @@ class GrokShowIt230Test {
 
     private fun press(screen: String) = (GrokDashboard.next(screen) as GrokStep.Press).press.key
 
+    /** 2.3.2: a number too big to be a count threw. */
+    @Test fun aCountTooBigToBeOneIsNotCounted() = assertEquals(1, GrokDashboard.sessions(board(0).replace("Awaiting 1 ", "Awaiting 99999999999 ")))
+
     @Test fun oneKeyForEachScreen() {
         assertEquals("""ctrl+\""", press(stripAnsi(working)))
         assertEquals("down", press(stripAnsi(cap("dashboard"))))
