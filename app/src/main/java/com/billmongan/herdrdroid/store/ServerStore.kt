@@ -333,6 +333,15 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watching", false)
         set(v) = prefs.edit().putBoolean("watching", v).apply()
 
+    /** 2.3.1: the answered questions ([com.billmongan.herdrdroid.herdr.AnswerLog]) and the reminders, both as JSON. */
+    var answerLog: String
+        get() = prefs.getString("answerLog", "") ?: ""
+        set(v) = prefs.edit().putString("answerLog", v).apply()
+
+    var reminders: String
+        get() = prefs.getString("reminders", "") ?: ""
+        set(v) = prefs.edit().putString("reminders", v).apply()
+
     /** 2.2.33: quiet hours, as [com.billmongan.herdrdroid.notify.QuietHours] saves them; empty until they are set. */
     var quietHours: String
         get() = prefs.getString("quietHours", "") ?: ""
