@@ -5,11 +5,13 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -18,6 +20,8 @@ import org.robolectric.Shadows.shadowOf
 /** 2.3.2: Android crashes an app whose foreground service stops before it called startForeground. */
 @RunWith(AndroidJUnit4::class)
 class HandsFreeStart232Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @After fun clean() { HandsFreeService.command = null; HandsFreeService.admitStart = null }
