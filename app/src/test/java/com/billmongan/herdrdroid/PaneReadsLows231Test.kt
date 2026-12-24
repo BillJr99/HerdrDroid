@@ -47,7 +47,7 @@ class PaneReadsLows231Test {
         val fake = LowsFake(dialog)
         open(fake)
         val live = fake.connection
-        state("openUsage", OpenUsage("fixture-g", "w1:p1", vm.paneVisit, fake.client, "grok", UsageOverlay("occ", dialog), live))
+        state("openUsage", AppViewModel.OpenUsage("fixture-g", "w1:p1", vm.paneVisit, fake.client, "grok", UsageOverlay("occ", dialog), live))
         state("paneReadProblem", null)
         assertNotNull("the injected record must be live before the reconnect", vm.usageOverlayFor("w1:p1"))
         fake.connection = Any()
@@ -82,11 +82,11 @@ class PaneReadsLows231Test {
     @Test fun cancelledCloseReadPropagatesCancellation() {
         val fake = LowsFake(dialog, throwOnRecent = true)
         open(fake)
-        vm.saveOpenedUsageImpl(listOf(OpenedUsage("fixture-g", "w1:p1", "grok", 1000L, 0, null)))
+        vm.saveOpenedUsageImpl(listOf(AppViewModel.OpenedUsage("fixture-g", "w1:p1", "grok", 1000L, 0, null)))
         val job = vm.closeAppUsage("w1:p1", "test")
         assertNotNull(job)
         pump(8)
-        assertTrue("a cancelled read must cancel the close, not be swallowed", job.isCancelled)
+        assertTrue("a cancelled read must cancel the close, not be swallowed", job!!.isCancelled)
     }
 
     /** hd230 :173, second site: the same for the panel-close tail. */
@@ -96,14 +96,14 @@ class PaneReadsLows231Test {
         val job = vm.closeInfoPanel("fixture-g", "w1:p1", "test", automatic = false)
         assertNotNull(job)
         pump(8)
-        assertTrue("a cancelled read must cancel the close, not be swallowed", job.isCancelled)
+        assertTrue("a cancelled read must cancel the close, not be swallowed", job!!.isCancelled)
     }
 
     /** hd230 :255: the usage watch exits when its record is replaced, leaving the new one alone. */
     @Test fun usageWatchExitsWhenItsRecordIsReplaced() {
         val fake = LowsFake(dialog)
         open(fake)
-        val rec = OpenedUsage("fixture-g", "w1:p1", "grok", 1000L, 0, null)
+        val rec = AppViewModel.OpenedUsage("fixture-g", "w1:p1", "grok", 1000L, 0, null)
         vm.saveOpenedUsageImpl(listOf(rec))
         vm.usageViewShownImpl("w1:p1", true)
         vm.followOpened(rec)
@@ -119,7 +119,7 @@ class PaneReadsLows231Test {
     @Test fun failedBtwReadKeepsThePanel() {
         val fake = LowsFake(idle, agent = "claude")
         open(fake)
-        val rec = OpenedUsage("fixture-g", "w1:p1", "claude", 1000L, 0, "side question")
+        val rec = AppViewModel.OpenedUsage("fixture-g", "w1:p1", "claude", 1000L, 0, "side question")
         vm.saveOpenedUsageImpl(listOf(rec))
         vm.followOpened(rec)
         pump(9)

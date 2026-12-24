@@ -13,8 +13,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UpdatePhase
 import com.billmongan.herdrdroid.herdr.UpdateRun
-import com.billmongan.herdrdroid.herdr.alertIdentity
-import com.billmongan.herdrdroid.herdr.alertOptionsSig
+import com.billmongan.herdrdroid.notify.alertIdentity
+import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.notify.AppBus
