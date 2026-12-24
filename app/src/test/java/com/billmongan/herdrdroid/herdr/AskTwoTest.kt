@@ -50,4 +50,13 @@ class AskTwoTest {
         val picks = askTwoPicks(listOf(state("a", server = "s1"), state("a", server = "s2")))
         assertTrue(askTwoValid(picks[0], picks[1]))
     }
+
+    @Test fun sideStates() {
+        assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, status = Status.WORKING))
+        assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", status = Status.IDLE))
+        assertEquals(AskTwoSideState.ANSWERING to null, askTwoSideState(answered = false, error = null, status = Status.WORKING))
+        assertEquals(AskTwoSideState.STOPPED to null, askTwoSideState(answered = false, error = null, status = Status.NEEDS_YOU))
+        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, status = Status.IDLE))
+        assertEquals(AskTwoSideState.WAITING to null, askTwoSideState(answered = false, error = null, status = null))
+    }
 }
