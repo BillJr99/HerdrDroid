@@ -91,10 +91,11 @@ internal fun WaitingHead(name: String, server: String, since: Long, now: Long, o
     }
 }
 
-internal fun undoText(undo: Undo): String = when (undo) {
+/** Null where the computer can't tell: then the card says nothing about it. */
+internal fun undoText(undo: Undo): String? = when (undo) {
     Undo.YES -> "This can be undone."
     Undo.NO -> "This can't be undone."
-    Undo.UNKNOWN -> "It isn't known whether this can be undone."
+    Undo.UNKNOWN -> null
 }
 
 /** A message that nothing sends without you. Its own chat has the rest: Send, Edit and Remove. */

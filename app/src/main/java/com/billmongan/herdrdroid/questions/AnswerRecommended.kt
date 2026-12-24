@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.AnswerAct
@@ -39,8 +38,6 @@ internal class Recommended(
     /** Everything that was drawn: a tap sends only what still has the same. */
     val stamp: List<Any?>,
     val entry: QuestionEntry? = null, val choice: Choice? = null, val row: AskRow? = null,
-    /** A queue yes goes only once its whole command was on the screen, a pane's answer once its question and [effect] were. */
-    val mustRead: String? = null,
     /** What the choice says it does, when it says so. */
     val effect: String? = null,
     val hint: AskHint? = null,
@@ -48,12 +45,6 @@ internal class Recommended(
 
 /** [others]: how many waiting ones need their own answer. */
 internal class Recommendations(val picks: List<Recommended>, val others: Int)
-
-private fun AppViewModel.seenOf(r: Recommended) = if (r.row != null) waiting.batch.read else recommendedRun.seen
-
-/** Whether one tap may send [r] now: only what was on the screen from its first line to its last. */
-internal fun AppViewModel.readyToSend(r: Recommended): Boolean = r.mustRead == null || seenOf(r)[r.mustRead] == true
-internal fun AppViewModel.seenWhole(r: Recommended) { r.mustRead?.let { seenOf(r)[it] = true } }
 
 /** [leftOut]: by server, pane and approval note key (null for a pane's question), what the screen shows elsewhere. */
 internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) -> Boolean)? = null): Recommendations {
@@ -97,9 +88,7 @@ private fun AppViewModel.recommendedQuestion(e: QuestionEntry): Recommended? {
     val effect = listOfNotNull(c.description, advice?.reason).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
     val by = if (advice == null) pane.agentName else "the coordinator"
     return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
-        c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c,
-        // The words themselves, so that another question in the same pane is not taken for read.
-        mustRead = listOf(e.key, e.generation, about, c.label, by, effect).joinToString("\n"), effect = effect)
+        c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c, effect = effect)
 }
 
 private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
@@ -109,20 +98,17 @@ private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {
     // [ApprovalBatch.pickOf] has the user's own choice first, and a yes only where the form may mark one.
     if (hint.odd || batch.busy || waiting.busy(row) || batch.pickOf(row) != pick || batch.putOff(row) || waiting.chat.heldFor(row) != null) return null
     val item = row.item
-    if (hint.approve && (askConfirmWhy(item) != null || !item.approveCanBeMarked() || waiting.hidden(row))) return null
+    if (hint.approve && (needsOwnAnswer(item) || !item.approveCanBeMarked() || waiting.hidden(row))) return null
     return Recommended("ask:" + row.key, row.serverId, row.serverLabel, waiting.chat.nameOf(row),
         listOf(inertLine(item.summary), inert(item.command)).filter { it.isNotBlank() }.joinToString("\n"),
         if (hint.approve) "Approve" else "Deny", hint.by, listOf(row.key, hint), row = row,
-        mustRead = row.key.takeIf { hint.approve }, hint = hint)
+        hint = hint)
 }
 
 /** The one line that says what came of the tap; it goes by itself. */
 internal class RecommendedRun(private val scope: CoroutineScope) {
     var line by mutableStateOf<String?>(null)
         private set
-    /** The pane questions whose whole text was on the screen, by [Recommended.mustRead]. */
-    val seen = mutableStateMapOf<String, Boolean>()
-
     /** For [of] answers: call the result once for each, with whether it went. */
     fun start(of: Int): (Boolean) -> Unit {
         line = null
@@ -142,8 +128,7 @@ internal class RecommendedRun(private val scope: CoroutineScope) {
 }
 
 /** The tap: [drawn] is what was on screen. */
-internal fun AppViewModel.answerRecommended(shown: List<Recommended>, place: String = "list") {
-    val drawn = shown.filter { readyToSend(it) }
+internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: String = "list") {
     if (locked || drawn.isEmpty()) return
     val now = recommendations().picks.associateBy { it.key }
     val came = recommendedRun.start(drawn.size)

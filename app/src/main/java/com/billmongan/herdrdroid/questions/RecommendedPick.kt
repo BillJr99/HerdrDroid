@@ -4,7 +4,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.menuKeys
 
-/** The answers a swipe sends, as [approvalChoices] picks them: [allow] and [deny], each null when there is none. */
+/** The allow and deny answers of an alert, as [approvalChoices] picks them: [allow] and [deny], each null when there is none. */
 internal data class ApprovalChoices(val allow: Choice?, val deny: Choice?)
 
 /**
@@ -42,10 +42,10 @@ internal fun notificationRecommendedChoice(prompt: Prompt): Choice? =
     if (prompt.appOwned) recommendedChoice(prompt) else null
 
 /**
- * The answers a swipe sends: [allow] is the first choice whose label starts with "Yes" or
+ * The answers an alert offers: [allow] is the first choice whose label starts with "Yes" or
  * "Allow", [deny] the first whose label is exactly "Esc", "No" or "Deny" (case-insensitive),
  * or a choice [menuKeys] says answers with esc ("No, and tell Codex what to do differently
- * (esc)"). A label like "No, cancel" is a normal option, not a deny, so the swipe does
+ * (esc)"). A label like "No, cancel" is a normal option, not a deny, so the alert does
  * nothing when there is no deny row; null when there is no such choice.
  */
 internal fun approvalChoices(prompt: Prompt): ApprovalChoices {
