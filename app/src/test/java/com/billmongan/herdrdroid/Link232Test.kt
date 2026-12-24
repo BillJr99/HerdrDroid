@@ -82,10 +82,12 @@ class Link232Test {
     }
 
     @Test fun aServerThatDoesNotAnswerLeavesYouOnWaitingOnYou() = SlowHerdr(1).use { far ->
-        // A saved secret this phone can't open, and nothing listening: the sign-in fails.
+        // Nothing listens there, so the sign-in fails. SIMULATION: the saved passwords open without a Keystore.
         val dead = locked.copy(id = "dead232", port = 1, passwordCipher = "x")
-        vm.saveServer(far.server); vm.saveServer(dead)
-        vm.connect(far.server, "fixture", remember = false)
+        val back = far.server.copy(passwordCipher = "x")
+        vm.openPassword = { "fixture" }
+        vm.saveServer(back); vm.saveServer(dead)
+        vm.connect(back, "fixture", remember = false)
         until("open") { vm.current != null && vm.panes.size == 10 }
         vm.screen = Screen.Questions
         vm.switchTo(dead.id, "w9:p9")

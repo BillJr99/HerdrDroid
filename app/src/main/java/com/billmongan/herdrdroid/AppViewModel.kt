@@ -1162,8 +1162,11 @@ class AppViewModel internal constructor(
         screen = Screen.Servers
     }
 
+    /** A test stands in for the Keystore, which a unit test has not. */
+    internal var openPassword: (String) -> String = PasswordVault::decrypt
+
     fun savedPassword(server: Server): String? =
-        server.passwordCipher?.let { c -> runCatching { PasswordVault.decrypt(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
+        server.passwordCipher?.let { c -> runCatching { openPassword(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
 
     /** Servers already told "unlock to keep watching" since the last unlock. */
     private val lockedNoticeSent = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())

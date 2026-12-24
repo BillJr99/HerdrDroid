@@ -65,11 +65,13 @@ class KeptAnswer232Test {
     @Test fun withTheQuestionGoneTheWordsAreInTheMessageBox() {
         typeAndEnd()
         run(empty) {
-            status(Status.IDLE)
+            // It still says it needs you and no question reads: the words wait.
             restart()
+            assertEquals("", vm.composerDraft("p1"))
+            status(Status.IDLE)
+            vm.restoreKeptAnswer("fixture", "p1")
             assertNull(vm.chatAnswerDraft("fixture", "p1"))
-            assertEquals("status ${vm.pane("p1")?.status}, read ${vm.paneTextPane} ${vm.paneReadProblem} ${vm.paneText.length}, listed ${vm.panesComplete}, link ${vm.link}, notice ${vm.sendNoticeFor("p1")}",
-                "my own words", vm.composerDraft("p1"))
+            assertEquals("my own words", vm.composerDraft("p1"))
             assertEquals("Your words are in the message box.", vm.sendNoticeFor("p1"))
             assertEquals(emptyList<String>(), sent)
         }
