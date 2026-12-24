@@ -4,8 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppScreens
@@ -48,10 +48,12 @@ class ToastHostTest {
         rule.waitForIdle()
     }
 
-    /** The toast's top must be at or below the title text's bottom: it never crosses the title bar. */
+    /** The toast's top must be at or below the title text's bottom: it never crosses the title bar.
+     *  A drawer or menu may name the same page lower down; the title is the topmost node with those words. */
     private fun assertBelow(title: String) {
         val toast = rule.onNodeWithTag("toast").fetchSemanticsNode().boundsInRoot
-        val bar = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot
+        val bar = rule.onAllNodesWithText(title).fetchSemanticsNodes().minByOrNull { it.top }?.boundsInRoot
+            ?: error("no title named $title")
         assertTrue("toast $toast crosses the title \"$title\" ending at ${bar.bottom}", toast.top >= bar.bottom - 1f)
     }
 
