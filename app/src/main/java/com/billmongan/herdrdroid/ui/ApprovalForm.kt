@@ -134,7 +134,8 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     key(server.serverId) {
         FormCard("code") {
             CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others,
-                batch.codeDigits, batch.busy, batch.codeNote, batch::typeDigits, batch::code, batch::clearDigits)
+                batch.codeDigits, batch.busy, batch.codeNote, batch::typeDigits, batch::code,
+                batch::clearDigits, batch::stopCode)
         }
     }
 }

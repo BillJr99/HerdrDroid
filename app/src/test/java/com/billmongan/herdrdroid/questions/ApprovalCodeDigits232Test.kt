@@ -1,9 +1,11 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -15,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class ApprovalCodeDigits232Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
     private fun batch(): ApprovalBatch {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext())
         return ApprovalBatch(vm, WaitingOnYou(vm))
