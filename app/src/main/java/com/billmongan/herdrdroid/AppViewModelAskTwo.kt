@@ -23,6 +23,8 @@ import com.billmongan.herdrdroid.herdr.askTwoToJson
 import com.billmongan.herdrdroid.herdr.askTwoPicks
 import com.billmongan.herdrdroid.herdr.askTwoSideState
 import com.billmongan.herdrdroid.herdr.askTwoValid
+import com.billmongan.herdrdroid.herdr.withCompare
+import com.billmongan.herdrdroid.herdr.withSide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
