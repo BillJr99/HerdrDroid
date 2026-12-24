@@ -10,10 +10,13 @@ import com.billmongan.herdrdroid.herdr.AskTwoSession
 import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
 import com.billmongan.herdrdroid.herdr.Challenges
+import com.billmongan.herdrdroid.herdr.ASK_TWO_READ_MS
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.askTwoCompareMarker
 import com.billmongan.herdrdroid.herdr.askTwoCompareMessage
 import com.billmongan.herdrdroid.herdr.askTwoFromJson
 import com.billmongan.herdrdroid.herdr.askTwoMarker
+import com.billmongan.herdrdroid.herdr.askTwoReply
 import com.billmongan.herdrdroid.herdr.askTwoToJson
 import com.billmongan.herdrdroid.herdr.askTwoPicks
 import com.billmongan.herdrdroid.herdr.askTwoSideState
@@ -121,25 +124,26 @@ internal suspend fun AppViewModel.askTwoPoll(session: AskTwoSession, now: Long =
 internal const val ASK_TWO_KEPT = 5
 
 internal class AskTwoStore(
-    private val read: () -> String?,
-    private val write: (String?) -> Unit,
+    private val read: (String) -> String?,
+    private val write: (String, String?) -> Unit,
 ) {
     fun get(): List<AskTwoSession> = runCatching {
-        val raw = read() ?: return emptyList()
+        val raw = read(KEY) ?: return emptyList()
         val all = JSONArray(raw)
         (0 until all.length()).mapNotNull { askTwoFromJson(all.getString(it)) }
     }.getOrDefault(emptyList())
 
     fun put(sessions: List<AskTwoSession>) {
         val kept = sessions.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
-        write(JSONArray(kept.map { askTwoToJson(it) }).toString())
+        write(KEY, JSONArray(kept.map { askTwoToJson(it) }).toString())
+    }
+
+    companion object {
+        private const val KEY = "all"
     }
 }
 
-internal fun openAskTwo(app: Application): AskTwoStore? {
-    val (read, write) = sealedPrefs(app, "ask-two")
-    return AskTwoStore(read, write)
-}
+internal fun openAskTwo(app: Application) = sealedPrefs(app, "ask-two").let { (read, write) -> AskTwoStore(read, write) }
 
 /** The kept pairs, newest first. What is on screen now wins over its kept copy. */
 internal fun AppViewModel.askTwoKept(): List<AskTwoSession> {

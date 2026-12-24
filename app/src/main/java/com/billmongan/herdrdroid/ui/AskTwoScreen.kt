@@ -92,8 +92,8 @@ fun AskTwoScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().testTag("ask-two-question"))
             AskTwoPicker("First agent", picks, first, "ask-two-first", { first = it }, except = second)
             AskTwoPicker("Second agent", picks, second, "ask-two-second", { second = it }, except = first)
-            val a = pickOf(first)
-            val b = pickOf(second)
+            val a = first?.let { k -> picks.firstOrNull { keyOf(it) == k } }
+            val b = second?.let { k -> picks.firstOrNull { keyOf(it) == k } }
             val ready = question.isNotBlank() && a?.note == null && b?.note == null && a != null && b != null &&
                 (a.serverId != b.serverId || a.pane.id != b.pane.id)
             Button(onClick = {
