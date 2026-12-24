@@ -81,6 +81,16 @@ class HermesGatewayPrompts2212Test {
         readGatewayPrompts(gateway(), HermesLiveState.fromResult(activeList)).single()
     }
 
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancelledResumeIsNotAnAnswerFailure() = runBlocking {
+        val gw = Fake { method, _ ->
+            check(method == "session.resume")
+            throw kotlinx.coroutines.CancellationException("resume cancelled")
+        }
+        answerGatewayPrompt(gw, shownApproval(), "deny")
+        Unit
+    }
+
     @Test fun theLiveListSaysWhichMessagingConversationWaits() {
         val states = HermesLiveState.fromResult(activeList)
         assertEquals(listOf(sid, "local-pane", "demo-cron", "demo-discord").sorted(), states.mapNotNull { it.id }.sorted())

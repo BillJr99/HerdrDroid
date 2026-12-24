@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Hermes.** Cancelling a request while the app reopens a conversation no longer reports a failed answer.
 - **Pane updates.** Cancelling a wait for changes now stops that wait without reporting a timeout.
 - **Timed defaults.** Commands such as reboot, chmod and dd now wait for your answer even when a choice says it is reversible.
 - **Long chats.** As you scroll, the app looks ahead only to the next message to decide where to show reply actions.
