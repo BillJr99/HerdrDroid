@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
 """The code tool of docs/approval-code.md: the key behind the 6-digit codes for approvals and Run as me.
 
-Keys and codes go through standard input and output only. The key is made here, on the server, and kept in
-~/.local/state/user-totp, outside the plugin's own folder.
+Keys and codes go through standard input and output only. The key is made here, on the server, or copied from another
+one with a code of that one. It is kept in ~/.local/state/user-totp, outside the plugin's own folder.
 """
 import base64
 import contextlib
@@ -123,36 +123,43 @@ def use(entry, counter):
     entry["used"] = [c for c in entry.get("used", []) if c >= counter - 4] + [counter]
 
 
-def check(data, code, now):
+def check(data, code, now, which="active"):
     """Takes a code of the active key once. Five wrong ones in ten minutes close it for ten minutes."""
-    if "active" not in data:
+    if which not in data:
         raise Stop(GONE, "no code is set up")
     wrong = [t for t in data.get("wrong", []) if now - t < LOCK_SECONDS]
     if len(wrong) >= TRIES:
         raise Stop(LOCKED, "too many wrong codes, wait ten minutes")
-    counter = matching(data["active"], code, now)
+    counter = matching(data[which], code, now)
     if counter is None:
         data["wrong"] = wrong + [now]
         raise Stop(WRONG, "the code was not accepted")
-    use(data["active"], counter)
+    use(data[which], counter)
     data["wrong"] = []
 
 
-def new_pending(data, now):
-    key = base64.b32encode(secrets.token_bytes(20)).decode()
+def new_pending(data, now, copied=None):
+    """[copied]: the key of another server. It is not said again."""
+    key = copied or base64.b32encode(secrets.token_bytes(20)).decode()
     data["pending"] = {"id": secrets.token_hex(8), "key": key, "expires": int(now) + PENDING_SECONDS}
-    return {"v": 1, "key": key, "id": data["pending"]["id"], "expires": PENDING_SECONDS}
+    reply = {"v": 1, "id": data["pending"]["id"], "expires": PENDING_SECONDS}
+    if copied:
+        data["pending"]["copied"] = True
+        return reply
+    return {**reply, "key": key}
 
 
 def run(args, stdin, now, env, names, tty=False):
     """The reply of one command; raises Stop."""
     if args == ["info"]:
-        return {"v": 1, "ok": True, "plugin_id": PLUGIN_ID}
+        return {"v": 1, "ok": True, "plugin_id": PLUGIN_ID, "copies": True}
     if args in (["status"], ["status", "--json"]):
         with state() as data:
+            if data.get("pending", {}).get("expires", now + 1) <= now:
+                del data["pending"]
             if "active" in data:
                 return {"v": 1, "code": "set", "id": data["active"]["id"]}
-            return {"v": 1, "code": "pending" if data.get("pending", {}).get("expires", 0) > now else "none"}
+            return {"v": 1, "code": "pending" if "pending" in data else "none"}
     if args == ["check"]:
         code = stdin()
         with state() as data:
@@ -176,6 +183,27 @@ def run(args, stdin, now, env, names, tty=False):
             elif "active" in data:
                 raise Stop(SET, "a code is already set up")
             return new_pending(data, now)
+    if args == ["export"]:
+        refuse_agents(env, names())
+        code = stdin()
+        with state() as data:
+            check(data, code, now)
+            return {"v": 1, "key": data["active"]["key"]}
+    if args == ["import"]:
+        refuse_agents(env, names())
+        key = stdin()
+        if len(key) != 32 or not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" for c in key):
+            raise Stop(TROUBLE, "that is no key of this tool")
+        with state() as data:
+            if "active" in data:
+                raise Stop(SET, "a code is already set up")
+            return new_pending(data, now, copied=key)
+    if args == ["forget"]:
+        refuse_agents(env, names())
+        with state() as data:
+            if data.get("pending", {}).get("copied"):
+                del data["pending"]
+        return {"v": 1, "ok": True}
     if len(args) == 2 and args[0] == "confirm":
         refuse_agents(env, names())
         code = stdin()
@@ -184,15 +212,19 @@ def run(args, stdin, now, env, names, tty=False):
             if not pending or pending["id"] != args[1] or pending["expires"] <= now:
                 data.pop("pending", None) if pending and pending["expires"] <= now else None
                 raise Stop(GONE, "this setup is over")
-            counter = matching(pending, code, now)
-            if counter is None:
-                raise Stop(WRONG, "the code was not accepted")
-            data["active"] = {"id": pending["id"], "key": pending["key"]}
-            use(data["active"], counter)
+            if pending.get("copied"):
+                # Another server's key: a right guess here would open that one too, so wrong codes count.
+                check(data, code, now, "pending")
+            else:
+                counter = matching(pending, code, now)
+                if counter is None:
+                    raise Stop(WRONG, "the code was not accepted")
+                use(pending, counter)
+            data["active"] = {k: pending[k] for k in ("id", "key", "used")}
             del data["pending"]
             data["wrong"] = []
         return {"v": 1, "code": "set", "id": args[1]}
-    raise Stop(USAGE, "usage: user-totp status --json | create | confirm ID | replace | check | reset")
+    raise Stop(USAGE, "usage: user-totp status --json | create | confirm ID | replace | check | export | import | forget | reset")
 
 
 def main():

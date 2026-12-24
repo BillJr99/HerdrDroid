@@ -133,6 +133,26 @@ class ApprovalCode2233UiTest {
         own("code-replace").assertExists()
     }
 
+    @Test fun theCodeOfAnotherServerIsAChoiceBesideANewOne() = settings {
+        val from = b.codeTool; val to = a.codeTool
+        from.active = "s3"
+        tapOwn("code-create")
+        rule.onNodeWithTag("code-make").assertTextEquals("Create a new code")
+        tap("code-from-${b.server.id}")
+        rule.onNodeWithText("If somebody steals the key", substring = true).assertExists()
+        rule.onNodeWithTag("code-make").assertTextEquals("Copy").assertIsNotEnabled()
+        picture("approval-code-copy")
+        rule.onNodeWithTag("code-setup-field").performScrollTo().performTextInput(from.codeOf("s3"))
+        opens = false; press("code-make"); assertEquals("not without the phone's lock", null, to.copied)
+        opens = true; press("code-make"); assertEquals(2, asked); assertEquals(vm.waiting.code.setup?.error, "s3", to.copied)
+        rule.onNodeWithTag("code-key").assertDoesNotExist(); rule.onNodeWithTag("code-qr").assertDoesNotExist()
+        picture("approval-code-copy-next")
+        rule.onNodeWithTag("code-setup-field").performScrollTo().performTextInput(from.nextCodeOf("s3")); press("code-confirm")
+        assertEquals("c1", to.active)
+        rule.onNodeWithText("They are the same as for ${b.server.label}.", substring = true).assertExists()
+        press("code-done")
+    }
+
     @Test fun replaceAsksForACurrentCodeFirst() {
         settings {
             a.codeTool.active = "s7"

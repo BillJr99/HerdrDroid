@@ -26,7 +26,7 @@ sha256 = "c26b6bd794553b7bc10996991b757582239f49db7a503417517c128730a947be"
 
 [[files]]
 path = "README.md"
-sha256 = "bc1a304f4189becb43dba3bcb2727084f6b0ed23a2eb2b894ec5e0b75823f3ec"
+sha256 = "4709a4ce3fbeabc68860a614c692ee3ccd2a4158ed76f5dac4c80a1689aa1839"
 
 [[settings]]
 key = "approval-notice"

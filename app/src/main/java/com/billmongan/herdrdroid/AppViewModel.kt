@@ -2002,6 +2002,7 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock) {
             writeGate.revokeAll()
             locked = true
+            waiting.code.locked()
             heldAnswers.values.forEach { it.crossedLock = true }
             summaryOrigins.clear()
             cardCache.clear()

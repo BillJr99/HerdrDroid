@@ -694,7 +694,7 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 
 ## Plugins
 
-A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has seven:
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has seven:
 
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
@@ -711,8 +711,8 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 ### Install from the app
 
 1. Open **Plugins** in the menu, directly above **Settings**. The drawer and the agent list's menu both have it; the Settings screen itself has no Plugins section.
-2. Choose a server in the menu at the top. The app looks at that server and shows every plugin in the list with its state.
-3. Tap **Install**. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
+2. Every plugin is in one list, and under each one is a row for every server with what that server has. The app looks at the servers side by side, so a slow one holds up only its own rows.
+3. Tap **Install** in the row of the server that you want it on. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
 
 | Button | What it means |
 |---|---|
@@ -721,7 +721,8 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 | **Update** | The server has an older version, which nobody changed |
 | **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
 | **Turn on** | The plugin is there but turned off |
-| **Retry** | The app could not check. That does not mean that the plugin is missing |
+| **Retry** | The app could not check, or the server is not connected. That does not mean that the plugin is missing |
+| **Sign in** | The app has no saved login for this server. It opens the server list, where you sign in |
 
 The app compares the plugin's program files with every version this repository ever had, and not only the version number. A different README alone counts for nothing. When a changed copy in the app's folder is replaced, its files are first kept beside the new ones, in a folder named `backup-` and the time.
 
@@ -731,9 +732,9 @@ The settings of a plugin are under it on the same screen, and show only when at 
 
 An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** hides the settings but keeps their values, so installing again restores them.
 
-Each row names the version in this app. When a plugin is on some of your servers but not on others, the row says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
+Each row names the version in this app. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
-After you remove a plugin, its row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
+After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
@@ -806,7 +807,7 @@ fi
 
 ### Update and remove
 
-- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** on the Plugins screen. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
+- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you say so. When a server connects for the first time after the app starts, the app compares the versions, and asks once if something is older: **Update all**, **Choose**, which opens the Plugins screen, or **Not now**. **Not now** is quiet until the app is updated. The question names every plugin and server, never comes up over a question or an approval, and leaves out copies that you changed, linked yourself or turned off. You can also tap **Update** on the Plugins screen at any time. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
 - **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
@@ -815,7 +816,8 @@ A server can ask for a 6-digit code from your authenticator app before it takes 
 
 - **After an install.** If the server has no code yet, the setup opens by itself when you tap **Install** and the plugin is there. Several servers come one after another. If you close it, **Create** opens it again. A code that is already set up is never replaced.
 - **A server with its own copy.** The row says **Installed**. The app uses that code tool and leaves it as it is.
-- **Create.** Tap **Create** and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Create.** Tap **Create**, then **Create a new code**, and open the phone's lock. The server makes a key and sends it once, over the app's SSH connection. Scan the QR code, tap **Open authenticator**, or copy the key. The copy leaves the clipboard after a minute. Then type the first code. The key works only after the server accepted that code, so a setup that you stop leaves nothing active.
+- **Use the code from another server.** If another connected server has a code from this plugin, the setup also offers **Use the code from** that server. Type a current code of that server and open the phone's lock. The app takes the key from there to the new server, in memory only and over the SSH connections that it has already. Then type the next code, which the new server checks. One entry in your authenticator then works for both. A server that already has a code takes no other, and a server's own code tool can't take part. Both servers need version 1.1.0 of the plugin. Know what a shared key means: whoever steals it from one server can open both, and a code that you used on one still works on the other until it runs out. See [One key on several servers](plugins/approval-code/README.md#one-key-on-several-servers).
 - **Replace.** This needs a current code first. The old key works until the new one is confirmed. The app can't show a key again.
 - **Lost phone.** Remove the key in a terminal on the server, then create a new one.
 - **The tools.** The app looks for `user-ask-queue` and `user-totp`, then for the same names without `user-`, then for programs in `~/.local/bin` or `~/bin` that end in `-ask-queue` or `-totp`. There is no name to set.
@@ -917,7 +919,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
-| <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
+| <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
 | <a id="saves-approval-queue"></a>Approval queue | `~/.local/state/user-ask-queue/` with `state.json` and `lock`, and the link `~/.local/bin/user-ask-queue`. The program is in `~/.local/share/herdrdroid/plugins/approval-queue` | Each request with its command as the agent gave it, and your answer | At the first request or read of the queue. The link when you install the plugin | A request goes a week after it ended. **Remove** deletes the link and leaves the rest | **Yes.** Only your user can open it | Open requests and answers are lost |
 | <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
 
@@ -1464,11 +1466,14 @@ To keep a new test class safe:
 ### 2.3.2
 
 - **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
-- **Plugins.** Reopening Plugins on the same connection shows the last result while the check runs. Wait for the new result before making changes.
+- **Plugins opens faster.** Reopening Plugins on the same connection shows the last result while the check runs. Wait for the new result before making changes.
 - **Switching chats.** The app marks each chat as seen right away and saves recent visits together in the background.
 - **Answer all with the coordinator's recommendations.** **Waiting on you** has one button for what the coordinator recommends and a quieter one for what the agents recommend themselves, and says why the others need your own answer.
 - **The coordinator's choice looks the same everywhere.** A green outline and the words **Coordinator recommends**, on question cards and approval cards. The card says when the advice is still awaited or the coordinator cannot be reached.
 - **Second opinion (say done when).** The new name of Challenge this. It asks for the criteria first; you can skip them, and the other agent then checks against your message.
+- **The app asks about plugin updates.** If a plugin on a server is older than the one in the app, you get one question with **Update all**, **Choose** and **Not now**. See [Update and remove](#update-and-remove).
+- **Plugins shows every server at once.** You no longer choose a server first. Under each plugin is a row for every server with what it has and its own button. See [Install from the app](#install-from-the-app).
+- **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](#approval-code).
 
 ### 2.3.1
 

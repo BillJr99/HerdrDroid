@@ -8,7 +8,7 @@ The queue gates nothing by itself. It is the place to ask. Your agent's permissi
 
 ## Install, update and remove
 
-In the app, open **Plugins** in the menu, choose the server and tap **Install** in the **Approval queue** row. The app
+In the app, open **Plugins** in the menu, find **Approval queue** and tap **Install** in the server's row. The app
 copies the files to `~/.local/share/herdrdroid/plugins/approval-queue`, links the plugin in herdr, and makes one link,
 `~/.local/bin/user-ask-queue`, that points to the program. It never puts that link over a file or a link that is already
 there. If the server has an approval queue of its own, the app uses that one, leaves it as it is and installs nothing.
