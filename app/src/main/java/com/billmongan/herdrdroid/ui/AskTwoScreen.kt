@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
@@ -21,11 +23,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,8 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.askTwoRefresh
+import com.billmongan.herdrdroid.askTwoSend
 import com.billmongan.herdrdroid.askTwoPanes
 import com.billmongan.herdrdroid.herdr.AskTwoPick
+import com.billmongan.herdrdroid.herdr.AskTwoSide
+import com.billmongan.herdrdroid.herdr.AskTwoSideState
+import com.billmongan.herdrdroid.openAskTwoSide
 
 /** hd232-ask-two step 1: one question box and two agent pickers. Sending is step 2. */
 @Composable
@@ -46,6 +56,7 @@ fun AskTwoScreen(vm: AppViewModel) {
     var question by rememberSaveable { mutableStateOf("") }
     var first by rememberSaveable { mutableStateOf<String?>(null) }
     var second by rememberSaveable { mutableStateOf<String?>(null) }
+    var askedId by rememberSaveable { mutableStateOf<String?>(null) }
     val picks = remember(vm.panes, vm.servers, vm.fleetStates, vm.link, vm.current) { vm.askTwoPanes() }
     fun keyOf(p: AskTwoPick) = "${p.serverId}|${p.pane.id}"
 
@@ -66,6 +77,46 @@ fun AskTwoScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().testTag("ask-two-question"))
             AskTwoPicker("First agent", picks, first, "ask-two-first", { first = it }, except = second)
             AskTwoPicker("Second agent", picks, second, "ask-two-second", { second = it }, except = first)
+            val a = pickOf(first)
+            val b = pickOf(second)
+            val ready = question.isNotBlank() && a?.note == null && b?.note == null && a != null && b != null &&
+                (a.serverId != b.serverId || a.pane.id != b.pane.id)
+            Button(onClick = {
+                val asked = a?.let { x -> b?.let { y -> vm.askTwoSend(question, x, y) } }
+                asked?.let { askedId = it.id }
+            }, enabled = ready, modifier = Modifier.testTag("ask-two-ask")) { Text("Ask both") }
+            askedId?.let { id -> vm.askTwoLive[id]?.let { AskedSides(vm, it) } }
+        }
+    }
+}
+
+/** Each side's line under the question: what it does now, and the chat when it stopped on a question. */
+@Composable
+private fun AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
+    LaunchedEffect(session.id) {
+        while (true) {
+            vm.askTwoRefresh(session)
+            delay(3_000)
+        }
+    }
+    session.sides.forEach { side ->
+        key(side.serverId, side.paneId) { AskTwoSideRow(vm, side) }
+    }
+}
+
+@Composable
+private fun AskTwoSideRow(vm: AppViewModel, side: AskTwoSide) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text("${side.agentName} · ${side.serverLabel}", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        when (side.state) {
+            AskTwoSideState.WAITING -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.ANSWERING -> Text("${side.agentName} is answering.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.STOPPED -> {
+                Text("Stopped on a question.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+                TextButton(onClick = { vm.openAskTwoSide(side) }, modifier = Modifier.testTag("ask-two-open-${side.paneId}")) { Text("Open chat") }
+            }
+            AskTwoSideState.FAILED -> Text("Could not be sent${side.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.ANSWERED -> Text("Answered.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
         }
     }
 }

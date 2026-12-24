@@ -781,6 +781,8 @@ class AppViewModel internal constructor(
     internal val coordinatorSync = com.billmongan.herdrdroid.cogload.CoordinatorSync(this)
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set
+    /** hd232-ask-two: the asked pairs on screen now, by session id. */
+    internal val askTwoLive = mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.AskTwoSession>()
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
@@ -5810,7 +5812,7 @@ class AppViewModel internal constructor(
      * the occupant check on the computer ([com.billmongan.herdrdroid.herdr.Herdr.occupantCheckCommand]).
      * False when another occupant is there (read here, or found by the computer): nothing was typed.
      */
-    private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
+    internal suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
         val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
         val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
         if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false

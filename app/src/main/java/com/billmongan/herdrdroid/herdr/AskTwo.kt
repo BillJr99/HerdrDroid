@@ -35,3 +35,32 @@ internal fun askTwoPicks(panes: List<AskTwoPaneState>): List<AskTwoPick> = panes
 /** Two different panes, both taking the question. */
 internal fun askTwoValid(a: AskTwoPick?, b: AskTwoPick?): Boolean =
     a != null && b != null && a.note == null && b.note == null && (a.serverId != b.serverId || a.pane.id != b.pane.id)
+
+/** One asked pair: the same question sent once to each side. */
+internal data class AskTwoSide(
+    val serverId: String,
+    val serverLabel: String,
+    val paneId: String,
+    val agentName: String,
+    var state: AskTwoSideState = AskTwoSideState.WAITING,
+    /** Why it could not be sent. */
+    var note: String? = null,
+    var answer: String? = null,
+)
+
+/** One side's line under the question: waiting, answering, answered, could not be sent, or stopped on a question. */
+internal enum class AskTwoSideState { WAITING, ANSWERING, STOPPED, FAILED, ANSWERED }
+
+internal data class AskTwoSession(val id: String, val question: String, val at: Long, val sides: List<AskTwoSide>)
+
+/** The state from what is known: an answer wins, then a send failure, then what the pane does now. */
+internal fun askTwoSideState(answered: Boolean, error: String?, status: Status?): Pair<AskTwoSideState, String?> = when {
+    answered -> AskTwoSideState.ANSWERED to null
+    error != null -> AskTwoSideState.FAILED to error
+    status == Status.WORKING -> AskTwoSideState.ANSWERING to null
+    status == Status.NEEDS_YOU -> AskTwoSideState.STOPPED to null
+    else -> AskTwoSideState.WAITING to null
+}
+
+/** Marks the sent message so the answer is read after it. */
+internal fun askTwoMarker(id: String) = "ASK TWO $id"
