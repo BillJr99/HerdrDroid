@@ -57,7 +57,7 @@ private fun CrashReportDialog(report: PendingCrashReport, onDone: (PendingCrashR
         text = {
             Text(
                 "HerdrDroid found a ${report.kind} report from last time. Send it? It holds the stack, the app " +
-                    "version and the agent list, with secrets taken out. No screen text is included.",
+                    "version, the agent list, the phone's memory and which pages were open, with secrets taken out. No screen text is included.",
             )
         },
         confirmButton = {

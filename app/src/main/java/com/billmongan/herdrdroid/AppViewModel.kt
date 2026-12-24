@@ -469,6 +469,7 @@ class AppViewModel internal constructor(
                 openingPanePreview = null
                 carriedAnswer = null
                 waitingSheet = false
+                com.billmongan.herdrdroid.diag.CrashReport.screen(value.javaClass.simpleName)
             }
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)

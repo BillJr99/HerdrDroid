@@ -18,12 +18,13 @@ data class PendingCrashReport(val file: File, val kind: String) {
 /**
  * Crash and freeze reports: an uncaught-exception handler and a main-thread watchdog, each writing
  * one sanitized file per event under [DIR]. The files stay until the user sends or dismisses them.
- * Nothing here reads a screen; a report is the stack, the app version and the agent list, with
+ * Nothing here reads a screen; a report is the stack, the app version, the agent list and [facts], with
  * secrets taken out by [Redact].
  */
 object CrashReport {
     const val DIR = "crash"
     const val MAX_FILES = 5
+    const val MAX_SCREENS = 8
     const val FREEZE_AFTER_MS = 5_000L
     const val BEAT_MS = 1_000L
     const val CHECK_MS = 1_000L
@@ -38,6 +39,21 @@ object CrashReport {
     private val installedHandlers = mutableSetOf<Thread.UncaughtExceptionHandler>()
     /** M3: the newest activity's provider, so a once-per-process handler never holds a dead activity. */
     @Volatile private var agentsProvider: () -> String = { "" }
+
+    /** 2.3.2: the kinds of the last screens, the newest last. A kind is the app's own name for a page, never what is on it. */
+    @Volatile private var screens: List<String> = emptyList()
+
+    fun screen(kind: String) { screens = (screens + kind).takeLast(MAX_SCREENS) }
+
+    /** 2.3.2: what a stack alone does not tell: Android's version, how long the app ran, its memory and the last screens. */
+    private fun facts(): String {
+        val rt = Runtime.getRuntime()
+        fun mb(bytes: Long) = bytes / (1024 * 1024)
+        return "android: ${android.os.Build.VERSION.SDK_INT}\n" +
+            "running for: ${(android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000} s\n" +
+            "memory: ${mb(rt.totalMemory() - rt.freeMemory())} of ${mb(rt.maxMemory())} MB\n" +
+            "screens: ${screens.joinToString(" > ").ifEmpty { "none" }}"
+    }
 
     /** Installs the uncaught-exception handler once per process. [agents] is read only when a crash happens. */
     fun install(context: Context, agents: () -> String): Thread.UncaughtExceptionHandler? {
@@ -130,6 +146,7 @@ object CrashReport {
             val noUserHost = Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b""").replace(agents, "[server redacted]")
             val safeAgents = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""").replace(noUserHost, "[address redacted]")
             appendLine("agents: ${safeAgents.ifBlank { "none" }}")
+            appendLine(runCatching { facts() }.getOrElse { "facts: not read" })
             appendLine()
             appendLine(stack)
         }
@@ -151,6 +168,7 @@ object CrashReport {
         synchronized(this) {
             installedHandler = null
             watchdog = null
+            screens = emptyList()
         }
     }
 
@@ -166,7 +184,7 @@ object CrashReport {
         append("thread ").append(thread.name).append(": ").append(error.javaClass.name).append('\n')
         var e: Throwable? = error
         var depth = 0
-        while (e != null && depth < 4) {
+        while (e != null && depth < 8) {
             if (depth > 0) append("caused by ").append(e.javaClass.name).append('\n')
             for (frame in e.stackTrace) append("\tat ").append(frame).append('\n')
             val next = e.cause
