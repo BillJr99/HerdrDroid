@@ -79,6 +79,11 @@ val LocalAttachments = staticCompositionLocalOf<AttachmentHost?> { null }
 /** The chat's pinch zoom (text size ÷ the default), which images in the chat follow too. */
 val LocalChatZoom = androidx.compose.runtime.compositionLocalOf { 1f }
 
+// Keep the payload across rotation without putting large attachments in the saved state bundle.
+internal class AttachmentDownload : androidx.lifecycle.ViewModel() {
+    var pending: Pair<String, ByteArray>? = null
+}
+
 /**
  * Sets up "Download" (Android's own Save as picker, so it needs no storage permission and the
  * file goes wherever you choose) and Share/Open (through a FileProvider copy in the app's cache).
@@ -86,18 +91,19 @@ val LocalChatZoom = androidx.compose.runtime.compositionLocalOf { 1f }
 @Composable
 fun ProvideAttachments(load: AttachmentLoader, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<ByteArray?>(null) }
+    val download = androidx.lifecycle.viewmodel.compose.viewModel<AttachmentDownload>()
+    val owner = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
-        val bytes = pending
-        pending = null
-        if (uri != null && bytes != null) {
+        val bytes = download.pending?.takeIf { it.first == owner }?.second ?: return@rememberLauncherForActivityResult
+        download.pending = null
+        if (uri != null) {
             runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
         }
     }
     val host = remember(load) {
         AttachmentHost(
             load = load,
-            save = { bytes, name, _ -> pending = bytes; saver.launch(name) },
+            save = { bytes, name, _ -> download.pending = owner to bytes; saver.launch(name) },
             share = { bytes, name, mime, open -> shareBytes(context, bytes, name, mime, open) },
         )
     }
