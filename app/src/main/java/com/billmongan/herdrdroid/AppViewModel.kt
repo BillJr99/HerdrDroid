@@ -8718,6 +8718,8 @@ class AppViewModel internal constructor(
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
         if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
+        if (server != null) keptAnswers.remove(server to paneId)
+        saveDrafts()
         chatDraftMismatch?.takeIf { it.server == server && it.paneId == paneId && it.draft != draft }?.let { chatDraftMismatch = null }
     }
 
@@ -14923,6 +14925,39 @@ class AppViewModel internal constructor(
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
     private val queueStore = QueuedPromptStore(draftStore)
     private var draftSave: Job? = null
+    /** 2.3.2: answers typed before the app was last ended, waiting to see whether their question is still up. */
+    private val keptAnswers = KeptAnswer.load(draftStore).associateBy { it.server to it.paneId }.toMutableMap()
+
+    /** Every unsent typed answer whose pane occupant is known, plus those still waiting from the last run. */
+    private fun answersToKeep(): List<KeptAnswer> = keptAnswers.values + chatAnswerDrafts.mapNotNull { (key, d) ->
+        val sid = key.first ?: return@mapNotNull null
+        if (d.text.isBlank() || d.text.lines().any(SecretDrop::isSecretPath)) return@mapNotNull null
+        val on = d.target?.pane ?: pane(key.second)?.takeIf { current?.id == sid } ?: return@mapNotNull null
+        KeptAnswer(sid, key.second, KeptAnswer.occupantOf(on), KeptAnswer.questionOf(d.prompt), d.choice?.keys, d.text)
+    }
+
+    /**
+     * 2.3.2: once the pane reads, a kept answer goes back into the answer box of the same question, or else
+     * into the pane's message box. Nothing is sent either way.
+     */
+    internal fun restoreKeptAnswer(server: String, paneId: String) {
+        val kept = keptAnswers[server to paneId] ?: return
+        if (server != current?.id || link != Link.CONNECTED || locked || !panesComplete) return
+        if (paneTextPane != paneId || paneReadProblem != null || paneText.isEmpty()) return
+        val on = pane(paneId) ?: return
+        val asked = liveComposerQuestion(paneId)
+        // It says it needs you and no question reads yet: wait for one.
+        if (asked == null && on.status == Status.NEEDS_YOU) return
+        if (asked != null && kept.fits(on, asked) && chatAnswerDraft(server, paneId) == null) {
+            val target = cardTarget(paneId) ?: return
+            setChatAnswerDraft(server, paneId, ChatAnswerDraft(target, asked, kept.choiceIn(asked), kept.text))
+            return
+        }
+        keptAnswers.remove(server to paneId)
+        putBackInDraft(server, paneId, kept.text)
+        saveDrafts()
+        paneFlash(server, paneId, "Your words are in the message box.")
+    }
 
     /**
      * The unsent text for [paneId] on the open server. A send that was never delivered (its pending
@@ -15225,10 +15260,12 @@ class AppViewModel internal constructor(
         val changed = queueStore.followEdits(composerDrafts, draftsInFlight)
         if (changed) saveQueue()
         val write = draftStore.snapshotDrafts(composerDrafts - queueStore.returned.keys, unsentTexts(), heldPaths())
-        if (immediate || changed) synchronized(draftStore) { write() }
+        val answers = answersToKeep()
+        fun writeAll() { write(); KeptAnswer.save(draftStore, answers) }
+        if (immediate || changed) synchronized(draftStore) { writeAll() }
         else draftSave = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
-            synchronized(draftStore) { if (isActive) write() }
+            synchronized(draftStore) { if (isActive) writeAll() }
         }
     }
 

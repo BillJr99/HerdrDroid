@@ -199,6 +199,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var terminalDraft by rememberSaveable(draftServer, paneId) { mutableStateOf("") }
     var pastingTerminal by remember(draftServer, paneId) { mutableStateOf(false) }
     val typingAnswer = !fullTerminal && answerDraft != null
+    // 2.3.2: an answer typed before Android ended the app goes back once this pane has been read.
+    LaunchedEffect(vm.paneText, vm.pane(paneId)?.status, vm.link, vm.locked) {
+        if (draftServer != null) vm.restoreKeptAnswer(draftServer, paneId)
+    }
     val message = if (fullTerminal) terminalDraft else answerDraft?.text ?: normalMessage
     fun editMessage(text: String) {
         val draft = answerDraft
