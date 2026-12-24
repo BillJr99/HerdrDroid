@@ -1461,6 +1461,13 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.2
+
+- **The chat stays where you left it.** Unlocking keeps every chat at the row it was on, and a reconnect that changes the terminal id keeps the scroll place while the session and agent match.
+- **Back to the row you left.** Jumping to a question from **Waiting on you** offers **Back**, which returns to the row you jumped from.
+- **A stale Send anyway tap stays on the dialog.** When the tap went stale it says so on the dialog, and **Show terminal** opens that pane.
+- **A dropped answer goes by itself.** A dropped answer with no words of yours leaves the open chat after a few seconds; typed words stay until you tap **OK**.
+
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).
