@@ -47,6 +47,9 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
     held != null -> held
     figure == null && QuotaProfiles.noPlan(agent) -> quotaMissing(reading, agent)
     figure == null -> quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
+    // 2.3.1: the user's own limit warns; a hold on it would have come first, as held.
+    figure?.manual == true && figure.usedPercent >= QUOTA_HOLD_PERCENT ->
+        (if (figure.usedPercent > 100) "Over" else "At") + " the limit you set"
     // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
     reading?.from != null -> if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
     reading?.plan == null -> unheld(hold)

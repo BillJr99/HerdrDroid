@@ -50,6 +50,7 @@ import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
 import com.billmongan.herdrdroid.herdr.withoutInputBox
+import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
@@ -562,7 +563,9 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("text-question-dismiss")) { Text("Dismiss") }
             }
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
-            ProseAnswer(q, sending, onSend)
+            val advice = LocalQuestionAdvice.current?.prose(q)
+            ProseAnswer(q, sending, onSend, advice)
+            if (advice != null) QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended)
         }
     }
 }
@@ -578,7 +581,7 @@ private fun AnswerTitle() {
 
 /** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. */
 @Composable
-private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit) {
+private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, advice: QuestionAdvice?) {
     var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
     // Several questions have an answer each, sent as one reply.
     val several = q.questions.size > 1
@@ -609,7 +612,8 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
         } else {
             Box(Modifier.testTag("text-question-title")) { asked(q.question) }
             q.choices.forEachIndexed { i, c ->
-                OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")) {
+                OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")
+                    .adviceMark(advice, c.label, RoundedCornerShape(50))) {
                     Text(if (c.label == q.recommended) "${c.label} (recommended)" else c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -640,11 +644,13 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
             AnswerTitle()
             w.movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
-            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend) }
+            val advice = LocalQuestionAdvice.current?.prose(w.question)
+            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, advice) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
+            if (advice != null) QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended)
         }
     }
 }

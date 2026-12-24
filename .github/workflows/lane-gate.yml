@@ -192,6 +192,9 @@ jobs:
           python3 -I tools/checkpoint/test_checkpoint.py
           python3 -I tools/checkpoint/test_checkpoint_secrets.py
 
+      - name: OpenCode use reader tests
+        run: python3 -I tools/opencode-use/test_opencode_use.py
+
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
       # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
       # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the

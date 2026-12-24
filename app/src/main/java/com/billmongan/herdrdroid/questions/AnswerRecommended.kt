@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.giveAnswer
 import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.herdr.ApprovalScope
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.approvalScope
 import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
 /*
  * 2.3.0 (the user: "have a answer all as recommended button on the waiting for you screen"): one tap answers every
  * waiting question that has a recommendation. A recommendation is the agent's own "(Recommended)" choice
- * ([recommendedChoice]) or a suggestion left for that exact queue request ([AskHint]); the app never guesses one. What
+ * ([recommendedChoice]), coordinator advice for that question, or a suggestion for that queue request ([AskHint]). What
  * goes is fixed at the tap: an answer whose request or recommendation is no longer what was drawn is not sent, and each
  * one goes through the checks of a single tap, on its own.
  */
@@ -65,24 +66,40 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
 
 /**
  * Null where a second look is needed: a permission that lasts or one the app can't name, a request not wholly in view,
- * a form with several ticks, words to type, or an answer already on its way.
+ * a form with several ticks, or words to type.
  */
-private fun AppViewModel.recommendedQuestion(e: QuestionEntry): Recommended? {
-    val p = e.prompt ?: return null
-    if (e.target == null || p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion || addsUp(p)) return null
-    val c = recommendedChoice(p) ?: return null
+internal fun batchChoice(p: Prompt, advice: QuestionAdvice?): Choice? {
+    if (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion || addsUp(p)) return null
+    val c = if (advice == null) recommendedChoice(p) ?: return null else {
+        // Advice replaces only the label marker. Keep the same independent highlight check as recommendedChoice.
+        val label = advice.answers.singleOrNull() ?: return null
+        val hit = p.choices.singleOrNull { it.label == label } ?: return null
+        if (p.selected != null && !p.selectedAssumed) {
+            if (p.selected != hit.keys) return null
+        } else if (!p.appOwned) return null
+        hit
+    }
     val scope = c.approvalScope()
     if (scope == ApprovalScope.STANDING || !isMenu(p) && scope != ApprovalScope.ONCE && scope != ApprovalScope.REFUSAL) return null
     if (isTypedAnswerChoice(c.label) || cardChoiceBlockedReason(p, c) != null || approveAllAsk(p, c) != null) return null
+    return c
+}
+
+private fun AppViewModel.recommendedQuestion(e: QuestionEntry): Recommended? {
+    val p = e.prompt ?: return null
+    if (e.target == null) return null
     val pane = e.source.pane
     val server = e.source.serverId
+    val advice = questionAdvice(server, pane.id, p)
+    val c = batchChoice(p, advice) ?: return null
     if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return null
     val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")
-    val effect = c.description?.takeIf { it.isNotBlank() }
+    val effect = listOfNotNull(c.description, advice?.reason).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
+    val by = if (advice == null) pane.agentName else "the coordinator"
     return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
-        c.label, pane.agentName, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId), entry = e, choice = c,
+        c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c,
         // The words themselves, so that another question in the same pane is not taken for read.
-        mustRead = listOf(e.key, e.generation, about, c.label, effect).joinToString("\n"), effect = effect)
+        mustRead = listOf(e.key, e.generation, about, c.label, by, effect).joinToString("\n"), effect = effect)
 }
 
 private fun AppViewModel.recommendedRequest(row: AskRow): Recommended? {

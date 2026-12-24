@@ -306,6 +306,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     // ---- the plugin's notice that a queue changed ----
 
     private val advice = CoordinatorAdvice(vm)
+    val questionHints = QuestionHints(vm)
     private val watchers = HashMap<String, Job>()
     /** Servers without a working plugin, by the connection they were asked on. */
     private val without = HashMap<String, Any>()
@@ -318,6 +319,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
      * the next turn. One held channel a server, only while the app is in front or watches; without it the turns go on.
      */
     fun tend() {
+        questionHints.tend()
         for (s in vm.servers) {
             val client = vm.clientFor(s.id) ?: continue
             val connection = client.connectionIdentity ?: continue

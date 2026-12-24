@@ -155,6 +155,20 @@ The name in the file is what the writer says it is. Every agent that runs as you
 
 A card for a dialog on an agent's screen sends the choice you tap, and its blue button is the row that the agent highlights. A Hermes question with an **Answer** button starts with the one choice marked "(Recommended)". With no such choice, or more than one, nothing is marked. The app never ticks a box in an agent's own dialog by itself, because that would press keys there.
 
+### Coordinator recommendations
+
+In **Plugins**, turn **Ask the coordinator for a recommendation** on or off for each server. With Approvals enabled and a coordinator set, the unlocked app waits until a question has been open for at least 20 seconds. It asks an idle coordinator once per question and digest. You can answer sooner. A group can include several steps from the same menu, an ask tool, and questions at the end of a message. Each step shows its advice when you reach it.
+
+The coordinator writes one file per question in `~/.local/share/user-suggestions/coordinator/ID.json`. Copy the id and digest from the notice. Use the exact option label, a list of labels for several choices, or a short written answer. Give one sentence explaining the choice. For example,
+
+```json
+{"v":1,"id":"ID","digest":"DIGEST","answer":"Blue","reason":"Blue matches the existing buttons.","by":"lead"}
+```
+
+The green outline shows the coordinator's recommendation. The terminal keeps its own highlight. **Answer all as recommended** still requires a single eligible choice on a card the app controls or a match with the highlight it read from the terminal. You must see the whole question and any effect first. Answer messages, checkboxes, written replies and lasting permissions individually. If an answer or its reason changes before you send, review it again.
+
+The phone checks the server's pane setup before sharing a question. To keep every question on a server private, set `"private": true` in its `~/.config/herdr/agent-startup.json`. Use `never_open` for individual agents. If the phone cannot verify the settings, it skips the question.
+
 ### Answers with a code
 
 If the tool refuses the app's login (exit 5), a box under the list asks for the code. Answers that you tap for the same server while the box is open join it, and one code sends them all. **Do not send** closes the box. With several servers the app asks for one code after the other and names the server each time. Until the connection to that server changes, the next answer asks for the code at once.

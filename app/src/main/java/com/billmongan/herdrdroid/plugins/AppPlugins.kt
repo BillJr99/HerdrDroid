@@ -37,7 +37,7 @@ internal enum class PluginNeed(val key: String, val why: String) {
 internal enum class PluginSetting(val key: String, val label: String, val does: String, val perServer: Boolean = true) {
     APPROVAL_NOTICE("approval-notice", "Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
     COORDINATOR_ADVICE("coordinator-advice", "Ask the coordinator for a recommendation",
-        "If you set a coordinator, it can suggest an answer. You decide whether to approve."),
+        "The coordinator can suggest answers to approval requests and open questions. You decide what to send."),
     MESSAGE_PAUSE("message-pause", "Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
     ;
 
@@ -569,7 +569,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
                 own?.let { "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is." },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
-                "The app asks the coordinator for a recommendation by default if you set one. You can turn this off for each server.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
+                "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "It uses no sudo and deletes nothing.",
             ).joinToString("\n\n") + restart

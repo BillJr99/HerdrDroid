@@ -26,13 +26,13 @@ private const val TRIED = 20
  * Whether the server or the app keeps [pane] private: Hermes, and every agent in the server's never_open list. Null when
  * the server has not said, or the pane is not known: only a clear answer lets its text into a report by itself.
  */
-internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?): Boolean? {
+internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
     fun named(name: String) = listOf(pane.agent, pane.tabLabel).any {
         it.equals(name, true) || it?.startsWith("$name-", true) == true
     }
     if (named("hermes")) return true
-    return when (val probe = tmpProbeFor(serverId)) {
+    return when (probe) {
         is TmpProbeResult.Supported -> probe.probe.privateAgents?.any(::named)
         TmpProbeResult.Unsupported, TmpProbeResult.Unknown, null -> null
     }
