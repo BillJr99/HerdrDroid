@@ -28,7 +28,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowTrace
+import java.time.Duration
 
 /**
  * 2.2.20 (asked for: "cache the question cards in memory so they can appear immediately when I switch to
@@ -201,6 +203,51 @@ class InstantCards2220UiTest {
         rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("May have been sent", substring = true)
         option("Yes").assertTextContains("may have been sent", substring = true)
         assertEquals(listOf("enter"), sent)
+    }
+
+    /** 2.3.2: a dropped tap with no words of his own goes by itself after a few seconds on the open question. */
+    @Test fun aDroppedTapGoesByItselfAfterAWhile() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        frame = otherApproval
+        rule.runOnUiThread { reconnected() }
+        drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        rule.waitForIdle()
+        drainWithTime { vm.heldAnswer("fixture", "p1") == null }
+        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** 2.3.2: typed words stay until he taps OK, even after the same wait. */
+    @Test fun aDroppedTypedAnswerKeepsItsWords() = run(multi) {
+        show(); offline()
+        option("Type something else").performClick()
+        rule.onNodeWithTag("chat-typed-answer-input").performTextInput("Custom tab two")
+        rule.onNodeWithTag("chat-typed-answer-send").performClick()
+        rule.waitForIdle()
+        frame = approval
+        rule.runOnUiThread { reconnected() }
+        drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        rule.waitForIdle()
+        checkNotNull(vm.heldAnswer("fixture", "p1")) { "typed words stay until he taps OK" }
+        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).assertExists()
+    }
+
+    /** 2.3.2: on another pane the dropped line stays, which is the case its own comment is about. */
+    @Test fun aDroppedTapWaitsWhileHeIsElsewhere() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        frame = otherApproval
+        rule.runOnUiThread { reconnected() }
+        drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
+        rule.runOnUiThread { vm.screen = Screen.Home }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        rule.waitForIdle()
+        checkNotNull(vm.heldAnswer("fixture", "p1")) { "the line stays while he is on another pane" }
+        rule.onNodeWithTag("held-answer-note", useUnmergedTree = true).assertExists()
     }
 
     @Test fun cancelDropsAHeldAnswer() = run {
