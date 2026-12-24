@@ -1237,6 +1237,8 @@ Readings appear on each agent's card and the **Usage** screen, with no model cal
 
 On a Herdr TUI server with Python 3, the list check returns only tab names and reset times for active sticky `limit/<tab>` entries in `~/agents/tasks/pane-cooldown.json`. It skips ambiguous tabs and sends no reasons. The next list check clears a removed entry. The app also stops using an entry after its reset. An entry not checked for two minutes stays and shows its age (2.2.32), and a file that can't be read keeps the holds last read. Without a matching hold, the badge uses the account threshold (95% by default), as the per-agent Usage list does. This display does not change message routing.
 
+**Usage charts (2.3.1).** Light dashed lines mark whole clock times on the phone's clock: midnights when the chart covers more than two days, otherwise hours, at a step of 1, 2, 3 or 6 hours. Their labels show the weekday, the date or the time in your 12 or 24 hour format, and a label that would overlap another is left out. When the next reset is known, the chart runs to it, marks it and names it (**Resets Thu 3 AM**). It starts where the window began, when the limit's name says how long the window is (5 hours, a day, a week, a month) or it is a limit you set. A solid line marks **now**; the chart draws no forecast after it. When the reset is unknown or has passed, the chart shows the last week of readings and ends at now.
+
 **Usage alerts.** Settings › **Usage alerts** › **Tell me when a limit passes 80% or 95%, or resets** (on by default) tells you when a reading crosses one of those marks or a limit resets. Since 2.2.33 it is a line in the silent summary (see [What makes a sound](#quiet-alerts)). It is checked each time the app reads an agent's usage, on this server and the others it watches.
 
 Claude Code, Grok, Antigravity and Kiro open modal usage panels. The app skips automatic checks for these profiles because Herdr cannot atomically verify and close a panel. An automatic usage check never sends Escape in the background to recover one. In the agent view, **Close panel** (2.2.1; **Dismiss usage** before) appears for a recognized panel when the live pane and its occupant can be verified. The button checks the screen again, sends one Escape at a time (at most two, more than a second apart, the same for a usage screen or /btw panel the app opened itself) and confirms the input box is back (see [Panels left open over the composer](#panels-left-open-over-the-composer-221)). If the panel is unfamiliar, the pane is scrolled back, or the server cannot verify the pane, use **Show terminal** to inspect the screen and use the terminal keys deliberately.
@@ -1425,6 +1427,7 @@ To keep a new test class safe:
 
 ### 2.3.1
 
+- **Usage charts reach the next reset.** Light dashed lines mark days or hours, a line marks now, and the reset is named on the chart. See [Usage limits](#usage-limits).
 - **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](#undo-to-here).
 - Pin agents from the drawer or the agent list, and keep temporary panes under one line per server.
 - A chat opens at the first message you haven't read, under a **New** line.
