@@ -39,6 +39,8 @@ sealed interface Screen {
     data class Challenge(val paneId: String) : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
+    /** 2.3.1: "Search chats", the current chat of every agent on every server. */
+    data object SearchAll : Screen
     /** Every agent's usage on this server, with a week of history. */
     data object Usage : Screen
     /** The pane's past sessions; with [session] set, that one session, read-only. */

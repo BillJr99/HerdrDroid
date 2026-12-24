@@ -439,6 +439,12 @@ If the same agent asks again while your answer waits, the app checks the live ca
   - **Reading changes nothing.** The app runs `git` in read-only ways. It takes no lock and runs no hook, pager, filter or other program that the repository's settings name. A file that needs such a filter (Git LFS, for one) can look changed when it is not, and the screen says so.
   - **What it leaves out.** The list stops at 1,000 changes, a file at 3,000 lines or 600 KB, and a line at 1,000 characters. The screen says when something was cut. Binary files have no lines to show. A file whose name says that it may hold a secret (`.env`, keys, credentials) is listed, and the app does not read it. In other files, text that looks like a secret is hidden, but the check knows common formats and can miss others.
   - **What it needs:** Git and Python 3 on the server. In a folder without Git the screen says that there is no list.
+- **Search chats (2.3.1).** Find what was said in any agent's chat on every server. Open the left drawer, tap **Search chats**, type at least 3 characters and press the keyboard's search key.
+  - It searches what you and your agents said in each agent's current chat log. Tool output, thinking, earlier sessions and Hermes Telegram conversations are not searched. The words are plain text, without regard to case, and are kept (sealed) on the phone until you clear the box.
+  - All saved servers are searched at once, and each one's results appear as they arrive, newest first over all servers. A server that is not connected, does not answer in 45 seconds or fails is named with the reason. Its results then come from the phone's copy of its chats, which holds only the newest part of each, and are marked **phone copy**.
+  - Limits: 10 results for an agent, 100 for a server, about 12 MB of each agent's log (the newest part) and 20 seconds on each server. OpenCode and Hermes are searched only as far as the chat first loads. The page names the agents where more was left out, and the ones it could not search.
+  - Tap a result to open that chat at the message, with **Find in chat** on. If the message is above what is loaded, the app loads earlier messages, at most 8 times, and says so if it is still further up.
+  - **Search past conversations on** (at the foot of the page) still searches older sessions on the open server.
 - **Proof under a finished turn (2.3.1).** In the Chat view, a line stands under each finished turn in which the agent ran something, such as "Tests: 18 passed · 1 commit, pushed · 2 files not committed". Tap it for the details. The app takes nothing from what the agent says.
   - **Tests** come from the results in the agent's log. The app knows the commands and the closing lines of common test programs: pytest, unittest, Cargo, Go, Gradle, Maven, npm test with Jest, Vitest, Mocha or Node, Playwright, .NET, CTest, RSpec and PHPUnit. For another test command, such as `make test`, it uses the exit status, if the log has it and it belongs to the tests. Only the last run of each command counts.
   - **Commits** are those that Git's own log of the folder shows between the start and the end of the turn. "Pushed" means that a remote branch holds the commit, as far as the folder knows. Another agent in the same folder can have made one.
@@ -1281,6 +1287,7 @@ HerdrDroid never presses Esc over a question, an approval, a draft, a typed answ
 | Waiting for a change (Watching) | `herdr agent wait <pane> --until <state>` |
 | An automatic usage check | Agent CLI report or `herdr pane read <pane> --source visible`; no pane input |
 | The chat view, files, processes | `python3` reading the agent's own logs, with the reader script sent over SSH |
+| Search chats (2.3.1) | `python3` reading each agent's current log with the chat's own reader, with the script sent over SSH; nothing is written |
 | Changes (2.3.1) | `python3` running `git status` and `git diff` in the agent's folder, with the script sent over SSH |
 | Proof under a finished turn (2.3.1) | `python3` running `git status`, `git log` and `git for-each-ref` in the agent's folder, with the same script |
 | Challenge this (2.3.1) | The same script for the folder's commits and changed files, the reader script for the answer; the messages go as the message box sends them |
@@ -1451,6 +1458,7 @@ To keep a new test class safe:
 - **One tap on Approve always sends.** The app no longer asks you to read a command or a question to its end first, and no longer asks for a second tap because it can't be undone or can't tell. This holds on approval queue cards and on permission cards in Chat and **Waiting on you**. **Answer all as recommended** counts every recommendation, and **Run** in the command editor works without scrolling. A permission that lasts, such as **Always allow**, still asks you to confirm.
 - **Question cards no longer swipe.** A drag to the left or right on a card in **Waiting on you** does nothing; a wide command still scrolls inside its own box. Answer with the buttons.
 - **You can answer Oh My Pi's approval of a long command again.** When Oh My Pi showed only a part of the command, the card never came up with its answers, in chat or in **Waiting on you**. Now it does, with the whole command from Oh My Pi's log when the app finds it there.
+- **Search chats** in the left drawer searches every agent's current chat on every server and opens the chat at the message.
 
 ### 2.3.0
 

@@ -3,6 +3,9 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -50,6 +53,35 @@ class NewLine231UiTest {
         rule.onNodeWithText("New").assertIsDisplayed()
         rule.onNodeWithText("message number 11").assertIsDisplayed()
         rule.runOnIdle { assertEquals(11, state.firstVisibleItemIndex) }
+    }
+
+    @Test fun aSearchResultsMessageWinsOverTheNewLine() {
+        var shown by mutableStateOf(rows)
+        var found by mutableStateOf(false)
+        rule.setContent {
+            TranscriptChat(
+                rows = shown, working = false, workingLabel = "", agentName = "Claude", pending = emptyList(), more = false,
+                size = 13f, family = FontFamily.Default, actions = ChatActions(onQuote = {}), state = state,
+                mark = ReadMark("chat", "m10", settled = true, cardUp = false, found = found) { read = it }, modifier = Modifier.height(400.dp),
+            )
+        }
+        rule.runOnIdle { assertEquals(11, state.firstVisibleItemIndex) }
+        // As Find does once the message is there.
+        rule.runOnIdle { found = true }
+        rule.runOnIdle { state.requestScrollToItem(30) }
+        rule.runOnIdle { shown = rows + OneRow(TextItem("m41", "message number 41")) }
+        rule.runOnIdle { assertEquals(30, state.firstVisibleItemIndex) }
+    }
+
+    @Test fun aChatOpenedOnASearchResultDoesNotGoToTheNewLine() {
+        rule.setContent {
+            TranscriptChat(
+                rows = rows, working = false, workingLabel = "", agentName = "Claude", pending = emptyList(), more = false,
+                size = 13f, family = FontFamily.Default, actions = ChatActions(onQuote = {}), state = state,
+                mark = ReadMark("chat", "m10", settled = true, cardUp = false, found = true) { read = it }, modifier = Modifier.height(400.dp),
+            )
+        }
+        rule.runOnIdle { assertEquals(0, state.firstVisibleItemIndex) }
     }
 
     @Test fun everythingReadOpensAtTheBottom() {
