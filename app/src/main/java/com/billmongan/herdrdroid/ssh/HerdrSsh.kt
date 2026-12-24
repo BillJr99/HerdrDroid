@@ -125,6 +125,7 @@ internal class Capped(private val cap: Int, private val meter: com.billmongan.he
     private val buf = java.io.ByteArrayOutputStream()
     @Volatile var over = false
         private set
+    @Volatile private var readFailure: Throwable? = null
     private val isErr = cap == MAX_ERR
     fun drain(s: java.io.InputStream) {
         runCatching {
@@ -140,9 +141,12 @@ internal class Capped(private val cap: Int, private val meter: com.billmongan.he
                     buf.write(b, 0, n)
                 }
             }
-        }
+        }.onFailure { readFailure = it }
     }
-    fun bytes(): ByteArray = synchronized(buf) { buf.toByteArray() }
+    fun bytes(): ByteArray = synchronized(buf) {
+        readFailure?.let { throw it }
+        buf.toByteArray()
+    }
 }
 
 /** A local port forwarded over SSH; [close] stops it. */
