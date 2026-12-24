@@ -1,0 +1,176 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.ChatTarget
+import com.billmongan.herdrdroid.DraftSeal
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.holdReconnectForTest
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.CachedChat
+import com.billmongan.herdrdroid.transcript.ChatStore
+import com.billmongan.herdrdroid.transcript.UserItem
+import java.io.File
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * 2.3.1: "Search chats" over three made-up servers: the open one and a watched one run the app's own program on a real
+ * log, the third can't be reached and is searched in the phone's copy.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w320dp-h1400dp")
+class SearchAll231UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private fun server(id: String) = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
+    private val here = server("here")
+    private val there = server("there")
+    private val away = server("away")
+    private val made = mutableListOf<AppViewModel>()
+
+    @Before fun plain() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("chat-search", 0).edit().clear().commit() }
+    @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
+
+    /** Runs the app's search program in a real shell with [home] as the server's home; every other command does nothing. */
+    private class Shell(private val home: File) : Herdr.Commands {
+        override val connection: Any? = Any()
+        override suspend fun bulk(command: String) = ExecResult(0, "", "")
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("__find__" !in command) return ExecResult(0, "", "")
+            val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
+            p.outputStream.use { it.write(input) }
+            val out = p.inputStream.readBytes().decodeToString()
+            return ExecResult(p.waitFor(), out, p.errorStream.readBytes().decodeToString())
+        }
+    }
+
+    private fun client(s: Server, message: String): Herdr {
+        val home = tmp.newFolder(s.id)
+        val log = File(home, ".claude/projects/-w-a").apply { mkdirs() }
+        File(log, "s.jsonl").writeText(JSONObject().put("type", "user").put("timestamp", "2026-01-02T03:04:05Z")
+            .put("message", JSONObject().put("role", "user").put("content", message)).toString() + "\n")
+        return Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell(home))
+    }
+
+    private fun pane(id: String) = Pane(id, "tab", "w1", "claude", Status.IDLE, "", "/w/a", tabLabel = "agent-$id")
+
+    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    private fun state(v: AppViewModel, name: String, value: Any?) { (field("$name\$delegate").get(v) as MutableState<Any?>).value = value }
+
+    private fun vm(): AppViewModel {
+        val store = ChatStore(tmp.newFolder("kept"), { it }, { it })
+        store.save(away.id, "p3", CachedChat(listOf(UserItem("c7", "the lantern, kept")), "", false, null, agent = "claude"))
+        val a = client(here, "a lantern here")
+        val b = client(there, "no match there but a Lantern")
+        return rule.runOnUiThread {
+            AppViewModel(app).also { v ->
+                made += v
+                v.holdReconnectForTest()
+                v.noticeLoopAllowed = false
+                v.chatStoreForTest = store
+                field("herdr").set(v, a)
+                state(v, "current", here)
+                state(v, "link", Link.CONNECTED)
+                state(v, "servers", listOf(away, here, there))
+                state(v, "panes", listOf(pane("p1")))
+                state(v, "serverPanes", mapOf(away.id to listOf(pane("p3"))))
+                val fleet = Fleet(v.viewModelScope, { Credentials(null, null) }, { null }, { })
+                fleet.seedForTest(there, b.ssh, b, FleetState(there, listOf(pane("p2")), null, 1L))
+                field("fleet").set(v, fleet)
+                v.screen = Screen.SearchAll
+            }
+        }
+    }
+
+    private fun waitForText(text: String) = rule.waitUntil(30_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun everyServerIsSearchedAndOneThatCannotBeIsNamed() {
+        val v = vm()
+        rule.setContent { SearchAllScreen(v) }
+        rule.onNodeWithTag("search-all-box").performTextInput("lantern")
+        rule.runOnIdle { assertNull("nothing is searched before the keyboard's search key", v.chatSearch.asked) }
+        rule.onNodeWithTag("search-all-box").performImeAction()
+        waitForText("here: 1 found")
+        waitForText("there: 1 found")
+        waitForText("away: not connected")
+        waitForText("From this phone's copy: 1 found")
+        rule.onNodeWithTag("search-all-list").performScrollToNode(hasText("the lantern, kept", substring = true))
+        rule.onNodeWithTag("search-all-list").performScrollToNode(hasText("a lantern here", substring = true))
+        rule.onAllNodesWithTag("search-hit").onFirst().performClick()
+        rule.runOnIdle {
+            val t = v.chatSearch.target!!
+            assertEquals("lantern", t.query)
+        }
+        // The words are still there for another start of the app.
+        assertEquals("lantern", rule.runOnIdle { AppViewModel(app).also { made += it }.chatSearch.query })
+    }
+
+    @Test fun twoCharactersSearchNothing() {
+        val v = vm()
+        rule.setContent { SearchAllScreen(v) }
+        rule.onNodeWithTag("search-all-box").performTextInput("la")
+        rule.onNodeWithTag("search-all-box").performImeAction()
+        rule.runOnIdle { assertNull(v.chatSearch.asked) }
+    }
+
+    @Test fun theChatGoesToTheMessageAndSaysWhenItIsNotThere() {
+        val v = vm()
+        var matches by mutableStateOf(emptyList<Pair<Int, String>>())
+        var find = ""
+        var went = ""
+        rule.setContent { GoToFound(v, "p1", matches, true, find = { find = it }) { went = it } }
+        rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c5", "lantern") }
+        rule.runOnIdle { assertEquals("lantern", find) }
+        rule.runOnIdle { matches = listOf(1 to "c2", 4 to "c5") }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.runOnIdle { assertEquals("c5", went); assertNull(v.chatSearch.target) }
+
+        went = ""
+        rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c9", "lantern") }
+        rule.mainClock.advanceTimeBy(6_000)
+        rule.runOnIdle { assertEquals("", went); assertNull(v.chatSearch.target); assertEquals(FOUND_NOT_HERE, v.toast) }
+    }
+}

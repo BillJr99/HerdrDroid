@@ -1,0 +1,148 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.content.Context
+import android.os.SystemClock
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.herdr.ChatSearch
+import com.billmongan.herdrdroid.herdr.FoundMessage
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.findChats
+import com.billmongan.herdrdroid.herdr.redactSecrets
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.ui.sessionName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 2.3.1, "Search chats": one result, with the server and agent it is from. */
+internal data class SearchRow(val serverId: String, val server: String, val paneId: String, val agent: String, val hit: FoundMessage, val fromPhone: Boolean)
+
+/**
+ * One server's part of a search. [problem]: why the server itself was not searched; the rows are then from this phone's
+ * copy of its chats ([fromPhone]). [older] and [unread] name agents.
+ */
+internal data class SearchedServer(
+    val label: String,
+    val done: Boolean = false,
+    val problem: String? = null,
+    val fromPhone: Boolean = false,
+    val rows: List<SearchRow> = emptyList(),
+    val older: List<String> = emptyList(),
+    val unread: List<String> = emptyList(),
+    val capped: Boolean = false,
+)
+
+/** The message a result was tapped for, until the chat has shown it. */
+internal data class ChatTarget(val serverId: String, val paneId: String, val key: String, val query: String)
+
+/** The search's words, kept sealed so they outlive the app's process, and what it found, which does not. */
+internal class ChatSearchState(app: Application) {
+    private val prefs = app.getSharedPreferences("chat-search", Context.MODE_PRIVATE)
+    private var typed by mutableStateOf(
+        prefs.getString("q", null)?.let { runCatching { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) }.getOrNull() }.orEmpty())
+    var query: String
+        get() = typed
+        set(v) {
+            typed = v
+            runCatching {
+                prefs.edit().apply { if (v.isBlank()) remove("q") else putString("q", Base64.encodeToString(DraftSeal.seal(v.toByteArray()), Base64.NO_WRAP)) }.apply()
+            }.onFailure { DiagLog.log("search", "the words could not be saved: ${it.javaClass.simpleName}") }
+        }
+    var asked by mutableStateOf<String?>(null)
+    var found by mutableStateOf<Map<String, SearchedServer>>(emptyMap())
+    var target by mutableStateOf<ChatTarget?>(null)
+    var job: Job? = null
+}
+
+/** How long one server has to answer. */
+internal const val SEARCH_WAIT_MS = 45_000L
+
+/** Searches every saved server at once; each one's results show as they arrive. */
+internal fun AppViewModel.searchAllChats() {
+    val q = chatSearch.query.trim()
+    if (q.length < ChatSearch.MIN || locked) return
+    chatSearch.job?.cancel()
+    chatSearch.asked = q
+    val list = servers
+    chatSearch.found = list.associate { it.id to SearchedServer(it.label) }
+    chatSearch.job = viewModelScope.launch {
+        for (s in list) launch {
+            val r = searchServer(s, q)
+            chatSearch.found = chatSearch.found + (s.id to r)
+        }
+    }
+}
+
+private suspend fun AppViewModel.searchServer(s: Server, q: String): SearchedServer {
+    val open = s.id == current?.id
+    val client = clientFor(s.id)
+    var problem = when {
+        client == null || open && link != Link.CONNECTED ->
+            if (!open && !canSignInSilently(s)) "not connected; open it once to sign in" else "not connected"
+        !open && fleetStates[s.id]?.error != null -> "can't be reached: " + redactSecrets(fleetStates[s.id]?.error.orEmpty())
+        else -> null
+    }
+    if (problem == null && client != null) {
+        try {
+            withTimeoutOrNull(SEARCH_WAIT_MS) {
+                val listed = (if (open) panes else fleetStates[s.id]?.panes?.takeIf { it.isNotEmpty() } ?: client.panes())
+                    .filter { it.agent != null && !it.isProbe }
+                val r = if (listed.isEmpty()) com.billmongan.herdrdroid.herdr.FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript)
+                val names = listed.associate { it.id to sessionName(it) }
+                SearchedServer(s.label, done = true,
+                    rows = r.hits.mapNotNull { h -> names[h.paneId]?.let { SearchRow(s.id, s.label, h.paneId, it, h, false) } },
+                    older = r.older.mapNotNull(names::get),
+                    unread = r.unread.map { (id, why) -> "${names[id] ?: id}: $why" },
+                    capped = r.capped)
+            }?.let { return it }
+            problem = "didn't answer in ${SEARCH_WAIT_MS / 1000} seconds"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = redactSecrets(e.message ?: e.javaClass.simpleName)
+        }
+    }
+    return searchKept(s, q, problem ?: "not connected")
+}
+
+/** The phone's copy of each chat on [s], for a server that could not be searched. */
+private suspend fun AppViewModel.searchKept(s: Server, q: String, problem: String): SearchedServer {
+    val known: List<Pane>? = (if (s.id == current?.id) panes else fleetStates[s.id]?.panes)?.takeIf { it.isNotEmpty() } ?: serverPanes[s.id]
+    return withContext(Dispatchers.IO) {
+        val store = chatStore
+        val listed = (known ?: store?.loadScreens(s.id)?.let { KeptScreens.decode(it, System.currentTimeMillis(), SystemClock.elapsedRealtime())?.panes })
+            .orEmpty().filter { it.agent != null && !it.isProbe }
+        val rows = ArrayList<SearchRow>()
+        val older = ArrayList<String>()
+        val unread = ArrayList<String>()
+        for (p in listed) {
+            val name = sessionName(p)
+            val chat = store?.load(s.id, p.id)?.takeIf { it.agent == null || it.agent == p.agent?.lowercase() }
+            if (chat == null) { unread += "$name: no copy of its chat on this phone"; continue }
+            val (hits, more) = ChatSearch.inKept(q, p.id, chat)
+            rows += hits.map { SearchRow(s.id, s.label, p.id, name, it, true) }
+            if (more || chat.more) older += name
+        }
+        rows.sortByDescending { it.hit.at ?: 0L }
+        SearchedServer(s.label, done = true, problem = problem, fromPhone = listed.size > unread.size, rows = rows.take(ChatSearch.MOST),
+            older = older, unread = unread, capped = rows.size > ChatSearch.MOST)
+    }
+}
+
+/** Opens a result's chat, on its server; the chat then goes to the message ([ChatTarget]). */
+internal fun AppViewModel.openFound(row: SearchRow) {
+    val q = chatSearch.asked ?: return
+    chatSearch.target = ChatTarget(row.serverId, row.paneId, row.hit.key, q)
+    if (row.serverId == current?.id && herdr != null) {
+        if (pane(row.paneId) == null) { chatSearch.target = null; flashNote("That agent is gone.") } else openPane(row.paneId, "search")
+    } else switchTo(row.serverId, row.paneId)
+}

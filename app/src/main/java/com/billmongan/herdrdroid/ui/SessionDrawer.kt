@@ -229,7 +229,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
             item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
-            item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.Search } }
+            item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.SearchAll } }
             item(key = "server-settings") { DrawerLink("Servers") { vm.drawerOpen = false; vm.openServers() } }
             // 2.2.15: Coordinator sits with Board and Questions, above Settings.
             item(key = "coordinator") {

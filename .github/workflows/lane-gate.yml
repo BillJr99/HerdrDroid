@@ -172,6 +172,7 @@ jobs:
           python3 -I tools/transcript-tests/test_claude_questions.py
           python3 -I tools/transcript-tests/test_bg_task_viewer.py
           python3 -I tools/transcript-tests/test_test_results.py
+          python3 -I tools/transcript-tests/test_find_chats.py
           python3 -I tools/pane-stream/test_pane_stream.py
 
       - name: Hermes Telegram plugin tests
