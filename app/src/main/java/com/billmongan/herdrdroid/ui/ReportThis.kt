@@ -285,7 +285,7 @@ internal fun ReportsList(
                         Text("${r.agent} · ${r.times()} · ${if (r.path != null) "saved on its server" else "on this phone only"}",
                             color = Palette.Muted, fontSize = 12.5.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val issue = issueNumber(r.issue)?.let { "Open issue #$it" to { posted: FailureReport -> openWeb(context, posted.issue.orEmpty()) } }
+                            val issue = issueNumber(r.issue)?.let { "Open issue #$it" to { posted: FailureReport -> openWeb(context, posted.issue.orEmpty()); Unit } }
                             listOfNotNull<Pair<String, (FailureReport) -> Unit>>(issue, "View" to onView, "Share" to onShare, "Delete" to { gone: FailureReport -> deleting = gone }).forEach { (label, act) -> key(label) {
                                 TextButton(onClick = { act(r) }, modifier = Modifier.semantics { contentDescription = "$label report: ${r.title}" }) { Text(label) }
                             } }

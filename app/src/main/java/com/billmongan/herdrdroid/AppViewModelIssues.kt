@@ -93,23 +93,19 @@ internal fun AppViewModel.openIssue(crash: PendingCrashReport) {
     issues.draft = IssueDraft(crash.name, issueKnown(), "HerdrDroid ${crash.kind} report $error".trim(), lines + phoneLines(), null, crash = crash)
 }
 
-/**
- * Puts a crash report on the server that is open, as Report this does ([saveReport]). The report is deleted only once
- * the server has every byte.
- */
+/** Puts a crash report on the server that is open, as Report this does ([saveReport]). The phone keeps its own. */
 internal fun AppViewModel.saveCrash(report: PendingCrashReport, done: (String, Boolean) -> Unit) {
-    // Read now: Dismiss may delete the file while it is on its way.
+    // Read now: the user may delete the report while it is on its way.
     val bytes = report.text.toByteArray()
     val server = current
     val client = server?.let { s -> clientFor(s.id)?.takeIf { serverLive(s.id) } }
     if (server == null || client == null || locked || bytes.isEmpty()) {
-        done("Not saved: no server is connected. Open one, then use Settings, Diagnostics, Report a problem.", false)
+        done("Not saved: no server is connected. Open one, then use Settings, Diagnostics, Crash reports.", false)
         return
     }
     viewModelScope.launch {
         try {
             val path = client.uploadVerified(report.name, bytes).path
-            CrashReport.discard(report)
             done("Saved on ${server.label}: $path", true)
         } catch (c: CancellationException) {
             throw c
@@ -150,6 +146,7 @@ internal fun AppViewModel.postIssue(draft: IssueDraft, title: String, body: Stri
         // Written first, so an app that dies while posting still warns before a second post.
         failureReports.issue(report, "")
     }
+    draft.crash?.let { CrashReport.setIssue(it, "") }
     viewModelScope.launch {
         val permit = WritePermit()
         val state = try {
@@ -162,8 +159,9 @@ internal fun AppViewModel.postIssue(draft: IssueDraft, title: String, body: Stri
             else IssueState.NotPosted("The connection to ${server.label} dropped before anything was sent.")
         }
         DiagLog.log("report", "issue post: ${state.javaClass.simpleName}")
-        draft.reportId?.let { failureReports.issue(it, when (state) { is IssueState.Posted -> state.url; is IssueState.NotPosted -> null; else -> "" }) }
-        if (state is IssueState.Posted) draft.crash?.let(CrashReport::discard)
+        val url = when (state) { is IssueState.Posted -> state.url; is IssueState.NotPosted -> null; else -> "" }
+        draft.reportId?.let { failureReports.issue(it, url) }
+        draft.crash?.let { CrashReport.setIssue(it, url) }
         set(state)
     }
 }

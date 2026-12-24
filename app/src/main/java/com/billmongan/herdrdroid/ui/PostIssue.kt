@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IssueDraft
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.ISSUES_URL
 import com.billmongan.herdrdroid.diag.IssueState
 import com.billmongan.herdrdroid.diag.issueBody
@@ -49,10 +50,11 @@ internal fun openWeb(context: Context, url: String): Boolean =
 internal fun IssuePageHost(vm: AppViewModel) {
     val draft = vm.issues.draft ?: return
     val report = draft.reportId?.let { id -> remember(id, vm.failureReports.version) { vm.failureReports.get(id) } }
+    val stored = report?.issue ?: draft.crash?.let { CrashReport.issue(it) }
     key(draft) {
         IssuePage(
             draft,
-            state = vm.issues.states[draft.id] ?: report?.issue?.let { if (it.isEmpty()) IssueState.Uncertain else IssueState.Posted(it) },
+            state = vm.issues.states[draft.id] ?: stored?.let { if (it.isEmpty()) IssueState.Uncertain else IssueState.Posted(it) },
             server = vm.current?.label,
             onPost = { title, body -> vm.postIssue(draft, title, body) },
             onClose = { vm.issues.draft = null },

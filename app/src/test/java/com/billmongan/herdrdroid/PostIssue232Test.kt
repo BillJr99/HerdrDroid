@@ -187,7 +187,7 @@ class PostIssue232Test {
         assertTrue(vm.failureReports.kept().all { it.issue == null })
     }
 
-    @Test fun aCrashReportIsDeletedOnlyOnceTheServerHasIt() = fixture {
+    @Test fun aCrashReportStaysOnThePhoneWhenSavedOnTheServer() = fixture {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         CrashReport.write(app, "crash", "stack", "claude")
         val report = CrashReport.pending(app).single()
@@ -196,25 +196,26 @@ class PostIssue232Test {
         vm.saveCrash(report) { line, there -> results += line to there }
         idle()
         assertFalse(results.last().second)
-        assertEquals(1, CrashReport.pending(app).size)
         val bytes = report.text.toByteArray()
         answer = { ExecResult(0, "$UPLOAD_MARKER\n/inbox/${report.name}\n${bytes.size}\n${sha256Hex(bytes)}\n", "") }
         vm.saveCrash(report) { line, there -> results += line to there }
         idle()
         assertEquals("Saved on Fixture: /inbox/${report.name}" to true, results.last())
-        assertTrue(CrashReport.pending(app).isEmpty())
+        assertEquals(1, CrashReport.pending(app).size)
     }
 
-    @Test fun aCrashReportGoesOnlyWhenPosted() = fixture {
+    @Test fun aPostedCrashReportStaysAndRemembersItsIssue() = fixture {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat com.billmongan.herdrdroid.A.b(A.kt:1)", "claude; 1 server")
-        vm.openIssue(CrashReport.pending(app).single())
+        val report = CrashReport.pending(app).single()
+        vm.openIssue(report)
         val d = checkNotNull(vm.issues.draft)
         assertTrue(d.title, d.title.startsWith("HerdrDroid crash report IllegalStateException"))
         assertTrue("com.billmongan.herdrdroid.A.b(A.kt:1)" in issueBody(d.rows, d.removed).text)
         assertFalse(d.canAddScreen)
-        assertEquals(1, CrashReport.pending(app).size)
+        assertEquals(null, CrashReport.issue(report))
         post(d)
-        assertTrue(CrashReport.pending(app).isEmpty())
+        assertEquals(1, CrashReport.pending(app).size)
+        assertEquals(url, CrashReport.issue(report))
     }
 }

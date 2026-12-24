@@ -114,9 +114,9 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
 @Composable
 internal fun ScreenFixturePreview(
     file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
-    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel", body: (@Composable () -> Unit)? = null,
+    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel",
     /** 2.3.2: opens the page before a public issue; [postLabel] names what a tap does. */
-    onPost: (() -> Unit)? = null, postLabel: String = "Post to GitHub",
+    onPost: (() -> Unit)? = null, postLabel: String = "Post to GitHub", body: (@Composable () -> Unit)? = null,
 ) {
     FieldDialog(
         onDismissRequest = onDone,
