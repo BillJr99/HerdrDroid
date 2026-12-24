@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.Canvas
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
@@ -43,6 +44,17 @@ internal fun HeldAnswerLine(held: HeldCard) {
             TextButton(onClick = { held.cancel(a) }, modifier = Modifier.testTag("held-answer-cancel")) { Text("Cancel") }
         }
         AnswerPhase.DROPPED -> {
+            // hd232-place item 11: a dropped answer clears itself once THIS chat has shown it for a few seconds,
+            // the span a toast uses. Keyed on the answer, so the timer runs only while this line is on screen:
+            // leaving for another pane stops it, and coming back starts it over. Send again stays until it goes.
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            androidx.compose.runtime.DisposableEffect(a) {
+                val job = scope.launch {
+                    kotlinx.coroutines.delay(5_000)
+                    held.cancel(a)
+                }
+                onDispose { job.cancel() }
+            }
             // It stays until it is read: he may have been with another agent when it was dropped.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val confirm = held.again?.takeIf { a.note == ANSWER_MARKED }
