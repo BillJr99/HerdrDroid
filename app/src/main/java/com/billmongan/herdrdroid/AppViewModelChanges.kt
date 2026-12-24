@@ -22,6 +22,8 @@ import com.billmongan.herdrdroid.herdr.TurnGit
 import com.billmongan.herdrdroid.herdr.TurnProof
 import com.billmongan.herdrdroid.herdr.askChanges
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** 2.3.1: the settings file [name] with every text sealed on the phone, as unsent messages are: how to read one and how to write or drop one. */
@@ -48,7 +50,8 @@ internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let 
 internal suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
     val p = pane(paneId) ?: throw IllegalStateException("That pane is gone.")
     val h = herdr ?: throw IllegalStateException("Not connected.")
-    Result.success(parse(h.askChanges(mode, JSONObject().put("cwd", p.cwd.ifBlank { "~" }).apply(more), changesScript)))
+    val reply = h.askChanges(mode, JSONObject().put("cwd", p.cwd.ifBlank { "~" }).apply(more), changesScript)
+    Result.success(withContext(Dispatchers.Default) { parse(reply) })
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
