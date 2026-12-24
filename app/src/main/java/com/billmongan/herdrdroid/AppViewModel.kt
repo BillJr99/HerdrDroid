@@ -2012,6 +2012,7 @@ class AppViewModel internal constructor(
             updateAgentMessagingSession()
             clearPanePrefetch()
             paneReader.forget()
+            terminalHistoryState = null
             viewPlaces.clear()
             refreshWaitingSummaryAndTile()
         }
@@ -6862,11 +6863,12 @@ class AppViewModel internal constructor(
     internal fun terminalFrame(paneId: String): TerminalFrame? =
         paintedTerminal?.takeIf { it.source.pane.id == paneId && it.source.isCurrent(it.source.client) }
 
-    internal fun clearTerminalFrame() {
+    /** 2.3.2: [keepHistory] when the view was left scrolled up, so its place is there again after the chat or a phone turn. */
+    internal fun clearTerminalFrame(keepHistory: Boolean = false) {
         lastTerminalRead = ++terminalReadSequence
         paintedTerminal = null
         terminalReadProblem = null
-        terminalHistoryState = null
+        if (!keepHistory) terminalHistoryState = null
     }
 
     /**
@@ -6888,7 +6890,9 @@ class AppViewModel internal constructor(
     private var terminalHistoryState by mutableStateOf<TerminalHistory?>(null)
 
     internal fun terminalHistory(paneId: String): TerminalHistory? = terminalHistoryState?.takeIf { h ->
-        terminalFrame(paneId)?.let { it.source.client === h.client && it.live.id == h.livePane } == true && h.paneId == paneId
+        h.paneId == paneId && (terminalFrame(paneId)?.let { it.source.client === h.client && it.live.id == h.livePane && it.live.terminalId == h.terminal }
+            // Until the first live frame after coming back.
+            ?: (herdr === h.client && pane(paneId)?.terminalId == h.terminal))
     }
 
     /** Reads the next older page of the Terminal view's history ([older]), or the next newer one after a gap. */
@@ -6896,7 +6900,7 @@ class AppViewModel internal constructor(
         val frame = terminalFrame(paneId) ?: return
         val held = terminalHistory(paneId)
         if (held?.loading == true) return
-        val start = held ?: TerminalHistory(paneId, frame.source.client, frame.live.id)
+        val start = held ?: TerminalHistory(paneId, frame.source.client, frame.live.id, terminal = frame.live.terminalId)
         val sb = start.scrollback
         val range = when {
             !sb.loaded -> null
@@ -6906,13 +6910,16 @@ class AppViewModel internal constructor(
         terminalHistoryState = start.copy(loading = true, problem = null)
         viewModelScope.launch {
             val page = quietly { h ->
+        /** The terminal the rows are from: a new one in the same pane starts afresh. */
+        val terminal: String? = null,
                 if (h !== frame.source.client) null else h.readHistoryRows(frame.live.id, range, frame.source.connection)
             }
             val now = terminalHistoryState
             if (now == null || now.paneId != paneId || now.client !== start.client || now.livePane != start.livePane) return@launch
             val next = page?.let { sb.withPage(it) }
             terminalHistoryState = when {
-                page == null -> now.copy(loading = false, problem = "herdr didn't send its older lines")
+                page == null -> now.copy(loading = false, problem = if (start.client.backend == Backend.TUI) "herdr didn't send its older lines"
+                    else "herdr-core on this server gives no earlier rows")
                 // herdr let go of its oldest rows and the row numbers moved: start again from the bottom.
                 next == null -> now.copy(loading = false, scrollback = com.billmongan.herdrdroid.herdr.TerminalScrollback(), seq = now.seq + 1, prepended = 0)
                 else -> now.copy(loading = false, scrollback = next, seq = now.seq + 1,

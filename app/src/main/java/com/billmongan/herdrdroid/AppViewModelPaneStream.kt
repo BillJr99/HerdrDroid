@@ -329,10 +329,11 @@ internal fun AppViewModel.heldScreen(paneId: String): String? {
     return paneReader.screens.get(current?.id ?: return null, pane(paneId) ?: return null)?.viewport?.joinToString("\n")
 }
 
-/** Rows the app saw scroll off above the screen [shown], for a program whose terminal keeps none (2.2.20). */
+/** Rows the app saw scroll off above the screen [shown], for a program whose terminal keeps none (2.2.20). 2.3.2: secrets masked. */
 internal fun AppViewModel.rowsSeenAbove(paneId: String, shown: String): List<String> {
     if (locked || shown.isBlank()) return emptyList()
     val sid = current?.id ?: return emptyList()
     val rows = paneReader.screens.get(sid, pane(paneId) ?: return emptyList())?.rows ?: return emptyList()
-    return com.billmongan.herdrdroid.herdr.rowsAbove(rows, shown)
+    val above = com.billmongan.herdrdroid.herdr.rowsAbove(rows, shown).ifEmpty { return emptyList() }
+    return com.billmongan.herdrdroid.herdr.redactSecrets(above.joinToString("\n")).lines()
 }
