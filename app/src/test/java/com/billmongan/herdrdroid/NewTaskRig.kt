@@ -1,0 +1,116 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import java.time.Duration
+import org.robolectric.Shadows.shadowOf
+
+private const val BOARD_ROOT_FOR_TEST = "/fixture/board"
+
+/** A fake server for New task: a git folder, two agents and a board. Nothing reaches a network. */
+internal class NewTaskRig : Herdr.Commands {
+    val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
+    private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+    override var connection: Any? = Any()
+    private val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
+    /** Every command that changes something, in order: "copy", "folder", "tab", "agent", "card". */
+    val writes = mutableListOf<String>()
+    val commands = mutableListOf<String>()
+    /** What a write answers, by its name; absent: it works. May throw. */
+    val fail = mutableMapOf<String, () -> ExecResult>()
+
+    init {
+        vm.holdReconnectForTest()
+        set("herdr", client)
+        state("servers", listOf(server))
+        state("current", server)
+        state("link", Link.CONNECTED)
+        state("panes", listOf(Pane("p1", "tab", "w1", "claude", Status.WORKING, "", "/home/demo/repo", terminalId = "t1", scrollOffset = 0)))
+        vm.boardConnections["fixture"] =
+            AppViewModel.BoardConnection(client, connection!!, BOARD_ROOT_FOR_TEST, client.boardEndpoint(BOARD_ROOT_FOR_TEST, connection!!))
+        idle()
+    }
+
+    private fun set(name: String, value: Any?) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }.set(vm, value)
+
+    @Suppress("UNCHECKED_CAST")
+    fun state(name: String, value: Any?) {
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = value
+    }
+
+    fun idle() = repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); Thread.sleep(1) }
+
+    /** The form filled in, as after the sheet's own checks. */
+    fun fill(goal: String = "Fix the login", doneWhen: String = "tests pass") {
+        vm.openNewTask()
+        vm.newTask.kind = "claude"
+        vm.newTask.folder = "/home/demo/repo"
+        vm.newTask.git = com.billmongan.herdrdroid.herdr.GitFolder.Repo("/home/demo/repo", "0123456789abcdef", "task")
+        vm.newTask.goal = goal
+        vm.newTask.doneWhen = doneWhen
+    }
+
+    fun review() { vm.reviewNewTask(); idle() }
+
+    fun start() { vm.startNewTask(); idle() }
+
+    override suspend fun bulk(command: String): ExecResult = when {
+        "bash -lc" in command -> ok("claude\ncodex\n")
+        else -> ok(PANES)
+    }
+
+    override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+        commands += command
+        check(expectedConnection == null || expectedConnection === connection) { "another connection" }
+        val write = when {
+            "git worktree add" in command -> "copy"
+            command.startsWith("mkdir -p ") -> "folder"
+            "'tab' 'create'" in command -> "tab"
+            "'agent' 'start'" in command -> "agent"
+            else -> null
+        }
+        if (write != null) {
+            writes += write
+            fail[write]?.let { return it() }
+        }
+        return when {
+            "NOTREPO" in command -> ok("GIT\n/home/demo/repo\n0123456789abcdef\n\n\nfix-the-login\n")
+            write == "tab" -> ok("""{"result":{"root_pane":{"pane_id":"p9"}}}""")
+            "'plugin' 'list'" in command ->
+                ok("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true,"plugin_root":"$BOARD_ROOT_FOR_TEST"}]}}""")
+            "'pane' 'list'" in command -> ok(PANES)
+            else -> ok("")
+        }
+    }
+
+    override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (!command.contains("board.py") || !command.contains("create")) return ExecResult(3, """{"ok":false}""", "")
+        writes += "card"
+        cards += String(input)
+        fail["card"]?.let { return it() }
+        return ok("""{"ok":true,"card":{"id":"c1","title":"Fix the login","status":"doing"}}""")
+    }
+
+    val cards = mutableListOf<String>()
+
+    private fun ok(out: String) = ExecResult(0, out, "")
+
+    private companion object {
+        val PANES = """{"result":{"panes":[{"pane_id":"p9","workspace_id":"w1","tab_id":"t9","agent":"claude",
+            |"agent_status":"working","cwd":"/home/demo/fix-the-login","terminal_id":"t9","scroll":{"offset_from_bottom":0}}]}}
+            |@@herdrdroid-tabs@@
+            |{"result":{"tabs":[]}}
+        """.trimMargin()
+    }
+}

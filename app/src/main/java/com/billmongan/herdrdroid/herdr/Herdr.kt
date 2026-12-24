@@ -132,10 +132,10 @@ class Herdr internal constructor(
         if (p.isBlank() || p == "herdr") "\"\$(command -v herdr || echo \"\$HOME/.local/bin/herdr\")\"" else programPath(p)
     }
     private val hc = hcPath?.takeIf { it.isNotBlank() }?.let(::shq) ?: "\"\$(command -v hc || echo \"\$HOME/.local/bin/hc\")\""
-    private val core get() = backend == Backend.CORE
+    internal val core get() = backend == Backend.CORE
 
     internal fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
-    private fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
+    internal fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
 
     /** herdr-core has no way to rename a terminal, so the app hides Rename there. */
     val canRename: Boolean get() = !core
@@ -168,11 +168,11 @@ class Herdr internal constructor(
      * keys, closes a tab). Only these mark the action's [com.billmongan.herdrdroid.ssh.SendTrace] as
      * started, so a guard read earlier in the same action never makes a send look already sent.
      */
-    private suspend fun runWrite(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String =
+    internal suspend fun runWrite(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String =
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) { runNow(command, timeoutSeconds, expectedConnection, permit) }
 
     /** 2.2.8: a write whose exit and output the caller reads itself (the bound send's markers). */
-    private suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?,
+    internal suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?,
         timeoutSeconds: Long = 30): com.billmongan.herdrdroid.ssh.ExecResult =
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
             commands?.let { permit.admit(); it.immediate(command, timeoutSeconds, expectedConnection) }
@@ -180,7 +180,7 @@ class Herdr internal constructor(
         }
 
     /** A command on the send lane: it doesn't wait behind reads. */
-    private suspend fun runNow(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String {
+    internal suspend fun runNow(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String {
         // The test seam claims the permit itself, so fakes see the same no-write-after-revoke rule.
         val r = commands?.let { permit.admit(); it.immediate(command, timeoutSeconds, expectedConnection) }
             ?: ssh.execNow(command, timeoutSeconds, expectedConnection, permit)
@@ -221,7 +221,7 @@ class Herdr internal constructor(
         }
     }
 
-    private suspend fun run(command: String): String {
+    internal suspend fun run(command: String): String {
         val r = commands?.bulk(command) ?: ssh.exec(command)
         if (r.exit != 0) {
             val msg = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() } ?: "exit ${r.exit}"
@@ -1832,51 +1832,6 @@ class Herdr internal constructor(
         return QuotaReading(System.currentTimeMillis(), items)
     }
 
-    /**
-     * Starts an agent in a new tab: makes the tab in [workspace] at [cwd] (created if missing),
-     * then `herdr agent start` in its pane, which returns once the agent is ready for input.
-     * Returns the new pane's id. Agents started this way are not in the boot launcher.
-     */
-    suspend fun startAgent(kind: String, cwd: String, label: String, name: String, workspace: String?): String {
-        ssh.exec("mkdir -p " + (if (cwd.startsWith("~/")) "\"\$HOME\"/" + shq(cwd.removePrefix("~/")) else shq(cwd)))
-        val dir = if (cwd.startsWith("~/")) ssh.exec("printf %s \"\$HOME\"").out.trim() + "/" + cwd.removePrefix("~/") else cwd
-        if (core) {
-            // A new terminal named for the helper, running the agent; hc returns its address.
-            val o = JSONObject(run(hcCmd("run", "--bg", "--json", "--name", label, "--cwd", dir, agentExecutable(kind))).trim().lines().last { it.startsWith("{") })
-            return o.getString("address")
-        }
-        // A herdr server with no workspace yet (nobody has opened the TUI there) can't make a tab:
-        // make the first workspace instead and start the agent in its pane.
-        var ws = workspace
-        if (ws.isNullOrBlank()) {
-            val list = runCatching { JSONObject(run(cmd("workspace", "list"))).getJSONObject("result").optJSONArray("workspaces") }.getOrNull()
-            if (list == null || list.length() == 0) {
-                val made = JSONObject(run(cmd("workspace", "create", "--cwd", dir, "--label", label)))
-                val pane = made.getJSONObject("result").getJSONObject("root_pane").getString("pane_id")
-                delay(800)
-                launchIn(pane, kind, name)
-                return pane
-            }
-            ws = list.getJSONObject(0).optString("workspace_id").ifBlank { null }
-        }
-        val args = mutableListOf("tab", "create", "--cwd", dir, "--label", label, "--no-focus")
-        if (!ws.isNullOrBlank()) args.addAll(listOf("--workspace", ws))
-        val created = JSONObject(run(cmd(*args.toTypedArray())))
-        val pane = created.getJSONObject("result").getJSONObject("root_pane").getString("pane_id")
-        delay(800)
-        launchIn(pane, kind, name)
-        return pane
-    }
-
-    /**
-     * Starts an agent in a fresh pane.  herdr starts the kinds it knows (`agent start` waits until
-     * the agent is ready); Vibe isn't one of them, so its command is typed into the pane's shell.
-     */
-    private suspend fun launchIn(pane: String, kind: String, name: String) {
-        if (kind in HERDR_KINDS) run(cmd("agent", "start", name, "--kind", kind, "--pane", pane, "--timeout", "90000"))
-        else run(cmd("pane", "run", pane, agentExecutable(kind)))
-    }
-
     /** Closes a tab and everything in it (a helper made with [startAgent]). */
     /**
      * Closes [tabId] only over [connection], the one the user confirmed on: a reconnect in between
@@ -1921,10 +1876,11 @@ class Herdr internal constructor(
         val names = INSTALLED_AGENT_NAMES
         // A login shell finds most; the usual per-user install folders catch the rest.  The check
         // is by program name (Kiro's is kiro-cli); what comes back is the agent's name.
-        val r = ssh.exec("bash -lc " + shq(names.joinToString("; ") {
+        val command = "bash -lc " + shq(names.joinToString("; ") {
             val exe = agentExecutable(it)
             "{ command -v $exe || test -x \"\$HOME/.local/bin/$exe\" || test -x \"\$HOME/.$it/bin/$exe\"; } >/dev/null 2>&1 && echo $it"
-        }))
+        })
+        val r = commands?.bulk(command) ?: ssh.exec(command)
         return r.out.lines().map { it.trim() }.filter { it in names }
     }
 
@@ -1996,7 +1952,7 @@ class Herdr internal constructor(
     }
 
     /** The shell form of a path, with "~" taken from the home folder. */
-    private fun shellPath(path: String) =
+    internal fun shellPath(path: String) =
         if (path == "~") "\"\$HOME\"" else if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
 
     /** Copies a file from the phone into [dir] (never over an existing file) and returns its path. */
