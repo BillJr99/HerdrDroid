@@ -61,8 +61,8 @@ plugin therefore proves nothing about who made it. For that reason:
 
 ## Install, update and remove
 
-In the app, open **Plugins** in the menu, choose the server and tap **Install** in the
-**Approvals** row. The app shows what it will run and asks once. After an update of the app, the
+In the app, open **Plugins** in the menu, find **Approvals** and tap **Install** in the
+server's row. The app shows what it will run and asks once. After an update of the app, the
 button says **Update** when the app has a newer copy. **Remove** unlinks the plugin and leaves its
 files on the server.
 

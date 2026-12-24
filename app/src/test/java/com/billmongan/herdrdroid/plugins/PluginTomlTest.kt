@@ -184,7 +184,7 @@ class PluginTomlTest {
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.1"),
             "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.0"),
-            "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.0.0"),
+            "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.1.0"),
             "approval-queue" to Triple("herdrdroid.approval-queue", "Approval queue", "1.0.0"),
             "herdr-bridge" to Triple("herdr-bridge", "Hermes bridge", "1.0.0"),
         )

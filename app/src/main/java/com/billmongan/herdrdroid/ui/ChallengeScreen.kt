@@ -73,7 +73,11 @@ import com.billmongan.herdrdroid.sendChallenge
 import com.billmongan.herdrdroid.sendReviewed
 import com.billmongan.herdrdroid.workBegan
 import com.billmongan.herdrdroid.questions.inert
+import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.launch
+
+/** 2.3.2: the name of the check, wherever it is offered. */
+internal const val SECOND_OPINION = "Second opinion (say done when)"
 
 /** A message on its way to be shown: [to] gets it or nobody does. For a check, [id] and [criteria] are what it asks. */
 private class Shown(val to: Pane, val text: String, val about: DoneWhen, val id: String? = null, val criteria: List<Criterion> = emptyList())
@@ -90,6 +94,15 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
     var picked by rememberSaveable(s.paneId) { mutableStateOf<String?>(null) }
     val work = all.firstOrNull { it.id == picked } ?: pane?.let { p -> all.lastOrNull { it.isFor(p) } }
     var writing by rememberSaveable(s.paneId) { mutableStateOf(false) }
+    var asking by rememberSaveable(s.paneId) { mutableStateOf(s.ask) }
+    var skipped by rememberSaveable(s.paneId) { mutableStateOf(false) }
+    /** The last message to this agent, for a check with no criteria. */
+    val message = vm.transcriptItems.takeIf { vm.transcriptPaneId == s.paneId }?.filterIsInstance<UserItem>()?.lastOrNull()?.text?.trim()?.ifEmpty { null }
+    fun keep(texts: List<String>) {
+        val now = System.currentTimeMillis()
+        val next = work?.edited(texts, now) ?: if (texts.isEmpty() || pane == null) null else DoneWhen.late(texts, pane, now)
+        if (next != null) { vm.keepDoneWhen(s.paneId, next); picked = next.id }
+    }
     var checkerId by rememberSaveable(s.paneId) { mutableStateOf<String?>(null) }
     var showing by remember(s.paneId) { mutableStateOf<Shown?>(null) }
     var refused by remember(s.paneId) { mutableStateOf<String?>(null) }
@@ -101,7 +114,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.screen = Screen.Agent(s.paneId) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Column(Modifier.weight(1f)) {
-                Text("Challenge this", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+                Text(SECOND_OPINION, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
                 Text(pane?.let { "${it.agentName} in ${it.cwd.ifBlank { "~" }}" }.orEmpty(), fontSize = 12.sp, color = Palette.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -112,10 +125,12 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
             if (private == true) { Quiet(CHALLENGE_PRIVATE, "challenge-private"); return@Column }
             if (private == null) Quiet(CHALLENGE_PRIVATE_UNKNOWN)
             if (vm.shownStatus(pane) == Status.WORKING) Quiet("${pane.agentName} is still working, so a check now sees unfinished work.", warn = true)
-            Quiet("Another agent checks the work against your criteria. It is asked to look for itself and to change nothing.")
+            Quiet("Another agent checks this work. It is asked to look for itself and to change nothing.")
 
             Title("Done when")
             Criteria(work)
+            if (skipped) Quiet(if (message != null) "Skipped. The other agent checks the work against your message itself."
+                else "The app can't read the message this work is for. Write at least one criterion.", "challenge-skipped")
             TextButton(onClick = { writing = true }, modifier = Modifier.testTag("challenge-write")) { Text(if (work == null) "Write them now" else "Add or change") }
 
             val asked = work?.challenge
@@ -130,25 +145,26 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
             val checker = checkers.firstOrNull { it.pane.id == checkerId } ?: checkers.firstOrNull { it.warn == null }
             if (checkers.isEmpty()) Quiet("No other agent that can check this is open on this server. The checking agent has to be able to read the same folder.")
             else CheckerList(checkers, checker) { checkerId = it.pane.id }
-            val criteria = work?.live.orEmpty()
+            val criteria = if (skipped) listOfNotNull(message?.let { Criterion(Challenges.MESSAGE_CRITERION, 0) }) else work?.live.orEmpty()
             Button(
                 enabled = checker != null && criteria.isNotEmpty() && !preparing,
                 modifier = Modifier.testTag("challenge-review"),
                 onClick = {
                     val to = checker?.pane ?: return@Button
-                    val about = work ?: return@Button
+                    val about = work ?: DoneWhen.late(emptyList(), pane, System.currentTimeMillis())
+                    val asked = message.takeIf { skipped }
                     preparing = true
                     scope.launch {
                         try {
                             val id = Challenges.newId()
-                            val text = Challenges.message(id, criteria, vm.readWork(pane, vm.workBegan(s.paneId, about)))
+                            val text = Challenges.message(id, criteria, vm.readWork(pane, vm.workBegan(s.paneId, about)), asked)
                             refused = null
                             showing = Shown(to, text, about, id, criteria)
                         } finally { preparing = false }
                     }
                 },
             ) { Text(if (preparing) "Reading the folder…" else "Review and send") }
-            if (criteria.isEmpty()) Quiet("Write at least one criterion first.")
+            if (criteria.isEmpty() && !skipped) Quiet("Write at least one criterion first.")
 
             val others = all.filter { it.id != work?.id }
             if (others.isNotEmpty()) {
@@ -165,12 +181,13 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         if (work?.about != null) "One on each line. What you add or change now is marked as written after the work began."
         else "One on each line. These are marked as written after the work began.",
         onClose = { writing = false },
-    ) { texts ->
-        writing = false
-        val now = System.currentTimeMillis()
-        val next = work?.edited(texts, now) ?: if (texts.isEmpty()) null else DoneWhen.late(texts, pane, now)
-        if (next != null) { vm.keepDoneWhen(s.paneId, next); picked = next.id }
-    }
+    ) { texts -> writing = false; skipped = false; keep(texts) }
+    if (asking && pane != null && server != null && vm.paneIsPrivate(server, pane) != true) DoneWhenDialog(
+        work?.live.orEmpty().map { it.text }, "Next",
+        "One on each line. Skip to have the work checked against your message itself.",
+        onClose = { asking = false; vm.screen = Screen.Agent(s.paneId) },
+        onSkip = { asking = false; skipped = true },
+    ) { texts -> asking = false; keep(texts) }
     showing?.let { m ->
         // Characters that do not show are written out: what is sent is what was read.
         val text = inert(m.text)
@@ -196,7 +213,7 @@ private fun Quiet(text: String, tag: String? = null, warn: Boolean = false) = Te
 /** The criteria with when each was sent, written or taken out. */
 @Composable
 internal fun Criteria(work: DoneWhen?) {
-    if (work == null) { Quiet("No \"Done when\" was sent with a message to this session. You can write the criteria now; they are marked as written after the work.", "challenge-no-criteria"); return }
+    if (work == null || work.criteria.isEmpty()) { Quiet("No \"Done when\" was sent with a message to this session. You can write the criteria now; they are marked as written after the work.", "challenge-no-criteria"); return }
     if (work.about != null) Quiet("Sent at ${clock(work.at)}" + (if (work.about.isEmpty()) "" else " with \"${work.about}\"") + if (work.during) ", while the agent was already working." else ".")
     else Quiet("No \"Done when\" was sent with a message. These were written after the work.")
     work.criteria.forEachIndexed { i, c -> key(i, c.text) {
@@ -295,12 +312,13 @@ internal fun MessageReview(agent: String, text: String, refused: String?, onClos
         refused?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("review-refused")) }
     },
     confirmButton = { Button(onClick = onSend, modifier = Modifier.testTag("challenge-send")) { Text("Send") } },
-    dismissButton = { TextButton(onClick = onClose) { Text("Not now") } },
+    dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
 )
 
 /** Writes the criteria, one on each line. An outside tap does not close it, so no text is lost by accident. */
 @Composable
-internal fun DoneWhenDialog(start: List<String>, save: String, about: String, onClose: () -> Unit, onSave: (List<String>) -> Unit) {
+internal fun DoneWhenDialog(start: List<String>, save: String, about: String, onClose: () -> Unit, onSkip: (() -> Unit)? = null,
+    onSave: (List<String>) -> Unit) {
     var text by rememberSaveable { mutableStateOf(start.joinToString("\n")) }
     FieldDialog(
         onDismissRequest = onClose,
@@ -310,8 +328,14 @@ internal fun DoneWhenDialog(start: List<String>, save: String, about: String, on
             Text(about, color = Palette.Muted, fontSize = 13.sp)
             OutlinedTextField(text, { text = it }, label = { Text("The work is done when") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("done-when-text"))
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank() || start.isNotEmpty(), onClick = { onSave(DoneWhenText.clean(text.lines())) }) { Text(save) } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        // Where Skip is offered, Next takes criteria only.
+        confirmButton = { TextButton(enabled = text.isNotBlank() || onSkip == null && start.isNotEmpty(), onClick = { onSave(DoneWhenText.clean(text.lines())) }) { Text(save) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onClose) { Text("Cancel") }
+                onSkip?.let { TextButton(onClick = it) { Text("Skip") } }
+            }
+        },
     )
 }
 
@@ -333,12 +357,12 @@ internal fun UnderTurn(vm: AppViewModel, paneId: String, turn: Turn, newest: Boo
     // A check asked before this turn began was about other work.
     val work = vm.doneWhenOf(paneId).lastOrNull { it.isFor(pane) }
     val asked = work?.challenge?.takeIf { turn.started != null && it.at >= turn.started + vm.hostOffsetMs() }
-    val line = if (work == null || asked == null) "Challenge this" else {
+    val line = if (work == null || asked == null) SECOND_OPINION else {
         rememberAnswer(vm, paneId, work, asked)
         challengeLine(asked)
     }
     Text(line, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.heightIn(min = 40.dp)
-        .clickable(role = Role.Button) { vm.screen = Screen.Challenge(paneId) }.padding(vertical = 10.dp).testTag("challenge-line"))
+        .clickable(role = Role.Button) { vm.screen = Screen.Challenge(paneId, ask = work == null || asked == null) }.padding(vertical = 10.dp).testTag("challenge-line"))
 }
 
 /** "Checked by Codex: 2 met, 1 not met" */

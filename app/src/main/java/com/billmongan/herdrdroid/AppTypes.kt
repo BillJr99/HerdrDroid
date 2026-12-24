@@ -36,7 +36,8 @@ sealed interface Screen {
     /** 2.3.1: what changed in the folder of the agent in [paneId]; with [file] set, the lines of that one. */
     data class Changes(val paneId: String, val file: com.billmongan.herdrdroid.herdr.ChangedFile? = null) : Screen
     /** 2.3.1: a second agent checks what the agent in [paneId] did. */
-    data class Challenge(val paneId: String) : Screen
+    /** [ask]: "Done when..." is asked for first. */
+    data class Challenge(val paneId: String, val ask: Boolean = false) : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
     /** 2.3.1: "Search chats", the current chat of every agent on every server. */

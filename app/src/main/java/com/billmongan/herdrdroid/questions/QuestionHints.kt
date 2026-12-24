@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.coordinatorFile
@@ -87,6 +88,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private val jobs = mutableMapOf<String, Job>()
     private val replies = mutableStateMapOf<String, Map<AdviceQuestion, QuestionAdvice>>()
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("question-advice", Context.MODE_PRIVATE) }
+    /** Asked about, with no answer yet. */
+    private val awaited = mutableStateMapOf<String, List<AdviceQuestion>>()
+
+    /** The one line for a question with no advice: no coordinator can be reached, or its answer is still to come. */
+    fun note(server: String, matches: (AdviceQuestion) -> Boolean): String? = when {
+        vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null -> null
+        vm.noCoordinator(server) -> NO_COORDINATOR
+        else -> ADVICE_WAITING.takeIf { awaited[server].orEmpty().any(matches) }
+    }
 
     fun lookup(server: String, matches: (AdviceQuestion) -> Boolean): QuestionAdvice? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(server)) return null
@@ -101,6 +111,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
         for (server in clocks.keys.toList() - live) {
             clocks.remove(server)
             replies.remove(server)
+            awaited.remove(server)
             jobs.remove(server)?.cancel()
         }
         for (server in live) {
@@ -113,6 +124,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             val lead = vm.coordinatorSync.files[server]?.target(panes())
             if (lead == null) {
                 replies.remove(server)
+                awaited.remove(server)
                 continue
             }
             jobs[server] = vm.viewModelScope.launch {
@@ -132,6 +144,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         found.putAll(readQuestionHints(r.out, group, lead.coordinatorTab))
                     }
                     replies[server] = found
+                    awaited[server] = asked.filter { it !in found }
                     val batch = questionNotice(lead, ready, sent) ?: return@launch
                     fun allowed() = current() && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, lead, probe) == false &&
@@ -142,12 +155,14 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     if (client.coordinatorFile(connection, JSONObject())?.target(panes())?.id != lead.id) return@launch
                     if (allowed() && vm.sendAdvice(server, batch, ::allowed)) {
                         prefs.edit().putStringSet(server, sent + batch.keys).apply()
+                        awaited[server] = questions.filter { it.key in sent + batch.keys && it !in found }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // A missing plugin or a failed read must leave manual answers available.
                     replies.remove(server)
+                    awaited.remove(server)
                 }
             }
         }
@@ -159,3 +174,21 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? =
     waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
+
+internal const val NO_COORDINATOR = "No coordinator can be reached."
+internal const val ADVICE_WAITING = "Waiting for the coordinator's advice."
+
+/** A coordinator is set for [server] and no pane of it is there to ask. None set says nothing. */
+internal fun AppViewModel.noCoordinator(server: String): Boolean {
+    val file = coordinatorSync.files[server] ?: return false
+    val panes = sessions().filter { it.server.id == server }.map { it.pane }
+    return file.name != null && panes.isNotEmpty() && file.target(panes) == null
+}
+
+/** Nothing is ever asked about a permission, so its card has no line. */
+internal fun AppViewModel.questionNote(serverId: String, paneId: String, prompt: Prompt): String? =
+    if (asksPermission(prompt) || prompt.hermesClarify || prompt.hermesTelegram) null
+    else waiting.batch.questionHints.note(serverId) { it.matches(serverId, paneId, prompt) }
+
+internal fun AppViewModel.questionNote(serverId: String, paneId: String, question: TextQuestion): String? =
+    waiting.batch.questionHints.note(serverId) { it.matches(serverId, paneId, question) }

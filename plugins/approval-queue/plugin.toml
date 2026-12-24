@@ -25,7 +25,7 @@ sha256 = "8790c8021d14d0d35461066dd7ed2378a546baef496cc38868ad450d528a4d77"
 
 [[files]]
 path = "README.md"
-sha256 = "2c3bb795b3ea313034060f8b311f2b1dfc97bd675d993d3f7069d7afff86b9b0"
+sha256 = "37874f482c618bbc2cc52e10da97e66f6612134b94cd1c92239c189a00bc49e7"
 
 [[links]]
 name = "user-ask-queue"

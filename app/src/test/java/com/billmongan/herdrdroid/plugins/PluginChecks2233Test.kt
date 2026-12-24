@@ -121,6 +121,23 @@ class PluginChecks2233Test {
         assertEquals(true, again.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(null, again.known(b.server.id, AppPlugin.APPROVALS))
     }
 
+    @Test fun quickVisitsShareOneCheckAndTheOldLabelCannotEnableAnAction() = rig {
+        check()
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        val checks = vm.pluginChecks
+        val first = checks.onOpen(a.server.id)
+        until("waiting for the list") { a.plugins.gate == null }
+        assertTrue(first === checks.onOpen(a.server.id))
+        assertEquals(PluginState.Checking, state(AppPlugin.COGLOAD))
+        assertEquals(PluginState.Absent(), checks.previous(a.server.id, AppPlugin.COGLOAD))
+        val forced = checks.check(a.server.id)
+        assertFalse(first === forced)
+        gate.complete(Unit)
+        until("both checks") { first.isCompleted && forced.isCompleted }
+        assertEquals(null, checks.previous(a.server.id, AppPlugin.COGLOAD))
+    }
+
     @Test fun anotherServersAnswerIsNeverShown() = rig {
         val gate = CompletableDeferred<Unit>()
         a.plugins.gate = gate

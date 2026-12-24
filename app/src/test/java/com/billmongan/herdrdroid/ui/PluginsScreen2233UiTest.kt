@@ -69,7 +69,7 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("coordinator-advice-${a.server.id}").assertIsOn()
         rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
-        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-button-${p.key}").assertExists()
+        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-button-${p.key}-${a.server.id}").assertExists()
         rule.onNodeWithText("Agent cross-server messaging").performScrollTo().assertExists()
         rule.onNodeWithText("It needs no plugin on a server", substring = true).assertExists()
         // Two of the same control on one page are told apart by what they say.
@@ -108,7 +108,7 @@ class PluginsScreen2233UiTest {
         a.plugins.listWorks = false
         open(); settled()
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
-        rule.onNodeWithTag("plugin-state-approvals").assertTextContains("It was there at the last look.", substring = true)
+        rule.onNodeWithTag("plugin-state-approvals-${a.server.id}").assertTextContains("It was there at the last look.", substring = true)
     }
 
     @Test fun aLookThatConfirmsAGonePluginHidesItsSettings() = rig {
@@ -118,7 +118,7 @@ class PluginsScreen2233UiTest {
         a.plugins.herdr.clear()
         a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         look()
-        rule.onNodeWithTag("plugin-button-approvals").assertTextContains("Install")
+        rule.onNodeWithTag("plugin-button-approvals-${a.server.id}").assertTextContains("Install")
         // A fresh answer that the plugin is gone hides its settings, though their values stay.
         rule.onNodeWithTag(setting).assertDoesNotExist()
         // The pause shows while a server has the plugin, so it can be started here.

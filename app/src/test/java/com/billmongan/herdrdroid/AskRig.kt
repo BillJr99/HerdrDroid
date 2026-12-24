@@ -108,7 +108,11 @@ internal class AskSide(id: String) : Herdr.Commands {
     /** Every other command, such as one that types into a pane. */
     val others = mutableListOf<String>()
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-        if (" approval-code " in command) return codeTool.answer(command, input.decodeToString())
+        if (" approval-code " in command) {
+            val text = input.decodeToString()
+            if ("'${codeTool.gateAt}'" in command) codeTool.gate?.await()
+            return codeTool.answer(command, text)
+        }
         if (" ask-queue " !in command) return plugins.input(command, input) ?: ExecResult(0, "", "").also { others += command }
         check(expectedConnection === connection) { "an answer on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
@@ -199,6 +203,16 @@ internal class FakeCodeTool {
     val finders = mutableListOf<String>()
     fun keyOf(id: String) = "ABCDEFGH234567" + "ABCDEFGHJKLMNPQR"[id.last().digitToInt()] + "ABCDEFGHJKLMNPQRS"
     fun codeOf(id: String) = "70000" + id.last()
+    /** The next code of the same key. */
+    fun nextCodeOf(id: String) = "80000" + id.last()
+    /** 2.3.2: whether it is the plugin's own, and whether that one is new enough to copy a key. */
+    var ours = true
+    var copies = true
+    /** The setup elsewhere whose key waits here. */
+    var copied: String? = null
+    /** What the next command of the name [gateAt] waits for. */
+    var gateAt = ""
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     fun find(command: String, queue: Boolean): ExecResult {
         finders += command
@@ -214,11 +228,17 @@ internal class FakeCodeTool {
         fun json(vararg p: Pair<String, Any>) = ExecResult(0, JSONObject().put("v", 1).apply { p.forEach { put(it.first, it.second) } }.toString(), "")
         fun key(): ExecResult { val id = "s${++made}"; pending = id; return json("key" to keyOf(id), "id" to id, "expires" to 600) }
         val r = when (args[0]) {
+            "info" -> if (!ours) ExecResult(2, "", "usage") else json("ok" to true, "plugin_id" to "herdrdroid.approval-code", *(if (copies) arrayOf("copies" to true) else emptyArray()))
+            "export" -> if (active == null) ExecResult(3, "", "") else if (input != codeOf(active!!) + "\n") ExecResult(7, "", "") else json("key" to keyOf(active!!))
+            "import" -> if (active != null) ExecResult(4, "", "") else {
+                copied = (0..9).map { "s$it" }.first { keyOf(it) + "\n" == input }; pending = "c${++made}"; json("id" to pending!!, "expires" to 600)
+            }
+            "forget" -> { if (copied != null) { pending = null; copied = null }; json("ok" to true) }
             "status" -> active?.let { json("code" to "set", "id" to it) } ?: json("code" to if (pending != null) "pending" else "none")
             "create" -> if (active != null) ExecResult(4, "", "") else key()
             "replace" -> if (input != codeOf(active!!) + "\n") ExecResult(7, "", "") else key()
-            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != codeOf(args[1]) + "\n") ExecResult(7, "", "")
-                else { active = pending; pending = null; json("code" to "set", "id" to args[1]) }
+            "confirm" -> if (pending != args[1]) ExecResult(3, "", "") else if (input != (copied?.let(::nextCodeOf) ?: codeOf(args[1])) + "\n") ExecResult(7, "", "")
+                else { active = pending; pending = null; copied = null; json("code" to "set", "id" to args[1]) }
             else -> ExecResult(2, "", "usage")
         }
         if (breaksAfter == args[0]) { breaksAfter = null; throw java.io.IOException("broken pipe") }
@@ -391,5 +411,12 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         vm.questionsFeed.hide()
         vm.viewModelScope.cancel()
         idle()
+    }
+
+    /** The open server's coordinator file names [name], and a pane with that tab is there. */
+    fun coordinator(name: String = "lead") {
+        state("panes", listOf(a.pane(), com.billmongan.herdrdroid.herdr.Pane("p9", "t9", "w1", "codex",
+            com.billmongan.herdrdroid.herdr.Status.IDLE, "", "/work", tabLabel = name, terminalId = "t9")))
+        vm.coordinatorSync.files[a.server.id] = com.billmongan.herdrdroid.cogload.CoordinatorFile(name = name)
     }
 }

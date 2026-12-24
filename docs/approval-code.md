@@ -20,10 +20,10 @@ The app finds both programs itself, and there is no name to set. It looks for th
 - Keys and codes go over standard input and standard output only, never in an argument, a file name, the environment or a log.
 - A reply is one JSON object on standard output, with `"v": 1`. A problem is an exit code, with a sentence for people on standard error that holds no key and no code.
 - A new key is not active until `confirm` got a right code for it.
-- An active key is never shown again, and never replaced without a current code.
+- An active key is never shown again, and never replaced without a current code. It leaves the server only through `export`, which needs a current code too.
 - Neither program trusts its caller's environment. It takes its home folder from the password database, not from `HOME` or `XDG_*`, and starts other programs by whole path, not through `PATH`. This also holds for the approval tool when it calls the code tool. Otherwise an agent could point them at a key of its own.
 - A code is six ASCII digits. Anything else counts as a wrong code.
-- `create`, `replace` and `confirm` refuse to run inside Herdr, tmux or screen, and outside an SSH login.
+- `create`, `replace`, `confirm`, `export`, `import` and `forget` refuse to run inside Herdr, tmux or screen, and outside an SSH login.
 
 ## Commands
 
@@ -37,6 +37,18 @@ The app finds both programs itself, and there is no name to set. It looks for th
 
 `KEY` is base32 without padding, 16 to 128 characters. Codes are the usual ones: SHA-1, 6 digits, 30 seconds. `ID` names the setup, is not secret, and has 1 to 64 letters, digits, `-` or `_`. `expires` is in seconds. A new `create` or `replace` ends an earlier setup that was not confirmed. The old key works until `confirm` succeeds.
 
+### Sharing a key between servers
+
+These are optional. A tool that has them says `"copies": true` in its reply to `info`, next to `"plugin_id":"herdrdroid.approval-code"`. The app offers a copy only between two such tools. `info` reads nothing and changes nothing.
+
+| Command | Standard input | Reply with exit 0 |
+|---|---|---|
+| `export` | a current code | `{"v":1,"key":"KEY"}` |
+| `import` | the key | `{"v":1,"id":"ID","expires":600}` |
+| `forget` | nothing | `{"v":1,"ok":true}` |
+
+`export` counts wrong codes together with `check`, and uses up the code. `import` ends with exit 4 and changes nothing if a code is already set up. Otherwise the key waits for `confirm ID` with a fresh code, as after `create`. Here wrong codes count too, because the key already opens another server. `forget` deletes a key that was imported and not confirmed, and no other.
+
 The `id` in `status` is the one of the setup that made the active key. If the connection breaks during `confirm`, the app compares it to learn whether the new key is active.
 
 | Exit | Meaning | What the app does |
@@ -44,7 +56,7 @@ The `id` in `status` is the one of the setup that made the active key. If the co
 | 0 | Done | Goes on |
 | 2 | Unknown command | Says **Update the approval tool on the server** |
 | 3 | The setup is over: too late, or a newer one was started. For `check`: no code is set up | Starts again, or says that no code is set up |
-| 4 | `create`, but a code is already set up | Points to **Replace** |
+| 4 | `create` or `import`, but a code is already set up | Points to **Replace** |
 | 5 | Not from this login | Says so |
 | 7 | Wrong, old or used code | Asks for the next one |
 | 9 | Too many wrong codes | Says to wait ten minutes |
@@ -54,6 +66,8 @@ Any other exit, or a reply that is not this JSON, counts as a tool that needs an
 ## What this does not stop
 
 A program that runs as the same user on the server can read the key file, or start a login of its own. The checks stop an agent that calls the tool from its pane. They do not protect against a program that sets out to get around them. If you need that, run the tool and keep its key under another user.
+
+Servers that share a key share its risks: one stolen key opens all of them, and a code that was used on one server still works on another until it runs out.
 
 ## A lost phone
 

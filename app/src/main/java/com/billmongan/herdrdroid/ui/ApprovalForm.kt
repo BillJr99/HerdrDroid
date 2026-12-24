@@ -183,11 +183,12 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     val hint = waiting.hintOf(row)
     val own = hint != null && ownName(hint, item, name)
     val suggested = hint?.let { suggestedText(it, item, name) }
+    val advice = waiting.batch.advice.note(row)
     var open by remember { mutableStateOf(false) }
     /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
-    val atFirst = remember(open, whole) { hint }
+    val atFirst = remember(open, whole) { hint to advice }
     val height = remember { intArrayOf(0) }
-    val held = if (hint == atFirst || height[0] == 0) Modifier else with(LocalDensity.current) { Modifier.height(height[0].toDp()) }
+    val held = if (hint to advice == atFirst || height[0] == 0) Modifier else with(LocalDensity.current) { Modifier.height(height[0].toDp()) }
     /** The tool takes a yes only in a terminal. */
     val terminal = hidden
     val odd = listOfNotNull(item.command, whole).any { it.isNotBlank() && !BangCommands.valid(it) }
@@ -203,7 +204,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own)
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = advice)
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
@@ -231,29 +232,33 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         val seen = it.boundsInWindow()
         below = if (seen.isEmpty) below ?: true else seen.bottom < it.positionInWindow().y + it.size.height - 1f
     }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val mark = hint?.let { recommender(it.by, it.coordinator, own) }
+        val lead = hint?.coordinator == true && !own
+        val mark = hint?.let { if (lead) COORDINATOR_MARK else recommender(it.by, it.coordinator, own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
         // A mark alone sends nothing, so the marked answer says how far it is.
         fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Nothing is sent yet. Tap to send"
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }) { waiting.chat.openTerminal(row) }
-        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }) { onPick(AskPick.YES) }
-        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }) { onPick(AskPick.NO) }
+        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
+        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
+        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
 }
 
 /** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without. */
 @Composable
-private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null, onClick: () -> Unit) = OutlinedButton(
+private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null,
+    /** The coordinator recommends this one: the same outline as on a question card. */
+    coordinator: Boolean = false, onClick: () -> Unit) = OutlinedButton(
     onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
-    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (coordinator) Modifier.border(3.dp, Palette.Green, RoundedCornerShape(14.dp)) else Modifier)
+        .semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            mark?.let { Text(it, color = Palette.Blue, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            mark?.let { Text(it, color = if (coordinator) Palette.Green else Palette.Blue, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).testTag("ask-suggested")) }
         }
         under?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
@@ -263,8 +268,12 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
 
 /** What is recommended for the request on screen, by whom and why. [approve] null: nobody recommends anything. */
 @Composable
-private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
-    if (approve == null) NO_HINT else "Recommended: ${if (approve) "Approve" else "Deny"}. ${recommender(by, coordinator, own)}: ${quoted(reason)}",
+private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false, note: String? = null) = Text(
+    if (approve == null) note ?: NO_HINT else {
+        val answer = if (approve) "Approve" else "Deny"
+        if (coordinator && !own) "$COORDINATOR_MARK: $answer. ${quoted(by)} says: ${quoted(reason)}"
+        else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}" + note?.let { " $it" }.orEmpty()
+    },
     color = if (approve == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
 
 /**
@@ -272,16 +281,16 @@ private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordin
  * can't close, as its reason does, so neither can pass for the app's own words.
  */
 private fun recommender(by: String, coordinator: Boolean = false, own: Boolean = false): String =
-    "Suggested by " + when {
+    if (coordinator && !own) "$COORDINATOR_MARK (${quoted(by)})" else "Suggested by " + when {
         own -> "the agent that asks"
-        coordinator -> "the coordinator " + quoted(by)
         else -> quoted(by)
     }
-private fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
+internal fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = listOf(item.pane, item.agent, item.tab, name).any { inertLine(it).equals(hint.by, ignoreCase = true) }
 internal fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, hint.coordinator, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
 private const val NO_HINT = "No recommendation."
+private const val COORDINATOR_MARK = "Coordinator recommends"
 internal const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
 private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones."
 

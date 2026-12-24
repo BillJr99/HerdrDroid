@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,8 +41,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
     private var copies: Map<AppPlugin, PluginCopy>? = null
-    /** The server that the Plugins screen shows. */
-    var chosen by mutableStateOf<String?>(null)
+
+    val updates = PluginUpdates(vm, this)
 
     private val prefs get() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
     /** Whether a server had a plugin when it last answered, by "server|plugin". Kept on the phone: an offline server's settings stay. */
@@ -132,23 +133,48 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }.map { it.label }
 
-    /** Looks at [server] now. */
-    fun check(server: String): Deferred<Map<AppPlugin, PluginState>> {
+    private val connections = HashMap<String, java.lang.ref.WeakReference<Any>>()
+    private val pending = HashMap<String, Deferred<Map<AppPlugin, PluginState>>>()
+    private val labels = mutableStateMapOf<String, Map<AppPlugin, PluginState>>()
+
+    /** Only for the label. Actions still see Checking until the server replies. */
+    fun previous(server: String, plugin: AppPlugin) = labels[server]?.get(plugin)
+
+    fun onOpen(server: String): Deferred<Map<AppPlugin, PluginState>> {
+        val connection = vm.clientFor(server)?.connectionIdentity
+        if (connection != null && vm.serverLive(server) && connections[server]?.get() === connection) {
+            pending[server]?.takeIf { it.isActive }?.let { return it }
+            return check(server, retainLabels = true)
+        }
+        return check(server)
+    }
+
+    /** An explicit check always supersedes a visit, including after an install or removal. */
+    fun check(server: String, retainLabels: Boolean = false): Deferred<Map<AppPlugin, PluginState>> {
         val look = (looks[server] ?: 0) + 1
         looks[server] = look
         fun show(all: Map<AppPlugin, PluginState>) = all.also { if (looks[server] == look) states[server] = it }
         fun unknown(why: String) = AppPlugin.entries.associateWith { PluginState.Unknown(why) }
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        pending.remove(server)
+        if (connection == null) connections.remove(server) else connections[server] = java.lang.ref.WeakReference(connection)
+        if (retainLabels) labels[server] = states[server].orEmpty() else labels.remove(server)
         show(if (connection == null) unknown(OFFLINE) else emptyMap())
-        return vm.viewModelScope.async {
+        val job = vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
             val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { unknown(e.message ?: "The check did not go through.") }
             val still = vm.clientFor(server) === client && client.connectionIdentity === connection
-            if (still && looks[server] == look) keep(server, got)
+            if (looks[server] == look) {
+                pending.remove(server)
+                labels.remove(server)
+                if (still) keep(server, got)
+            }
             show(if (still) got else unknown("The connection changed during the check."))
         }
+        if (job.isActive) pending[server] = job
+        return job
     }
 
     /** Keep mine: nothing of the user's is written to. An edited README is no reason to leave the plugin out. */
@@ -156,7 +182,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val key = server to plugin
         val asked = work[key] ?: return
         val asks = asked.asks.ifEmpty { return }
-        if (asks.all { it.file == "README.md" }) return run(server, plugin, asked.act, keepReadme = true)
+        if (asks.all { it.file == "README.md" }) { run(server, plugin, asked.act, keepReadme = true); return }
         val root = asks.firstNotNullOfOrNull { it.root }
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
@@ -174,16 +200,16 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }
 
-    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. */
-    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false) {
+    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. Null: it did not start. */
+    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false): Job? {
         val key = server to plugin
-        if (work[key]?.running == true || vm.locked) return
+        if (work[key]?.running == true || vm.locked) return null
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
-        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
+        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }
         val had = state(server, plugin) as? PluginState.Installed
         work[key] = PluginWork("Starting...", running = true)
-        vm.viewModelScope.launch {
+        return vm.viewModelScope.launch {
             var kept: String? = null
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {

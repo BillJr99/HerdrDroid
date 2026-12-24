@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.questions
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
@@ -51,6 +52,16 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
 internal class CoordinatorAdvice(private val vm: AppViewModel) {
     private val jobs = mutableMapOf<String, Job>()
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("coordinator-advice", Context.MODE_PRIVATE) }
+    private val askedKeys = mutableStateMapOf<String, Set<String>>()
+
+    /** The requests of [server] that went to the coordinator. */
+    fun asked(server: String, keys: Set<String>) { askedKeys[server] = keys }
+
+    fun note(row: AskRow): String? = when {
+        vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true -> null
+        vm.noCoordinator(row.serverId) -> NO_COORDINATOR
+        else -> ADVICE_WAITING.takeIf { row.key in askedKeys[row.serverId].orEmpty() }
+    }
 
     fun tend(server: String) {
         fun enabled() = vm.agentMessagingForeground && !vm.locked && vm.coordinatorAdviceEnabled(server) &&
@@ -59,6 +70,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         if (!enabled() || jobs[server]?.isActive == true) return
         fun open() = vm.waiting.open().filter { it.serverId == server && !vm.waiting.busy(it) }
         val sent = prefs.getStringSet(server, null).orEmpty()
+        asked(server, sent)
         val pending = open().filter { it.key !in sent && vm.waiting.hintOf(it)?.coordinator != true }.take(50)
         if (pending.isEmpty()) return
         val client = vm.clientFor(server) ?: return
@@ -77,6 +89,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
                     // Persist identifiers only. A request can be visible again after a reconnect.
                     prefs.edit().putStringSet(server, sent + batch.keys).apply()
+                    asked(server, sent + batch.keys)
                 }
             } catch (e: CancellationException) {
                 throw e

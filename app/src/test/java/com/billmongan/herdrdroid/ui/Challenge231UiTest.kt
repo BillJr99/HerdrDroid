@@ -50,6 +50,7 @@ import com.billmongan.herdrdroid.sendChallenge
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.store.Server
 import java.time.Instant
 import org.json.JSONArray
@@ -254,8 +255,8 @@ class Challenge231UiTest {
         } }
         rule.onAllNodesWithTag("challenge-line").assertCountEquals(2)
         rule.onNodeWithText("Checked by Codex: 1 met, 1 not met").assertIsDisplayed()
-        rule.onNodeWithText("Challenge this").performClick()
-        rule.runOnIdle { assertEquals(Screen.Challenge("p1"), v.screen); v.turnProofs.on = true }
+        rule.onNodeWithText("Second opinion (say done when)").performClick()
+        rule.runOnIdle { assertEquals(Screen.Challenge("p1", ask = true), v.screen); v.turnProofs.on = true }
     }
 
     @Test fun theMessageBoxDialogPutsTheCriteriaInTheMessage() {
@@ -264,5 +265,56 @@ class Challenge231UiTest {
         rule.onNodeWithTag("done-when-text").performTextReplacement("Tests pass\nREADME is right")
         rule.onNodeWithText("Put in the message").performClick()
         rule.runOnIdle { assertEquals(message, now) }
+    }
+
+    @Test fun itAsksDoneWhenFirstWithTheCriteriaFilledIn() {
+        val claude = pane("p1", "claude")
+        val v = vm(claude, pane("p2", "codex"))
+        rule.runOnIdle { v.noteDoneWhen(server.id, claude, message, 1_000, during = false); v.screen = Screen.Challenge("p1", ask = true) }
+        show(v)
+        rule.onNodeWithTag("done-when-text").assertTextContains("Tests pass\nREADME is right")
+        rule.onNodeWithTag("done-when-text").performTextReplacement("It builds")
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithTag("done-when-text").assertDoesNotExist()
+        rule.onNodeWithTag("challenge-review").performClick()
+        waitFor("challenge-message")
+        rule.onNodeWithTag("challenge-message").assertTextContains("1. It builds", substring = true)
+        rule.runOnIdle { assertEquals("nothing goes before Send", emptyList<Any>(), v.sent()) }
+    }
+
+    @Test fun cancelGoesBackToTheChatAndSendsNothing() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        rule.runOnIdle { v.screen = Screen.Challenge("p1", ask = true) }
+        show(v)
+        rule.onNodeWithText("Cancel").performClick()
+        rule.runOnIdle { assertEquals(Screen.Agent("p1"), v.screen); assertEquals(emptyList<Any>(), v.sent()) }
+    }
+
+    @Test fun skipChecksAgainstTheMessageItself() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        rule.runOnIdle {
+            AppViewModel::class.java.getDeclaredField("transcriptPane").apply { isAccessible = true }.set(v, "p1")
+            state(v, "transcriptItems", listOf(UserItem("u", "Add a dark theme.\nKeep the old one.")))
+            v.screen = Screen.Challenge("p1", ask = true)
+        }
+        show(v)
+        rule.onNodeWithText("Skip").performClick()
+        rule.onNodeWithTag("challenge-skipped").assertExists()
+        rule.onNodeWithTag("challenge-review").performClick()
+        waitFor("challenge-message")
+        rule.onNodeWithTag("challenge-message").assertTextContains("> Add a dark theme.\n> Keep the old one.", substring = true)
+        rule.onNodeWithTag("challenge-send").performClick()
+        rule.runOnIdle {
+            assertEquals("p2", v.sent().single().first)
+            assertTrue(v.doneWhenOf("p1").single().criteria.isEmpty())
+        }
+    }
+
+    @Test fun skipWithNoMessageToCheckAgainstSaysSo() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        rule.runOnIdle { v.screen = Screen.Challenge("p1", ask = true) }
+        show(v)
+        rule.onNodeWithText("Skip").performClick()
+        rule.onNodeWithTag("challenge-review").assertIsNotEnabled()
     }
 }

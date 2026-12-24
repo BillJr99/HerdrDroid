@@ -1,5 +1,7 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import json
 import os
 import pwd
 import stat
@@ -103,7 +105,7 @@ class UserTotp(unittest.TestCase):
         self.run_tool("check", typed=self.code(made["key"]))
 
     def test_an_agent_is_refused(self):
-        for command in (["create"], ["replace"], ["confirm", "x"]):
+        for command in (["create"], ["replace"], ["confirm", "x"], ["export"], ["import"], ["forget"]):
             for env, names in (
                 ({}, LOGIN), (APP, ["sh", "bash", "systemd"]),
                 ({**APP, "HERDR_PANE_ID": "1"}, LOGIN), ({**APP, "TMUX": "x"}, LOGIN), ({**APP, "STY": "x"}, LOGIN),
@@ -142,7 +144,7 @@ class UserTotp(unittest.TestCase):
         self.stopped(totp.TROUBLE, "status")
 
     def test_info_touches_nothing(self):
-        self.assertEqual({"v": 1, "ok": True, "plugin_id": "herdrdroid.approval-code"}, self.run_tool("info"))
+        self.assertEqual({"v": 1, "ok": True, "plugin_id": "herdrdroid.approval-code", "copies": True}, self.run_tool("info"))
         self.assertEqual([], os.listdir(self.home.name))
 
     def test_a_callers_own_home_and_key_do_not_count(self):
@@ -170,6 +172,135 @@ class UserTotp(unittest.TestCase):
             self.assertTrue(totp.parents())
         with open(TOOL, encoding="utf-8") as f:
             self.assertEqual("#!/usr/bin/python3 -I\n", f.readline())
+
+    # ---- one key on several servers ----
+
+    @contextlib.contextmanager
+    def other_server(self):
+        with tempfile.TemporaryDirectory() as other, mock.patch.object(totp, "home", lambda: other):
+            yield other
+
+    def saved(self):
+        with open(os.path.join(totp.folder(), "state.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_key_leaves_only_for_a_right_code(self):
+        self.stopped(totp.GONE, "export", typed="000000")
+        made = self.set_up()
+        for typed in ("", "12345", self.wrong(made["key"])):
+            self.stopped(totp.WRONG, "export", typed=typed)
+        good = self.code(made["key"])
+        self.assertEqual({"v": 1, "key": made["key"]}, self.run_tool("export", typed=good))
+        self.stopped(totp.WRONG, "export", typed=good)
+        self.stopped(totp.WRONG, "check", typed=good)
+
+    def test_a_key_that_is_not_confirmed_never_leaves(self):
+        made = self.run_tool("create")
+        self.stopped(totp.GONE, "export", typed=self.code(made["key"]))
+
+    def test_export_and_check_count_wrong_codes_together(self):
+        made = self.set_up()
+        for command in ("export", "check", "export", "check", "export"):
+            self.stopped(totp.WRONG, command, typed=self.wrong(made["key"]))
+        self.stopped(totp.LOCKED, "export", typed=self.code(made["key"]))
+        self.stopped(totp.LOCKED, "check", typed=self.code(made["key"]))
+        self.now += 601
+        self.run_tool("export", typed=self.code(made["key"]))
+
+    def test_a_copied_key_works_only_after_a_fresh_code(self):
+        key = self.set_up()["key"]
+        with self.other_server():
+            got = self.run_tool("import", typed=key)
+            self.assertNotIn("key", got)
+            self.assertEqual("pending", self.run_tool("status", "--json")["code"])
+            self.stopped(totp.GONE, "check", typed=self.code(key))
+            self.stopped(totp.GONE, "export", typed=self.code(key))
+            self.stopped(totp.WRONG, "confirm", got["id"], typed=self.wrong(key))
+            self.run_tool("confirm", got["id"], typed=self.code(key))
+            self.assertEqual({"v": 1, "code": "set", "id": got["id"]}, self.run_tool("status", "--json"))
+            self.assertEqual(0o700, stat.S_IMODE(os.stat(totp.folder()).st_mode))
+            for name in os.listdir(totp.folder()):
+                self.assertEqual(0o600, stat.S_IMODE(os.stat(os.path.join(totp.folder(), name)).st_mode))
+        self.run_tool("check", typed=self.code(key))
+
+    def test_a_server_that_has_a_key_takes_no_other(self):
+        key = self.set_up()["key"]
+        with self.other_server():
+            own = self.set_up()
+            before = self.saved()
+            self.stopped(totp.SET, "import", typed=key)
+            self.assertEqual(before, self.saved())
+            # A stopped replacement is no reason to take one either.
+            self.run_tool("replace", typed=self.code(own["key"]))
+            before = self.saved()
+            self.stopped(totp.SET, "import", typed=key)
+            self.assertEqual(before, self.saved())
+
+    def test_only_a_key_of_this_tool_is_taken(self):
+        for typed in ("", "A" * 31, "A" * 33, "a" * 32, "A" * 31 + "1", "\u0391" * 32, "A" * 16 + " " + "A" * 15):
+            self.stopped(totp.TROUBLE, "import", typed=typed)
+        self.assertEqual("none", self.run_tool("status", "--json")["code"])
+
+    def test_guesses_against_a_copied_key_are_counted(self):
+        key = self.set_up()["key"]
+        with self.other_server():
+            got = self.run_tool("import", typed=key)
+            for _ in range(5):
+                self.stopped(totp.WRONG, "confirm", got["id"], typed=self.wrong(key))
+            self.stopped(totp.LOCKED, "confirm", got["id"], typed=self.code(key))
+            again = self.run_tool("import", typed=key)
+            self.stopped(totp.LOCKED, "confirm", again["id"], typed=self.code(key))
+
+    def test_a_copy_that_was_stopped_leaves_no_key(self):
+        key = self.set_up()["key"]
+        with self.other_server():
+            got = self.run_tool("import", typed=key)
+            self.run_tool("forget")
+            self.assertNotIn(key, json.dumps(self.saved()))
+            self.stopped(totp.GONE, "confirm", got["id"], typed=self.code(key))
+            self.run_tool("import", typed=key)
+            self.now += 601
+            self.run_tool("status", "--json")
+            self.assertNotIn(key, json.dumps(self.saved()))
+
+    def test_forget_leaves_every_other_key(self):
+        self.run_tool("forget")
+        own = self.run_tool("create")
+        self.run_tool("forget")
+        self.run_tool("confirm", own["id"], typed=self.code(own["key"]))
+        self.now += 90
+        self.run_tool("forget")
+        self.run_tool("check", typed=self.code(own["key"]))
+
+    def test_a_copy_follows_no_link(self):
+        key = self.set_up()["key"]
+        with self.other_server() as other, tempfile.TemporaryDirectory() as mine:
+            os.makedirs(os.path.dirname(totp.folder()))
+            os.symlink(mine, totp.folder())
+            self.stopped(totp.TROUBLE, "import", typed=key)
+            self.assertEqual([], os.listdir(mine))
+            os.unlink(totp.folder())
+            os.mkdir(totp.folder(), 0o700)
+            target = os.path.join(mine, "target")
+            with open(target, "w", encoding="utf-8") as f:
+                f.write("{}")
+            os.chmod(target, 0o600)
+            for name in ("lock", "state.json", "state.json.new"):
+                os.symlink(target, os.path.join(totp.folder(), name))
+                with self.assertRaises(OSError):
+                    self.run_tool("import", typed=key)
+                os.unlink(os.path.join(totp.folder(), name))
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual("{}", f.read())
+
+    def test_no_refusal_names_a_key_or_a_code(self):
+        key = self.set_up()["key"]
+        wrong = self.wrong(key)
+        for args, typed in ((["export"], wrong), (["import"], key), (["import"], key + "A"), (["import", key], "")):
+            with self.assertRaises(totp.Stop) as e:
+                self.run_tool(*args, typed=typed)
+            self.assertNotIn(key, str(e.exception))
+            self.assertNotIn(wrong, str(e.exception))
 
     def test_as_a_program(self):
         # The real file's main(), with the made-up home put in.

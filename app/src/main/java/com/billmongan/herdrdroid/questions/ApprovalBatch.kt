@@ -295,7 +295,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
     // ---- the plugin's notice that a queue changed ----
 
-    private val advice = CoordinatorAdvice(vm)
+    val advice = CoordinatorAdvice(vm)
     val questionHints = QuestionHints(vm)
     private val watchers = HashMap<String, Job>()
     /** Servers without a working plugin, by the connection they were asked on. */
