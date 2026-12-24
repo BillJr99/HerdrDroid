@@ -58,11 +58,16 @@ class AskTwo232UiTest {
     /** What the panes' logs hold. */
     private var log: List<Pair<String, String>> = emptyList()
 
+    /** What the server keeps private. */
+    private var private: List<String> = emptyList()
+
     private inner class Computer : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (command.endsWith(" privacy")) return ExecResult(0,
+                JSONObject().put("ok", true).put("agents", JSONArray()).put("tmp", JSONArray()).put("private", JSONArray(private)).toString(), "")
             if ("\"pane\"" !in command) return ExecResult(0, "", "")
             val items = JSONArray(log.mapIndexed { i, (kind, text) -> JSONObject().put("k", "i$i").put("t", kind).put("text", text) })
             return ExecResult(0, JSONObject().put("ok", true).put("cur", JSONObject()).put("items", items).toString(), "")
@@ -78,6 +83,7 @@ class AskTwo232UiTest {
     }
 
     private fun vm(vararg panes: Pane, private: List<String>? = emptyList()) = rule.runOnUiThread {
+        this.private = private.orEmpty()
         AppViewModel(app).also { v ->
             made += v
             v.holdReconnectForTest()

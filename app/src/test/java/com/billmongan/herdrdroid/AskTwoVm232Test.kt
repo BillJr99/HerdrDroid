@@ -92,6 +92,8 @@ class AskTwoVm232Test {
         state(v, "panes", panes.toList())
         state(v, "tmpProbeServerId", server.id)
         state(v, "tmpProbeResult", TmpProbeResult.Supported(TmpProbe(true, emptyList(), null, emptyList(), privateAgents = private)))
+        // What each server keeps private, as the page reads it.
+        listOf("nope", "other").forEach { v.askTwoPrivacy[it] = TmpProbeResult.Supported(TmpProbe(true, emptyList(), null, emptyList(), privateAgents = emptyList())) }
         return v
     }
 
@@ -343,5 +345,30 @@ class AskTwoVm232Test {
         val session = ask(v)
         v.askTwoClose(session.id)
         assertTrue(v.rowsOf(session.id).isEmpty())
+    }
+
+    @Test fun anAgentThatBecamePrivateGetsNothing() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val probe = { names: List<String>? -> TmpProbeResult.Supported(TmpProbe(true, emptyList(), null, emptyList(), privateAgents = names)) }
+        val a = pick("asktwo232", pane("p1", "claude"))
+        val b = pick("asktwo232", pane("p2", "codex"))
+        for (said in listOf(probe(listOf("codex")), probe(null), TmpProbeResult.Unknown)) {
+            v.askTwoPrivacy["asktwo232"] = said
+            assertNull(v.askTwoSend("Which?", a, b))
+        }
+        assertTrue(v.queued.isEmpty())
+        assertTrue("the page says why", v.askTwoUnsure())
+        v.askTwoPrivacy["asktwo232"] = TmpProbeResult.Unsupported
+        assertEquals("a server with no setup file keeps nothing private", 2, v.askTwoPanes().size)
+    }
+
+    @Test fun aDeletedServerTakesItsPairsAlong() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        v.askTwoStoreIo = Dispatchers.Unconfined
+        ask(v)
+        v.askTwoForget("asktwo232")
+        assertTrue(v.askTwoLive.isEmpty())
+        assertTrue(v.queued.isEmpty())
+        assertTrue(runBlocking { v.askTwoKept() }.isEmpty())
     }
 }

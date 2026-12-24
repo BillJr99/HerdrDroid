@@ -57,9 +57,11 @@ import com.billmongan.herdrdroid.askTwoEnsureHistory
 import com.billmongan.herdrdroid.askTwoHeldFor
 import com.billmongan.herdrdroid.askTwoOpenSession
 import com.billmongan.herdrdroid.askTwoPoll
+import com.billmongan.herdrdroid.askTwoReadPrivacy
 import com.billmongan.herdrdroid.askTwoRefresh
 import com.billmongan.herdrdroid.askTwoSend
 import com.billmongan.herdrdroid.askTwoPanes
+import com.billmongan.herdrdroid.askTwoUnsure
 import com.billmongan.herdrdroid.herdr.AskTwoPick
 import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
@@ -68,11 +70,14 @@ import com.billmongan.herdrdroid.openAskTwoSide
 /** hd232-ask-two step 1: one question box and two agent pickers. Sending is step 2. */
 @Composable
 fun AskTwoScreen(vm: AppViewModel) {
-    var question by rememberSaveable { mutableStateOf("") }
     var first by rememberSaveable { mutableStateOf<String?>(null) }
     var second by rememberSaveable { mutableStateOf<String?>(null) }
     var askedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val picks = remember(vm.panes, vm.servers, vm.fleetStates, vm.link, vm.current) { vm.askTwoPanes() }
+    // The privacy answers are read here, so the lists follow them.
+    val said = vm.askTwoPrivacy.toMap()
+    val picks = remember(vm.panes, vm.servers, vm.fleetStates, vm.link, vm.current, vm.tmpProbeResult, said) { vm.askTwoPanes() }
+    val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
+    LaunchedEffect(live) { vm.askTwoReadPrivacy() }
     fun keyOf(p: AskTwoPick) = "${p.serverId}|${p.pane.id}"
 
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
@@ -95,20 +100,21 @@ fun AskTwoScreen(vm: AppViewModel) {
         LaunchedEffect(Unit) { vm.askTwoEnsureHistory() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (picks.isEmpty()) {
-                Text("No idle agent is connected. Connect a server first.", color = Palette.Muted, fontSize = 15.sp)
+                Text(if (vm.askTwoUnsure()) "The app can't tell yet which of the connected agents are private, so it offers none."
+                    else "No idle agent is connected. Connect a server first.", color = Palette.Muted, fontSize = 15.sp)
                 return@Column
             }
             Text("The question", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
-            OutlinedTextField(question, { question = it }, label = { Text("Ask both agents") }, minLines = 2,
+            OutlinedTextField(vm.askTwoQuestion, { vm.askTwoQuestion = it }, label = { Text("Ask both agents") }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().testTag("ask-two-question"))
             AskTwoPicker("First agent", picks, first, "ask-two-first", { first = it }, except = second)
             AskTwoPicker("Second agent", picks, second, "ask-two-second", { second = it }, except = first)
             val a = first?.let { k -> picks.firstOrNull { keyOf(it) == k } }
             val b = second?.let { k -> picks.firstOrNull { keyOf(it) == k } }
-            val ready = question.isNotBlank() && a?.note == null && b?.note == null && a != null && b != null &&
+            val ready = vm.askTwoQuestion.isNotBlank() && a?.note == null && b?.note == null && a != null && b != null &&
                 (a.serverId != b.serverId || a.pane.id != b.pane.id)
             Button(onClick = {
-                val asked = a?.let { x -> b?.let { y -> vm.askTwoSend(question, x, y) } }
+                val asked = a?.let { x -> b?.let { y -> vm.askTwoSend(vm.askTwoQuestion, x, y) } }
                 asked?.let { askedId = it.id }
             }, enabled = ready, modifier = Modifier.testTag("ask-two-ask")) { Text("Ask both") }
             AskTwoHistory(vm, onOpen = { askedId = it })

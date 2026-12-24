@@ -23,7 +23,11 @@ import com.billmongan.herdrdroid.herdr.askTwoSideState
 import com.billmongan.herdrdroid.herdr.askTwoValid
 import com.billmongan.herdrdroid.herdr.withCompare
 import com.billmongan.herdrdroid.herdr.withSide
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.tmpProbe
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
@@ -31,17 +35,46 @@ import kotlinx.coroutines.sync.withLock
  * hd232-ask-two step 1: the panes the two pickers offer. Every pane with an agent on a connected
  * server: the open server's, plus each other server the watcher holds a live connection to.
  */
-internal fun AppViewModel.askTwoPanes(): List<AskTwoPick> {
+internal fun AppViewModel.askTwoPanes(): List<AskTwoPick> = askTwoPicks(askTwoStates())
+
+/** Whether an agent is left out only because its server has not said what it keeps private. */
+internal fun AppViewModel.askTwoUnsure(): Boolean = askTwoStates().any { it.private == null && !it.pane.agent.isNullOrBlank() }
+
+/** Null when the app cannot tell. A server without a pane setup file has declared nothing private. */
+private fun AppViewModel.askTwoPrivate(serverId: String, pane: Pane?): Boolean? {
+    val said = askTwoPrivacy[serverId]
+    return paneIsPrivate(serverId, pane, said ?: tmpProbeFor(serverId)) ?: false.takeIf { pane != null && said is TmpProbeResult.Unsupported }
+}
+
+/** Asks every connected server what it keeps private. A server that gives no clear answer offers no agent. */
+internal suspend fun AppViewModel.askTwoReadPrivacy() = coroutineScope {
+    servers.forEach { s ->
+        val client = clientFor(s.id) ?: return@forEach
+        val connection = client.connectionIdentity ?: return@forEach
+        launch {
+            val said = try {
+                client.tmpProbe(connection, tmpScriptBytes(), privacyOnly = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                TmpProbeResult.Unknown
+            }
+            askTwoPrivacy[s.id] = if (clientFor(s.id)?.connectionIdentity === connection) said else TmpProbeResult.Unknown
+        }
+    }
+}
+
+private fun AppViewModel.askTwoStates(): List<AskTwoPaneState> {
     val cur = current
     val here = if (cur != null && link == Link.CONNECTED) panes.map {
-        AskTwoPaneState(cur.id, cur.label, it, shownStatus(it), paneIsPrivate(cur.id, it))
+        AskTwoPaneState(cur.id, cur.label, it, shownStatus(it), askTwoPrivate(cur.id, it))
     } else emptyList()
     val others = servers.filter { it.id != cur?.id }.flatMap { s ->
         val st = fleetStates[s.id]?.takeIf { it.error == null && it.server == s } ?: return@flatMap emptyList()
         if (fleet?.herdr(s.id)?.connectionIdentity == null) return@flatMap emptyList()
-        st.panes.map { AskTwoPaneState(s.id, s.label, it, it.status, paneIsPrivate(s.id, it)) }
+        st.panes.map { AskTwoPaneState(s.id, s.label, it, it.status, askTwoPrivate(s.id, it)) }
     }
-    return askTwoPicks(here + others)
+    return here + others
 }
 
 /**
@@ -51,6 +84,7 @@ internal fun AppViewModel.askTwoPanes(): List<AskTwoPick> {
  */
 internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoPick): AskTwoSession? {
     if (question.isBlank() || !askTwoValid(a, b)) return null
+    if (listOf(a, b).any { askTwoPrivate(it.serverId, it.pane) != false }) return null
     val id = Challenges.newId()
     val text = "${question.trim()}\n\n${askTwoMarker(id)}"
     fun side(p: AskTwoPick) = AskTwoSide(p.serverId, p.serverLabel, p.pane.id, p.pane.agentName)
@@ -263,6 +297,18 @@ internal fun AppViewModel.askTwoClose(id: String) {
     }
 }
 
+/** A deleted server takes its pairs along. */
+internal fun AppViewModel.askTwoForget(serverId: String) {
+    fun on(s: AskTwoSession) = s.compare?.serverId == serverId || s.sides.any { it.serverId == serverId }
+    askTwoPrivacy.remove(serverId)
+    (askTwoLive.values + askTwoHistory.value).filter(::on).map { it.id }.distinct().forEach(::askTwoClose)
+    // Those kept from an earlier run may not be loaded.
+    askTwoStoreOp { store ->
+        val all = store.get()
+        if (all.any(::on)) store.put(all.filterNot(::on))
+    }
+}
+
 private fun AppViewModel.askTwoKeepSync(session: AskTwoSession) {
     askTwoHistory.value = (listOf(session) + askTwoHistory.value.filter { it.id != session.id }).take(ASK_TWO_KEPT)
     askTwoStoreOp { store ->
@@ -346,7 +392,7 @@ internal fun AppViewModel.openAskTwoSide(side: AskTwoSide) {
 internal suspend fun AppViewModel.askTwoReadAnswer(serverId: String, paneId: String, marker: String): String? {
     val h = clientFor(serverId) ?: return null
     val pane = paneOn(serverId, paneId) ?: return null
-    if (paneIsPrivate(serverId, pane) == true) return null
+    if (askTwoPrivate(serverId, pane) != false) return null
     if (com.billmongan.herdrdroid.herdr.ruleAgent(pane.agent) !in readers) return null
     val read = try {
         h.transcript(paneForLogRead(pane), "", transcriptScript)
@@ -369,7 +415,7 @@ internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick
     val a = cur.sides.getOrNull(0)
     val b = cur.sides.getOrNull(1)
     if (a?.answer == null || b?.answer == null) return null
-    if (pick.note != null) return null
+    if (pick.note != null || askTwoPrivate(pick.serverId, pick.pane) != false) return null
     cur.compare?.let { if (it.state != AskTwoSideState.FAILED) return it }
     val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.agentName)
     askTwoUpdate(cur.id) { live -> live.withCompare { c } }

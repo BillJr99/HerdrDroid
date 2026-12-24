@@ -444,7 +444,19 @@ class ProbeStatus(unittest.TestCase):
             rc, reply = e.run("privacy")
             self.assertNotEqual(rc, 0)
             self.assertNotIn("private", reply)
+            rc, reply = e.run("probe")
+            self.assertEqual(rc, 0)
+            self.assertIsNone(reply["private"])
 
+    def test_question_privacy_tells_a_missing_setup_file_from_an_unusable_one(self):
+        e = Env()
+        path = e.home / ".config/herdr/agent-startup.json"
+        path.write_text("{")
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["phase"]), (2, "privacy"))
+        path.unlink()
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["phase"], reply["why"]), (3, "probe", "no launcher"))
 
     def test_probe(self):
         e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}],

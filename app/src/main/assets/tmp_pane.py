@@ -235,7 +235,13 @@ def default_model(cmd_line):
 
 def op_privacy(_args):
     """Read the sharing policy without listing sessions or running a launcher for each agent."""
-    cfg = load_config()
+    try:
+        cfg = load_config()
+    except Fail:
+        # Only a server without the file has declared nothing. One whose file can't be used may keep agents private.
+        if os.path.lexists(CONFIG):
+            raise Fail("privacy", "unusable pane setup file", 2)
+        raise
     if cfg.get("private", False) is not False:
         raise Fail("privacy", "private server", 2)
     return {"ok": True, "agents": [], "tmp": [], "private": sorted(never_open(cfg))}
@@ -262,7 +268,9 @@ def op_probe(_args):
             agents.append({"name": name, "model_flag": None, "default_model": None, "unknown": True})
     ws = tabs[0]["workspace_id"] if tabs else None
     out = {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
-           "tmp": tmp_view(tabs, read_rows()), "private": sorted(blocked - NEVER_OPEN)}
+           "tmp": tmp_view(tabs, read_rows()),
+           # None: the whole server is private, so the app can call no agent on it public.
+           "private": sorted(blocked - NEVER_OPEN) if cfg.get("private", False) is False else None}
     warning = never_open_warning(cfg)
     if warning is not None:
         out["warning"] = warning

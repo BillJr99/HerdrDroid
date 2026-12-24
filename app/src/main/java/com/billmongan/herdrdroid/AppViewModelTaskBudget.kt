@@ -43,6 +43,8 @@ internal object TaskBudgets {
         changes++
     }
 
+    fun forget(prefs: AppPrefs, serverId: String) = all(prefs).keys.filter { it.startsWith("$serverId|") }.forEach { put(prefs, it, null) }
+
     fun key(serverId: String, paneId: String) = "$serverId|$paneId"
 
     /** The notification's Leave stopped, with or without the app open behind it. */

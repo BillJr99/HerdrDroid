@@ -796,6 +796,10 @@ class AppViewModel internal constructor(
     internal var askTwoReadMs: Long = com.billmongan.herdrdroid.herdr.ASK_TWO_READ_MS
     /** hd232-ask-two: the kept-pairs load, so a test can wait for it. */
     internal var askTwoHistoryLoad: kotlinx.coroutines.Job? = null
+    /** hd232-ask-two: what each connected server says it keeps private, read each time the page opens. */
+    internal val askTwoPrivacy = mutableStateMapOf<String, TmpProbeResult>()
+    /** hd232-ask-two: the question being typed. In memory only, so a turn of the phone keeps it. */
+    internal var askTwoQuestion by mutableStateOf("")
     /** hd232-ask-two: one guard per session, so the two sides never write over each other. */
     internal val askTwoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     /** hd232-ask-two: when each side and compare was last read, so the page polls gently. */
@@ -1187,6 +1191,8 @@ class AppViewModel internal constructor(
         SshKeyVault.delete(server.keystoreAlias)
         prefs.forgetQuotas(server.id)
         openCodeUsage.forget(server.id)
+        TaskBudgets.forget(prefs, server.id)
+        askTwoForget(server.id)
         changeCoordinatorAdvice(server.id, true)
         changeRunAsMe(server.id, false)
         widgetForget(server.id)

@@ -15,7 +15,7 @@ private val DOWNLOAD_TO_SHELL = Regex("""\b(?:curl|wget)\b[^|\n]*\|\s*(?:ba)?sh\
 /** Check the question, all choices and any command blocks before offering a timed answer. */
 internal fun riskOf(prompt: Prompt): Risk {
     val blocks = prompt.parts?.blocks?.joinToString("\n") { it.text } ?: ""
-    val text = prompt.question + " " + blocks + " " + prompt.choices.joinToString(" ") { it.label }
+    val text = prompt.question + " " + blocks + " " + prompt.choices.joinToString(" ") { listOfNotNull(it.label, it.description).joinToString(" ") }
     return if (highRisk(text)) Risk.HIGH else Risk.LOW
 }
 
