@@ -415,8 +415,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 // app has none.
                 val paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(quota, s.pane, model, vm.quotaOffline(s.server.id))
                 if (vm.showQuotas && s.pane.agent != null) {
-                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent)
-                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it) }
+                    AgentQuota(paneQuota, quota, model, vm.holdFor(s.server.id, s.pane), s.pane.agent, withServer = false)
+                } else if (vm.showQuotas) paneQuota?.let { PaneQuotaText(it, withServer = false) }
                 if (s.pane.stale) StaleBadge(Modifier.padding(top = 2.dp).testTag("drawer-pane-stale-${s.server.id}-${s.pane.id}"))
                 lastActivity?.let { Text(it, color = Palette.Muted, fontSize = 11.sp) }
             }

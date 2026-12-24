@@ -1464,6 +1464,7 @@ To keep a new test class safe:
 ### 2.3.2
 
 - **A short note never covers a title bar.** Toasts and warnings are drawn on their own line under each page's title row, so they no longer hide its buttons, and a note that arrives while another is showing still gets its turn.
+- **The left menu's quota line says less.** It no longer names the server ("Quota week 97%"), so the figure fits on a narrow phone; TalkBack still says where it was read, and the Usage page keeps the name.
 
 ### 2.3.1
 
