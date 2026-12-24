@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.viewModelScope
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -97,7 +98,10 @@ fun ProvideAttachments(load: AttachmentLoader, content: @Composable () -> Unit) 
         val bytes = download.pending?.takeIf { it.first == owner }?.second ?: return@rememberLauncherForActivityResult
         download.pending = null
         if (uri != null) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            val resolver = context.applicationContext.contentResolver
+            download.viewModelScope.launch(Dispatchers.IO) {
+                runCatching { resolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            }
         }
     }
     val host = remember(load) {

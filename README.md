@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Saving files.** The app writes attachments in the background so you can keep using the screen.
 - **Downloads.** You can rotate the screen while choosing where to save an attachment.
 - **Pane updates.** When the app replaces a busy connection, it lets the current stream finish.
 - **Temporary panes.** If a send fails unexpectedly, you can check its status and keep editing your draft.

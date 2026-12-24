@@ -30,6 +30,7 @@ class AttachmentSave232UiTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test fun pendingDownloadSurvivesRecreation() = save(recreate = true)
+    @Test fun providerWritesRunOffTheUiThread() = save(recreate = false)
 
     private fun save(recreate: Boolean) {
         val destination = Uri.parse("content://attachment-test/save")
