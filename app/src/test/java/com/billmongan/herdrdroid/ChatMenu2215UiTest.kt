@@ -73,10 +73,10 @@ class ChatMenu2215UiTest {
 
     @Test fun itemsComeInThreeGroupsMostUsedFirst() {
         val items = chatMenuItems(full)
-        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Second opinion (say done when)",
+        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Pull request", "Second opinion (say done when)",
             "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
             "Export as Markdown", "Warning details", "Usage"), items.map { it.label })
-        assertEquals(listOf(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
+        assertEquals(listOf(1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
     }
@@ -98,9 +98,15 @@ class ChatMenu2215UiTest {
         assertEquals("Change model: not available for mystery", item.label)
     }
 
+    /** Always there for a pane: a line that came in later would move the others under a finger. The page says when there is none. */
+    @Test fun pullRequestNeedsOnlyAPane() {
+        assertFalse(chatMenuItems(full.copy(hasPane = false)).any { it.key == ChatMenuKeys.PULL })
+        assertEquals("Pull request", chatMenuItems(full).single { it.key == ChatMenuKeys.PULL }.label)
+    }
+
     @Test fun liveChatKeepsOnlyWhatAppliesToIt() {
         val items = chatMenuItems(full.copy(live = true))
-        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES,
+        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES, ChatMenuKeys.PULL,
             ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
     }
 
