@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -61,8 +62,9 @@ class Queue(unittest.TestCase):
 
     def file(self, command="make publish", *more):
         env = {"HERDR_PANE_ID": "w1:p2", "HERDR_TAB_ID": "w1:t1"}
-        return json.loads(self.run_tool("request", "--reason", "The rules ask first.", "--summary", "Publishes.", "--agent", "helper",
-                                        *more, command=command, env=env)[1])
+        if "--summary" not in more:
+            more += ("--summary", "Publishes.")
+        return json.loads(self.run_tool("request", "--reason", "The rules ask first.", "--agent", "helper", *more, command=command, env=env)[1])
 
     def items(self):
         return {i["id"]: i for i in json.loads(self.run_tool("list", "--json")[1])["items"]}
@@ -269,6 +271,8 @@ class Queue(unittest.TestCase):
         self.assertEqual(21, self.run_tool("result", made["id"])[0])
 
     def test_of_two_answers_at_once_only_one_wins(self):
+        # The programs below read the real clock, so the request is filed on it too.
+        self.now = int(time.time())
         made = self.file()
         start = ("import importlib.machinery as m, importlib.util as u, sys\nl = m.SourceFileLoader('t', sys.argv[1])\n"
                  "t = u.module_from_spec(u.spec_from_loader('t', l)); l.exec_module(t)\n"
