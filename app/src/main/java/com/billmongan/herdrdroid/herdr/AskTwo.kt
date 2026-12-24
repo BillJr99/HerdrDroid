@@ -48,36 +48,52 @@ internal data class AskTwoSide(
     val serverLabel: String,
     val paneId: String,
     val agentName: String,
-    var state: AskTwoSideState = AskTwoSideState.WAITING,
-    /** Why it could not be sent. */
-    var note: String? = null,
-    var answer: String? = null,
-    /** When its answer was last read, so the page polls gently. */
-    var lastReadAt: Long = 0,
+    val state: AskTwoSideState = AskTwoSideState.WAITING,
+    val sent: Boolean = false,
+    /** Why it could not be sent, or that its server is not connected. */
+    val note: String? = null,
+    val answer: String? = null,
 )
 
 /** How often one side's answer is read while it has none. */
 internal const val ASK_TWO_READ_MS = 10_000L
 
-/** One side's line under the question: waiting, answering, answered, could not be sent, or stopped on a question. */
-internal enum class AskTwoSideState { WAITING, ANSWERING, STOPPED, FAILED, ANSWERED }
+/**
+ * One side's line under the question: waiting to send, sent, answering, answered, could not be sent,
+ * uncertain whether it went, or stopped on a question.
+ */
+internal enum class AskTwoSideState { WAITING, SENT, ANSWERING, STOPPED, FAILED, UNCERTAIN, ANSWERED }
+
+/** The states after which there is nothing more to wait for on that line. */
+internal val ASK_TWO_OVER = setOf(AskTwoSideState.ANSWERED, AskTwoSideState.FAILED, AskTwoSideState.UNCERTAIN)
 
 internal data class AskTwoSession(
     val id: String,
     val question: String,
     val at: Long,
     val sides: List<AskTwoSide>,
-    var compare: AskTwoCompare? = null,
+    val compare: AskTwoCompare? = null,
 )
 
-/** The state from what is known: an answer wins, then a send failure, then what the pane does now. */
-internal fun askTwoSideState(answered: Boolean, error: String?, status: Status?): Pair<AskTwoSideState, String?> = when {
+/** A new session with one side or the compare changed. */
+internal fun AskTwoSession.withSide(index: Int, change: (AskTwoSide) -> AskTwoSide) =
+    copy(sides = sides.mapIndexed { i, s -> if (i == index) change(s) else s })
+
+internal fun AskTwoSession.withCompare(change: (AskTwoCompare?) -> AskTwoCompare?) = copy(compare = change(compare))
+
+/** The state from what is known: an answer wins, then a send failure, then whether it went, then what the pane does now. */
+internal fun askTwoSideState(answered: Boolean, error: String?, sent: Boolean, status: Status?): Pair<AskTwoSideState, String?> = when {
     answered -> AskTwoSideState.ANSWERED to null
     error != null -> AskTwoSideState.FAILED to error
     status == Status.WORKING -> AskTwoSideState.ANSWERING to null
     status == Status.NEEDS_YOU -> AskTwoSideState.STOPPED to null
+    sent -> AskTwoSideState.SENT to null
     else -> AskTwoSideState.WAITING to null
 }
+
+/** True when every side and the compare, when asked, are past waiting for. */
+internal fun askTwoDone(session: AskTwoSession): Boolean =
+    session.sides.all { it.state in ASK_TWO_OVER } && (session.compare == null || session.compare.state in ASK_TWO_OVER)
 
 /** Marks the sent message so the answer is read after it. */
 internal fun askTwoMarker(id: String) = "ASK TWO $id"
@@ -90,18 +106,20 @@ internal fun askTwoToJson(s: AskTwoSession): String = JSONObject()
     .put("id", s.id).put("question", s.question).put("at", s.at)
     .put("sides", JSONArray(s.sides.map { side ->
         JSONObject().put("server", side.serverId).put("label", side.serverLabel).put("pane", side.paneId)
-            .put("agent", side.agentName).put("state", side.state.name).put("note", side.note).put("answer", side.answer)
+            .put("agent", side.agentName).put("state", side.state.name).put("sent", side.sent)
+            .put("note", side.note).put("answer", side.answer)
     }))
     .put("compare", s.compare?.let { c ->
         JSONObject().put("server", c.serverId).put("label", c.serverLabel).put("pane", c.paneId)
-            .put("agent", c.agentName).put("state", c.state.name).put("note", c.note).put("answer", c.answer)
+            .put("agent", c.agentName).put("state", c.state.name).put("sent", c.sent)
+            .put("note", c.note).put("answer", c.answer)
     }).toString()
 
 internal fun askTwoFromJson(raw: String): AskTwoSession? = runCatching {
     val o = JSONObject(raw)
     fun side(q: JSONObject) = AskTwoSide(
         q.getString("server"), q.getString("label"), q.getString("pane"), q.getString("agent"),
-        AskTwoSideState.valueOf(q.optString("state", "WAITING")),
+        AskTwoSideState.valueOf(q.optString("state", "WAITING")), q.optBoolean("sent", false),
         q.optString("note").ifEmpty { null }, q.optString("answer").ifEmpty { null })
     val sides = mutableListOf<AskTwoSide>()
     val all = o.getJSONArray("sides")
@@ -109,10 +127,17 @@ internal fun askTwoFromJson(raw: String): AskTwoSession? = runCatching {
     AskTwoSession(o.getString("id"), o.getString("question"), o.getLong("at"), sides,
         if (o.isNull("compare")) null else o.getJSONObject("compare").let { q ->
             AskTwoCompare(q.getString("server"), q.getString("label"), q.getString("pane"), q.getString("agent"),
-                AskTwoSideState.valueOf(q.optString("state", "WAITING")),
+                AskTwoSideState.valueOf(q.optString("state", "WAITING")), q.optBoolean("sent", false),
                 q.optString("note").ifEmpty { null }, q.optString("answer").ifEmpty { null })
         })
 }.getOrNull()
+
+/** How one send went: through, uncertain, or refused with why not. */
+internal sealed interface AskTwoPost {
+    data object Sent : AskTwoPost
+    data class Uncertain(val note: String) : AskTwoPost
+    data class Refused(val note: String) : AskTwoPost
+}
 
 /** Who the compare goes to, and what it said. */
 internal data class AskTwoCompare(
@@ -120,33 +145,39 @@ internal data class AskTwoCompare(
     val serverLabel: String,
     val paneId: String,
     val agentName: String,
-    var state: AskTwoSideState = AskTwoSideState.WAITING,
-    var note: String? = null,
-    var answer: String? = null,
-    var lastReadAt: Long = 0,
+    val state: AskTwoSideState = AskTwoSideState.WAITING,
+    val sent: Boolean = false,
+    val note: String? = null,
+    val answer: String? = null,
 )
+
+/** How much of each answer the compare message carries. */
+internal const val ASK_TWO_COMPARE_MAX = 4_000
 
 /**
  * The compare message: both answers, and what is asked of the third eye. Plain words, no tool tags:
- * the question and the answers go in as quoted text.
+ * the question and the answers go in as quoted text. A long answer is cut short, and says so.
  */
 internal fun askTwoCompareMessage(id: String, question: String, aName: String, aAnswer: String, bName: String, bAnswer: String) =
-    "Two agents were asked: \"$question\"\n\n$aName said:\n$aAnswer\n\n$bName said:\n$bAnswer\n\n" +
+    "Two agents were asked: \"$question\"\n\n$aName said:\n${askTwoCapped(aAnswer)}\n\n$bName said:\n${askTwoCapped(bAnswer)}\n\n" +
         "What are the differences, and which answer is better supported? Say which and why in a few lines.\n\n${askTwoCompareMarker(id)}"
+
+private fun askTwoCapped(answer: String) =
+    if (answer.length > ASK_TWO_COMPARE_MAX) answer.take(ASK_TWO_COMPARE_MAX) + "… (shortened)" else answer
 
 /** Cap for one kept answer, as the checking agent's. */
 internal const val ASK_TWO_ANSWER_MAX = 20_000
 
 /**
  * What the agent said after the marked message: the text rows after it, until its next message.
- * Null when the message is not in the log yet, or when nothing followed it and it is still working.
+ * Null while the agent works or waits on a question: the first words are not the answer.
+ * The answer only when it is over.
  */
 internal fun askTwoReply(items: List<Item>, marker: String, over: Boolean): String? {
+    if (!over) return null
     val asked = items.indexOfLast { it is UserItem && marker in it.text }
     if (asked < 0) return null
     val texts = items.drop(asked + 1).takeWhile { it !is UserItem }.filterIsInstance<TextItem>().map { it.text }
     if (texts.isEmpty()) return null
-    val whole = texts.joinToString("\n")
-    if (whole.isBlank() && !over) return null
-    return redactSecrets(whole).let { if (it.length > ASK_TWO_ANSWER_MAX) it.take(ASK_TWO_ANSWER_MAX) + "…" else it }
+    return redactSecrets(texts.joinToString("\n")).let { if (it.length > ASK_TWO_ANSWER_MAX) it.take(ASK_TWO_ANSWER_MAX) + "…" else it }
 }

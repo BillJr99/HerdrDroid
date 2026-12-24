@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -182,10 +183,11 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-second-p2").performClick()
         rule.onNodeWithTag("ask-two-ask").performClick()
         // The fake wire cannot deliver, so the side fails and offers one more tap.
-        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Could not be sent.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Not sent", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("ask-two-again-p1").assertIsDisplayed()
         rule.onNodeWithTag("ask-two-again-p1").performClick()
-        rule.onNodeWithTag("ask-two-again-p1").assertIsDisplayed()
+        // The tap sends again on its own; the fake wire fails again and the tap comes back.
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("ask-two-again-p1").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

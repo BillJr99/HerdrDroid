@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -48,10 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.askTwoAskAgain
 import com.billmongan.herdrdroid.askTwoCompare
+import com.billmongan.herdrdroid.herdr.askTwoDone
+import com.billmongan.herdrdroid.askTwoEnsureHistory
 import com.billmongan.herdrdroid.askTwoPoll
+import com.billmongan.herdrdroid.askTwoRefresh
 import com.billmongan.herdrdroid.askTwoSend
 import com.billmongan.herdrdroid.askTwoPanes
+import com.billmongan.herdrdroid.herdr.ASK_TWO_KEPT
 import com.billmongan.herdrdroid.herdr.AskTwoPick
 import com.billmongan.herdrdroid.herdr.AskTwoSide
 import com.billmongan.herdrdroid.herdr.AskTwoSideState
@@ -74,15 +81,18 @@ fun AskTwoScreen(vm: AppViewModel) {
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val open = askedId?.let { vm.askTwoLive[it] }
-            if (open != null) {
+        val open = askedId?.let { vm.askTwoLive[it] }
+        if (open != null) {
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(open.question, color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.semantics { heading() })
                 AskedSides(vm, open)
                 CompareSection(vm, picks, open)
                 TextButton(onClick = { vm.askTwoClose(open.id); askedId = null }, modifier = Modifier.testTag("ask-two-close")) { Text("Close") }
-                return@Column
             }
+            return@Column
+        }
+        LaunchedEffect(Unit) { vm.askTwoEnsureHistory() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (picks.isEmpty()) {
                 Text("No idle agent is connected. Connect a server first.", color = Palette.Muted, fontSize = 15.sp)
                 return@Column
@@ -105,26 +115,35 @@ fun AskTwoScreen(vm: AppViewModel) {
     }
 }
 
-/** The two answers: side by side at 600 dp and wider, else two tabs with the agent's name. Scrolling stays separate. */
+/**
+ * The two answers: side by side at 600 dp and wider, else two tabs with the agent's name.
+ * Each side scrolls on its own in the room the page gives both.
+ */
 @Composable
-private fun AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
+private fun ColumnScope.AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herdr.AskTwoSession) {
     LaunchedEffect(session.id) {
-        vm.askTwoPoll(session)
+        vm.askTwoRefresh(vm.askTwoLive[session.id] ?: session)
         while (true) {
+            val cur = vm.askTwoLive[session.id] ?: break
+            if (askTwoDone(cur)) break
             delay(3_000)
-            vm.askTwoPoll(session)
+            vm.askTwoLive[session.id]?.let { vm.askTwoPoll(it) }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
         if (maxWidth >= 600.dp) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                session.sides.forEach { side ->
-                    key(side.serverId, side.paneId) { Box(Modifier.weight(1f)) { AskTwoSideColumn(vm, side) } }
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                session.sides.forEachIndexed { i, side ->
+                    key(side.serverId, side.paneId) {
+                        Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                            AskTwoSideColumn(vm, session.id, i, side)
+                        }
+                    }
                 }
             }
         } else {
             var tab by rememberSaveable(session.id) { mutableStateOf(0) }
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxSize()) {
                 TabRow(selectedTabIndex = tab) {
                     session.sides.forEachIndexed { i, side ->
                         key(side.serverId, side.paneId) {
@@ -133,14 +152,18 @@ private fun AskedSides(vm: AppViewModel, session: com.billmongan.herdrdroid.herd
                         }
                     }
                 }
-                AskTwoSideColumn(vm, session.sides[tab])
+                key(session.id, tab) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        session.sides.getOrNull(tab)?.let { AskTwoSideColumn(vm, session.id, tab, it) }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AskTwoSideColumn(vm: AppViewModel, side: AskTwoSide) {
+private fun AskTwoSideColumn(vm: AppViewModel, id: String, index: Int, side: AskTwoSide) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(side.serverId, side.paneId, side.answer) { mutableStateOf(false) }
     if (copied) LaunchedEffect(Unit) { delay(1500); copied = false }
@@ -148,12 +171,20 @@ private fun AskTwoSideColumn(vm: AppViewModel, side: AskTwoSide) {
         Text("${side.agentName} · ${side.serverLabel}", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         when (side.state) {
             AskTwoSideState.WAITING -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.SENT -> Text("Sent. Waiting for the answer.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
             AskTwoSideState.ANSWERING -> Text("${side.agentName} is answering.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
             AskTwoSideState.STOPPED -> {
                 Text("Stopped on a question.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
                 TextButton(onClick = { vm.openAskTwoSide(side) }, modifier = Modifier.testTag("ask-two-open-${side.paneId}")) { Text("Open chat") }
             }
-            AskTwoSideState.FAILED -> Text("Could not be sent${side.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+            AskTwoSideState.UNCERTAIN -> {
+                Text(side.note ?: "It may have reached the agent. Check its chat.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+                TextButton(onClick = { vm.openAskTwoSide(side) }, modifier = Modifier.testTag("ask-two-open-${side.paneId}")) { Text("Open chat") }
+            }
+            AskTwoSideState.FAILED -> {
+                Text("Not sent${side.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
+                TextButton(onClick = { vm.askTwoAskAgain(id, index) }, modifier = Modifier.testTag("ask-two-again-${side.paneId}")) { Text("Ask again") }
+            }
             AskTwoSideState.ANSWERED -> Text("Answered.", color = Palette.Muted, fontSize = 13.5.sp, modifier = Modifier.testTag("ask-two-state-${side.paneId}"))
         }
         side.answer?.let { answer ->
@@ -183,14 +214,29 @@ private fun CompareSection(vm: AppViewModel, picks: List<AskTwoPick>, session: c
         "B" -> picks.firstOrNull { "${it.serverId}|${it.pane.id}" == keyB }
         else -> third.firstOrNull { "${it.serverId}|${it.pane.id}" == choice && it.note == null }
     }
-    Button(onClick = { target?.let { vm.askTwoCompare(session, it) } }, enabled = target != null && session.compare == null,
+    val over = session.compare?.let { it.state == AskTwoSideState.FAILED } ?: true
+    Button(onClick = { target?.let { vm.askTwoCompare(session, it) } }, enabled = target != null && over,
         modifier = Modifier.testTag("ask-two-compare")) { Text("Compare") }
     session.compare?.let { c ->
         Text("${c.agentName} compares.", color = Palette.Muted, fontSize = 13.5.sp)
         when (c.state) {
-            AskTwoSideState.FAILED -> Text("Could not be sent${c.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp)
-            AskTwoSideState.ANSWERED -> c.answer?.let { MarkdownText(it, 15f, Fonts.Sans, Modifier.testTag("ask-two-compare-answer")) }
-            else -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp)
+            AskTwoSideState.WAITING -> Text("Waiting to send.", color = Palette.Muted, fontSize = 13.5.sp)
+            AskTwoSideState.SENT -> Text("Sent. Waiting for the answer.", color = Palette.Muted, fontSize = 13.5.sp)
+            AskTwoSideState.ANSWERING -> Text("${c.agentName} is comparing.", color = Palette.Muted, fontSize = 13.5.sp)
+            AskTwoSideState.STOPPED -> {
+                Text("Stopped on a question.", color = Palette.OrangeInk, fontSize = 13.5.sp)
+                TextButton(onClick = { vm.openAskTwoSide(com.billmongan.herdrdroid.herdr.AskTwoSide(c.serverId, c.serverLabel, c.paneId, c.agentName)) }) { Text("Open chat") }
+            }
+            AskTwoSideState.UNCERTAIN -> {
+                Text(c.note ?: "It may have reached the agent. Check its chat.", color = Palette.OrangeInk, fontSize = 13.5.sp)
+                TextButton(onClick = { vm.openAskTwoSide(com.billmongan.herdrdroid.herdr.AskTwoSide(c.serverId, c.serverLabel, c.paneId, c.agentName)) }) { Text("Open chat") }
+            }
+            AskTwoSideState.FAILED -> Text("Not sent${c.note?.let { ": $it" }.orEmpty()}.", color = Palette.OrangeInk, fontSize = 13.5.sp)
+            AskTwoSideState.ANSWERED -> c.answer?.let {
+                Box(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    MarkdownText(it, 15f, Fonts.Sans, Modifier.testTag("ask-two-compare-answer"))
+                }
+            }
         }
     }
 }
@@ -204,10 +250,16 @@ private fun CompareRadio(tag: String, label: String, chosen: Boolean, onPick: ()
     }
 }
 
-/** Earlier pairs on this phone, newest first: open one again, or delete it. */
+/** Earlier pairs on this phone, newest first: open one again, or delete it. Reads view-model state, never sealed storage. */
 @Composable
 private fun AskTwoHistory(vm: AppViewModel, onOpen: (String) -> Unit) {
-    val kept = remember(vm.askTwoLive.size) { vm.askTwoKept() }
+    val hist = vm.askTwoHistory.value
+    val live = vm.askTwoLive
+    val kept = remember(hist, live.size) {
+        val byId = live.values.associateBy { it.id }
+        (hist.map { byId[it.id] ?: it } + live.values.filter { v -> hist.none { it.id == v.id } })
+            .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
+    }
     if (kept.isEmpty()) return
     Text("Earlier", color = Palette.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
     kept.forEach { s ->

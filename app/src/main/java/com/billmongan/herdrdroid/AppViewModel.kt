@@ -783,6 +783,15 @@ class AppViewModel internal constructor(
         internal set
     /** hd232-ask-two: the asked pairs on screen now, by session id. */
     internal val askTwoLive = mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.AskTwoSession>()
+    /** hd232-ask-two: the kept pairs as state, newest first. The screen reads this, never sealed storage. */
+    internal val askTwoHistory = mutableStateOf<List<com.billmongan.herdrdroid.herdr.AskTwoSession>>(emptyList())
+    internal var askTwoHistoryLoaded = false
+    /** hd232-ask-two: where the kept pairs load. Tests run it unconfined; the app keeps IO off the main thread. */
+    internal var askTwoStoreIo: CoroutineDispatcher = Dispatchers.IO
+    /** hd232-ask-two: one guard per session, so the two sides never write over each other. */
+    internal val askTwoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** hd232-ask-two: when each side and compare was last read, so the page polls gently. */
+    internal val askTwoReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */

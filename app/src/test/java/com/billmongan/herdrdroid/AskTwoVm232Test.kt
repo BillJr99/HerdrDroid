@@ -104,8 +104,9 @@ class AskTwoVm232Test {
         val s = v.askTwoSend("Which is better?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
         val session = assertNotNull(s)
         runBlocking { v.askTwoSendSide(session, session.sides[1], "Which is better?\n\n" + askTwoMarker(session.id)) }
-        assertEquals(AskTwoSideState.FAILED, session.sides[1].state)
-        assertEquals("not connected", session.sides[1].note)
+        val done = v.askTwoLive[session.id] ?: session
+        assertEquals(AskTwoSideState.FAILED, done.sides[1].state)
+        assertEquals("not connected", done.sides[1].note)
     }
 
     @Test fun anAnswerReadAfterTheMarkerShowsAsAnswered() {
@@ -114,8 +115,9 @@ class AskTwoVm232Test {
         val session = assertNotNull(s)
         log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Codex wins.")
         runBlocking { v.askTwoPoll(session, now = 20_000) }
-        assertEquals("Codex wins.", session.sides[0].answer)
-        assertEquals(AskTwoSideState.ANSWERED, session.sides[0].state)
+        val done = v.askTwoLive[session.id] ?: session
+        assertEquals("Codex wins.", done.sides[0].answer)
+        assertEquals(AskTwoSideState.ANSWERED, done.sides[0].state)
     }
 
     @Test fun compareSendsBothAnswersToAPickedThird() {
@@ -128,8 +130,9 @@ class AskTwoVm232Test {
         assertNotNull(c)
         log = listOf("user" to "Both answers.\n\n${askTwoCompareMarker(session.id)}", "text" to "X wins.")
         runBlocking { v.askTwoPoll(session, now = 40_000) }
-        assertEquals("X wins.", session.compare?.answer)
-        assertEquals(AskTwoSideState.ANSWERED, session.compare?.state)
+        val done = v.askTwoLive[session.id] ?: session
+        assertEquals("X wins.", done.compare?.answer)
+        assertEquals(AskTwoSideState.ANSWERED, done.compare?.state)
     }
 
     @Test fun keptFiveSealedCloseAndReopen() {
@@ -154,8 +157,9 @@ class AskTwoVm232Test {
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("nope", pane("p2", "codex")))
         val session = assertNotNull(s)
         v.askTwoRefresh(session)
-        assertEquals("state is kept, not failed", AskTwoSideState.WAITING, session.sides[1].state)
-        assertEquals("Not connected", session.sides[1].note)
+        val kept = v.askTwoLive[session.id] ?: session
+        assertEquals("state is kept, not failed", AskTwoSideState.WAITING, kept.sides[1].state)
+        assertEquals("Not connected", kept.sides[1].note)
     }
 
     @Test fun aFailedCompareCanBePickedAgain() {
@@ -176,7 +180,7 @@ class AskTwoVm232Test {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         v.askTwoStoreIo = Dispatchers.Unconfined
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
-        assertEquals(listOf(assertNotNull(s).id), v.askTwoHistory.map { it.id })
+        assertEquals(listOf(assertNotNull(s).id), v.askTwoHistory.value.map { it.id })
     }
 
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
@@ -184,11 +188,13 @@ class AskTwoVm232Test {
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         val session = assertNotNull(s)
         v.askTwoRefresh(session)
-        assertEquals(AskTwoSideState.ANSWERING, session.sides[0].state)
-        assertEquals(AskTwoSideState.STOPPED, session.sides[1].state)
+        val first = v.askTwoLive[session.id] ?: session
+        assertEquals(AskTwoSideState.ANSWERING, first.sides[0].state)
+        assertEquals(AskTwoSideState.STOPPED, first.sides[1].state)
         state(v, "panes", listOf(pane("p1", "claude", Status.WORKING)))
         v.askTwoRefresh(session)
-        assertEquals(AskTwoSideState.FAILED, session.sides[1].state)
-        assertEquals("that pane is gone", session.sides[1].note)
+        val gone = v.askTwoLive[session.id] ?: session
+        assertEquals(AskTwoSideState.FAILED, gone.sides[1].state)
+        assertEquals("that pane is gone", gone.sides[1].note)
     }
 }
