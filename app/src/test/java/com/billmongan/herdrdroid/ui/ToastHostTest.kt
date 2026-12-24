@@ -45,7 +45,6 @@ class ToastHostTest {
                 LocalDensity provides Density(LocalDensity.current.density, font),
             ) { content() }
         }
-        rule.waitForIdle()
     }
 
     /** The toast's top must be at or below the title text's bottom: it never crosses the title bar.
@@ -97,7 +96,6 @@ class ToastHostTest {
     @Test fun waitingOnYouThroughAppScreens() {
         rule.runOnUiThread { vm.screen = Screen.Questions; vm.toast = text }
         rule.setContent { AppScreens(vm) }
-        rule.waitForIdle()
         assertBelow("Waiting on you")
     }
 }
