@@ -1461,6 +1461,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.2
+
+- **The same thing has the same name.** Usage, servers and search are named the same in the drawer, the agent list and the menus; the per-server past page is **Past conversations**; temporary panes sit under **Temporary panes**; the answers page closes with a back arrow; and the running pill says **2 shells, 1 subagent**.
+
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).
