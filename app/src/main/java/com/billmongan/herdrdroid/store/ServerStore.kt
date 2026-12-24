@@ -412,6 +412,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("dismissedQuestions", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("dismissedQuestions", v).apply()
 
+    /** 2.3.2: the per task quota limits, by "server|pane" ([com.billmongan.herdrdroid.herdr.TaskBudget.parse]). */
+    var taskBudgets: String
+        get() = prefs.getString("taskBudgets", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("taskBudgets", v).apply()
+
     /** 2.2.32: keep the open server's SSH link up behind. Until it is chosen it follows [watching], whose service runs anyway. */
     var keepConnected: Boolean
         get() = prefs.getBoolean("keepConnected", watching)

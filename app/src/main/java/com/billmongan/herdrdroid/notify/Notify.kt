@@ -957,6 +957,34 @@ object Notify {
         runCatching { post(ctx, ("usage|$serverId|$agentKey|$label").hashCode(), n) }
     }
 
+    const val BUDGET_LEAVE = "herdrdroid.BUDGET_LEAVE"
+    private fun budgetTag(serverId: String, paneId: String) = "herdrdroid.budget|$serverId|$paneId"
+
+    /** 2.3.2: a per task quota limit stopped an agent. Continue opens its chat; Leave stopped ends the limit. */
+    fun budget(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, title: String) {
+        if (!allowed(ctx)) return
+        val open = openIntent(ctx, serverId, paneId)
+        val leave = PendingIntent.getBroadcast(ctx, budgetTag(serverId, paneId).hashCode(),
+            Intent(ctx, ActionReceiver::class.java).setAction(BUDGET_LEAVE).setData(android.net.Uri.fromParts("budget", "$serverId|$paneId", null))
+                .putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_PANE, paneId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(title)
+            .setContentText("$agent on $serverLabel")
+            .setContentIntent(open)
+            .addAction(0, "Continue", open)
+            .addAction(0, "Leave stopped", leave)
+            .setAutoCancel(true)
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
+            .build()
+        runCatching { post(ctx, 0, n, budgetTag(serverId, paneId)) }
+    }
+
+    fun clearBudget(ctx: Context, serverId: String, paneId: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(budgetTag(serverId, paneId), 0) }
+    }
+
     /** Whether this pane's alert is still showing (2.2.2): not tapped (it cancels itself) or dismissed. */
     fun isShowing(ctx: Context, serverId: String, paneId: String): Boolean = runCatching {
         val m = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return false
@@ -1190,6 +1218,7 @@ class ActionReceiver : BroadcastReceiver() {
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
         if (intent.action == Reminders.ACTION) return Reminders.fire(context, server, pane)
+        if (intent.action == Notify.BUDGET_LEAVE) return com.billmongan.herdrdroid.TaskBudgets.leave(context, server, pane)
         if (intent.action == Notify.ALERT_GONE) return Notify.alertGone(server, pane)
         // 2.2.17: only mark the prompt answered after the answer is actually accepted.
         val answeredIdentity = intent.getStringExtra("identity").orEmpty()
