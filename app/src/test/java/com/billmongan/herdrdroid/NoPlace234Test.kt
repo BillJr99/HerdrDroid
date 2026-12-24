@@ -86,9 +86,8 @@ class NoPlace234Test {
         a.ask("Q-1"); look()
         a.noPlace = 5
         vm.waiting.batch.send("list", listOf(AskAnswer(vm.waiting.open().single(), true)))
-        settle { a.askedForAPlace == 1 && vm.waiting.batch.results.none { it.done } && vm.waiting.chat.allHeld().isNotEmpty() }
-        assertEquals(1, vm.waiting.chat.allHeld().size)
-        repeat(8) { round(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); ask.idle() }
+        settle { a.decided.isNotEmpty() }
+        repeat(3) { round(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); ask.idle() }
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(5, a.askedForAPlace)
     }

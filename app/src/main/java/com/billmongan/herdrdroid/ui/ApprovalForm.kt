@@ -207,7 +207,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own, note = advice?.let { "No recommendation yet." })
+        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own)
         if (hint != null) {
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
@@ -277,11 +277,11 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
 
 /** What is recommended for the request on screen, by whom and why. [approve] null: nobody recommends anything. */
 @Composable
-private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false, note: String? = null) = Text(
-    if (approve == null) note ?: NO_HINT else {
+private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
+    if (approve == null) NO_HINT else {
         val answer = if (approve) "Approve" else "Deny"
         if (coordinator && !own) "$COORDINATOR_MARK: $answer. ${quoted(by)} says: ${quoted(reason)}"
-        else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}" + note?.let { " $it" }.orEmpty()
+        else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}"
     },
     color = if (approve == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
 

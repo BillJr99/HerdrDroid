@@ -39,6 +39,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -447,6 +449,8 @@ class QueueCards2233UiTest {
         } else show()
         inside("ask-question", "ask-recommend", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
         gone("ask-answers-below")
+        // 2.3.4: the button for all of them comes after the one that waits alone.
+        if (inList) rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("answer-coordinator"))
     }
 
     private fun short(inList: Boolean, command: String = "touch one.txt", masked: Boolean = false, suggestion: String? = null, by: String = "helper") =

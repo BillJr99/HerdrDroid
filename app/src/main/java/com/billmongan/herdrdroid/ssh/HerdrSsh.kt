@@ -403,6 +403,8 @@ class HerdrSsh(
     /** [replace] took the connection away, and the next command opens the new one. */
     @Volatile private var renewing = false
     internal val connectionIdentity: Any? get() = if (client != null || renewing) linkId else null
+    /** The connection itself, for what is wrong with one connection and not with the link. */
+    internal val socketIdentity: Any? get() = client
     /** 2.2.32: the connection still looks up from here. Nothing is sent, so a silent loss does not show. */
     internal val looksUp: Boolean get() = client?.let { it.isConnected && it.isAuthenticated && bridge?.isOpen != false } == true
     @Volatile private var bridge: WsBridge? = null
