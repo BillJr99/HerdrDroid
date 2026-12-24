@@ -402,6 +402,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.WorkScreen(vm, s)
             }
+            is Screen.Pull -> {
+                BackHandler { vm.screen = s.back }
+                com.billmongan.herdrdroid.ui.PullRequestScreen(vm, s)
+            }
             is Screen.Changes -> {
                 BackHandler { vm.screen = if (s.file != null) Screen.Changes(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.ChangesScreen(vm, s)
