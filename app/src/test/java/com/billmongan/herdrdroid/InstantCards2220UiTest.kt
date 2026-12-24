@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -258,6 +259,16 @@ class InstantCards2220UiTest {
         val before = vm.viewPlaces.of("fixture", "p1", pane)
         rule.runOnUiThread { vm.refreshAppLock(needsUnlock = true) }
         assertSame("the place survives the lock", before, vm.viewPlaces.of("fixture", "p1", pane))
+    }
+
+    /** 2.3.2: a reconnect that mints a new terminal id keeps the place while the session and agent match. */
+    @Test fun aNewTerminalIdKeepsThePlace() = run {
+        show()
+        val pane = checkNotNull(vm.pane("p1"))
+        val seeded = pane.copy(terminalId = "t1", sessionId = pane.sessionId ?: "s1")
+        val before = vm.viewPlaces.of("fixture", "p1", seeded)
+        assertSame("the same session on a new terminal id", before, vm.viewPlaces.of("fixture", "p1", seeded.copy(terminalId = "t2")))
+        assertNotSame("a new session still starts afresh", before, vm.viewPlaces.of("fixture", "p1", seeded.copy(sessionId = "s2")))
     }
 
     @Test fun cancelDropsAHeldAnswer() = run {
