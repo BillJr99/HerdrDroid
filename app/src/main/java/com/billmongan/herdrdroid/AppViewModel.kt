@@ -7714,6 +7714,7 @@ class AppViewModel internal constructor(
 
     /** 2.3.2: the page before a report is posted on GitHub, and how each post went. */
     internal val issues = Issues()
+    internal val prMerges = PrMerges()
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 

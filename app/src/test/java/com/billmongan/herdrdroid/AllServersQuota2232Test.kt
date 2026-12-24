@@ -6,6 +6,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
@@ -100,7 +102,9 @@ class AllServersQuota2232Test {
         assertEquals(true, rows["alpha"])
         assertFalse(rows["beta"] == true)
         rule.setContent { SessionDrawer(vm) }
-        rule.onNodeWithText("Quota week 40%").assertExists()
+        // Both rows show the figure alone; what a screen reader says still names the server it was read on.
+        assertEquals(2, rule.onAllNodesWithText("Quota week 40%").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("Quota week 40% from Alpha").assertExists()
         rule.onNodeWithText("Held").assertExists()
     }
 
