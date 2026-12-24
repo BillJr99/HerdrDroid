@@ -50,8 +50,8 @@ private const val USAGE_NOTICE = "HerdrDroid couldn't confirm that"
 private const val BTW_SETTLE_MS = 700L
 
 private fun AppViewModel.currentUsage(usage: OpenUsage): Boolean = foreground && canPoll && !locked &&
-    current?.id == usage.server && herdr === usage.client && paneVisit == usage.visit &&
-    (screen as? Screen.Agent)?.paneId == usage.pane && pane(usage.pane)?.agent == usage.agent
+    current?.id == usage.server && herdr === usage.client && herdr?.connectionIdentity === usage.connection &&
+    paneVisit == usage.visit && (screen as? Screen.Agent)?.paneId == usage.pane && pane(usage.pane)?.agent == usage.agent
 
 internal fun AppViewModel.usageOverlayForImpl(paneId: String): OpenUsage? = openUsage?.takeIf {
     it.pane == paneId && paneReadProblem == null && currentUsage(it)
@@ -170,7 +170,14 @@ internal fun AppViewModel.closeAppUsageImpl(paneId: String, why: String, automat
         } finally {
             closingAppUsage.remove(key)
         }
-        if (current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId) runCatching { readPane(paneId) }
+        if (current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId) {
+            try {
+                readPane(paneId)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+            }
+        }
     }
 }
 
@@ -201,6 +208,7 @@ private fun AppViewModel.closePanelOnOpen(u: OpenUsage) {
 internal fun AppViewModel.closeInfoPanelImpl(server: String, paneId: String, why: String, automatic: Boolean = true): Job? {
     if (current?.id != server) return null
     val h = herdr ?: return null
+    val connection = h.connectionIdentity
     val agent = pane(paneId)?.agent ?: return null
     if (openedUsageOf(server, paneId) != null) return closeAppUsage(paneId, why, automatic)
     val key = "$server/$paneId"
@@ -211,7 +219,7 @@ internal fun AppViewModel.closeInfoPanelImpl(server: String, paneId: String, why
             val outcome = withContext(kotlinx.coroutines.NonCancellable) {
                 paneDispatch.run(server to paneId) {
                     com.billmongan.herdrdroid.herdr.closePanelAndVerify(
-                        stillCurrent = { current?.id == server && herdr === h && pane(paneId)?.agent == agent && pane(paneId)?.status != Status.WORKING },
+                        stillCurrent = { current?.id == server && herdr === h && h.connectionIdentity === connection && pane(paneId)?.agent == agent && pane(paneId)?.status != Status.WORKING },
                         readState = { h.readPanelState(paneId, agent) },
                         sendEscape = { shown -> h.closeUsageOverlay(paneId, agent, shown) },
                         settle = { delay(PANEL_SETTLE_MS) },
@@ -230,7 +238,14 @@ internal fun AppViewModel.closeInfoPanelImpl(server: String, paneId: String, why
         } finally {
             closingPanels.remove(key)
         }
-        if (current?.id == server && (screen as? Screen.Agent)?.paneId == paneId) runCatching { readPane(paneId) }
+        if (current?.id == server && (screen as? Screen.Agent)?.paneId == paneId) {
+            try {
+                readPane(paneId)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+            }
+        }
     }
 }
 
@@ -252,7 +267,8 @@ private fun AppViewModel.watchOpenedUsage(sid: String, paneId: String) {
     viewModelScope.launch {
         val started = android.os.SystemClock.elapsedRealtime()
         delay(1_500)
-        while (isActive && openedUsageOf(sid, paneId) != null) {
+        val first = openedUsageOf(sid, paneId)
+        while (isActive && first != null && openedUsageOf(sid, paneId) == first) {
             val viewing = foreground && current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId && usageViewPane == sid to paneId
             val tooLong = android.os.SystemClock.elapsedRealtime() - started > USAGE_OPEN_MAX_MS
             if (!viewing || tooLong) {
@@ -302,7 +318,7 @@ private fun AppViewModel.followBtw(rec: OpenedUsage) {
                 val read = got
                 if (read != null) recordBtw(rec.server, rec.pane, read)
                 else com.billmongan.herdrdroid.diag.DiagLog.log("btw", "${rec.pane}: no side answer was read")
-                if (current?.id == rec.server && herdr === h && h.connectionIdentity === connection)
+                if (read != null && current?.id == rec.server && herdr === h && h.connectionIdentity === connection)
                     closeAppUsage(rec.pane, "the side answer was read", automatic = false, expectedConnection = connection)?.join()
             }
         }
@@ -436,7 +452,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
             // 2.2.1: any agent whose recent read shows an informational panel gets the guarded read too.
             val anyAgent = com.billmongan.herdrdroid.herdr.usageScreenShown(agent, recent)
             quietly { h -> if (h === client) h.readUsageOverlay(paneId, agent, anyAgent) else null }
-                ?.let { OpenUsage(serverId, paneId, visit, client, agent, it) }
+                ?.let { OpenUsage(serverId, paneId, visit, client, agent, it, client.connectionIdentity) }
         } else null
         if (!isOpen()) return
         val paneStatus = terminalRead?.status ?: pane(paneId)?.status

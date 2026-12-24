@@ -465,7 +465,7 @@ class SendAsSubagent2217UiTest {
                 vmState<String?>(vm, "paneReadProblem").value = null
                 vmState<String>(vm, "paneText").value = dialog
                 vmState<AppViewModel.OpenUsage?>(vm, "openUsage").value =
-                    AppViewModel.OpenUsage("sub-fixture", "p1", visit, client, "grok", UsageOverlay("occ", dialog))
+                    AppViewModel.OpenUsage("sub-fixture", "p1", visit, client, "grok", UsageOverlay("occ", dialog), client.connectionIdentity)
                 assertNotNull("fixture must be a live usage overlay", vm.usageOverlayFor("p1"))
             }
             rule.onNodeWithText("⋯").performClick()

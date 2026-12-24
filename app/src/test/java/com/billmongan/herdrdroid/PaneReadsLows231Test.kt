@@ -46,7 +46,8 @@ class PaneReadsLows231Test {
     @Test fun staleConnectionBindingIsNotCurrent() {
         val fake = LowsFake(dialog)
         open(fake)
-        state("openUsage", OpenUsage("fixture-g", "w1:p1", vm.paneVisit, fake.client, "grok", UsageOverlay("occ", dialog)))
+        val live = fake.connection
+        state("openUsage", OpenUsage("fixture-g", "w1:p1", vm.paneVisit, fake.client, "grok", UsageOverlay("occ", dialog), live))
         state("paneReadProblem", null)
         assertNotNull("the injected record must be live before the reconnect", vm.usageOverlayFor("w1:p1"))
         fake.connection = Any()

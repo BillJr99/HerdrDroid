@@ -3434,7 +3434,7 @@ class AppViewModel internal constructor(
      */
     internal var paneReadsApplied by mutableStateOf(0L)
 
-    internal data class OpenUsage(val server: String, val pane: String, val visit: Long, val client: Herdr, val agent: String, val overlay: UsageOverlay)
+    internal data class OpenUsage(val server: String, val pane: String, val visit: Long, val client: Herdr, val agent: String, val overlay: UsageOverlay, val connection: Any?)
     internal var openUsage by mutableStateOf<OpenUsage?>(null)
     internal var closingUsage by mutableStateOf<OpenUsage?>(null)
 
