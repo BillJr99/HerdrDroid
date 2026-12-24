@@ -1090,9 +1090,9 @@ class Herdr internal constructor(
         }
     }
 
-    suspend fun sendKeys(paneId: String, vararg keys: String, expectedConnection: Any? = null) =
-        if (core) runWrite(hcCmd("keys", paneId, *keys), expectedConnection = expectedConnection)
-        else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection)
+    internal suspend fun sendKeys(paneId: String, vararg keys: String, expectedConnection: Any? = null, permit: WritePermit? = null) =
+        if (core) runWrite(hcCmd("keys", paneId, *keys), expectedConnection = expectedConnection, permit = permit)
+        else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection, permit = permit)
 
     /** Bracket the screen read so an unrelated occupant at a reused public ID is never painted. */
     internal suspend fun <T> readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> T): Pair<Pane, T> {
