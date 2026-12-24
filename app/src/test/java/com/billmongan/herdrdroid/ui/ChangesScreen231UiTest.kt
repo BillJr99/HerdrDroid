@@ -20,6 +20,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.mergePull
+import com.billmongan.herdrdroid.prTarget
+import com.billmongan.herdrdroid.pullRequest
+import com.billmongan.herdrdroid.options
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
@@ -69,14 +73,26 @@ class ChangesScreen231UiTest {
     @Before fun plainSeal() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("change-comments", 0).edit().clear().commit() }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
-    /** Runs the app's command for the changes in a real shell; every other command does nothing. */
+    /** Runs the app's command for the changes in a real shell. GitHub commands use canned replies. */
     private class Shell : Herdr.Commands {
+        val merges = mutableListOf<String>()
+        var drop = false
+        var head = "a".repeat(40)
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) =
-            if ("gh pr view" in command) ExecResult(0, """{"number":7,"title":"Example","url":"https://example.org/team/demo/pull/7",
+            when {
+                "gh pr merge" in command -> {
+                    merges += command
+                    if (drop) throw java.io.IOException()
+                    ExecResult(1, "", "Server policy refused the merge.")
+                }
+                "gh repo view" in command -> ExecResult(0, """{"mergeCommitAllowed":true}""", "")
+                "gh api" in command -> ExecResult(0, "true", "")
+                "gh pr view" in command -> ExecResult(0, """{"number":7,"headRefOid":"$head","state":"OPEN","isDraft":false,"baseRefName":"main","title":"Example","url":"https://example.org/team/demo/pull/7",
                 "statusCheckRollup":[{"name":"build","state":"FAILURE","targetUrl":"https://example.org/log"}]}""", "")
-            else ExecResult(0, "", "")
+                else -> ExecResult(0, "", "")
+            }
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("changes.py" !in command) return ExecResult(0, "", "")
             val p = ProcessBuilder("sh", "-c", command).start()
@@ -207,6 +223,27 @@ class ChangesScreen231UiTest {
         rule.onNodeWithTag("diff-binary").assertIsDisplayed()
         rule.runOnIdle { d = FileDiff(emptyList(), secret = true) }
         rule.onNodeWithTag("diff-secret").assertIsDisplayed()
+    }
+
+    @Test fun mergeIsBoundToTheHeadAndNeverRetried() {
+        for (mode in listOf("refused", "dropped", "changed")) {
+            val v = vm(repo())
+            val fake = v.herdr!!.commands as Shell
+            val target = rule.runOnUiThread { checkNotNull(v.prTarget("p1")) }
+            val plan = kotlinx.coroutines.runBlocking { target.options(target.pullRequest()) }
+            fake.drop = mode == "dropped"
+            if (mode == "changed") fake.head = "b".repeat(40)
+            val key = v.prMerges.key(target, plan.pr)
+            rule.runOnIdle { repeat(2) { v.mergePull(target, plan, plan.methods.single()) } }
+            rule.waitUntil(10_000) { v.prMerges.results[key]?.startsWith("Checking") == false }
+            val message = v.prMerges.results.getValue(key)
+            when (mode) {
+                "refused" -> assertEquals("Server policy refused the merge.", message)
+                "dropped" -> assertTrue(message.startsWith("It may have"))
+                "changed" -> assertTrue(message.startsWith("Nothing sent"))
+            }
+            assertEquals(if (mode == "changed") 0 else 1, fake.merges.size)
+        }
     }
 
     @Test fun failedCheckOnlyAddsToTheDraft() {

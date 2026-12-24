@@ -438,6 +438,10 @@ If the same agent asks again while your answer waits, the app checks the live ca
 
   `generated_at` is Unix seconds; `pane` is the tab label herdr shows; `pct` is 0 to 100 (null when unknown); `window` and `used` are token counts (null when unknown; `used` is not shown). A file older than 2 hours (or dated more than 5 minutes ahead) counts as unknown. Write it atomically (a temporary file in the same folder, then rename) so the app never reads half a file.
 - **Files.** Browse the files in an agent's folder, open text and images, and send a file from the phone to the computer for the agent to read. **Attach a file** copies it to `~/.herdrdroid/inbox` under a new name (a time stamp, part of its hash and a random part), never over an existing file. Since 2.2.7 the copy is written to a `.part` file and gets its final name only once the computer counts every byte, so an upload cut short leaves only the `.part` file ("Only part of the file arrived, so it was not saved."). The computer then reads back the copy's size and SHA-256 before the message box points at it; a copy that doesn't match is set aside as `<name>.failed` (never deleted) and written once more, and if that fails too, a notice offers **Retry** and no path goes in the message. The upload is tied to the connection it started on (a replaced connection refuses it) and counts as a send in flight, so the small-packets fallback waits for it. Attaching a file no longer switches the chat to the terminal view. In an empty message box, an attached file or one shared from another app (2.2.20) reads `Attached file: <path>`, so the message never begins with a "/" that an agent could take for a command.
+- **Pull request (2.3.2).** In a chat in a Git repository, open **More**, then **Pull request**, or open it from **Changes**. The server needs GitHub CLI (`gh`) signed in. Pull down to refresh. The page also refreshes every minute while you view it.
+  - Tap a check to open its log. For a failed check or a conflict, tap the button to ask the agent for a fix. Review the draft and tap Send yourself.
+  - **Merge when green** shows the repository, pull request number, base branch and commit. Choose a method if the repository offers several. GitHub applies its own rules and may merge immediately. If the repository disallows auto-merge, **Merge now** requires at least one check, all checks passing and no conflicts.
+  - The app sends the merge command once. If the connection drops, check GitHub before trying again.
 - **Changes (2.3.1).** See what an agent changed in its folder and comment on it, line by line. Open the agent's **More** menu and tap **Changes**.
   - **The list** shows every changed file in the Git repository that holds the folder: staged, not staged, new, and in conflict. Each has its count of added and removed lines. A file with some changes staged and some not is listed in both parts. Changes in submodules are listed too.
   - **The lines.** Tap a file to see its changed lines with their numbers.
@@ -1473,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Pull request.** Read checks, conflicts and recent comments from a chat, draft a fix request or confirm a merge.
 - **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
 - **Plugins opens faster.** Reopening Plugins on the same connection shows the last result while the check runs. Wait for the new result before making changes.
 - **Switching chats.** The app marks each chat as seen right away and saves recent visits together in the background.

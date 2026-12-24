@@ -5,7 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -97,7 +97,7 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                 if (pr.checks.isEmpty()) item { Text("No checks", color = Palette.Ink) }
                 pr.checks.groupBy { it.group }.forEach { (group, checks) ->
                     item { Text("$group checks", color = Palette.Ink) }
-                    items(checks) { check ->
+                    itemsIndexed(checks, key = { i, c -> "check:$group:$i:${c.hashCode()}" }) { _, check ->
                         val link = check.url
                         if (link == null) Text(check.name, color = Palette.Ink)
                         else TextButton(onClick = {
@@ -110,7 +110,7 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                     }
                 }
                 item { Text("Comments (${pr.comments.size})", color = Palette.Ink) }
-                items(pr.comments) { comment ->
+                itemsIndexed(pr.comments, key = { i, c -> "comment:$i:${c.hashCode()}" }) { _, comment ->
                     var expanded by remember(comment) { mutableStateOf(false) }
                     Text(comment.author, color = Palette.Muted)
                     val lines = comment.body.lines()
@@ -165,11 +165,11 @@ private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
                 }
                 if (plan.auto || pr.green) {
                     if (plan.methods.size == 1) Text("Method: ${plan.methods.single()}")
-                    else plan.methods.forEach { method ->
+                    else plan.methods.forEach { method -> key(method) {
                         TextButton(onClick = { choice = method }) {
                             Text(if (choice == method) "$method (selected)" else method.name)
                         }
-                    }
+                    } }
                 }
             }
         },
