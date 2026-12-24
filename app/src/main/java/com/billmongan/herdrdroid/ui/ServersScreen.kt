@@ -332,7 +332,7 @@ internal fun ServerSignInDialogs(vm: AppViewModel) {
                             "the agents of each). The choice is saved and can be changed in the server's settings.",
                     )
                     Button(onClick = { vm.chooseBackend(core = false) }, modifier = Modifier.fillMaxWidth()) { Text("herdr (TUI)") }
-                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("Herdr App (herdr-core)") }
+                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("herdr-core (Herdr App)") }
                     OutlinedButton(onClick = { vm.chooseBothBackends() }, modifier = Modifier.fillMaxWidth()) { Text("Both, as two entries") }
                 }
             },
