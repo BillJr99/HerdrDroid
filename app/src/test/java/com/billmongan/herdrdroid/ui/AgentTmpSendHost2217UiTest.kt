@@ -111,6 +111,20 @@ class AgentTmpSendHost2217UiTest {
         cond()
     }
 
+    @Test fun failedSendLeavesSheetUsableAndDraftIntact() {
+        val v = vmWith(QuietWire())
+        val refused = mutableListOf<String>()
+        rule.setContent {
+            AgentTmpSendHost(vm = v, origin = origin, onSend = { _, _ -> throw java.io.IOException() },
+                onDismiss = {}, onRefused = { refused += it })
+        }
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { refused.isNotEmpty() }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled()
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
     @Test fun acknowledgedSentDelegatesOnceClearsOpenStateAndDismisses() {
         val wire = QuietWire()
         val v = vmWith(wire)

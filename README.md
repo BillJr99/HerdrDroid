@@ -1477,6 +1477,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Temporary panes.** If a send fails unexpectedly, you can check its status and keep editing your draft.
 - **Agent menus.** Model and session choices appear as soon as the app reads the menu.
 - **Pane checks.** The final check for a missing pane now reports a lost connection and stops when cancelled.
 - **Command output.** If the connection breaks during a read, the app no longer treats the partial result as complete.
