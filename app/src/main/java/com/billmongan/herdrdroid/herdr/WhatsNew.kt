@@ -28,6 +28,14 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
                 "The coordinator can advise on an open question, in chat and in Waiting on you.",
                 WhatsNewTarget.QUESTIONS,
             ),
+            WhatsNewItem(
+                "Set a usage limit yourself, and see an estimate between readings.",
+                WhatsNewTarget.USAGE,
+            ),
+            WhatsNewItem(
+                "OpenCode's spend limit is on the Usage page.",
+                WhatsNewTarget.USAGE,
+            ),
         ),
     ),
     WhatsNewVersion(
@@ -49,7 +57,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("While you were away sums up what finished."),
             WhatsNewItem("Change an agent's mode while it works."),
             WhatsNewItem("Report this opens a report from a note.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("Quiet hours and fewer sounds.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("The app makes a sound only when an agent needs you or stops with an error.", WhatsNewTarget.SETTINGS),
         ),
     ),
 )
@@ -73,27 +81,29 @@ private fun versionParts(version: String): List<Int>? {
 /** Seen and offer state, stored on the phone. [firstVersion] is the version first installed. */
 class WhatsNewStore(private val prefs: AppPrefs) {
 
-    /** Call once at start: records a first install, then says whether [version] should be offered. */
-    fun start(version: String): Boolean {
-        if (prefs.whatsNewFirstVersion == null) prefs.whatsNewFirstVersion = version
+    /**
+     * Call once at start. [updated] is Android's own firstInstallTime != lastUpdateTime: when the
+     * first-version mark is missing (a 2.3.1 install upgrading from 2.3.0), an update offers and a
+     * new install does not.
+     */
+    fun start(version: String, updated: Boolean): Boolean {
+        if (prefs.whatsNewFirstVersion == null) {
+            prefs.whatsNewFirstVersion = if (updated) "" else version
+        }
         return shouldOffer(version)
     }
 
-    /** An update offers once per version: not on a first install, not again once seen. */
+    /** An update offers once per version: not on a first install, not again once seen, and only when
+     * the version has an entry in [WHAT_NEW]. */
     fun shouldOffer(version: String): Boolean {
         val first = prefs.whatsNewFirstVersion ?: return false
         if (first == version) return false
-        return version !in prefs.whatsNewSeen
+        if (version in prefs.whatsNewSeen) return false
+        return whatsNewEntry(version) != null
     }
 
     /** The user closed the line or opened the page: this version is seen for good. */
     fun markSeen(version: String) {
         prefs.whatsNewSeen = prefs.whatsNewSeen + version
     }
-
-    /** For tests. */
-    fun seen(): Set<String> = prefs.whatsNewSeen
-
-    /** The version this install first ran, for tests. */
-    fun firstVersion(): String? = prefs.whatsNewFirstVersion
 }

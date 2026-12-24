@@ -11527,10 +11527,19 @@ class AppViewModel internal constructor(
     }
 
     init {
-        whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME)
+        whatsNewOffer = whatsNewStore.start(BuildConfig.VERSION_NAME, appUpdated())
         viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
+    }
+
+    /** 2.3.1: Android's own firstInstallTime != lastUpdateTime, for the What's new offer. */
+    private fun appUpdated(): Boolean = try {
+        val app = getApplication<Application>()
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        info.firstInstallTime != info.lastUpdateTime
+    } catch (_: Exception) {
+        false
     }
 
     /** 2.3.1: open the What's new page from the quiet line, marking this version seen. */
