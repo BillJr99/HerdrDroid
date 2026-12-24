@@ -806,7 +806,7 @@ class Herdr internal constructor(
         val script = waitScript(panes, timeoutMs, screens) ?: return null
         val command = "bash -c " + shq(script)
         val seconds = timeoutMs / 1000 + 20
-        val r = runCatching { commands?.immediate(command, seconds, null) ?: ssh.execNow(command, timeoutSeconds = seconds) }.getOrNull() ?: return null
+        val r = runCatching { commands?.immediate(command, seconds, null) ?: ssh.execNow(command, timeoutSeconds = seconds) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; return null }
         // A change is the pane that changed. Anything else (a timeout, a wait that failed, herdr
         // without agent wait) is null, and the caller polls with its usual gap instead of starting
         // another wait straight away (1.4.1, from two code reviews).
