@@ -207,8 +207,8 @@ class SlowTap2232Test {
             frame = plain(next)
             tap(card, "Yes")
             fun changed() = vm.carriedChange ?: vm.heldAnswer("fixture", "p1")?.changed
-            drainWithTime { changed() != null }
-            assertEquals("$card", said, changed())
+            runCatching { drainWithTime { changed() != null } }
+            assertEquals("$next: ${vm.heldAnswer("fixture", "p1")?.note} ${vm.notice} live=${vm.cardParse("p1", plain(next))} $card", said, changed())
             settle()
             assertEquals(emptyList<String>(), sent)
         }

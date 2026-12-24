@@ -22,7 +22,8 @@ import com.billmongan.herdrdroid.herdr.withoutVolatileRows
 private val SPACES = Regex("""\s+""")
 private fun words(text: String?): String = text.orEmpty().replace(SPACES, " ").trim()
 
-private fun said(c: Choice): Choice = c.copy(label = words(c.label), description = words(c.description).ifEmpty { null }, keys = "")
+/** Where a label ends and its description starts depends on the width, so an option counts with both. */
+private fun said(c: Choice): Choice = c.copy(label = words("${c.label} ${c.description.orEmpty()}"), description = null, keys = "")
 
 /** Everything a question is, without where its options stand, which one is highlighted and how wide the pane is. */
 private fun meaning(p: Prompt): Prompt = withoutVolatileRows(p).let { q ->

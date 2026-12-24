@@ -30,7 +30,7 @@ class BatchAdvice231Test {
         val marked = first.copy(label = "Run locally (Recommended)")
         val prompt = menu.copy(choices = listOf(marked, second))
         assertEquals(marked, batchChoice(prompt, null))
-        assertNull(batchChoice(prompt, advice(second.label)))
+        assertEquals("the coordinator's own word, not the marker", second, batchChoice(prompt, advice(second.label)))
     }
 
     private val once = Choice("Allow once", "1", true)

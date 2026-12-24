@@ -60,7 +60,7 @@ class CoordinatorAdviceTest {
         assertTrue(batch.requests)
         assertEquals(2, Regex("```").findAll(batch.notice).count())
         assertFalse("[FROM:" in batch.notice)
-        val line = JSONObject(batch.notice.lines().first { it.startsWith("{\"id\":\"a\"") })
+        val line = batch.notice.lines().filter { it.startsWith("{") }.map(::JSONObject).single { it.optString("id") == "a" }
         assertEquals(odd.item.command, line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
         assertNull(requestNotice(pane, listOf(odd.copy(item = odd.item.copy(tab = "t1")))))

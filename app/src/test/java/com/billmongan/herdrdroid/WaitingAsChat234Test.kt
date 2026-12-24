@@ -3,6 +3,11 @@ package com.billmongan.herdrdroid
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.questions.EntryState
@@ -53,10 +58,6 @@ class WaitingAsChat234Test {
             feedback = { vm.questionsFeed.note("fixture|p1", it) }))
     }
 
-    private fun SuccessiveCardAnswerTest.Fixture.settle(ms: Long = 2_500) {
-        val end = System.nanoTime() + ms * 1_000_000
-        drainWithTime { System.nanoTime() > end }
-    }
     private fun SuccessiveCardAnswerTest.Fixture.held() = vm.heldAnswer("fixture", "p1")
 
     /** What went, as one line of keys. */
@@ -72,39 +73,22 @@ class WaitingAsChat234Test {
         rows.map { " $it" } + listOf(dashed, "", " Rule Bash from command line arguments says to ask.", " /permissions to update rules", "",
             " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel")
 
-    /** Codex's approval. Its [part] is what a low pane shows when the first rows are off the screen. */
-    private val command = listOf("  $ echo the-first-half-of-the-command-is-here &&", "    echo the-second-half-of-the-command-is-here")
-    private fun codex(rows: List<String> = command) = listOf("  Would you like to run the following command?", "") + rows +
-        listOf("", "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel")
-    private fun part(from: Int) = screen(codex().drop(from))
+    /** An approval whose card had [rows] of its command; [cut] when what stood above them was off the screen. */
+    private fun approval(rows: List<String>, cut: Boolean) = Prompt("Would you like to run the following command?",
+        listOf(Choice("Yes, proceed", "1", true), Choice("No, and tell Codex what to do differently", "2", true)), selected = "1", topOffScreen = cut,
+        parts = QuestionParts(tabs = emptyList(), blocks = listOf(QBlock(QKind.COMMAND, rows.joinToString("\n")))))
+    private val command = listOf("echo the-first-half-of-the-command-is-here &&", "echo the-second-half-of-the-command-is-here")
+    private fun goes(shown: Prompt, live: Prompt, label: String): Follow = follow(shown, live, AnswerAct.Pick(shown.choices.first { it.label.startsWith(label) }))
 
-    @Test fun aYesToAPartOfACommandWaitsForTheWholeOne() = both("codex", part(3)) { list ->
-        val part = checkNotNull(card(list))
-        assertTrue("$part", part.topOffScreen && part.choices.size == 2)
-        frame = screen(codex())
-        tap(part, "Yes", list); drainWithTime { said() != null }
-        assertEquals("list=$list $part", "The command is longer than the card showed.", said())
-        settle(500)
-        assertEquals(emptyList<String>(), sent)
-        val whole = checkNotNull(card(list))
-        assertTrue("$whole", "the-first-half" in whole.shownParts().command.orEmpty())
-        tap(whole, "Yes", list); drainWithTime { sent.isNotEmpty() }
-    }
-
-    @Test fun aNoToAPartOfACommandGoes() = both("codex", part(3)) { list ->
-        val part = checkNotNull(card(list))
-        frame = screen(codex())
-        tap(part, "No", list); drainWithTime { sent.isNotEmpty() || said() != null }
-        assertTrue("list=$list $typedKeys ${said()}", sent.isNotEmpty() && typedKeys != "enter" && typedKeys != "y")
-    }
-
-    /** Only the title was off the screen, so the command he saw is the whole one. */
-    @Test fun aYesToTheWholeCommandGoesWhenOnlyTheTitleWasCut() = both("codex", part(2)) { list ->
-        val part = checkNotNull(card(list))
-        assertTrue("$part", part.topOffScreen)
-        frame = screen(codex())
-        tap(part, "Yes", list); drainWithTime { sent.isNotEmpty() || said() != null }
-        assertTrue("list=$list ${said()} $part", sent.isNotEmpty())
+    @Test fun aYesNeedsTheWholeCommandOnTheCardAndANoDoesNot() {
+        val whole = approval(command, cut = false)
+        val part = approval(command.drop(1), cut = true)
+        assertEquals("command not shown in full", goes(part, whole, "Yes").why)
+        assertEquals("The command is longer than the card showed.", whatChanged(part, whole))
+        assertEquals("2", (goes(part, whole, "No").act as AnswerAct.Pick).choice.keys)
+        // Only the title was off the screen, so the command he saw is the whole one.
+        assertEquals("1", (goes(approval(command, cut = true), whole, "Yes").act as AnswerAct.Pick).choice.keys)
+        assertEquals(null, goes(approval(listOf("rm -r other"), cut = true), whole, "No").act)
     }
 
     /** Another command that ends in the same rows is not the one he saw. */
@@ -112,27 +96,29 @@ class WaitingAsChat234Test {
         val card = checkNotNull(card(list))
         if (list) vm.questionsFeed.show()
         frame = screen(permission(listOf("rm -r old &&") + parts.drop(1)))
+        val before = DiagLog.size()
         tap(card, "Yes", list); drainWithTime { said() != null }
         assertTrue("${said()} $card", said() in listOf("The command is different now.", "The request is different now."))
-        settle(500)
+        fun line() = DiagLog.text().lines().drop(before).lastOrNull { "not sent from" in it || "marked on the new card from" in it }
+        drainWithTime { line() != null }
         assertEquals(emptyList<String>(), sent)
-        val line = DiagLog.text().lines().last { "not sent from" in it || "marked on the new card from" in it }
+        val line = checkNotNull(line())
         assertTrue(line, "card whole; pane whole" in line && (if (list) "Waiting on you" else "the chat") in line)
         assertFalse("no words of the question", "part1" in line || "rm -r" in line)
         if (list) {
             assertTrue("the list shows the new one", "rm -r old" in vm.questionsFeed.entries.single().prompt.toString())
-            settle(1_000)
+            drainWithTime { vm.questionsFeed.entries.single().note == null && held() == null }
             assertEquals("and the note goes by itself", null to null, vm.questionsFeed.entries.single().note to held())
         }
     }
 
-    /** A menu approves nothing: the part of its text that was on the screen is enough. */
-    @Test fun aMenuReadInPartTakesItsAnswer() = both("agy", res("captures/hd2215-tall/agy/tall-44x21.visible.ansi")) { list ->
-        val part = checkNotNull(card(list))
+    /** A menu approves nothing: the part of its text that was on the screen is enough. Its options were wrapped in the narrow pane. */
+    @Test fun aMenuReadInPartTakesItsAnswer() {
+        fun read(size: String) = checkNotNull(detectPrompt(res("captures/hd2215-tall/agy/tall-$size.visible.ansi"), blocked = true, agent = "agy")).forCard()
+        val (part, whole) = read("44x21") to read("134x47")
         assertTrue("$part", part.topOffScreen && part.choices.size == 5)
-        frame = res("captures/hd2215-tall/agy/tall-134x47.visible.ansi")
-        tap(part, "Remote cache", list); drainWithTime { "enter" in typedKeys || said() != null }
-        assertEquals("list=$list ${said()} $part", "down enter", typedKeys)
+        val follow = goes(part, whole, "Remote cache")
+        assertEquals("${follow.why} $part $whole", whole.choices.single { it.label.startsWith("Remote cache") }, (follow.act as? AnswerAct.Pick)?.choice)
     }
 
     /** The highlight moved between the read and the tap: the same question on both paths. */

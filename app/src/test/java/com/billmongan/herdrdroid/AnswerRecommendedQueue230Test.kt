@@ -56,9 +56,9 @@ class AnswerRecommendedQueue230Test {
     }
 
     /** The same id and words, another request: what was drawn is not sent, and the other answer is not held back. */
-    @Test fun aRequestReplacedByAnotherWithTheSameWordsIsNotSentAndStopsNoOther() = rig {
+    @Test fun aRequestReplacedByAnotherUnderTheSameIdIsNotSentAndStopsNoOther() = rig {
         val drawn = vm.recommendations().picks
-        a.ask("Q-1", digest = AskSide.digestOf("a later one")); a.suggest("Q-1")
+        a.ask("Q-1", command = "touch other.txt"); a.suggest("Q-1")
         tap(drawn)
         assertEquals(0, a.decided.size)
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
