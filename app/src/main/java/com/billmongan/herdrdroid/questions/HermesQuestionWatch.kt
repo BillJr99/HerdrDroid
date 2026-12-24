@@ -107,6 +107,9 @@ internal class HermesPromptOpenTokens(
 
     fun recognized(key: String): Boolean = issued[key]?.let(::current) == true
 
+    /** The live target without consuming it; null when unknown or expired. */
+    fun peek(key: String): Target? = issued[key]?.takeIf(::current)?.target
+
     fun take(key: String): Target? = issued.remove(key)?.takeIf(::current)?.target
 
     private fun current(open: Issued): Boolean = (clock() - open.at) in 0L until MAX_AGE_MS

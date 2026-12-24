@@ -2942,11 +2942,11 @@ class AppViewModel internal constructor(
                 warningReview = dispatching
                 try {
                     if (submit(target, ::allowed)) {
-                        if (current()) {
-                            warningReview = null
-                            warningRestart = null
-                            onSubmitted()
-                        }
+                        // The action went through: the card clears even when the pane stopped
+                        // being current during the send; only opening its terminal stays gated.
+                        warningReview = null
+                        warningRestart = null
+                        if (current()) onSubmitted()
                     } else {
                         val guidance = paneWarningGuidance(target.pane.agent, warning)?.instruction.orEmpty()
                         report("The warning or composer could not be verified. $guidance".trimEnd())
@@ -3089,8 +3089,13 @@ class AppViewModel internal constructor(
                     return@launch
                 }
                 val read = try {
-                    h.cardPaneGuarded(paneId, connection)?.let { (live, _) ->
-                        live to h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
+                    h.cardPaneGuarded(paneId, connection)?.let { (live, digest) ->
+                        val screen = h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
+                        // The pane may have changed hands between the two reads: only the
+                        // re-guarded metadata describes the screen just read.
+                        val use = h.cardPaneGuarded(paneId, connection)
+                            ?.takeIf { it.second != digest }?.first ?: live
+                        use to screen
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null } ?: continue
                 val (live, screen) = read
@@ -3954,15 +3959,18 @@ class AppViewModel internal constructor(
         chatDiskEvictEpoch[ckKey] = gen
         chatDiskEvicting[ckKey] = gen
         viewModelScope.launch(chatSaveDispatcher) {
-            val removed = try {
-                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId, questions = questions) ?: true else false
+            try {
+                if (saveGen[key] == gen) chatStore?.remove(serverId, paneId, questions = questions)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 DiagLog.log("chat", "$paneId: clearing saved chat failed: ${e.javaClass.simpleName}")
-                false
+            } finally {
+                // The fence lifts whether or not this generation's eviction went through: a
+                // newer generation sets its own fence, and the on-disk chat must not stay
+                // hidden behind an eviction that already failed or was cancelled.
+                chatDiskEvicting.remove(ckKey, gen)
             }
-            if (removed) chatDiskEvicting.remove(ckKey, gen)
         }
     }
 
@@ -5402,7 +5410,9 @@ class AppViewModel internal constructor(
             return
         }
         openingHermesPrompt?.cancel()
-        val target = hermesPromptOpenTokens.take(openKey)
+        // Peek first: the token is consumed only once a live connection is in hand, so a second
+        // tap after a hung connect retries instead of finding the question gone.
+        val target = hermesPromptOpenTokens.peek(openKey)
         if (target == null) {
             showUnavailableHermesPrompt()
             return
@@ -5424,6 +5434,10 @@ class AppViewModel internal constructor(
             fun stillHere() = foreground && !locked && screen == visit && current?.id == target.serverId
             if (!stillHere()) return@launch
             if (connected == null) {
+                showUnavailableHermesPrompt()
+                return@launch
+            }
+            if (hermesPromptOpenTokens.take(openKey) == null) {
                 showUnavailableHermesPrompt()
                 return@launch
             }
@@ -6623,8 +6637,13 @@ class AppViewModel internal constructor(
         if (!LostEnter.eligible(text)) return
         val connection = h.connectionIdentity ?: return
         val lane = server to sent.id
-        lostEnterJobs[lane]?.cancel()
+        // The superseded watch may still hold the lane inside a press or clear: joining it
+        // here (it was just cancelled, so the join ends with its cleanup) keeps the new
+        // watch from checking the lane while the old one still owns it and abandoning the send.
+        val superseded = lostEnterJobs[lane]
+        superseded?.cancel()
         val job = viewModelScope.launch {
+            superseded?.join()
             val watch = LostEnter.Watch(text)
             // A transport acknowledgement or an unchanged box cannot prove the agent took the message.
             // Require a new, complete user entry after this chat's last known item before deleting text.
@@ -10958,6 +10977,8 @@ class AppViewModel internal constructor(
     fun changeWatchOthers(on: Boolean) {
         watchOthers = on
         prefs.watchOthers = on
+        // The fleet runs whether or not a server is open; startWatching below returns early without one.
+        ensureFleet()
         startWatching()
     }
 
@@ -11507,7 +11528,22 @@ class AppViewModel internal constructor(
     }
 
     init {
-        viewModelScope.launch { AppBus.actions.collect { a -> answerFromNotification(a) } }
+        viewModelScope.launch {
+            // One uncaught failure must not end notification answers for the whole process.
+            while (isActive) {
+                val restart = try {
+                    AppBus.actions.collect { a -> answerFromNotification(a) }
+                    false
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    if (!isActive) throw c
+                    true
+                } catch (e: Exception) {
+                    DiagLog.log("notify", "answers failed: ${e.javaClass.simpleName}; restarted")
+                    true
+                }
+                if (!restart) return@launch
+            }
+        }
         viewModelScope.launch { watchShownPane() }
         if (!locked) startBackgroundChecks()
     }
@@ -12230,8 +12266,9 @@ class AppViewModel internal constructor(
                     pendingOpen = pid?.takeIf { s.id == sid }
                     connect(s, savedPassword(s), remember = false, openAgent = true)
                     connectJob?.join()
-                    // A server waiting on a choice (which herdr to use, a new host key) stops here.
-                    if (current != null || pendingBackendChoice != null || pendingHostKey != null) return@launch
+                    // A server waiting on a choice (which herdr to use, a new host key) stops here,
+                    // as does the user's own stop: cancelling makes join return normally.
+                    if (current != null || pendingBackendChoice != null || pendingHostKey != null || !starting) return@launch
                     DiagLog.log("start", "${LinkDiag.serverTag(s.id)} didn't answer at startup; trying the next server")
                 }
                 // No server answered: only now the server screen, with the last error on it; unless
@@ -14250,7 +14287,7 @@ class AppViewModel internal constructor(
      * An app /resume herdr has not confirmed. Bound to the occupant and connection the command was
      * sent to, and to the agent session herdr reported then. [at] is [hermesResumeClock].
      */
-    private data class HermesResumeWait(
+    internal data class HermesResumeWait(
         val requestedId: String,
         val reportedSession: String?,
         val occupant: Occupant,
@@ -14388,7 +14425,8 @@ class AppViewModel internal constructor(
     /** True while herdr still reports the session the /resume was sent against. The clock is separate. */
     private fun HermesResumeWait.matches(p: Pane): Boolean {
         if (herdr?.connectionIdentity !== connection) return false
-        if (Occupant.of(p) != occupant) return false
+        // A working agent's folder moves on its own: compare the seat, not the full occupant.
+        if (logSeat(p) != occupant.copy(cwd = "", sessionId = null)) return false
         return p.sessionId == reportedSession
     }
 
