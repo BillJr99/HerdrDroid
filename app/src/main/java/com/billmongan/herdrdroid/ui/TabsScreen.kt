@@ -170,7 +170,7 @@ fun TabsScreen(vm: AppViewModel) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
-                        DropdownMenuItem(text = { Text("Search conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
+                        DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
                         DropdownMenuItem(text = { Text("Usage") }, onClick = { menu = false; vm.screen = Screen.Usage })
                         // 2.2.20: the open menu keeps the items it opened with; one that no longer applies is grey.
                         val setup = vm.servers.firstOrNull { it.id == vm.current?.id }?.let(vm::boardSetupTarget)
