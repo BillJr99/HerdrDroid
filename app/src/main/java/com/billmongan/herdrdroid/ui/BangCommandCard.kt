@@ -1,8 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,19 +22,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,7 +58,6 @@ import com.billmongan.herdrdroid.questions.askShellRun
 import com.billmongan.herdrdroid.questions.confirmShellRun
 import com.billmongan.herdrdroid.questions.turnOver
 import com.billmongan.herdrdroid.questions.runBangCommand
-import kotlin.math.abs
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
@@ -107,56 +96,11 @@ private fun severalStateText(card: BangCard, run: BangRun): String {
     }
 }
 
-/**
- * A tap counts only for what was under the finger: a card that has just appeared, moved, or changed what it would do
- * ([identity]) while the finger was down, or a moment before, takes no tap (2.2.20). [onMissed] hears of a tap that did
- * not count, so that it can be said (2.2.33).
- */
-@Composable
-internal fun Modifier.tapsOnlyAtRest(identity: Any, onMissed: () -> Unit = {}): Modifier {
-    val now = rememberUpdatedState(identity)
-    val missed = rememberUpdatedState(onMissed)
-    val slop = with(LocalDensity.current) { 8.dp.toPx() }
-    /** Where the card counts as standing, and where it is now. */
-    val place = remember { floatArrayOf(Float.NaN, 0f) }
-    var moves by remember { mutableIntStateOf(0) }
-    val rest = remember { mutableStateOf<Any?>(null) }
-    LaunchedEffect(identity, moves) {
-        rest.value = null
-        val from = withFrameMillis { it }
-        while (withFrameMillis { it } - from < REST_MS) Unit
-        rest.value = identity
-    }
-    return onGloballyPositioned {
-        val y = it.positionInRoot().y
-        place[1] = y
-        if (!(abs(y - place[0]) <= slop)) { place[0] = y; rest.value = null; moves++ }
-    }.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val aimed = now.value
-            val still = rest.value == aimed
-            if (!still) down.consume()
-            // A drag is no tap: judged by where the finger is on the screen, for a scrolled card follows it.
-            val x = down.position.x
-            val y = down.position.y + place[1]
-            var tap = true
-            var refused = false
-            do {
-                val e = awaitPointerEvent(PointerEventPass.Initial)
-                if (e.changes.any { abs(it.position.x - x) > slop || abs(it.position.y + place[1] - y) > slop }) tap = false
-                if (!still || now.value != aimed || rest.value != aimed) e.changes.forEach { if (it.changedToUpIgnoreConsumed()) { it.consume(); refused = true } }
-            } while (e.changes.any { it.pressed })
-            if (tap && refused) missed.value()
-        }
-    }
-}
-private const val REST_MS = 300L
 private val COMMAND_HEIGHT = 180.dp
 
 /**
  * An agent asked you to run a command (2.2.15; every clear request since 2.2.20). Like a question card: the exact
- * command in monospace (long lines wrap, and a tall one says how many lines are left and is opened before Run works),
+ * command in monospace (long lines wrap, and a tall one scrolls by finger inside its box; Run never waits for that),
  * which pane asked, where it runs and in which folder, one plain line for a command that can do harm, then Run, Copy and Dismiss. One tap on Run is the
  * approval. The same card then says how the run stands, in a line whose room is always kept, so no button moves.
  */
@@ -170,7 +114,6 @@ internal fun BangCommandCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onNewTab: () -> Unit = {},
-    onMissed: () -> Unit = {},
     onStop: () -> Unit = {},
     shell: ShellRun? = null,
     asMe: AsMe = AsMe.OFF,
@@ -192,28 +135,20 @@ internal fun BangCommandCard(
             dismissButton = { TextButton(onClick = { again = null }, modifier = Modifier.testTag("bang-again-no")) { Text("Cancel") } })
     }
     val copyOnly = bangCopyOnlyWhy(card)
-    var opened by remember(card.displayed) { mutableStateOf(false) }
-    /** Lines below the edge of the box; null until it is laid out. */
-    var more by remember(card.displayed) { mutableStateOf<Int?>(null) }
-    val seen = opened || more == 0
     val ranAsMe = shell != null && run.state == BangState.RAN
     val offersRun = shell?.running != true && (run.state == BangState.READY || run.state == BangState.FAILED || run.state == BangState.MAYBE)
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Orange),
-        modifier = modifier.fillMaxWidth().tapsOnlyAtRest(Triple(card.key, card.displayed, card.folder to offersRun)) { if (offersRun) onMissed() }.testTag("bang-card")) {
+        modifier = modifier.fillMaxWidth().sameCardTaps(Triple(card.key, card.displayed, card.folder)).testTag("bang-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
             Text(card.source, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bang-source"))
             Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
-                val edge = with(LocalDensity.current) { (COMMAND_HEIGHT - 8.dp).toPx() }
-                Column(if (opened) Modifier else Modifier.heightIn(max = COMMAND_HEIGHT).verticalScroll(rememberScrollState(), enabled = false)) {
+                val box = remember(card.displayed) { ScrollState(0) }
+                Column(Modifier.heightIn(max = COMMAND_HEIGHT).scrollMark(box).verticalScroll(box).testTag("bang-scroll")) {
                     Text(commandText(card.preview), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
-                        onTextLayout = { l -> more = (0 until l.lineCount).count { l.getLineBottom(it) > edge } },
                         modifier = Modifier.padding(8.dp).testTag("bang-command"))
                 }
-            }
-            if (!seen && (more ?: 0) > 0) TextButton(onClick = { opened = true }, modifier = Modifier.testTag("bang-more")) {
-                Text("Show $more more ${if (more == 1) "line" else "lines"}")
             }
             GapNote(card.preview)
             Text("Folder ${card.folder} · ${if (copyOnly != null) "Copy only" else "runs in ${card.where}"}", color = Palette.Muted, fontSize = 13.sp,
@@ -233,7 +168,7 @@ internal fun BangCommandCard(
             if (copyOnly == null && (run.state == BangState.FAILED || run.state == BangState.MAYBE)) ReportButton(bangStateText(card, run), known = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (copyOnly == null && !ranAsMe) {
-                    Button(onClick = { if (mayHaveRun) again = onRun else onRun() }, enabled = offersRun && seen, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
+                    Button(onClick = { if (mayHaveRun) again = onRun else onRun() }, enabled = offersRun, modifier = Modifier.widthIn(min = 104.dp).testTag("bang-run")) {
                         val rest = card.several && run.sent + run.unsure > 0
                         Text(when (run.state) {
                             BangState.READY, BangState.FAILED -> if (rest) "Run the rest" else "Run"
@@ -245,7 +180,7 @@ internal fun BangCommandCard(
                 }
                 // The user's own choice, never the first button and never taken for them.
                 if (asMe != AsMe.OFF && card.blank == null && !card.masked && !ranAsMe) {
-                    if (asMe == AsMe.READY) OutlinedButton(onClick = onShell, enabled = offersRun && seen, modifier = Modifier.testTag("bang-shell")) { Text("Run as me") }
+                    if (asMe == AsMe.READY) OutlinedButton(onClick = onShell, enabled = offersRun, modifier = Modifier.testTag("bang-shell")) { Text("Run as me") }
                     else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me needs the code tool. Opens Plugins" }.testTag("bang-shell-setup")) {
                         Text("Needs the code tool")
                     }
@@ -259,7 +194,7 @@ internal fun BangCommandCard(
                 if (run.state == BangState.QUEUED || card.several && run.state == BangState.SENDING) {
                     OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text(if (card.several) "Stop" else "Cancel") }
                 }
-                if (copyOnly == null && card.composer && !card.several) TextButton(onClick = { if (mayHaveRun) again = onNewTab else onNewTab() }, enabled = (offersRun || run.state == BangState.QUEUED) && seen,
+                if (copyOnly == null && card.composer && !card.several) TextButton(onClick = { if (mayHaveRun) again = onNewTab else onNewTab() }, enabled = offersRun || run.state == BangState.QUEUED,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
         }
@@ -293,7 +228,6 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         onDismiss = { vm.dismissBangCard(card) },
         modifier = modifier,
         onNewTab = { vm.runBangCommand(card, newTab = true) },
-        onMissed = { vm.flashNote("The card moved as you tapped, so nothing happened. Tap again.") },
         onStop = { vm.stopBangSteps(card) },
         shell = vm.bangCards.shells[card.key],
         asMe = vm.asMe(card.serverId),

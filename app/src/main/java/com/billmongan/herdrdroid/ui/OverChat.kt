@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,16 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -35,38 +26,24 @@ internal fun Modifier.polite(): Modifier = semantics { liveRegion = LiveRegionMo
 /**
  * 2.2.20: the notices that come and go by themselves, drawn over the top of the chat that follows in the column. They
  * take no height there, because a banner that left after five seconds moved a question card up by more than an option
- * just as it was tapped. When they go, their place takes no tap for [CARD_STILL_MS]: a finger on its way to
- * "Dismiss" must not press the option that comes into view.
+ * just as it was tapped.
  */
 @Composable
 internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String> = emptyList()) {
     // 2.3.0: that something went through needs no tap: such a notice has no button and goes by itself.
     val went = notice?.takeIf(::wentThrough)
-    val shown = notice != null || notes.isNotEmpty()
-    var keep by remember { mutableStateOf(false) }
-    val size = remember { IntArray(1) }
-    LaunchedEffect(shown) {
-        if (!shown && keep) {
-            val from = withFrameMillis { it }
-            while (withFrameMillis { it } - from < CARD_STILL_MS) Unit
-        }
-        keep = shown
-    }
-    if (!shown && !keep) return
+    if (notice == null && notes.isEmpty()) return
     Box(Modifier.zIndex(1f).layout { content, limits ->
         val it = content.measure(limits.copy(minHeight = 0))
-        size[0] = it.height
         layout(it.width, 0) { it.place(0, 0) }
     }) {
-        if (shown) Column(Modifier.fillMaxWidth().testTag("over-chat")) {
+        Column(Modifier.fillMaxWidth().testTag("over-chat")) {
             if (went == null) notice?.let { ErrorBanner(it, onAction = onDismiss) }
             (listOfNotNull(went) + notes).forEach {
                 Text(it, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp).polite())
             }
-        } else Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { size[0].toDp() }).pointerInput(Unit) {
-            awaitEachGesture { awaitPointerEvent().changes.forEach { it.consume() } }
-        })
+        }
     }
 }
 
