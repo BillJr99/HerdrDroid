@@ -2143,7 +2143,7 @@ class Herdr internal constructor(
     suspend fun search(query: String, script: ByteArray): List<SearchHit> {
         val r = ssh.execInput("$PYZ __search__ ${shq(query)}", z(script), timeoutSeconds = 60)
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The search didn't finish.", r.exit)
-        return parseSearch(r.out)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { parseSearch(r.out) }
     }
 
     /** Confirms the command exists before the app shows any tabs. */
