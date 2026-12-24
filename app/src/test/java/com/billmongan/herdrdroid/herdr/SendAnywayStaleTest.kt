@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.sendAnywayTapNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

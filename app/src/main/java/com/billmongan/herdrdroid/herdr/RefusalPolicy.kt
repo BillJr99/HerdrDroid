@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ssh.ConnectionChanged
 import com.billmongan.herdrdroid.ssh.LinkDown
+import com.billmongan.herdrdroid.ui.sendAnywayTapNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
