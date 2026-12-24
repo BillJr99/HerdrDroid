@@ -44,10 +44,10 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
 
-/** Each finished turn by the key of the row it ends in. */
+/** Each finished turn by the key of the row it ends in, oldest first. */
 internal fun turnsByRow(rows: List<ChatRow>, turns: List<Turn>): Map<String, Turn> {
     val ends = turns.associateBy { it.end }
-    val out = HashMap<String, Turn>()
+    val out = LinkedHashMap<String, Turn>()
     for (r in rows) when (r) {
         is OneRow -> ends[r.item.key]?.let { out[r.key] = it }
         is ActivityRow -> r.items.firstNotNullOfOrNull { ends[it.key] }?.let { out[r.key] = it }

@@ -33,6 +33,8 @@ sealed interface Screen {
     data class Work(val paneId: String, val kind: String? = null, val file: String? = null, val title: String? = null) : Screen
     /** 2.3.1: what changed in the folder of the agent in [paneId]; with [file] set, the lines of that one. */
     data class Changes(val paneId: String, val file: com.billmongan.herdrdroid.herdr.ChangedFile? = null) : Screen
+    /** 2.3.1: a second agent checks what the agent in [paneId] did. */
+    data class Challenge(val paneId: String) : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
     /** Every agent's usage on this server, with a week of history. */
