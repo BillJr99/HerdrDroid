@@ -3096,9 +3096,9 @@ class AppViewModel internal constructor(
                         val screen = h.readStyledViewport(paneId, connection, timeoutSeconds = 3)
                         // Only the re-guarded metadata describes the screen just read; a null
                         // re-guard means the pane is gone: skip, don't use the old one.
-                        val use = h.cardPaneGuarded(paneId, connection)
-                            ?.takeIf { it.second != digest }?.first ?: continue
-                        use to screen
+                        val reguarded = h.cardPaneGuarded(paneId, connection)
+                            ?.takeIf { it.second != digest }?.first
+                        if (reguarded == null) null else reguarded to screen
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null } ?: continue
                 val (live, screen) = read
