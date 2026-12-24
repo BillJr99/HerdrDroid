@@ -280,6 +280,12 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     vm.screen = Screen.Questions
                 }
             }
+            item(key = "ask-two") {
+                DrawerLink("Ask two agents") {
+                    vm.drawerOpen = false
+                    vm.screen = Screen.AskTwo
+                }
+            }
             item(key = "away") {
                 val there = vm.away.card.showing(needsYou) != null
                 DrawerLink("Summary", mark = there && vm.away.unread) {

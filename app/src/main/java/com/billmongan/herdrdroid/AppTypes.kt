@@ -39,6 +39,8 @@ sealed interface Screen {
     /** 2.3.1: a second agent checks what the agent in [paneId] did. */
     /** [ask]: "Done when..." is asked for first. */
     data class Challenge(val paneId: String, val ask: Boolean = false) : Screen
+    /** hd232-ask-two: ask two agents the same question and compare their answers side by side. */
+    data object AskTwo : Screen
     /** Search every agent's past conversations on this server. */
     data object Search : Screen
     /** 2.3.1: "Search chats", the current chat of every agent on every server. */

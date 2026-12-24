@@ -782,6 +782,27 @@ class AppViewModel internal constructor(
     internal val coordinatorSync = com.billmongan.herdrdroid.cogload.CoordinatorSync(this)
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set
+    /** hd232-ask-two: the asked pairs on screen now, by session id. */
+    internal val askTwoLive = mutableStateMapOf<String, com.billmongan.herdrdroid.herdr.AskTwoSession>()
+    /** hd232-ask-two: the kept pairs as state, newest first. The screen reads this, never sealed storage. */
+    internal val askTwoHistory = mutableStateOf<List<com.billmongan.herdrdroid.herdr.AskTwoSession>>(emptyList())
+    internal var askTwoHistoryLoaded = false
+    /** hd232-ask-two: where the kept pairs load. Tests run it unconfined; the app keeps IO off the main thread. */
+    internal var askTwoStoreIo: CoroutineDispatcher = Dispatchers.IO
+    /** hd232-ask-two: how often an unanswered side is reread. Tests set it to zero so every poll reads. */
+    internal var askTwoReadMs: Long = com.billmongan.herdrdroid.herdr.ASK_TWO_READ_MS
+    /** hd232-ask-two: the kept-pairs load, so a test can wait for it. */
+    internal var askTwoHistoryLoad: kotlinx.coroutines.Job? = null
+    /** hd232-ask-two: one guard per session, so the two sides never write over each other. */
+    internal val askTwoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** hd232-ask-two: when each side and compare was last read, so the page polls gently. */
+    internal val askTwoReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** hd232-ask-two: the last words read for each line without an answer ([askTwoSettled]). */
+    internal val askTwoRead = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** hd232-ask-two: serializes sealed reads and writes, in order, through [askTwoStoreIo]. */
+    internal val askTwoStoreMutex = kotlinx.coroutines.sync.Mutex()
+    /** hd232-ask-two: the last queued sealed store op, so each op runs after the one before it. */
+    internal var askTwoStoreTail: kotlinx.coroutines.Job? = null
     var previews by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     /** 2.2.15: panes whose input box holds unsent text, from the same reads (the list's Draft status). */
@@ -942,6 +963,8 @@ class AppViewModel internal constructor(
     internal val changeComments by lazy { openChangeComments(getApplication()) }
     internal val chatSearch by lazy { ChatSearchState(getApplication()) }
     internal val doneWhen by lazy { openDoneWhen(getApplication()) }
+    /** hd232-ask-two: the last asked pairs on this phone, sealed as typed answers are. */
+    internal val askTwoStore by lazy { openAskTwo(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
@@ -5798,7 +5821,8 @@ class AppViewModel internal constructor(
         val paneId = bound.occupant.id
         val queuedRow = bound.queuedId?.let(::queuedById)
         if (!bound.restoreDraft || SecretDrop.isSecretPath(bound.text)) {
-            queuedRow?.let { leaveQueue(it.id) }
+            // Nothing was sent, so it does not leave the queue as a message on its way.
+            queuedRow?.let { row -> updateQueued(row.id) { it.copy(leaving = false) }; leaveQueue(row.id) }
             DiagLog.log("send", "to $paneId: the pane's occupant changed before the write; path dropped, nothing sent", server)
             bound.onDropped?.invoke(null)
             return
@@ -12916,6 +12940,7 @@ class AppViewModel internal constructor(
     fun editQueued(q: QueuedPrompt): String? = if (cancelQueued(q)) q.text else null
 
     internal fun leaveQueue(id: Long) {
+        queuedById(id)?.let { askTwoRowLeft(it) }
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
         saveQueue()
