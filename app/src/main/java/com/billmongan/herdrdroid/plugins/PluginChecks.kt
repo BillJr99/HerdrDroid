@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +41,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
     private var copies: Map<AppPlugin, PluginCopy>? = null
+
+    val updates = PluginUpdates(vm, this)
 
     private val prefs get() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
     /** Whether a server had a plugin when it last answered, by "server|plugin". Kept on the phone: an offline server's settings stay. */
@@ -154,7 +157,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val key = server to plugin
         val asked = work[key] ?: return
         val asks = asked.asks.ifEmpty { return }
-        if (asks.all { it.file == "README.md" }) return run(server, plugin, asked.act, keepReadme = true)
+        if (asks.all { it.file == "README.md" }) { run(server, plugin, asked.act, keepReadme = true); return }
         val root = asks.firstNotNullOfOrNull { it.root }
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
@@ -172,16 +175,16 @@ internal class PluginChecks(private val vm: AppViewModel) {
         }
     }
 
-    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. */
-    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false) {
+    /** Does [act] once, after its confirmation, and looks at the server again before it says that it worked. [agreed]: what you let it replace. Null: it did not start. */
+    fun run(server: String, plugin: AppPlugin, act: PluginAct, agreed: Set<String> = emptySet(), keepReadme: Boolean = false): Job? {
         val key = server to plugin
-        if (work[key]?.running == true || vm.locked) return
+        if (work[key]?.running == true || vm.locked) return null
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
-        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
+        if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }
         val had = state(server, plugin) as? PluginState.Installed
         work[key] = PluginWork("Starting...", running = true)
-        vm.viewModelScope.launch {
+        return vm.viewModelScope.launch {
             var kept: String? = null
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {

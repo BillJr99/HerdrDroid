@@ -694,7 +694,7 @@ The fallback's reconnect also waits until nothing is being sent (a message, a ke
 
 ## Plugins
 
-A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs one by itself. This repository has seven:
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has seven:
 
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
@@ -807,7 +807,7 @@ fi
 
 ### Update and remove
 
-- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you tap **Update** on the Plugins screen. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
+- **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you say so. When a server connects for the first time after the app starts, the app compares the versions, and asks once if something is older: **Update all**, **Choose**, which opens the Plugins screen, or **Not now**. **Not now** is quiet until the app is updated. The question names every plugin and server, never comes up over a question or an approval, and leaves out copies that you changed, linked yourself or turned off. You can also tap **Update** on the Plugins screen at any time. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
 - **Remove.** Tap **Remove** on the Plugins screen. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
@@ -1465,6 +1465,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **The app asks about plugin updates.** If a plugin on a server is older than the one in the app, you get one question with **Update all**, **Choose** and **Not now**. See [Update and remove](#update-and-remove).
 - **Plugins shows every server at once.** You no longer choose a server first. Under each plugin is a row for every server with what it has and its own button. See [Install from the app](#install-from-the-app).
 - **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](#approval-code).
 
