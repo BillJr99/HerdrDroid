@@ -161,7 +161,11 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     commandPending = s.commandPending || s.asks != null && s.pane.copy(status = s.status).atPrompt,
                     onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                     onRelay = if (!s.current) ({ relaying = s }) else null,
-                    onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = { vm.togglePin(s.server, s.pane) }, onClose = { closing = s },
+                    onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = {
+                        // At the top, stay at the top: the list would otherwise keep its first row and hide the pinned one above it.
+                        if (!listState.canScrollBackward) listState.requestScrollToItem(0)
+                        vm.togglePin(s.server, s.pane)
+                    }, onClose = { closing = s },
                     onCloseTmp = { closingTmp = s },
                     onCapture = { fixtureSession = s },
                 )

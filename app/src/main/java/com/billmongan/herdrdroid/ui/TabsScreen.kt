@@ -224,9 +224,11 @@ fun TabsScreen(vm: AppViewModel) {
                 )
             }
         }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
         PullRefresh({ vm.refreshPanes(); vm.refreshPreviews(); vm.refreshQuotasSoon() }, Modifier.weight(1f)) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            state = list,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Something shared from another app, waiting for an agent.
@@ -303,7 +305,12 @@ fun TabsScreen(vm: AppViewModel) {
                     ) { vm.openPane(p.id) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin to the top") },
-                            onClick = { menu = false; vm.current?.let { vm.togglePin(it, p) } })
+                            onClick = {
+                                menu = false
+                                // The list keeps its first card in view, so at the top a card pinned above it would be out of sight.
+                                if (!list.canScrollBackward) list.requestScrollToItem(0)
+                                vm.current?.let { vm.togglePin(it, p) }
+                            })
                     }
                 }
             }

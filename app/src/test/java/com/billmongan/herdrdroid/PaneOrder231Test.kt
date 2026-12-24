@@ -52,6 +52,15 @@ class PaneOrder231Test {
         assertFalse(Pins.isPinned(now, "another-server", restarted))
     }
 
+    @Test fun aPinFollowsItsNameWhenAnotherPaneTakesIt() {
+        val pins = Pins.toggle(emptySet(), "s", pane("1", "a"))
+        val renamed = pane("1", "b")
+        val taker = pane("2", "a")
+        val now = Pins.migrate(pins, "s", listOf(renamed, taker))
+        assertTrue(Pins.isPinned(now, "s", taker))
+        assertFalse(Pins.isPinned(now, "s", renamed))
+    }
+
     @Test fun aPinOfAGonePaneWaitsForItsNameToComeBack() {
         val pins = Pins.toggle(emptySet(), "s", pane("1", "a"))
         val gone = Pins.migrate(pins, "s", emptyList())
