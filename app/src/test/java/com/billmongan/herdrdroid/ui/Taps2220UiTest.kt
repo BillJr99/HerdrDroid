@@ -98,8 +98,8 @@ class Taps2220UiTest {
         rule.waitForIdle()
     }
 
-    /** 2.3.2: one unreadable read takes a card away and the next brings it back; it takes a tap at once. */
-    @Test fun aCardThatComesBackTakesATapAtOnce() {
+    /** One unreadable read takes a card away and the next brings it back under a finger on its way to another one. */
+    @Test fun aCardThatComesBackIsNewAgain() {
         questions(entry("a", ask("Push?")), entry("b", ask("Delete?")))
         rule.mainClock.autoAdvance = false
         val yes = rule.onAllNodes(hasText("Yes", substring = true) and hasClickAction())[0].getUnclippedBoundsInRoot()
@@ -107,6 +107,10 @@ class Taps2220UiTest {
         rule.mainClock.advanceTimeBy(1_000)
         change { entries = listOf(entry("a", ask("Push?")), entry("b", ask("Delete?"))) }
         frames(4)
+        tapAt((yes.top.value + yes.bottom.value) / 2)
+        frames(2)
+        assertEquals(emptyList<String>(), taps)
+        rule.mainClock.advanceTimeBy(500)
         tapAt((yes.top.value + yes.bottom.value) / 2)
         frames(2)
         assertEquals(listOf("a Yes"), taps)
