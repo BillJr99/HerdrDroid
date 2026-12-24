@@ -6671,6 +6671,8 @@ class AppViewModel internal constructor(
      * same occupant, the box re-read inside the write permit, and the computer checks the exact screen in
      * the same command as the key). Never a second Enter, never retyped, never into other text.
      */
+    private val lostEnterPressed = mutableSetOf<Long>()
+
     private fun watchLostEnter(server: String?, sent: Pane?, pendingId: Long, text: String, h: Herdr?) {
         if (server == null || sent == null || h == null || h.backend != Backend.TUI || sent.agent == null) return
         if (!LostEnter.eligible(text)) return
@@ -6678,7 +6680,9 @@ class AppViewModel internal constructor(
         val lane = server to sent.id
         lostEnterJobs[lane]?.cancel()
         val job = viewModelScope.launch {
-            val watch = LostEnter.Watch(text)
+            // 2.3.2: muse may give the message back much later. Not for a send that may already have arrived.
+            val awaitRestore = sent.agent.equals("muse", true) && pendingSends.none { it.id == pendingId && it.held == MAY_HAVE_SENT }
+            val watch = if (awaitRestore) LostEnter.Watch(text, LostEnter.MUSE_LOOKS, awaitRestore = true) else LostEnter.Watch(text)
             // A transport acknowledgement or an unchanged box cannot prove the agent took the message.
             // Require a new, complete user entry after this chat's last known item before deleting text.
             val anchor = transcriptItems.lastOrNull()?.key?.takeIf { transcriptPane == sent.id }
@@ -6705,7 +6709,7 @@ class AppViewModel internal constructor(
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
                 lastBox = box
                 val next = if (verdict == LostEnter.Verdict.SUBMIT && confirmed())
-                    LostEnter.Step.Stop("the agent logged this message") else watch.next(verdict, box)
+                    LostEnter.Step.Stop("the agent logged this message") else watch.next(verdict, box, LostEnter.museRestored(screen))
                 when (val step = next) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
@@ -6718,7 +6722,8 @@ class AppViewModel internal constructor(
                         if (!whole && LostEnter.leftoverOf(text, lastBox)) {
                             noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
                         }
-                        if (whole) {
+                        // 2.3.2: never cleared once muse emptied its box or says it did not take the message.
+                        if (whole && !watch.emptied && !LostEnter.museRestored(screen)) {
                             // What the clear's own reread found in the box, when it got that far.
                             var reread = false
                             var rereadBox: String? = null
@@ -6742,6 +6747,8 @@ class AppViewModel internal constructor(
                         return@launch
                     }
                     is LostEnter.Step.Press -> {
+                        // 2.3.2: once per message, however many watches it gets.
+                        if (!lostEnterPressed.add(pendingId)) return@launch
                         pressLostEnter(server, checkNotNull(fresh), pendingId, text, step.boxText, h, connection, ::allowed, ::confirmed)
                         return@launch
                     }

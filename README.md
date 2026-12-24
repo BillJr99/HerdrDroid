@@ -1461,6 +1461,14 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.2
+
+- **The machine menu keeps your server.** Tapping a server that needs a password or a new host key opens its sign-in over the one you are using. Back returns to your chat.
+- **The pane you tapped is remembered.** A pane on a server that needs a sign-in opens once that server connects. If a server does not answer, you stay on the screen you left.
+- **A typed answer survives a restart.** It is kept sealed on the phone and goes back only to the same question. If that question is gone, your words are in the message box. It is never sent by itself.
+- **Stop while the link is down.** The note stays until the link is back or you close it. Stop is not sent later.
+- **muse gives a message back.** When muse says "Message not sent ... draft restored" and its box holds exactly your message, the app presses Enter once more.
+
 ### 2.3.1
 
 - **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](#approval-code).

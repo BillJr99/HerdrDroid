@@ -18,6 +18,11 @@ internal object LostEnter {
     const val MAX_LOOKS = 5
     /** Looks in a row that must show the same sent text, idle, before Enter is pressed once. */
     const val STABLE_LOOKS = 2
+    /**
+     * 2.3.2: looks at a muse pane, about a minute. muse empties its box, and only when it gives up on the
+     * message ("Message not sent ... draft restored") puts the text back.
+     */
+    const val MUSE_LOOKS = 30
     /** Longer text wraps over rows the box reader may not join exactly; it is left to Send draft. */
     const val MAX_CHARS = 2_000
 
@@ -60,6 +65,11 @@ internal object LostEnter {
 
     private fun squash(t: String) = t.trim().replace(Regex("""\s+"""), " ")
 
+    private val MUSE_RESTORED = Regex("""(?m)^\s*!\s*Message not sent\b.*\bdraft restored\b""")
+
+    /** muse's own screen says it did not take a message and put it back in its box. */
+    fun museRestored(screen: String?): Boolean = screen != null && MUSE_RESTORED.containsMatchIn(forPhone(screen))
+
     /** What one read of the pane says about a message sent a moment ago. */
     fun verdict(sent: String, screen: String?, agent: String?, status: Status?): Verdict {
         if (screen.isNullOrBlank()) return Verdict.WAIT
@@ -87,24 +97,28 @@ internal object LostEnter {
     /**
      * The watch's memory: Enter is pressed only after [STABLE_LOOKS] reads in a row showed the same
      * sent text with the agent idle, and at most once. Any other text, any dialog, or an empty box
-     * ends it at once.
+     * ends it at once. With [awaitRestore] (muse) an empty box is watched on, and after one only
+     * muse's own "draft restored" notice lets Enter go.
      */
-    class Watch(private val sent: String, private val maxLooks: Int = MAX_LOOKS) {
+    class Watch(private val sent: String, private val maxLooks: Int = MAX_LOOKS, private val awaitRestore: Boolean = false) {
+        /** The box was seen empty since the send, so what is in it now is not simply left over. */
+        var emptied = false
+            private set
         private var looks = 0
         private var submitLooks = 0
         private var lastBox: String? = null
         var pressed = false
             private set
 
-        fun next(verdict: Verdict, boxText: String?): Step {
+        fun next(verdict: Verdict, boxText: String?, restored: Boolean = false): Step {
             if (pressed) return Step.Stop("Enter was already pressed once")
             looks++
             when (verdict) {
-                Verdict.EMPTY -> return Step.Stop("the input box is empty")
+                Verdict.EMPTY -> if (awaitRestore) { emptied = true; submitLooks = 0 } else return Step.Stop("the input box is empty")
                 Verdict.OTHER_TEXT -> return Step.Stop("the input box holds other text")
                 Verdict.BLOCKED -> return Step.Stop("a question or panel is open")
                 Verdict.WAIT -> submitLooks = 0
-                Verdict.SUBMIT -> {
+                Verdict.SUBMIT -> if (!emptied || restored) {
                     submitLooks = if (boxText != null && boxText == lastBox) submitLooks + 1 else 1
                     lastBox = boxText
                     if (submitLooks >= STABLE_LOOKS && boxText != null && same(sent, boxText)) {
