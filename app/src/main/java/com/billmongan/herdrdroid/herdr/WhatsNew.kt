@@ -22,6 +22,23 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.2",
+        listOf(
+            WhatsNewItem("Answer everything at once with what the coordinator recommends.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Run and Approve work at any time, and long commands scroll inside their card.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Plugins shows every server at once and offers updates.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("One approval code can serve several servers.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Crash reports stay on the phone, and you can post one to GitHub after you check it.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("Summary, in the left menu, shows what waits, what is stuck and what finished."),
+            WhatsNewItem("New task starts an agent on a goal in its own working copy."),
+            WhatsNewItem("Ask two agents the same question and compare their answers."),
+            WhatsNewItem("Quota limit stops a task after its share of the quota."),
+            WhatsNewItem("Pull request shows checks and comments, and can merge."),
+            WhatsNewItem("Terminal view keeps the rows that scrolled away."),
+            WhatsNewItem("Turning the phone keeps what you typed."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.1",
         listOf(
             WhatsNewItem("One tap on Approve is enough, and question cards no longer move sideways.", WhatsNewTarget.QUESTIONS),
@@ -47,17 +64,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Run as me runs a command with your own login.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The coordinator recommends an answer to an approval.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Question cards appear sooner."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.2.33",
-        listOf(
-            WhatsNewItem("The home-screen widget covers every server.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Saved messages replace snippets."),
-            WhatsNewItem("While you were away sums up what finished."),
-            WhatsNewItem("Change an agent's mode while it works."),
-            WhatsNewItem("Report this opens a report from a note.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("The app makes a sound only when an agent needs you or stops with an error.", WhatsNewTarget.SETTINGS),
         ),
     ),
 )
