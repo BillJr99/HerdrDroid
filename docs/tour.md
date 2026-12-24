@@ -6,7 +6,7 @@ picture of the screen. Read the pictures: a script finds text that is cut and bu
 that is confusing.
 
 It is not part of a release check. Start it by hand with the **tour** workflow in GitHub Actions, or push a branch whose
-name starts with `hd235-tour`. The artifact `tour-pictures` holds every picture and `INDEX.md`, which lists them with the
+name starts with `hd235-tour`. The artifact `tour-pictures` holds every picture and an index, which lists them with the
 screen, state, size, theme and letter size, and what failed.
 
 ## The parts
@@ -16,8 +16,7 @@ screen, state, size, theme and letter size, and what failed.
   says which screen each pane shows, and what it shows after an answer. Screens come from the
   [screen library](screen-fixtures.md). Its `gh` never reaches GitHub. The app's own programs and plugins run there as
   they are.
-- `app/src/sharedTest/java/com/billmongan/herdrdroid/tour` holds the scenes (`Scenes.kt`) and what they can do
-  (`Tour.kt`).
+- `app/src/sharedTest/java/com/billmongan/herdrdroid/tour` holds the scenes and what they can do.
 - `TourTest` in `app/src/androidTest` runs the scenes on the emulator. The usual emulator tests skip it.
 
 ## Adding a scene
