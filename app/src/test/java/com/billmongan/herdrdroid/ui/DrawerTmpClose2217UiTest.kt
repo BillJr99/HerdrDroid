@@ -161,6 +161,8 @@ class DrawerTmpClose2217UiTest {
 
     /** Long-presses the session's row, then lets the registry answer, on the main thread, once the menu shows. */
     private fun openMenu(v: AppViewModel, wire: TmpWire) {
+        // A temporary pane is under its server's "Temporary" line (2.3.1): open it first.
+        rule.runOnUiThread { if (v.pane("p1")!!.tabLabel.contains("-tmp")) v.toggleTemporary(v.current!!.id) }
         val name = rule.runOnIdle { sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(name).performTouchInput { longClick() }
         waitCondition { wire.statusReads.get() > 0 }

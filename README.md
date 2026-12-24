@@ -96,6 +96,8 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 - **Starting and closing sessions.** **New session** starts an agent in a folder you choose on the computer; **Close session** ends one.
 - **New temporary pane (2.2.17).** On a server whose pane setup file is in place, the drawer shows **＋ New temporary pane**. The sheet lists the agents that server allows, takes an optional model (only for agents that accept one at launch) and an optional card, and shows the server it will use. Create opens the pane and takes you to its chat. A server that has no pane setup says that temporary panes are not set up there. Copilot and Hermes are never offered, and a server can hide more agents with a `never_open` list (see [How the app treats the panes](#how-the-app-treats-the-panes)).
 - **Renaming a pane renames only that pane (2.2.17, issue 44).** Renaming one of several panes that share a tab now changes just the pane you chose. Before, it renamed the whole tab and every pane in it took the new name. A tab with a single pane is still renamed as a tab. Pane counts and pins follow the full pane list.
+- **Pinned agents and temporary panes (2.3.1).** Long-press an agent in the drawer or in the agent list and choose **Pin to the top**. Pinned agents come first, in the order you pinned them. A pin belongs to the server and the pane's name, so it stays when a restart gives the pane a new id. A rename keeps the pin too, unless another pane then takes the old name: the pin follows the name to that pane. Panes whose name ends in `-tmp` and a number sit under one line for each server, such as **Temporary (6)**. Tap the line to open or close it; the app remembers. A temporary pane that waits for you or is pinned is always shown outside that line, and a search in the drawer shows every match.
+- **Open at what is new (2.3.1).** A chat with messages you haven't read on this phone opens at the first of them, under a thin **New** line. A message counts as read once it has been on screen. A question card still wins: the chat then opens at the end of the card. If the unread part starts above what is loaded, the chat opens at the top of the loaded part and says **Older new messages above**. A chat you have never read on this phone, or have read to the end, opens at the bottom.
 
 ### Talking to an agent
 
@@ -1424,6 +1426,9 @@ To keep a new test class safe:
 ### 2.3.1
 
 - **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](#undo-to-here).
+- Pin agents from the drawer or the agent list, and keep temporary panes under one line per server.
+- A chat opens at the first message you haven't read, under a **New** line.
+- **While you were away** has a page of its own in the drawer. It scrolls and shows every line whole.
 - **OpenCode is on the Usage screen, and you can set limits yourself.** See its tokens, requests and dollars for each account, with a chart. Set a limit for an account, a model or a pane in dollars, tokens or requests, rolling or with a reset. It warns, and holds a pane only if you turn that on. See [Limits you set](#limits-you-set).
 - **No limit, no percentage.** An agent whose limit nobody knows says **Limit unknown**. Estimated use is still in the chart, dashed.
 - **Remind me later.** Put a waiting question aside for an hour or until 8:00 tomorrow. It stays in **Waiting on you**, its alerts stay quiet, and one notification brings it back. See [Remind me later](#remind-me-later).

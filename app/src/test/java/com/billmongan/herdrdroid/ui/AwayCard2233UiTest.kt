@@ -79,9 +79,8 @@ class AwayCard2233UiTest {
 
     @Test fun everythingIsReachableAtTheLargestFont() {
         show(AwaySummary(at, at, (1..9).map { event(it) }, listOf(AwayGap("t", "Other", at))), scale = 2f)
-        assertEquals(7, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
+        assertEquals(9, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
         rule.onNodeWithText("one server could not be read", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Close").assertIsDisplayed()
-        rule.onNodeWithText("Show all 9").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
 }
