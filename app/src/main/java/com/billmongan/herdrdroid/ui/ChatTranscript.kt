@@ -200,7 +200,10 @@ fun TranscriptChat(
     itemTimes: Map<String, Long> = emptyMap(),
     chatQueue: (@Composable () -> Unit)? = null,
     lastQueuedId: Long? = null,
+    /** Given by the live chats: they open at the first message not read yet. */
+    mark: ReadMark? = null,
 ) {
+    val opening = remember(state, mark?.chat) { ChatOpening(mark?.last) }
     val scope = rememberCoroutineScope()
     val total = rows.size + 3
     // At the bottom when the list can't scroll further, or its last item ends within a few pixels
@@ -268,12 +271,30 @@ fun TranscriptChat(
     // pull it down again on every update (1.2.8).
     var lastPending by remember(state) { mutableStateOf(pending.size) }
     var previousQueuedId by remember(state) { mutableStateOf(lastQueuedId) }
-    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId) {
+    LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId, mark?.chat, mark?.settled) {
         val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
         previousQueuedId = lastQueuedId
         if (rows.isEmpty() && !appended) return@LaunchedEffect
         val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
+        // Where this opening goes: the first unread message, once the log has answered. Not under a question card (the chat
+        // then opens at its end), and not when you had scrolled up here before.
+        if (mark != null && !opening.done) {
+            val line = com.billmongan.herdrdroid.transcript.newLineAt(rows, opening.since, more)
+            opening.line = line
+            opening.lineKey = line?.let { rows[it.index].key }
+            val go = line != null && !mark.cardUp && footerKey == null && (first || stick)
+            if (go) {
+                first = false
+                stick = false
+                // Item 0 is the head, so row i is item i + 1; the older note opens with the head in view.
+                state.scrollToItem(if (line!!.older) 0 else line.index + 1)
+                // Everything new fits: that is the bottom, and it is followed as before.
+                if (!state.canScrollForward) stick = true
+            }
+            if (mark.settled) opening.done = true
+            if (go) { lastCount = rows.size; return@LaunchedEffect }
+        }
         if (first) {
             first = false
             state.scrollToItem(total - 1, TO_ITS_END)
@@ -310,6 +331,18 @@ fun TranscriptChat(
                 if (over > 0) state.dispatchRawDelta(over.toFloat())
             }
             unseen = 0
+        }
+    }
+    // Read means it was on screen: the lowest message row in view, noted once the chat has opened.
+    if (mark != null && opening.done) LaunchedEffect(opening, rows) {
+        androidx.compose.runtime.snapshotFlow {
+            val info = state.layoutInfo
+            info.visibleItemsInfo.lastOrNull { it.index in 1..rows.size && it.offset < info.viewportEndOffset }?.index
+        }.collect { i ->
+            if (i != null) com.billmongan.herdrdroid.transcript.readUpTo(rows, i - 1, opening.reached)?.let {
+                opening.reached = it
+                mark.onRead(it)
+            }
         }
     }
     // Whenever the list is at the bottom, nothing is unseen: after you scroll down, after new items
@@ -365,13 +398,16 @@ fun TranscriptChat(
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(
                     if (focused) Modifier.border(BorderStroke(2.dp, Palette.Blue), RoundedCornerShape(12.dp)).padding(6.dp) else Modifier,
                 )) {
-                    when (row) {
-                        is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            val item = row.item
-                            ItemView(item, rows, size, family, actions, itemTimes)
-                            if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
+                    Column {
+                        opening.line?.takeIf { row.key == opening.lineKey }?.let { NewLineRule(it.older) }
+                        when (row) {
+                            is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val item = row.item
+                                ItemView(item, rows, size, family, actions, itemTimes)
+                                if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
+                            }
+                            is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
                         }
-                        is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
                     }
                 }
             }

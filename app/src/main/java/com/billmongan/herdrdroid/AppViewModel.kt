@@ -11977,9 +11977,7 @@ class AppViewModel internal constructor(
 
     fun sessions(includeShells: Boolean = false): List<Session> {
         fun listed(p: Pane) = p.agent != null || (includeShells && !p.isProbe)
-        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
-        if (pins != saved) prefs.pinnedSessions = pins.joinToString("\n")
+        val pins = pins()
         val out = mutableListOf<Session>()
         val cur = current
         if (cur != null) panes.filter(::listed).forEach { p ->
@@ -12034,9 +12032,22 @@ class AppViewModel internal constructor(
     var modelsVersion by mutableStateOf(0)
         private set
 
+    /** The pins, brought up to date with every complete pane list. */
+    fun pins(): Set<String> {
+        val saved = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
+        val pins = servers.fold(saved) { acc, s -> completeServerPanes(s.id)?.let { Pins.migrate(acc, s.id, it) } ?: acc }
+        if (pins.toList() != saved.toList()) prefs.pinnedSessions = pins.joinToString("\n")
+        return pins
+    }
+
+    /** Opens or closes a server's "Temporary" line; redrawn with the pins. */
+    fun toggleTemporary(serverId: String) {
+        prefs.openTemporary = prefs.openTemporary.let { if (serverId in it) it - serverId else it + serverId }
+        pinVersion++
+    }
+
     fun togglePin(server: Server, pane: Pane) {
-        val pins = prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet()
-        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins, server.id, pane).joinToString("\n")
+        prefs.pinnedSessions = com.billmongan.herdrdroid.store.Pins.toggle(pins(), server.id, pane).joinToString("\n")
         pinVersion++
     }
     /** Bumped when pins change, so the drawer redraws. */
