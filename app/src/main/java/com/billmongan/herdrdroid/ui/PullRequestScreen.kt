@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,6 +93,7 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
                         Text("Ask the agent to resolve the conflicts")
                     }
                 }
+                if (pr.state == "OPEN" && !pr.draft) item { MergeButton(vm, target, pr) }
                 if (pr.checks.isEmpty()) item { Text("No checks", color = Palette.Ink) }
                 pr.checks.groupBy { it.group }.forEach { (group, checks) ->
                     item { Text("$group checks", color = Palette.Ink) }
@@ -119,4 +122,63 @@ internal fun PullRequestScreen(vm: AppViewModel, page: Screen.Pull) {
             }
         }
     }
+}
+
+@Composable
+private fun MergeButton(vm: AppViewModel, target: PrTarget, pr: PullRequest) {
+    val key = vm.prMerges.key(target, pr)
+    val result = vm.prMerges.results[key]
+    if (result != null) {
+        Text(result, color = Palette.Ink)
+        return
+    }
+    var asked by remember(pr) { mutableStateOf(false) }
+    var options by remember(pr) { mutableStateOf<MergePlan?>(null) }
+    var problem by remember(pr) { mutableStateOf<String?>(null) }
+    if (asked) LaunchedEffect(pr, target) {
+        try {
+            options = target.options(pr)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = if (e is IllegalStateException) e.message?.let(::redactSecrets) else null
+            if (problem == null) problem = "Could not read the repository settings."
+            asked = false
+        }
+    }
+    TextButton(enabled = !asked, onClick = { problem = null; asked = true }) { Text("Merge when green") }
+    problem?.let { Text(it, color = Palette.Ink) }
+    val plan = options ?: return
+    var choice by remember(plan) { mutableStateOf(plan.methods.singleOrNull()) }
+    fun close() { asked = false; options = null }
+    AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text("Pull request #${pr.number}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(redactSecrets(pr.repo))
+                Text("Into ${pr.base}")
+                Text("Head commit ${pr.head}")
+                if (!plan.auto) {
+                    Text("This repository does not allow auto-merge.")
+                    if (!pr.green) Text("Merge now needs at least one check, all checks passing and no conflicts.")
+                }
+                if (plan.auto || pr.green) {
+                    if (plan.methods.size == 1) Text("Method: ${plan.methods.single()}")
+                    else plan.methods.forEach { method ->
+                        TextButton(onClick = { choice = method }) {
+                            Text(if (choice == method) "$method (selected)" else method.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (plan.auto || pr.green) TextButton(enabled = choice != null, onClick = {
+                choice?.let { vm.mergePull(target, plan, it) }
+                close()
+            }) { Text(plan.label) }
+        },
+        dismissButton = { TextButton(onClick = { close() }) { Text("Cancel") } },
+    )
 }

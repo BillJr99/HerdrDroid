@@ -56,3 +56,19 @@ internal data class PullRequest(
     }
 }
 
+internal enum class MergeMethod(val field: String, val flag: String) {
+    Merge("mergeCommitAllowed", "--merge"),
+    Squash("squashMergeAllowed", "--squash"),
+    Rebase("rebaseMergeAllowed", "--rebase"),
+}
+
+internal data class MergePlan(val pr: PullRequest, val auto: Boolean, val methods: List<MergeMethod>) {
+    val label get() = if (auto) "Merge when green" else "Merge now"
+
+    fun command(method: MergeMethod): String {
+        require(pr.state == "OPEN" && !pr.draft && pr.head.matches(Regex("[0-9a-f]{40}")) && pr.base.isNotBlank())
+        require(method in methods && (auto || pr.green))
+        val mode = if (auto) " --auto" else ""
+        return "gh pr merge ${pr.number}$mode --match-head-commit ${pr.head} ${method.flag} --repo ${shq(pr.repo)}"
+    }
+}

@@ -2,6 +2,10 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.*
 import com.billmongan.herdrdroid.ssh.ExecResult
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,4 +44,43 @@ internal fun AppViewModel.prTarget(id: String): PrTarget? {
 
 internal suspend fun PrTarget.pullRequest() = withContext(Dispatchers.IO) {
     PullRequest.parse(read(PullRequest.VIEW))
+}
+
+internal suspend fun PrTarget.options(pr: PullRequest): MergePlan = withContext(Dispatchers.IO) {
+    val fields = MergeMethod.entries.joinToString(",") { it.field }
+    val repo = JSONObject(read("gh repo view ${shq(pr.repo)} --json $fields"))
+    val methods = MergeMethod.entries.filter { repo.optBoolean(it.field) }
+    check(methods.isNotEmpty()) { "This repository offers no merge method." }
+    // gh repo view lists methods but omits allow_auto_merge. Never infer false from a missing field.
+    val auto = read("gh api --hostname ${shq(pr.repo.substringBefore('/'))} ${shq("repos/" + pr.repo.substringAfter('/'))} --jq .allow_auto_merge")
+        .trim().toBooleanStrictOrNull() ?: error("Could not tell whether this repository allows auto-merge.")
+    MergePlan(pr, auto, methods)
+}
+
+internal class PrMerges {
+    data class Key(val server: String, val repo: String, val number: Int, val head: String)
+    fun key(target: PrTarget, pr: PullRequest) = Key(target.server, pr.repo, pr.number, pr.head)
+    val results = mutableStateMapOf<Key, String>()
+}
+
+internal fun AppViewModel.mergePull(target: PrTarget, plan: MergePlan, method: MergeMethod) {
+    val key = prMerges.key(target, plan.pr)
+    val results = prMerges.results
+    if (key in results) return
+    results[key] = "Checking the pull request again…"
+    val permit = WritePermit { target.matches(this) }
+    viewModelScope.launch {
+        results[key] = try {
+            check(target.matches(this@mergePull))
+            val fresh = target.pullRequest()
+            check(fresh == plan.pr && target.options(fresh) == plan && target.matches(this@mergePull))
+            val r = target.run(plan.command(method), permit)
+            if (r.exit == 0) "GitHub accepted the merge request."
+            else redactSecrets(r.err.ifBlank { r.out }).ifBlank { "The server refused the merge." }
+        } catch (e: Exception) {
+            if (permit.submitted && !writeRefusedBeforeInput(e))
+                "It may have merged or scheduled the merge. Check GitHub before trying again."
+            else "Nothing sent. Check the server and refresh the pull request."
+        }
+    }
 }

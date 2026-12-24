@@ -30,5 +30,17 @@ class PullRequest232Test {
         assertEquals(20, items.size)
         assertEquals("text 24", items.first().body)
     }
-}
 
+    @Test fun onlyAllowedMethodAndExactHead() {
+        val methods = listOf(MergeMethod.Squash)
+        val pr = read(ok)
+        assertEquals("gh pr merge 7 --auto --match-head-commit $head --squash --repo 'example.org/team/demo'",
+            MergePlan(pr, true, methods).command(MergeMethod.Squash))
+        assertFalse(MergePlan(pr, false, methods).command(MergeMethod.Squash).contains("--auto"))
+        for (unsafe in listOf(read(""), read(failed), read(ok, "UNKNOWN"), pr.copy(draft = true),
+                pr.copy(state = "CLOSED"), pr.copy(head = "abc; exit"))) {
+            assertTrue(runCatching { MergePlan(unsafe, false, methods).command(MergeMethod.Squash) }.isFailure)
+        }
+        assertTrue(runCatching { MergePlan(pr, true, methods).command(MergeMethod.Rebase) }.isFailure)
+    }
+}
