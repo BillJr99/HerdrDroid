@@ -1462,6 +1462,7 @@ To keep a new test class safe:
 ## Version history
 
 ### 2.3.2
+- **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
 
 - **Switching chats.** The app marks each chat as seen right away and saves recent visits together in the background.
 

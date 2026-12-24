@@ -1404,7 +1404,7 @@ class AppViewModel internal constructor(
                 // From the drawer or at startup the agent opens directly, with no stop on the tab list.
                 if (!openAgent && screen != Screen.Cogload) screen = Screen.Tabs
                 transcriptPane = null
-                refreshPanes(allowBackground = voice)
+                readInventory(allowBackground = voice, deferQuota = true)
                 prefetchChats()
                 if (showQuotas) startQuotaChecks()
                 startWatching()
@@ -2462,7 +2462,9 @@ class AppViewModel internal constructor(
         return fresh
     }
 
-    suspend fun refreshPanes(allowBackground: Boolean = false) {
+    suspend fun refreshPanes(allowBackground: Boolean = false) = readInventory(allowBackground, deferQuota = false)
+
+    private suspend fun readInventory(allowBackground: Boolean, deferQuota: Boolean) {
         val sequence = ++paneInventorySequence
         val client = herdr
         val readConnection = client?.connectionIdentity
@@ -2471,7 +2473,7 @@ class AppViewModel internal constructor(
         val begun = android.os.SystemClock.elapsedRealtime()
         val readServer = current?.id
         val quotaCommand = current?.paneQuotaCommand
-        quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(quotaCommand) }?.let { snapshot ->
+        quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (deferQuota) null else quotaCommand) }?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
                 snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null) }
             // A list read on a connection that has since been replaced (a reconnect, another server)
@@ -2487,6 +2489,23 @@ class AppViewModel internal constructor(
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
             val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
+            if (deferQuota && complete && client != null && seenServer != null && quotaCommand != null) {
+                // Queue behind opening the chat. Never restore an older inventory or its statuses.
+                viewModelScope.launch(Dispatchers.Main) {
+                    fun currentRead() = herdr === client && client.connectionIdentity === readConnection &&
+                        current?.id == seenServer && current?.paneQuotaCommand == quotaCommand &&
+                        appliedPaneInventorySequence == sequence && !locked
+                    if (!currentRead()) return@launch
+                    val readings = client.paneQuotas(snapshot.panes, quotaCommand, readConnection)
+                        .filter { it.quotaReading != null }.associateBy { it.id }
+                    if (!currentRead() || readings.isEmpty()) return@launch
+                    fun attach(p: Pane): Pane = readings[p.id]?.takeIf { sameOccupant(p, it) }
+                        ?.let { p.copy(quotaReading = it.quotaReading) } ?: p
+                    rawWorkPanes = rawWorkPanes.map(::attach)
+                    panes = panes.map(::attach)
+                    serverPanes = serverPanes + (seenServer to panes)
+                }
+            }
             paneListRead.value = PaneListRead(sequence, begun)
             // 2.2.17: a pane whose status changed loses its Draft flag (a working pane has no
             // unsent draft, and a stale flag from before a submit would show again on return).

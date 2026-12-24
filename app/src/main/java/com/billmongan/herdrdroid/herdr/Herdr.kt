@@ -272,14 +272,15 @@ class Herdr internal constructor(
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("list-read")) {
             val connection = connectionIdentity
             val snapshot = panesRead()
-            if (quotaCommand == null || !snapshot.complete) snapshot else {
-                val panes = paneQuotaSource.decorate(snapshot.panes, quotaCommand, connection) {
-                    kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
-                        tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
-                    }.orEmpty()
-                }
-                snapshot.copy(panes = panes)
-            }
+            if (quotaCommand == null || !snapshot.complete) snapshot
+            else snapshot.copy(panes = paneQuotas(snapshot.panes, quotaCommand, connection))
+        }
+
+    internal suspend fun paneQuotas(panes: List<Pane>, command: String, connection: Any?) =
+        paneQuotaSource.decorate(panes, command, connection) {
+            kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
+                tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
+            }.orEmpty()
         }
 
     private suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
