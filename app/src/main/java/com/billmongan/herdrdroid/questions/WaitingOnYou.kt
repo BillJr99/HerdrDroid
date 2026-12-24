@@ -119,8 +119,8 @@ internal const val ODD_COMMAND = "This command is very long, or has hidden or lo
 
 /** What the app says when it does not send a decision, or when the computer refused it. */
 internal const val ASK_LOCKED = "Nothing was decided. HerdrDroid is locked; unlock it and try again."
-internal const val ASK_CHANGED = "It changed. $READ_AGAIN"
 private const val READ_AGAIN = "Nothing was decided. Read it again."
+internal const val ASK_CHANGED = "It changed. $READ_AGAIN"
 internal const val CODE_REFUSED = "code was not accepted"
 internal const val ASK_GONE = "It is no longer waiting. Nothing was decided."
 internal const val ASK_OFFLINE = "Nothing was decided. The computer isn't connected."
@@ -299,7 +299,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || sameRequest(row.item, it.item) }
 
     /** Says what is different in [row]'s request since it was on screen. */
-    private fun changed(row: AskRow): String = (current(row)?.let { whatChanged(row.item, it.item) } ?: return ASK_CHANGED) + " " + READ_AGAIN
+    private fun changed(row: AskRow): String = current(row)?.let { whatChanged(row.item, it.item) }?.let { "$it $READ_AGAIN" } ?: ASK_CHANGED
     fun changedAway(row: AskRow): String = listOfNotNull(current(row)?.let { whatChanged(row.item, it.item) }, ASK_CHANGED_AWAY).joinToString(" ")
 
     // ---- what is listed ----
