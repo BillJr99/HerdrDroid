@@ -71,7 +71,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
-    var awayOpen by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     // The server captured at tap time, not a Boolean over the live current server: the sheet's target
     // must not silently retarget if the current server changes while it is open.
@@ -250,7 +249,12 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             }
             item(key = "away") {
                 val there = vm.away.card.showing(needsYou) != null
-                DrawerLink("While you were away", mark = there && vm.away.unread) { awayOpen = true; vm.away.opened() }
+                DrawerLink("While you were away", mark = there && vm.away.unread) {
+                    val back = vm.screen
+                    vm.away.opened()
+                    vm.drawerOpen = false
+                    vm.screen = Screen.Away(back)
+                }
             }
             item(key = "plugins") {
                 DrawerLink("Plugins") {
@@ -294,10 +298,6 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     android.widget.Toast.LENGTH_SHORT).show()
             },
         ) }
-    }
-    if (awayOpen) {
-        val now = vm.away.card?.against { e -> all.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane }.showing(needsYou)
-        AwayWindow(now, onOpen = { e -> if (vm.away.open(e)) { awayOpen = false; vm.drawerOpen = false } }, onClose = { awayOpen = false })
     }
     if (creating) NewSessionDialog(vm) { creating = false }
     creatingTmp?.let { snap -> NewTmpPaneDialog(vm, snap.id, snap.label) { creatingTmp = null } }
