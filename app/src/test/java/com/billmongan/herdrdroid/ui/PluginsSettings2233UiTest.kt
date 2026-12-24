@@ -159,7 +159,7 @@ class PluginsSettings2233UiTest {
 
     @Test fun aServerThatIsAwaySaysWhy() = screen {
         settled(); settled(b.server.id)
-        rule.runOnUiThread { b.connection = null; state("servers", vm.servers.map { if (it.id == b.server.id) it.copy(useKey = false, passwordCipher = null) else it }) }
+        rule.runOnUiThread { seed(error = "Connection refused"); state("servers", vm.servers.map { if (it.id == b.server.id) it.copy(useKey = false, passwordCipher = null) else it }) }
         rule.waitForIdle()
         rule.onNodeWithTag("plugin-state-cogload-${b.server.id}").performScrollTo().assertTextEquals("Sign in needed. It was not there at the last look.")
         button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Sign in").performClick()
@@ -201,7 +201,7 @@ class PluginsSettings2233UiTest {
             .assertTextContains("On ${a.server.label} but not on ${b.server.label}.")
         // 2.3.1: the line names the servers, so there is no button that lists them again.
         rule.onNodeWithText("See").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-partial-dismiss-approvals").performClick()
+        rule.onNodeWithTag("plugin-partial-dismiss-approvals").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-partial-approvals").assertDoesNotExist()
     }
 

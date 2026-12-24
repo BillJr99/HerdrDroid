@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.glance
 import com.billmongan.herdrdroid.herdr.SendAnyway
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -41,7 +40,7 @@ internal fun PluginUpdatePrompt(vm: AppViewModel) {
         LaunchedEffect(live) { if (live) updates.look(s.id) }
     } }
     val offer = updates.offer
-    if (offer.isEmpty() || vm.locked || vm.starting || vm.glance != null || vm.updates.dialog != null || SendAnyway.ask?.valid() == true ||
+    if (offer.isEmpty() || vm.locked || vm.starting || vm.updates.dialog != null || SendAnyway.ask?.valid() == true ||
         vm.screen is Screen.Plugins || vm.showsCard()) return
     AlertDialog(
         // A tap beside it is no answer.
