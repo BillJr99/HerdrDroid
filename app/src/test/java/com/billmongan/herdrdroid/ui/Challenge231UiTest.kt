@@ -63,9 +63,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.3.1: a second agent checks the work: who may, what it gets, and what its answer shows. */
+/** 2.3.1: a second agent checks the work: who may, what it gets, and what its answer shows. At 320dp, as ChangesScreen231UiTest says why. */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w420dp-h2400dp")
+@Config(qualifiers = "w320dp-h2400dp")
 class Challenge231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
