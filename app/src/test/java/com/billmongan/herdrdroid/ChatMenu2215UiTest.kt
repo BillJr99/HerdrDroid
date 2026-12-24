@@ -98,6 +98,12 @@ class ChatMenu2215UiTest {
         assertEquals("Change model: not available for mystery", item.label)
     }
 
+    @Test fun pullRequestNeedsAPaneAndAVerifiedGitFolder() {
+        assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.PULL })
+        assertFalse(chatMenuItems(full.copy(hasPane = false, gitFolder = true)).any { it.key == ChatMenuKeys.PULL })
+        assertEquals("Pull request", chatMenuItems(full.copy(gitFolder = true)).single { it.key == ChatMenuKeys.PULL }.label)
+    }
+
     @Test fun liveChatKeepsOnlyWhatAppliesToIt() {
         val items = chatMenuItems(full.copy(live = true))
         assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES,

@@ -240,7 +240,7 @@ class ChangesScreen231UiTest {
 
     @Test fun mergeIsBoundToTheHeadAndNeverRetried() {
         for (mode in listOf("refused", "dropped", "changed", "passed", "unstable")) {
-            val v = vm(repo())
+            val v = vm(tmp.newFolder(mode))
             val fake = v.herdr!!.commands as Shell
             val target = rule.runOnUiThread { checkNotNull(v.prTarget("p1")) }
             if (mode == "passed") fake.checkState = "PENDING"

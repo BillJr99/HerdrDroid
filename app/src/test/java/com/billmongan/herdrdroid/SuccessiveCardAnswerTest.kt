@@ -4516,6 +4516,8 @@ class SuccessiveCardAnswerTest {
                 noChannelFor = null
                 return ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
             }
+            if (command == "cd '/fixture' && export GH_PROMPT_DISABLED=1 && git rev-parse --is-inside-work-tree")
+                return ExecResult(128, "", "Not a git repository.")
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             // 2.2.15 integration: Send draft's input-box check (DRAFT_REGION_CHECK), as the computer would run it: the
