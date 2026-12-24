@@ -251,6 +251,11 @@ class AppViewModelLows231Test {
         }
 
         private suspend fun answer(command: String): ExecResult {
+            // Usage-snapshot reads embed the script (which mentions 'send-keys'): route them to the
+            // snapshot answer like the green fakes instead of swallowing them.
+            if ("boot_id" in command && "'w1:p1'" in command && "hashlib" in command)
+                return if (Regex("[0-9a-f]{64}").containsMatchIn(command)) ok("sent")
+                else ok(JSONObject().put("occupant", "occ").put("visible", screen).toString())
             if ("boot_id" in command) return ok("")
             if ("'pane' 'list'" in command) {
                 val p = paneJson()
