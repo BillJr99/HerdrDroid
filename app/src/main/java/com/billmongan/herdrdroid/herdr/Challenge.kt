@@ -106,14 +106,14 @@ data class DoneWhen(
 /** What Git says about the folder; null where it is not known. */
 data class WorkFacts(val folder: String, val commits: List<String>?, val moreCommits: Boolean, val files: List<String>?, val moreFiles: Boolean)
 
-enum class Verdict(val label: String) {
+enum class ChallengeVerdict(val label: String) {
     MET("Met"), NOT_MET("Not met"), CANT_TELL("Can't tell"),
     /** It wrote something else, or two things. */
     UNCLEAR("No clear answer"),
     NONE("No answer"),
 }
 
-data class Finding(val criterion: Criterion, val verdict: Verdict, val evidence: String)
+data class Finding(val criterion: Criterion, val verdict: ChallengeVerdict, val evidence: String)
 
 object Challenges {
     fun newId(): String = SubagentTemplates.token("")
@@ -165,7 +165,7 @@ object Challenges {
         val lines = reply.lines()
         val head = lines.indexOfLast { isHead(id, it) }
         if (head < 0) return null
-        class Said(var verdict: Verdict, val evidence: MutableList<String>)
+        class Said(var verdict: ChallengeVerdict, val evidence: MutableList<String>)
         val said = HashMap<Int, Said>()
         var last = 0
         for (line in lines.drop(head + 1)) {
@@ -179,22 +179,22 @@ object Challenges {
             }
             val word = v?.groupValues?.get(1)?.lowercase()
             val verdict = when {
-                word == null -> Verdict.UNCLEAR
-                word == "met" -> Verdict.MET
-                word.startsWith("not") -> Verdict.NOT_MET
-                else -> Verdict.CANT_TELL
+                word == null -> ChallengeVerdict.UNCLEAR
+                word == "met" -> ChallengeVerdict.MET
+                word.startsWith("not") -> ChallengeVerdict.NOT_MET
+                else -> ChallengeVerdict.CANT_TELL
             }
             val evidence = v?.groupValues?.get(2) ?: m.groupValues[2]
             val before = said[n]
             if (before == null) said[n] = Said(verdict, mutableListOf(evidence))
-            else { if (before.verdict != verdict) before.verdict = Verdict.UNCLEAR; before.evidence += evidence }
+            else { if (before.verdict != verdict) before.verdict = ChallengeVerdict.UNCLEAR; before.evidence += evidence }
             last = n
         }
-        if (said.values.all { it.verdict == Verdict.UNCLEAR }) return null
+        if (said.values.all { it.verdict == ChallengeVerdict.UNCLEAR }) return null
         return criteria.mapIndexed { i, c ->
-            val s = said[i + 1] ?: return@mapIndexed Finding(c, Verdict.NONE, "")
+            val s = said[i + 1] ?: return@mapIndexed Finding(c, ChallengeVerdict.NONE, "")
             val evidence = s.evidence.joinToString("\n").trim().let { if (it.length > EVIDENCE_MAX) it.take(EVIDENCE_MAX) + "…" else it }
-            if (s.verdict == Verdict.MET && (evidence.none(Char::isLetterOrDigit) || evidence == "<evidence>")) Finding(c, Verdict.UNCLEAR, "It said \"met\" and gave no evidence.")
+            if (s.verdict == ChallengeVerdict.MET && (evidence.none(Char::isLetterOrDigit) || evidence == "<evidence>")) Finding(c, ChallengeVerdict.UNCLEAR, "It said \"met\" and gave no evidence.")
             else Finding(c, s.verdict, evidence)
         }
     }
@@ -217,13 +217,13 @@ object Challenges {
     }
 
     /** "2 met, 1 not met" */
-    fun counts(findings: List<Finding>): String = Verdict.entries.mapNotNull { v ->
+    fun counts(findings: List<Finding>): String = ChallengeVerdict.entries.mapNotNull { v ->
         findings.count { it.verdict == v }.takeIf { it > 0 }?.let { "$it ${v.label.replaceFirstChar(Char::lowercase)}" }
     }.joinToString(", ")
 
     /** The points that are not met, as the one message to the agent that did the work, or null when there are none. */
     fun back(checker: String, findings: List<Finding>): String? {
-        val open = findings.filter { it.verdict == Verdict.NOT_MET }.ifEmpty { return null }
+        val open = findings.filter { it.verdict == ChallengeVerdict.NOT_MET }.ifEmpty { return null }
         val points = open.mapIndexed { i, f ->
             "${i + 1}. ${f.criterion.text}" + (if (f.criterion.late) " (new: you were not given this one before)" else "") + "\n" +
                 f.evidence.ifEmpty { "(no evidence given)" }.lines().joinToString("\n") { "> $it" }

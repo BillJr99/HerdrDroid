@@ -64,7 +64,7 @@ import com.billmongan.herdrdroid.herdr.Finding
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.Turn
-import com.billmongan.herdrdroid.herdr.Verdict
+import com.billmongan.herdrdroid.herdr.ChallengeVerdict
 import com.billmongan.herdrdroid.keepDoneWhen
 import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.readChallenge
@@ -231,7 +231,7 @@ private fun rememberAnswer(vm: AppViewModel, paneId: String, work: DoneWhen, c: 
     val status = vm.checkerOf(c)?.let { vm.shownStatus(it) }
     // An answer on every point is not read again by itself.
     LaunchedEffect(c.id, status) {
-        val whole = c.answer?.let { Challenges.read(c.id, c.criteria, it) }?.none { it.verdict == Verdict.NONE } == true
+        val whole = c.answer?.let { Challenges.read(c.id, c.criteria, it) }?.none { it.verdict == ChallengeVerdict.NONE } == true
         if (status != Status.WORKING && !whole) why = vm.readChallenge(paneId, work)
     }
     return why to { scope.launch { why = vm.readChallenge(paneId, work) } }
@@ -276,7 +276,7 @@ internal fun ChallengeCard(c: Challenge, note: String?, onBack: (String) -> Unit
 
 @Composable
 private fun FindingRow(f: Finding) = Column(Modifier.fillMaxWidth()) {
-    Text(f.verdict.label, color = when (f.verdict) { Verdict.MET -> Palette.Green; Verdict.NOT_MET -> Palette.Red; else -> Palette.OrangeInk }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text(f.verdict.label, color = when (f.verdict) { ChallengeVerdict.MET -> Palette.Green; ChallengeVerdict.NOT_MET -> Palette.Red; else -> Palette.OrangeInk }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     Text(f.criterion.text, color = Palette.Ink, fontSize = 15.sp)
     if (f.criterion.late) Quiet("Written after the work began.")
     if (f.evidence.isNotEmpty()) Quiet(f.evidence)

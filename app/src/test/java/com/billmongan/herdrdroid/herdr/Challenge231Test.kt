@@ -78,7 +78,7 @@ class Challenge231Test {
 
     @Test fun anAnswerInTheFormIsReadForEachPoint() {
         val said = Challenges.read("abc", three, "Here it is.\n\n**CHECK abc**\n1. **Met**: ran pytest\n   5 passed\n2. **not met:** README has no such part\n3. Can’t tell: no Git")!!
-        assertEquals(listOf(Verdict.MET, Verdict.NOT_MET, Verdict.CANT_TELL), said.map { it.verdict })
+        assertEquals(listOf(ChallengeVerdict.MET, ChallengeVerdict.NOT_MET, ChallengeVerdict.CANT_TELL), said.map { it.verdict })
         assertEquals("ran pytest\n   5 passed", said[0].evidence)
         assertEquals("1 met, 1 not met, 1 can't tell", Challenges.counts(said))
     }
@@ -86,8 +86,8 @@ class Challenge231Test {
     @Test fun whatIsUnclearIsNeverMet() {
         val rest = "\n2. met: x\n3. met: x"
         for (first in listOf("1. Met, except the last test: x", "1. metal: x", "1. mostly met: x", "1. met:", "1. met", "1. met: <evidence>", "1. met: -", "1. met: a\n1. not met: b", "1. yes: x"))
-            assertEquals(first, listOf(Verdict.UNCLEAR, Verdict.MET, Verdict.MET), verdicts(first + rest))
-        assertEquals(listOf(Verdict.MET, Verdict.NONE, Verdict.NONE), verdicts("1. met: x"))
+            assertEquals(first, listOf(ChallengeVerdict.UNCLEAR, ChallengeVerdict.MET, ChallengeVerdict.MET), verdicts(first + rest))
+        assertEquals(listOf(ChallengeVerdict.MET, ChallengeVerdict.NONE, ChallengeVerdict.NONE), verdicts("1. met: x"))
         assertNull(verdicts("All three are met."))
         assertNull(verdicts(""))
         assertNull("another check's answer", Challenges.read("other", three, "CHECK abc\n1. met: x"))
