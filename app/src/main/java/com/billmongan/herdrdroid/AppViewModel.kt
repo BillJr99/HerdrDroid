@@ -3927,6 +3927,8 @@ class AppViewModel internal constructor(
     /** Records the answer the app sent to the pane's open question: an option, typed text, or a key. */
     fun noteAnswer(paneId: String, p: com.billmongan.herdrdroid.herdr.Prompt?, answer: String, serverId: String? = current?.id) {
         val sid = serverId ?: return
+        // A held answer is written down when its outcome is known ([HeldAnswer]), which may be later than this.
+        if (p != null && answerAttempt.get()?.of == null) recordCardAnswer(sid, paneId, p, answer, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED)
         val log = loadedQuestions(sid, paneId) ?: return
         val next = QuestionLog.answered(log, p, answer)
         if (next != log) putQuestions(sid, paneId, next)
@@ -5210,6 +5212,11 @@ class AppViewModel internal constructor(
                 }
             }
             DiagLog.log("answer", "Hermes ${p.kind}: ${outcome.name.lowercase()}")
+            recordAnswer(server, "Hermes", p.question.ifBlank { p.command }, answer ?: choice, when (outcome) {
+                com.billmongan.herdrdroid.hermes.GatewayAnswer.RESOLVED -> com.billmongan.herdrdroid.herdr.Arrival.ARRIVED
+                com.billmongan.herdrdroid.hermes.GatewayAnswer.UNCONFIRMED -> com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED
+                else -> com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT
+            }, prompt = p.description)
             if (sameConnection()) {
                 flash(outcome.note)
                 refreshHermesGatewayPrompts()
@@ -5366,6 +5373,8 @@ class AppViewModel internal constructor(
         val row = HermesPromptActivity(System.currentTimeMillis(), source, prompt.kind == HermesNativePromptKind.APPROVAL, action)
         hermesPromptActivity = (listOf(row) + hermesPromptActivity).take(HERMES_PROMPT_ACTIVITY_MAX)
         DiagLog.log("hermes", "answered a prompt: ${prompt.kind}")
+        current?.let { recordAnswer(it.id, "Hermes", prompt.title, if (action == "clarify") "A typed or picked answer" else action,
+            com.billmongan.herdrdroid.herdr.Arrival.ARRIVED, prompt = prompt.description.orEmpty()) }
     }
 
     private fun hermesPaneId(): String? = panes.firstOrNull { it.agent?.lowercase() == "hermes" && !it.isProbe }?.id
@@ -11261,6 +11270,7 @@ class AppViewModel internal constructor(
         cardCache.listed(serverId, seen, complete)
         away.seen(serverId, serverLabel, seen, complete, client)
         val app = getApplication<Application>()
+        com.billmongan.herdrdroid.notify.Reminders.seen(app, serverId, seen, complete)
         if (complete) {
             val live = seen.mapTo(hashSetOf()) { it.id }
             fun closed(key: Pair<String, String>) = key.first == serverId && key.second !in live
@@ -11726,7 +11736,8 @@ class AppViewModel internal constructor(
 
     private suspend fun answerFromNotificationNow(a: NotifyAction, origin: AlertOrigin, app: Application, answered: () -> Unit) {
         fun stillLatest() = alertOrigins[a.serverId to a.paneId] === origin || summaryOrigins[a.serverId to a.paneId] === origin
-        fun refuse(reason: String) {
+        fun refuse(reason: String, arrival: com.billmongan.herdrdroid.herdr.Arrival = com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT) {
+            recordAnswer(a.serverId, origin.pane.agentName, a.question, a.label.ifEmpty { a.keys }, arrival)
             if (origin.summary != null || stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Open HerdrDroid to answer", reason, failed = true)
         }
         try {
@@ -11869,11 +11880,11 @@ class AppViewModel internal constructor(
             watchAnsweredAlert(app, a, origin, now)
             runCatching { noteAnswer(a.paneId, now, label, a.serverId) }
         } catch (c: CancellationException) {
-            refuse("The answer could not be confirmed.")
+            refuse("The answer could not be confirmed.", com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
             throw c
         } catch (_: DeliveryUncertain) {
             answered()
-            refuse("The answer may have been sent. Check the pane before answering again.")
+            refuse("The answer may have been sent. Check the pane before answering again.", com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
         } catch (_: Exception) {
             refuse("The active question, pane or connection could not be verified.")
         }

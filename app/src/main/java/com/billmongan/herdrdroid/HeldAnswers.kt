@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.ApprovalScope
+import com.billmongan.herdrdroid.herdr.Arrival
 import com.billmongan.herdrdroid.herdr.approvalScope
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
@@ -352,13 +353,25 @@ internal fun AppViewModel.dropAnswers(server: String) {
     heldAnswers.filterKeys { it.first == server }.values.toList().forEach { it.job?.cancel(); forget(it) }
 }
 
+/** Arrows and the like only move in a list; Esc is an answer. A tick in a box sends nothing by itself. */
+private fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
+    val answers = when (val act = a.act) {
+        is AnswerAct.Key -> act.key == "esc"
+        is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label)
+        is AnswerAct.Typed -> true
+    }
+    if (answers) recordCardAnswer(a.server, a.pane.id, a.prompt, if (a.act is AnswerAct.Typed) a.act.text else a.label, arrival, a.pane.agentName)
+}
+
 private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
+    if (went) record(a, Arrival.ARRIVED)
     a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
 }
 
 private fun AppViewModel.drop(a: HeldAnswer, why: String) {
+    record(a, if (a.mayHaveGone) Arrival.UNCONFIRMED else Arrival.NOT_SENT)
     a.note = why
     val typed = a.act as? AnswerAct.Typed
     val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }

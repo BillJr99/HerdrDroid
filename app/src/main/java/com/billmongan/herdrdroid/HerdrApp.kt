@@ -18,6 +18,7 @@ class HerdrApp : Application() {
         com.billmongan.herdrdroid.plugins.ShippedPlugins.read = { runCatching { assets.open("shipped.sha256").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrDefault("") }
         com.billmongan.herdrdroid.plugins.PluginSpecs.read =
             { key -> runCatching { assets.open("$key-plugin/plugin.toml").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrNull() }
+        com.billmongan.herdrdroid.notify.Reminders.armAll(this)
         // Android ships a cut-down "BC" provider that lacks the algorithms SSH needs
         // (ed25519, curve25519). Replace it with the full Bouncy Castle provider.
         Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)

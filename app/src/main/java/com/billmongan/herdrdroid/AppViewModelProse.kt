@@ -107,6 +107,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         sending[w.key] = true
         failures.remove(w.key)
         fun back(why: String) {
+            record(w, text, if (why == UNSURE) com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED else com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
             answeredMarks.remove(w.key)
             held[w.key] = w
             failures[w.key] = (if (why == UNSURE) "Not sure it arrived. Check the chat before you send it again." else "Not sent: $why.") + " Your answer: $text"
@@ -171,7 +172,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val (out, no) = outgoing(w, pane, screen, text) { log(w.serverId, pane, h)?.items }
             if (out == null) return no
             var refused: String? = null
-            vm.sendMessage(pane, out, failed = { why, mayHaveArrived -> (if (mayHaveArrived) UNSURE else why).let { refused = it; later(it) } },
+            vm.sendMessage(pane, out, delivered = { record(w, text, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }, failed = { why, mayHaveArrived -> (if (mayHaveArrived) UNSURE else why).let { refused = it; later(it) } },
                 bound = AppViewModel.BoundSend(w.pane, out, admitted = { !vm.locked && vm.current?.id == w.serverId }, refusedNote = CHANGED))
             return refused
         }
@@ -181,10 +182,16 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         var why: String? = null
         // Force only skips the "is it busy" checks, for an agent whose box takes text while its background work runs.
         return when (vm.promptRelay.send(route, out, refused = { why = it.why }, force = w.pane.backgroundBusy || route.pane.status == Status.WORKING) { !vm.locked }) {
-            com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null
+            com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null.also { record(w, text, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }
             com.billmongan.herdrdroid.herdr.RelayResult.UNCERTAIN -> UNSURE
             else -> why ?: "it was refused"
         }
+    }
+
+    /** For the history of answers ([recordAnswer]). */
+    private fun record(w: ProseWait, text: String, arrival: com.billmongan.herdrdroid.herdr.Arrival) {
+        if (arrival == com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) com.billmongan.herdrdroid.notify.Reminders.cancel(vm.getApplication(), w.serverId, w.pane.id)
+        vm.recordAnswer(w.serverId, w.pane.agentName, w.question.words, text, arrival, server = w.serverLabel)
     }
 
     private fun key(serverId: String, paneId: String) = "$serverId|$paneId"
