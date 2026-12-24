@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
@@ -31,6 +32,9 @@ import java.time.Duration
 @RunWith(AndroidJUnit4::class)
 class WriteInSpend231Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
+    /** One agent's failure does not hide the next one's. */
+    @get:Rule val failures = ErrorCollector()
+    private fun each(cases: List<Case>, check: (Case) -> Unit) = cases.forEach { c -> failures.checkSucceeds { check(c) } }
 
     private fun res(n: String) = checkNotNull(javaClass.getResource(n)) { n }.readText()
     private fun agy(n: String) = res("/screens/agy/captured-2214-cross-harness/$n.ansi").trimEnd()
@@ -164,29 +168,32 @@ class WriteInSpend231Test {
     // ---- Enter went, or may have ----
 
     @Test fun anEnterWithoutAnAcknowledgementSpendsTheAnswerOfEveryAgent() {
-        for (c in all) assertEquals(c.name, CARD_MAY_HAVE_SENT, spends(c, At.NO_ACK).said)
+        each(all) { c -> assertEquals(c.name, CARD_MAY_HAVE_SENT, spends(c, At.NO_ACK).said) }
     }
 
-    @Test fun aLinkLostAfterTheEnterStartedSpendsTheAnswerOfEveryAgent() { for (c in all) spends(c, At.LINK_AFTER) }
+    @Test fun aLinkLostAfterTheEnterStartedSpendsTheAnswerOfEveryAgent() = each(all) { spends(it, At.LINK_AFTER) }
 
     @Test fun aFailedReadAfterTheEnterSpendsTheAnswer() {
-        for (c in listOf(claude, claudeEdit, agyCase, codexQueued)) spends(c, At.READ_FAILS)
+        each(listOf(claude, claudeEdit, agyCase, codexQueued)) { spends(it, At.READ_FAILS) }
     }
 
     /** Nothing on the screen confirms the Enter: spent, and the note says to check. */
     @Test fun anUnconfirmedEnterSpendsTheAnswerAndSaysSo() {
-        assertEquals(ClaudeCompactAsk.UNCONFIRMED, spends(claude, At.NOTHING_CHANGES).said)
-        assertEquals(CLAUDE_ANSWER_UNCONFIRMED, spends(claudeEdit, At.NOTHING_CHANGES).said)
-        assertEquals(FREE_TEXT_STILL_SHOWN, spends(agyCase, At.NOTHING_CHANGES).said)
-        assertEquals(CODEX_ANSWER_UNCONFIRMED, spends(codexQueued, At.NOTHING_CHANGES).said)
+        val notes = mapOf(
+            claude to ClaudeCompactAsk.UNCONFIRMED,
+            claudeEdit to CLAUDE_ANSWER_UNCONFIRMED,
+            agyCase to FREE_TEXT_STILL_SHOWN,
+            codexQueued to CODEX_ANSWER_UNCONFIRMED,
+        )
+        each(notes.keys.toList()) { c -> assertEquals(c.name, notes[c], spends(c, At.NOTHING_CHANGES).said) }
     }
 
     // ---- Enter surely did not go ----
 
-    @Test fun aLinkLostBeforeTheEnterStartedKeepsTheAnswerOfEveryAgent() { for (c in all) keeps(c, At.LINK_BEFORE) }
+    @Test fun aLinkLostBeforeTheEnterStartedKeepsTheAnswerOfEveryAgent() = each(all) { keeps(it, At.LINK_BEFORE) }
 
     @Test fun aRefusalByTheCheckKeepsTheAnswerOfEveryAgent() {
-        for (c in all) keeps(c, At.REFUSED).let { assertTrue("${c.name}: ${it.said}", it.said.orEmpty().startsWith("Not sent. ")) }
+        each(all) { c -> keeps(c, At.REFUSED).let { assertTrue("${c.name}: ${it.said}", it.said.orEmpty().startsWith("Not sent. ")) } }
     }
 
     /** The first of Antigravity's two Enters only opens its answer box. */
@@ -213,7 +220,8 @@ class WriteInSpend231Test {
 
     /** Given in the Questions view. With [noLink] it waits first, so its own box is gone, and goes once the link is back. */
     private fun give(c: Case, at: At, noLink: Boolean, check: SuccessiveCardAnswerTest.Fixture.(Int) -> Unit) = on(c) { card ->
-        waits()
+        // Without the link the app's own pause runs until the link is back: a pause that only moves the clock would use up the hold.
+        if (!noLink) waits()
         act(c, at)
         @Suppress("UNCHECKED_CAST")
         if (noLink) (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>).value = Link.RECONNECTING
@@ -223,6 +231,7 @@ class WriteInSpend231Test {
         if (noLink) {
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("${held()?.note}", AnswerPhase.HELD, held()?.phase)
+            waits()
             swapConnection(); reconnected()
         }
         ends()
@@ -230,14 +239,14 @@ class WriteInSpend231Test {
     }
 
     @Test fun aHeldAnswerWhoseEnterWentIsNeverOfferedAgain() {
-        for (c in listOf(claude, agyCase)) give(c, At.NOTHING_CHANGES, noLink = c === claude) { times ->
+        each(listOf(claude, agyCase)) { c -> give(c, At.NOTHING_CHANGES, noLink = c === claude) { times ->
             val why = "${c.name}: ${held()?.note} $sent"
             assertEquals(why, 1, sent.drop(c.before.size).count { it == "enter" })
             assertEquals(why, 1, times)
             assertEquals(why, true, held()?.mayHaveGone)
             assertNull("$why: not put back in the answer box", vm.chatAnswerDraft("fixture", "p1"))
             assertNull(why, vm.answerAgain(checkNotNull(held())))
-        }
+        } }
     }
 
     /** Antigravity's box shows something else than the words: no Enter, and the words are kept. */
