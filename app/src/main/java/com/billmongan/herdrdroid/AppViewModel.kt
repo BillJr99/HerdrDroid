@@ -2012,7 +2012,8 @@ class AppViewModel internal constructor(
             updateAgentMessagingSession()
             clearPanePrefetch()
             paneReader.forget()
-            viewPlaces.clear()
+            // 2.3.2: the scroll places survive the lock, so unlocking stays where each chat was left.
+            // The question cache and the pane reader above still go: the scroll index is not the question text.
             refreshWaitingSummaryAndTile()
         }
     }
