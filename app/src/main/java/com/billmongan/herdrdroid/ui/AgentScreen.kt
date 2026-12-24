@@ -1755,13 +1755,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // If no menu can be read, fall back to the terminal view and the keys.
         LaunchedEffect(readingPicker) {
             if (!readingPicker) return@LaunchedEffect
-            var found: Prompt? = null
             val after = pickerStep
-            repeat(12) {
-                kotlinx.coroutines.delay(500)
-                if (found != null) return@repeat
+            val found = readPickerMenu({ kotlinx.coroutines.delay(500) }) {
                 vm.guardScreenRead(paneId) { vm.readPane(paneId) }
-                found = nextPickerMenu(vm.paneText, after, pane?.agent)
+                nextPickerMenu(vm.paneText, after, pane?.agent)
             }
             readingPicker = false
             pickerStep = null
@@ -3553,4 +3550,12 @@ internal fun GrokBackRow(vm: AppViewModel, paneId: String, target: AppViewModel.
     TextButton(onClick = { vm.grokOtherSession(target) }, modifier = Modifier.testTag("grok-back")) {
         Text(if (two) "Back to the other session" else "Go to the next session")
     }
+}
+
+internal suspend fun readPickerMenu(pause: suspend () -> Unit, read: suspend () -> Prompt?): Prompt? {
+    repeat(12) {
+        pause()
+        read()?.let { return it }
+    }
+    return null
 }
