@@ -435,7 +435,7 @@ class Advice234Test {
         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, true)
         assertEquals(ADVICE_QUIET, note())
         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, false)
-        ask.state("panes", a.panes().map { if (it.id == "p9") it.copy(quotaHold = HOLD) else it })
+        ask.state("panes", a.panes().map { if (it.id == "p9") it.copy(quotaHold = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, java.time.Instant.EPOCH)) else it })
         assertEquals(ADVICE_QUOTA, note())
         assertEquals(ADVICE_QUOTA, vm.questionNote(a.server.id, "p1", p))
     }
@@ -509,7 +509,7 @@ class Advice234Test {
 
     /** The old switch, turned off by hand, is Never now. On or untouched is Always. */
     @Test fun theOldSwitchKeepsItsMeaning() {
-        AppPrefs(androidx.test.core.app.ApplicationProvider.getApplicationContext()).coordinatorAdviceOff = setOf("fixture-b")
+        com.billmongan.herdrdroid.store.AppPrefs(androidx.test.core.app.ApplicationProvider.getApplicationContext()).coordinatorAdviceOff = setOf("fixture-b")
         adviceRig {
             assertEquals(listOf(AdviceMode.ALWAYS, AdviceMode.NEVER), listOf(a, b).map { vm.coordinatorAdvice(it.server.id) })
         }
