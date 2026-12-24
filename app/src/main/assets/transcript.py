@@ -1222,16 +1222,29 @@ def vibe_items(entries, start):
     return items
 
 
+def vibe_gen(meta):
+    """The snapshot generation without reading any chunk: one small CURRENT file."""
+    with open(os.path.join(os.path.dirname(meta), "CURRENT")) as fh:
+        return json.load(fh)["generation"]
+
+
 def vibe(cwd, cur):
     sessions = vibe_sessions(cwd)
     meta = pinned(sessions[0] if sessions else None)
     if not meta:
         return None
+    reset = cur.get("file") != meta
+    if not reset:
+        try:
+            gen = vibe_gen(meta)
+        except Exception:
+            return None
+        if cur.get("gen") == gen:
+            return {"cur": cur, "reset": False, "more": False, "items": [], "title": None}
     try:
         gen, entries = vibe_entries(meta)
     except Exception:
         return None
-    reset = cur.get("file") != meta
     if not reset and cur.get("gen") == gen:
         return {"cur": cur, "reset": False, "more": False, "items": [], "title": None}
     start = 0 if reset else min(cur.get("n", 0), len(entries))
@@ -1810,20 +1823,27 @@ def junie_sid_ok(sid):
 
 
 def junie_first_user(path):
-    """The first ## User prompt in a Junie transcript.md (the history list's fallback title)."""
+    """The first ## User prompt in a Junie transcript.md (the history list's fallback title).
+
+    Lines stream: the file is never read whole, and reading stops at the first prompt body."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+        fh = open(path, encoding="utf-8", errors="replace")
     except OSError:
         return None
-    for i, line in enumerate(lines):
-        if re.match(r"^##\s+User\s*$", line):
-            for body in lines[i + 1:]:
-                if re.match(r"^#{1,4}\s+", body):
-                    break
-                t = body.strip()
-                if t:
-                    return first_line(redact_text(t), 120)
+    with fh:
+        in_user = False
+        for line in fh:
+            if re.match(r"^##\s+User\s*$", line):
+                in_user = True
+                continue
+            if not in_user:
+                continue
+            if re.match(r"^#{1,4}\s+", line):
+                in_user = False
+                continue
+            t = line.strip()
+            if t:
+                return first_line(redact_text(t), 120)
     return None
 
 
@@ -3370,7 +3390,11 @@ def claude_tasks(cwd, log, open_files, titles=True):
             pass
     out = []
     for f in fs:
-        st = os.stat(f)
+        # A task file deleted between the glob and the read is gone; skip it.
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
         tid = os.path.basename(f)[:-7]
         running = os.path.realpath(f) in open_files
         row = {"id": tid, "file": f, "title": what.get(tid) or "Background task " + tid,

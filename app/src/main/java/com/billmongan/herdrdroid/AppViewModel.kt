@@ -3438,7 +3438,7 @@ class AppViewModel internal constructor(
      */
     internal var paneReadsApplied by mutableStateOf(0L)
 
-    internal data class OpenUsage(val server: String, val pane: String, val visit: Long, val client: Herdr, val agent: String, val overlay: UsageOverlay)
+    internal data class OpenUsage(val server: String, val pane: String, val visit: Long, val client: Herdr, val agent: String, val overlay: UsageOverlay, val connection: Any?)
     internal var openUsage by mutableStateOf<OpenUsage?>(null)
     internal var closingUsage by mutableStateOf<OpenUsage?>(null)
 
@@ -5417,7 +5417,9 @@ class AppViewModel internal constructor(
             return
         }
         openingHermesPrompt?.cancel()
-        val target = hermesPromptOpenTokens.take(openKey)
+        // Peek first: the token is consumed only once a live connection is in hand, so a second
+        // tap after a hung connect retries instead of finding the question gone.
+        val target = hermesPromptOpenTokens.peek(openKey)
         if (target == null) {
             showUnavailableHermesPrompt()
             return
@@ -5439,6 +5441,10 @@ class AppViewModel internal constructor(
             fun stillHere() = foreground && !locked && screen == visit && current?.id == target.serverId
             if (!stillHere()) return@launch
             if (connected == null) {
+                showUnavailableHermesPrompt()
+                return@launch
+            }
+            if (hermesPromptOpenTokens.take(openKey) == null) {
                 showUnavailableHermesPrompt()
                 return@launch
             }
@@ -11030,6 +11036,8 @@ class AppViewModel internal constructor(
     fun changeWatchOthers(on: Boolean) {
         watchOthers = on
         prefs.watchOthers = on
+        // The fleet runs whether or not a server is open; startWatching below returns early without one.
+        ensureFleet()
         startWatching()
     }
 
@@ -12349,8 +12357,9 @@ class AppViewModel internal constructor(
                     pendingOpen = pid?.takeIf { s.id == sid }
                     connect(s, savedPassword(s), remember = false, openAgent = true)
                     connectJob?.join()
-                    // A server waiting on a choice (which herdr to use, a new host key) stops here.
-                    if (current != null || pendingBackendChoice != null || pendingHostKey != null) return@launch
+                    // A server waiting on a choice (which herdr to use, a new host key) stops here,
+                    // as does the user's own stop: cancelling makes join return normally.
+                    if (current != null || pendingBackendChoice != null || pendingHostKey != null || !starting) return@launch
                     DiagLog.log("start", "${LinkDiag.serverTag(s.id)} didn't answer at startup; trying the next server")
                 }
                 // No server answered: only now the server screen, with the last error on it; unless
