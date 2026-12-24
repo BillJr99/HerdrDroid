@@ -110,14 +110,16 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         for (h in held.values.filter { it.row.serverId == serverId }) {
             held.remove(h.row.noteKey)
             val now = waiting.current(h.row)
+            // An earlier try under another digest may have arrived, so only one that never left goes on for the new one.
+            val same = if (h.tries == 0) waiting.follow(h.row) else now?.takeIf { it.key == h.row.key }
             when {
                 now == null -> decided[h.row.item.id].let { d ->
                     val mine = d != null && h.tries > 0 && d.by == "app" && d.approved == h.approve
                     finish(h.row, if (mine) null else d?.let(::alreadyText) ?: if (h.tries > 0) ASK_GONE_UNSURE else ASK_GONE, h.approve)
                 }
-                now.key != h.row.key -> waiting.note(now, ASK_CHANGED_AWAY)
+                same == null -> waiting.note(now, waiting.changedAway(h.row))
                 clock() - h.at > HOLD_MS -> waiting.note(now, ASK_WAITED)
-                else -> vm.viewModelScope.launch { waiting.settle(h.row, h.approve, hold = h.tries) }
+                else -> vm.viewModelScope.launch { waiting.settle(same, h.approve, hold = h.tries) }
             }
         }
     }

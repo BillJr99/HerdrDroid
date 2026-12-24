@@ -174,7 +174,7 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: Str
         val e = live?.entry
         when {
             live == null -> came(false)
-            live.row != null -> requests += AskAnswer(live.row, live.answer == "Approve", alone = true)
+            live.row != null -> requests += AskAnswer(live.row, live.answer == "Approve")
             e != null -> {
                 val target = e.target as? AppViewModel.CardTarget
                 val a = HeldAnswer(e.source.serverId, e.source.pane, checkNotNull(e.prompt), AnswerAct.Pick(checkNotNull(live.choice)),

@@ -9,7 +9,6 @@ import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ASK_ALREADY
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
-import com.billmongan.herdrdroid.questions.ASK_HELD_BACK
 import com.billmongan.herdrdroid.questions.ASK_GONE
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskRow
@@ -58,8 +57,8 @@ class WaitingOnYou2233Test {
         val now = read().single()
         decide(drawn)
         assertEquals(emptyList<List<String>>(), a.decided)
-        assertEquals(ASK_CHANGED, said)
-        assertEquals("the new text says so too", ASK_CHANGED, vm.waiting.noteOf(now))
+        assertEquals(COMMAND_CHANGED, said)
+        assertEquals("the new text says so too", COMMAND_CHANGED, vm.waiting.noteOf(now))
         decide(now)
         assertEquals(listOf(sent("Q-1", true, now.item.digest)), a.decided)
     }
@@ -298,16 +297,15 @@ class WaitingOnYou2233Test {
         assertEquals("what was left is still there", listOf("Q-4"), vm.waiting.open().map { it.item.id })
     }
 
-    @Test fun oneThatChangedIsNamedAndNothingIsSent() = rig {
+    @Test fun oneThatChangedIsNamedAndTheOtherGoes() = rig {
         a.ask("Q-1", command = "touch one.txt"); a.ask("Q-2")
         read()
         val drawn = row("Q-1"); val other = row("Q-2")
         a.ask("Q-1", command = "touch two.txt")
         // The app has not read the new list by itself: it does so before it sends.
-        assertEquals(listOf(ASK_CHANGED, ASK_HELD_BACK), send(drawn to true, other to true))
-        assertEquals(emptyList<List<String>>(), a.decided)
+        assertEquals(listOf(COMMAND_CHANGED, WaitingOnYou.APPROVED), send(drawn to true, other to true))
+        assertEquals(listOf("Q-2"), a.decided.map { it[0] })
         assertEquals("touch two.txt", row("Q-1").item.command)
-        assertEquals("the other choice stays", AskPick.YES, vm.waiting.batch.pickOf(row("Q-2")))
         assertNull("the choice for the old text is not one for the new", vm.waiting.batch.pickOf(row("Q-1")))
     }
 
@@ -329,14 +327,10 @@ class WaitingOnYou2233Test {
         assertEquals("still chosen", AskPick.YES, batch.pickOf(row("Q-1")))
         repeat(3) { read(); idle() }
         assertEquals("a code is never sent again", listOf("000000\n"), a.stdin)
-        // One of them changes between the look and the send.
+        // One of them gets another digest between the look and the send. Its text is the same, so it still goes.
         a.items.getValue("Q-2").put("digest", AskSide.digestOf("other"))
-        val came = send(*picks, codes = mapOf(a.server.id to "123456"))
-        assertEquals("one changed, so none goes and the code is not used", listOf(ASK_HELD_BACK, ASK_CHANGED), came)
-        assertEquals(listOf("000000\n"), a.stdin)
-        assertEquals("still chosen", AskPick.YES, batch.pickOf(row("Q-1")))
-        assertNull("the new one was not read", batch.pickOf(row("Q-2")))
-        assertEquals("the tool's own words", listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up."), send(row("Q-1") to true, row("Q-2") to false, codes = mapOf(a.server.id to "123456")))
+        assertEquals("the tool's own words", listOf("Approved: Q-1, worker. Made up.", "Denied: Q-2, worker. Made up."), send(*picks, codes = mapOf(a.server.id to "123456")))
+        assertEquals("with the digest of now", "Q-2:" + AskSide.digestOf("other"), a.answers.last().last())
         assertEquals(listOf("000000\n", "123456\n"), a.stdin)
         assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
         assertEquals(1, a.decided.size)

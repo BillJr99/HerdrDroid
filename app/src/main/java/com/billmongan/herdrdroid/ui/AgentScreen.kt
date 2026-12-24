@@ -2348,7 +2348,7 @@ private fun QuestionCardBlock(
         agentId = pane?.agent,
         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
         updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
-        carried = vm.carriedAnswerFor(paneId, p),
+        carried = vm.carriedAnswerFor(paneId, p), carriedChange = vm.carriedChange,
         sending = vm.answerInFlight(paneId),
         held = vm.heldCard(vm.current?.id, paneId),
         checking = instant != null,
@@ -2668,6 +2668,8 @@ internal fun PromptCard(
     onRefreshQuestion: (() -> Unit)? = null,
     /** 2.2.13: the label of the answer tapped before the question changed; that option is marked for one tap. */
     carried: String? = null,
+    /** What is different in this question from the one [carried] was given to. */
+    carriedChange: String? = null,
     /** 2.2.15: the automatic reads made of a card still being read ([QuestionAutoRead]); null when none run. */
     autoReads: Int? = null,
     /** 2.2.16 ADD10: multi-question step navigation and unanswered Submit backtracking. */
@@ -2731,7 +2733,7 @@ internal fun PromptCard(
                 Text("Update now runs $agent's update, follows it to the end and restarts $agent on its own session. Any other choice changes nothing.",
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-update-note"))
             if (carried != null && p.choices.count { it.label == carried } == 1)
-                Text(com.billmongan.herdrdroid.ANSWER_MARKED,
+                Text(com.billmongan.herdrdroid.withChange(com.billmongan.herdrdroid.ANSWER_MARKED, carriedChange),
                     color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-carried"))
             // Each choice grows to fit its whole label; the page scrolls, the card has no scroll of its own.
             if (p.ompPart) { TallAskPart(p, scanningTallAsk, sending, onTypedChoice, onShowTerminal); return@Column }

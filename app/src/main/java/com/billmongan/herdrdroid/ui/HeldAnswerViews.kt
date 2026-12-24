@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.ANSWER_MARKED
 import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.HeldCard
+import com.billmongan.herdrdroid.withChange
 
 /**
  * 2.2.20: under a card's options, so they stay where they are: the answer that waits, with Cancel, or why one was
@@ -48,7 +49,7 @@ internal fun HeldAnswerLine(held: HeldCard) {
                 val confirm = held.again?.takeIf { a.note == ANSWER_MARKED }
                 val line = Modifier.weight(1f).testTag("held-answer-note")
                 // Both taps start a new checked answer against the live card.
-                Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else a.note.orEmpty(), color = Palette.OrangeInk, fontSize = 13.sp, modifier = if (confirm == null) line else line.clickable(onClick = confirm))
+                Text(if (held.again != null && a.note != ANSWER_MARKED) "${a.note} Your answer: ${a.label}" else withChange(a.note.orEmpty(), a.changed), color = Palette.OrangeInk, fontSize = 13.sp, modifier = if (confirm == null) line else line.clickable(onClick = confirm))
                 held.again?.let { again -> TextButton(onClick = again, modifier = Modifier.testTag("held-answer-again")) { Text("Send again") } }
                 TextButton(onClick = { held.cancel(a) }) { Text("OK") }
             }

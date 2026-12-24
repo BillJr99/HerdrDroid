@@ -1,8 +1,6 @@
 package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.questions.ASK_CHANGED
-import com.billmongan.herdrdroid.questions.ASK_HELD_BACK
 import com.billmongan.herdrdroid.questions.AskPick
 import com.billmongan.herdrdroid.questions.AskPick.LATER
 import com.billmongan.herdrdroid.questions.AskPick.NO
@@ -50,7 +48,7 @@ class ApprovalForm2233Test {
         a.ask("Q-2", command = "touch two.txt")
         drawn.forEach { form.choose(place, it, YES) }; idle()
         assertEquals(listOf("Q-1") to listOf("Q-3"), a.decided.map { it[0] } to b.decided.map { it[0] })
-        assertEquals(listOf(ASK_CHANGED), form.resultsAt(place).filter { !it.done }.map { it.text })
+        assertEquals(listOf(COMMAND_CHANGED), form.resultsAt(place).filter { !it.done }.map { it.text })
         assertNull(form.pickOf(row("Q-2")))
     }
 
@@ -135,15 +133,16 @@ class ApprovalForm2233Test {
         assertEquals(NO, form.pickOf(row("Q-1")))
     }
 
-    @Test fun aRequestThatChangesWhileTheCodeIsTypedStopsAllOfThem() = rig {
+    @Test fun aRequestThatChangesWhileTheCodeIsTypedStopsOnlyItself() = rig {
         a.ask("Q-1"); a.ask("Q-2"); a.decideExit = 5; read()
         choose(YES, YES)
         a.ask("Q-2", command = "touch other.txt")
         code("123456")
-        assertEquals("the code was not used", 0, a.stdin.size)
-        assertEquals(listOf(ASK_HELD_BACK, ASK_CHANGED), texts())
-        assertEquals(listOf(YES, null), rows().map(form::pickOf))
-        assertEquals("a tap is needed for each", 0, form.pending.size)
+        assertEquals("the code went once, with the answer to the other one", listOf("123456\n") to 1, a.stdin to a.answers.size)
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        assertEquals(setOf(COMMAND_CHANGED, "Approved: Q-1, worker. Made up."), texts().toSet())
+        assertEquals("only the changed one is asked again", listOf("Q-2" to null), rows().map { it.item.id to form.pickOf(it) })
+        assertEquals("and it needs a tap", 0, form.pending.size)
     }
 
     /** An answer can be changed while the code is asked for, and a request that ends elsewhere asks for no code. */

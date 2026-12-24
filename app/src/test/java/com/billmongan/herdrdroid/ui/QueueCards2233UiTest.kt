@@ -242,7 +242,7 @@ class QueueCards2233UiTest {
     @Test fun aChangedRequestShowsTheNewCommandAndSaysSo() = chat {
         a.ask("Q-1", command = "touch one.txt", undo = "no"); show()
         a.ask("Q-1", command = "touch two.txt", undo = "no"); look(); rest()
-        rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_CHANGED)
+        rule.onNodeWithTag("ask-note").assertTextEquals(com.billmongan.herdrdroid.COMMAND_CHANGED)
         rule.onNodeWithTag("ask-command").assertTextEquals("touch two.txt")
         assertEquals(0, a.decided.size)
         pictures("changed")

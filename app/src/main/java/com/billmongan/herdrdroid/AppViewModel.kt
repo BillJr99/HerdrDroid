@@ -5313,8 +5313,11 @@ class AppViewModel internal constructor(
                 else -> com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT
             }, prompt = p.description)
             if (sameConnection()) {
-                flash(outcome.note)
+                val changed = outcome == com.billmongan.herdrdroid.hermes.GatewayAnswer.CHANGED
+                if (!changed) flash(outcome.note)
                 refreshHermesGatewayPrompts()
+                // 2.3.4: said once the card has the question of now, with what is different in it.
+                if (changed) flash(com.billmongan.herdrdroid.hermes.gatewayChangedNote(p, hermesGatewayPrompts))
             }
         }
     }
@@ -8402,6 +8405,7 @@ class AppViewModel internal constructor(
             } else null
         }
         if (live == null) onGone()
+        answerAttempt.get()?.live = live
         // The guard always uses the live viewport the computer can verify.
         val guard = occupant?.let { CardGuard(it,
             if (shown.recoveredClippedApproval || shown.openCodeForm || shown.claudeWriteIn != null ||
@@ -9709,10 +9713,13 @@ class AppViewModel internal constructor(
         private set
 
     private data class CarryRequest(val target: CardTarget, val shown: Prompt, val label: String)
-    private data class CarriedAnswer(val target: CardTarget, val prompt: Prompt, val label: String)
+    private data class CarriedAnswer(val target: CardTarget, val prompt: Prompt, val label: String, val changed: String?)
     private var carriedAnswer by mutableStateOf<CarriedAnswer?>(null)
 
-    private fun clearCarry(server: String, paneId: String) {
+    /** What is different in the question that the carried answer now points to. */
+    internal val carriedChange: String? get() = carriedAnswer?.changed
+
+    internal fun clearCarry(server: String, paneId: String) {
         val target = carriedAnswer?.target ?: return
         if (target.server == server && target.pane.id == paneId) carriedAnswer = null
     }
@@ -9785,7 +9792,7 @@ class AppViewModel internal constructor(
                 null
             }
             if (checked != null) {
-                val carry = CarriedAnswer(target, checked.first, label)
+                val carry = CarriedAnswer(target, checked.first, label, whatChanged(shown, checked.first))
                 carriedAnswer = carry
                 viewModelScope.launch { delay(60_000); if (carriedAnswer === carry) carriedAnswer = null }
             }
