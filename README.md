@@ -711,8 +711,8 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 ### Install from the app
 
 1. Open **Plugins** in the menu, directly above **Settings**. The drawer and the agent list's menu both have it; the Settings screen itself has no Plugins section.
-2. Choose a server in the menu at the top. The app looks at that server and shows every plugin in the list with its state.
-3. Tap **Install**. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
+2. Every plugin is in one list, and under each one is a row for every server with what that server has. The app looks at the servers side by side, so a slow one holds up only its own rows.
+3. Tap **Install** in the row of the server that you want it on. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Installed** only when the plugin is there and turned on.
 
 | Button | What it means |
 |---|---|
@@ -721,7 +721,8 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 | **Update** | The server has an older version, which nobody changed |
 | **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
 | **Turn on** | The plugin is there but turned off |
-| **Retry** | The app could not check. That does not mean that the plugin is missing |
+| **Retry** | The app could not check, or the server is not connected. That does not mean that the plugin is missing |
+| **Sign in** | The app has no saved login for this server. It opens the server list, where you sign in |
 
 The app compares the plugin's program files with every version this repository ever had, and not only the version number. A different README alone counts for nothing. When a changed copy in the app's folder is replaced, its files are first kept beside the new ones, in a folder named `backup-` and the time.
 
@@ -731,9 +732,9 @@ The settings of a plugin are under it on the same screen, and show only when at 
 
 An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** hides the settings but keeps their values, so installing again restores them.
 
-Each row names the version in this app. When a plugin is on some of your servers but not on others, the row says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
+Each row names the version in this app. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
-After you remove a plugin, its row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
+After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
@@ -1464,6 +1465,7 @@ To keep a new test class safe:
 
 ### 2.3.2
 
+- **Plugins shows every server at once.** You no longer choose a server first. Under each plugin is a row for every server with what it has and its own button. See [Install from the app](#install-from-the-app).
 - **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](#approval-code).
 
 ### 2.3.1

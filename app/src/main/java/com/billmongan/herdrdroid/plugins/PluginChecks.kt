@@ -40,8 +40,6 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
     private var copies: Map<AppPlugin, PluginCopy>? = null
-    /** The server that the Plugins screen shows. */
-    var chosen by mutableStateOf<String?>(null)
 
     private val prefs get() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
     /** Whether a server had a plugin when it last answered, by "server|plugin". Kept on the phone: an offline server's settings stay. */

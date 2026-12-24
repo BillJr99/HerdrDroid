@@ -55,7 +55,7 @@ class PluginsSettings2233UiTest {
     }
 
     private fun AskRig.settled(id: String = a.server.id) = rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
-    private fun button(p: AppPlugin) = rule.onNodeWithTag("plugin-button-${p.key}").performScrollTo()
+    private fun button(p: AppPlugin, server: String = "fixture-a") = rule.onNodeWithTag("plugin-button-${p.key}-$server").performScrollTo()
 
     @Test fun oneButtonForEachState() {
         val p = AppPlugin.APPROVALS
@@ -90,8 +90,8 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-confirm").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
         button(AppPlugin.APPROVALS).assertIsNotEnabled().assertTextEquals("Installed")
-        rule.onNodeWithTag("plugin-state-approvals").assertTextEquals("Version 1.1.0.")
-        rule.onNodeWithTag("plugin-remove-approvals").assertExists()
+        rule.onNodeWithTag("plugin-state-approvals-fixture-a").assertTextEquals("Version 1.1.0.")
+        rule.onNodeWithTag("plugin-remove-approvals-fixture-a").assertExists()
     }
 
     @Test fun somethingOfYoursInTheWayAsksAndKeepingIsTheFirstChoice() = screen {
@@ -105,11 +105,11 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-clash-text").assertTextContains("~/.local/share/herdrdroid/plugins/approvals/approvals.py was changed", substring = true)
         rule.onNodeWithTag("plugin-clash-keep").performClick()
         assertEquals(emptyList<String>(), a.plugins.ran)
-        rule.onNodeWithTag("plugin-work-approvals").performScrollTo().assertTextContains("Your files stay as they are", substring = true)
+        rule.onNodeWithTag("plugin-work-approvals-fixture-a").performScrollTo().assertTextContains("Your files stay as they are", substring = true)
         ask()
         rule.onNodeWithTag("plugin-clash-replace").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
-        rule.onNodeWithTag("plugin-work-approvals").performScrollTo().assertTextContains("Your old files are in", substring = true)
+        rule.onNodeWithTag("plugin-work-approvals-fixture-a").performScrollTo().assertTextContains("Your old files are in", substring = true)
     }
 
     @Test fun aPluginThatWasThereAlreadyShowsItsSwitchWhichStaysOffUntilTapped() = screen {
@@ -128,18 +128,44 @@ class PluginsSettings2233UiTest {
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
         button(AppPlugin.APPROVALS).assertIsEnabled().assertTextEquals("Install")
-        rule.onNodeWithTag("plugin-state-approvals").assertTextContains("tells agents how to ask you questions", substring = true)
+        rule.onNodeWithTag("plugin-state-approvals-fixture-a").assertTextContains("tells agents how to ask you questions", substring = true)
     }
 
-    @Test fun theMenuShowsTheChosenServersOwnState() = screen {
+    @Test fun everyServerHasARowOfItsOwnAndNoneIsChosen() = screen {
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
-        rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
-        settled()
+        b.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
+        settled(); settled(b.server.id)
+        rule.onNodeWithTag("plugins-server").assertDoesNotExist()
         button(AppPlugin.COGLOAD).assertTextEquals("Installed")
-        rule.onNodeWithTag("plugins-server").performScrollTo().performClick()
-        rule.onNodeWithTag("plugins-server-${b.server.id}").performClick()
+        button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Update")
+        button(AppPlugin.APPROVALS, b.server.id).performClick(); rule.onNodeWithTag("plugin-confirm").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(b.server.id, AppPlugin.APPROVALS)?.running == false } }
+        button(AppPlugin.APPROVALS, b.server.id).assertTextEquals("Installed")
+        button(AppPlugin.APPROVALS).assertTextEquals("Install")
+        assertEquals("only the server whose button was tapped", emptyList<String>(), a.plugins.ran)
+    }
+
+    @Test fun aSlowServerHoldsUpOnlyItsOwnRows() = screen {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rule.waitForIdle()
+        a.plugins.gate = gate
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
         settled(b.server.id)
-        button(AppPlugin.COGLOAD).assertTextEquals("Install")
+        button(AppPlugin.COGLOAD).assertTextEquals("Checking…")
+        button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Install").assertIsEnabled()
+        gate.complete(Unit); settled()
+    }
+
+    @Test fun aServerThatIsAwaySaysWhy() = screen {
+        settled(); settled(b.server.id)
+        rule.runOnUiThread { b.connection = null; state("servers", vm.servers.map { if (it.id == b.server.id) it.copy(useKey = false, passwordCipher = null) else it }) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("plugin-state-cogload-${b.server.id}").performScrollTo().assertTextEquals("Sign in needed. It was not there at the last look.")
+        button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Sign in").performClick()
+        assertEquals(com.billmongan.herdrdroid.Screen.Servers, rule.runOnIdle { vm.screen })
+        assertEquals("Not connected.", awayText(signIn = false, known = null))
+        assertEquals("Not connected. It was there at the last look.", awayText(signIn = false, known = true))
     }
 
     @Test fun eachRowNamesTheBundledVersion() = screen {
@@ -186,12 +212,12 @@ class PluginsSettings2233UiTest {
         }
         run(PluginAct.INSTALL); run(PluginAct.REMOVE)
         a.plugins.leftoverPresent += "\$HOME/.local/share/herdrdroid/plugins/approvals"
-        rule.onNodeWithTag("plugin-leftovers-approvals").performScrollTo().performClick()
+        rule.onNodeWithTag("plugin-leftovers-approvals-fixture-a").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-confirm-text")
             .assertTextContains("~/.local/share/herdrdroid/plugins/approvals", substring = true)
         rule.onNodeWithTag("plugin-confirm").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
-        rule.onNodeWithTag("plugin-work-approvals").assertTextContains("Removed leftovers", substring = true)
+        rule.onNodeWithTag("plugin-work-approvals-fixture-a").assertTextContains("Removed leftovers", substring = true)
         assertTrue(a.plugins.leftoverPresent.isEmpty())
     }
 
@@ -199,7 +225,7 @@ class PluginsSettings2233UiTest {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals", com.billmongan.herdrdroid.plugins.PluginFiles.CHANGED)
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
-        for (tag in AppPlugin.entries.map { "plugin-button-${it.key}" } + "plugin-remove-approvals" + "plugin-replace-approvals" + "plugins-server") {
+        for (tag in AppPlugin.entries.map { "plugin-button-${it.key}-fixture-a" } + "plugin-remove-approvals-fixture-a" + "plugin-replace-approvals-fixture-a") {
             val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
         }
