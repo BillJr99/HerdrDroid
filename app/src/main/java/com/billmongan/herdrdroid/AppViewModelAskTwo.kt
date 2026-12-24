@@ -120,7 +120,7 @@ internal suspend fun AppViewModel.askTwoSendText(serverId: String, pane: com.bil
     } catch (_: com.billmongan.herdrdroid.herdr.DeliveryUncertain) {
         return AskTwoPost.Uncertain("It may have reached the agent. Check its chat.")
     } catch (_: Exception) {
-        return AskTwoPost.Refused("Not sent.")
+        return AskTwoPost.Refused("could not be sent")
     }
     return AskTwoPost.Sent
 }
