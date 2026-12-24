@@ -23,6 +23,17 @@ class NeedsYouLatency214Test {
 
     // ---- cadence and backoff --------------------------------------------------------------------
 
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancelledWakeIsNotAPollTimeout() = runBlocking {
+        val fake = Fake()
+        val commands = object : Herdr.Commands by fake {
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+                throw kotlinx.coroutines.CancellationException("wake cancelled")
+        }
+        Herdr(fake.ssh, "/fixture/herdr", Backend.TUI, null, commands).waitForWake(listOf(pane("c1", "claude")), 25_000)
+        Unit
+    }
+
     @Test fun theListPollTightensOnlyWhileTheDrawerIsOut() {
         assertEquals(2_000L, NeedsYouCadence.listGapMs(drawerOpen = true))
         assertEquals(4_000L, NeedsYouCadence.listGapMs(drawerOpen = false))

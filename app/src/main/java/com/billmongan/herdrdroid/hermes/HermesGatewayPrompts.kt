@@ -307,7 +307,7 @@ internal suspend fun answerGatewayPrompt(
     }
     val snap = runCatching {
         gw.request("session.resume", JSONObject().put("session_id", shown.sessionId).put("omit_messages", true), timeoutMs = 60_000)
-    }.getOrNull() ?: return GatewayAnswer.FAILED
+    }.getOrElse { if (it is CancellationException) throw it; return GatewayAnswer.FAILED }
     var markAttempted = false
     var resolved = false
     try {

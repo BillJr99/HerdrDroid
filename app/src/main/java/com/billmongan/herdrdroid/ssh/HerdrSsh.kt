@@ -125,6 +125,7 @@ internal class Capped(private val cap: Int, private val meter: com.billmongan.he
     private val buf = java.io.ByteArrayOutputStream()
     @Volatile var over = false
         private set
+    @Volatile private var readFailure: Throwable? = null
     private val isErr = cap == MAX_ERR
     fun drain(s: java.io.InputStream) {
         runCatching {
@@ -140,9 +141,12 @@ internal class Capped(private val cap: Int, private val meter: com.billmongan.he
                     buf.write(b, 0, n)
                 }
             }
-        }
+        }.onFailure { readFailure = it }
     }
-    fun bytes(): ByteArray = synchronized(buf) { buf.toByteArray() }
+    fun bytes(): ByteArray = synchronized(buf) {
+        readFailure?.let { throw it }
+        buf.toByteArray()
+    }
 }
 
 /** A local port forwarded over SSH; [close] stops it. */
@@ -842,19 +846,24 @@ class HerdrSsh(
             if (expectedConnection == null) open()
             else requireCurrentConnection(expectedConnection, client?.takeIf { it.isConnected && it.isAuthenticated && bridge?.isOpen != false })
         }
-        val session = c.startSession()
+        beginCommand(c)
         try {
-            // Not wanted any more, the app's lock among the reasons: the command never goes.
-            currentCoroutineContext().ensureActive()
-            val cmd = session.exec(command)
-            cmd.outputStream.use { it.write(input); it.flush() }
-            // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
-            kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
-            readFollowLines(cmd.inputStream, onLine)
-            cmd.join(5, TimeUnit.SECONDS)
-            cmd.exitStatus ?: -1
+            val session = c.startSession()
+            try {
+                // Not wanted any more, the app's lock among the reasons: the command never goes.
+                currentCoroutineContext().ensureActive()
+                val cmd = session.exec(command)
+                cmd.outputStream.use { it.write(input); it.flush() }
+                // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
+                kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
+                readFollowLines(cmd.inputStream, onLine)
+                cmd.join(5, TimeUnit.SECONDS)
+                cmd.exitStatus ?: -1
+            } finally {
+                runCatching { session.close() }
+            }
         } finally {
-            runCatching { session.close() }
+            endCommand(c)
         }
     }
 

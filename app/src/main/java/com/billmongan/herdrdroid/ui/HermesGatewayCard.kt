@@ -122,26 +122,35 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (ch
             // The confirmation for a standing approval sits in the card itself (no dialog window), and
             // sends only once its phrase is typed.
             confirming?.let { c ->
-                val phrase = confirmPhraseFor(c)
-                if (phrase != null) {
-                    var typed by remember(c, p.promptId) { mutableStateOf("") }
-                    Surface(shape = RoundedCornerShape(14.dp), color = Palette.OrangeSoft, border = BorderStroke(1.dp, Palette.Orange)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${gatewayChoiceLabel(c)}?", color = Palette.Ink, fontWeight = FontWeight.Bold)
-                            gatewayChoiceWarning(c, p.source)?.let { Text(it, color = Palette.Ink, fontSize = 14.sp) }
-                            Text("Type \"$phrase\" to confirm.", color = Palette.Ink, fontSize = 14.sp)
-                            OutlinedTextField(value = typed, onValueChange = { typed = it }, singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("gateway-confirm-phrase"))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { confirming = null }) { Text("Cancel") }
-                                Button(enabled = typed.trim().lowercase() == phrase && canAnswer, onClick = {
-                                    confirming = null
-                                    onAnswer(c, null, typed)
-                                }) { Text("Confirm") }
-                            }
-                        }
-                    }
+                ApprovalConfirmation(c, p.promptId, gatewayChoiceWarning(c, p.source), canAnswer,
+                    onCancel = { confirming = null }) { typed ->
+                    confirming = null
+                    onAnswer(c, null, typed)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ApprovalConfirmation(
+    c: String, request: Any?, warning: String?, canAnswer: Boolean,
+    onCancel: () -> Unit, onConfirm: (String) -> Unit,
+) {
+    val phrase = confirmPhraseFor(c) ?: return
+    var typed by remember(c, request) { mutableStateOf("") }
+    Surface(shape = RoundedCornerShape(14.dp), color = Palette.OrangeSoft, border = BorderStroke(1.dp, Palette.Orange)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${gatewayChoiceLabel(c)}?", color = Palette.Ink, fontWeight = FontWeight.Bold)
+            warning?.let { Text(it, color = Palette.Ink, fontSize = 14.sp) }
+            Text("Type \"$phrase\" to confirm.", color = Palette.Ink, fontSize = 14.sp)
+            OutlinedTextField(value = typed, onValueChange = { typed = it }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("gateway-confirm-phrase"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                Button(enabled = typed.trim().lowercase() == phrase && canAnswer, onClick = {
+                    onConfirm(typed)
+                }) { Text("Confirm") }
             }
         }
     }

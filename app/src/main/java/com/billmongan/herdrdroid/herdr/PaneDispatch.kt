@@ -48,6 +48,20 @@ internal class PaneDispatch {
         return { unlock(key, lane) }
     }
 
+    /** A timeout can discard the result after the mutex has already been granted. */
+    suspend fun acquireWithin(key: Pair<String, String>, ms: Long): (() -> Unit)? {
+        var pending: (() -> Unit)? = null
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(ms) {
+                pending = acquire(key)
+                true
+            } ?: return null
+            return pending.also { pending = null }
+        } finally {
+            pending?.invoke()
+        }
+    }
+
     suspend fun <T> run(key: Pair<String, String>, block: suspend () -> T): T {
         val unlock = acquire(key)
         try {

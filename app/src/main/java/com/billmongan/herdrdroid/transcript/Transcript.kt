@@ -477,6 +477,15 @@ sealed interface Row {
     val key: String
 }
 
+/** Skip activity and other inserts without copying the rest of the conversation. */
+internal fun List<Row>.nextMessageAfter(index: Int): Item? {
+    for (i in index + 1 until size) {
+        val item = (this[i] as? OneRow)?.item
+        if (item is UserItem || item is TextItem) return item
+    }
+    return null
+}
+
 data class OneRow(val item: Item) : Row {
     override val key get() = item.key
 }

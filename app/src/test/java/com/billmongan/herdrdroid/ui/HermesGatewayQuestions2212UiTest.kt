@@ -58,6 +58,22 @@ class HermesGatewayQuestions2212UiTest {
         )
     }
 
+    @Test fun internalApprovalOnlyConfirmsAlways() {
+        val ask = com.billmongan.herdrdroid.hermes.Ask.Approval(1, "echo demo", "", listOf("once", "session", "always", "deny"))
+        rule.setContent { ApprovalCard(ask) { events += it } }
+        for (label in listOf("Allow once", "Allow for this session", "Deny")) {
+            rule.onNodeWithText(label).performClick()
+        }
+        rule.onNodeWithText("Always allow").performClick()
+        assertEquals(listOf("once", "session", "deny"), events)
+        rule.onNodeWithText("Confirm").assertIsNotEnabled()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Always allow").performClick()
+        rule.onNodeWithTag("gateway-confirm-phrase").performTextInput(CONFIRM_ALWAYS_PHRASE)
+        rule.onNodeWithText("Confirm").assertIsEnabled().performClick()
+        assertEquals(listOf("once", "session", "deny", "always"), events)
+    }
+
     @Test fun aTelegramApprovalIsACardInTheQuestionsViewWithAllFourChoices() {
         rule.setContent { list(listOf(approval)) }
         rule.onNodeWithText("HERMES (TELEGRAM) WANTS TO RUN").assertIsDisplayed()

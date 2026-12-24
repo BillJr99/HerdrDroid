@@ -51,6 +51,17 @@ class KeyOccupant2215Test {
     private val foreground = json("claude-bang-foreground")
     private val backgrounded = json("claude-bg-shell")
 
+    @Test fun finalListingPropagatesCancellationAndLinkLoss() = runBlocking {
+        for (failure in listOf(kotlinx.coroutines.CancellationException("cancelled"),
+            com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("disconnected")))) {
+            val seam = Seam(mutableListOf("fail"))
+            val result = runCatching {
+                herdr(seam).bindKey("w2:pV1", seam.connection!!, paneOf(foreground), attempts = 1) { throw failure }
+            }
+            assertEquals(failure, result.exceptionOrNull())
+        }
+    }
+
     @Test fun theCapturedClaudeBeforeAndAfterCtrlBIsTheSameOccupant() {
         val a = paneOf(foreground)
         val b = paneOf(backgrounded)

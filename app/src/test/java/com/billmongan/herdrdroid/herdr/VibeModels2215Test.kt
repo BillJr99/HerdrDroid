@@ -21,6 +21,14 @@ class VibeModels2215Test {
 
     // ---- Bug 1: Vibe drafts --------------------------------------------------------------------
 
+    @Test fun pickerStopsWaitingAsSoonAsTheMenuAppears() = kotlinx.coroutines.runBlocking {
+        val menu = checkNotNull(picker("hermes"))
+        var pauses = 0
+        val found = com.billmongan.herdrdroid.ui.readPickerMenu({ pauses++ }) { menu }
+        org.junit.Assert.assertEquals(menu, found)
+        org.junit.Assert.assertEquals(1, pauses)
+    }
+
     @Test fun `a long relayed draft in Vibe's box is sendable, though one of its rows is only a path`() {
         val screen = live("vibe", "vibe-draft-long-numbered")
         val d = paneDraftOf(screen, "vibe")!!

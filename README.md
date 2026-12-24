@@ -1525,6 +1525,11 @@ To keep a new test class safe:
 - **The model or session list can be cancelled.** While it is read there is a **Cancel** button (Back does the same), and turning the phone keeps waiting for it.
 - **The approval terminal stays where you read.** New lines move it only when you are at the end, and Back closes it.
 - **The update notes clear themselves.** The app's "Installing" dialog closes when Android's installer opens, and a failed update is a short note instead of a dialog.
+- **Always allow in Hermes chat.** It asks you to type a short phrase first, as the other Hermes cards do. Allow once, Allow for this session and Deny still take one tap.
+- **Saving attachments.** The app writes them in the background, and you can turn the phone while you choose where to save one.
+- **Broken connections.** Output cut off by a lost connection is no longer taken for the whole of it, and replacing a busy connection lets the current work finish.
+- **Timed defaults.** Commands such as reboot, chmod and dd wait for your answer, even when a choice says it can be undone.
+- **Quicker menus and sending.** Model and session lists show as soon as they are read. A message to a busy pane still goes after an earlier wait timed out or was cancelled.
 
 ### 2.3.1
 

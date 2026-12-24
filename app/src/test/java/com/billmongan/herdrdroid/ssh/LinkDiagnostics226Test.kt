@@ -35,6 +35,20 @@ class LinkDiagnostics226Test {
         }
     }
 
+    @Test(expected = java.io.IOException::class)
+    fun brokenStreamCannotReturnAPartialResult() {
+        val output = Capped(1024)
+        output.drain(object : InputStream() {
+            var first = true
+            override fun read(): Int {
+                if (!first) throw java.io.IOException("stream closed")
+                first = false
+                return 65
+            }
+        })
+        output.bytes()
+    }
+
     @Test fun aReadCountsItsBytesFirstByteAndTotalTime() {
         val meter = ReadMeter(clock)
         now += 7

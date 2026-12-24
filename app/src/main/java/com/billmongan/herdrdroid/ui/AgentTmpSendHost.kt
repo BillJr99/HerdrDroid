@@ -78,10 +78,13 @@ internal fun AgentTmpSendHost(
                     val outcome = try {
                         onSend(origin, selection)
                     } catch (c: CancellationException) {
-                        launching = false
                         throw c
+                    } catch (_: Exception) {
+                        onRefused(tmpNotReadyText(TmpOpenState.Unknown))
+                        return@launch
+                    } finally {
+                        launching = false
                     }
-                    launching = false
                     when (outcome) {
                         is TmpSendOutcome.Sent -> {
                             vm.clearTmpOpenState(origin.serverId)

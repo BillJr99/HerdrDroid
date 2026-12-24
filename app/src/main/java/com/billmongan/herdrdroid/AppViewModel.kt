@@ -3095,7 +3095,7 @@ class AppViewModel internal constructor(
             // 2.2.19 (Execute said the lane was busy, "but it wasn't", while Terminal view sent fine): a
             // background read or scan holds the lane for a moment. Like Terminal view's send and a card tap
             // (2.2.14), wait for it, bounded, then check again; only a lane that stays busy refuses.
-            val release = immediate ?: kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) { paneDispatch.acquire(key) }
+            val release = immediate ?: paneDispatch.acquireWithin(key, answerLaneWaitMs)
                 ?: return@launch onResult(LoginResult.BUSY)
             val result = try {
                 if (immediate == null && !allowed()) LoginResult.NOT_SENT
@@ -9102,7 +9102,7 @@ class AppViewModel internal constructor(
             // check or a tall-Ask scan held the pane's lane): wait for the lane, bounded, instead of refusing.
             val release = immediate ?: run {
                 DiagLog.log("answer", "$paneId: the pane's lane is busy; waiting for it", server)
-                kotlinx.coroutines.withTimeoutOrNull(answerLaneWaitMs) { paneDispatch.acquire(key) }
+                paneDispatch.acquireWithin(key, answerLaneWaitMs)
             }
             if (release == null) {
                 answeringCards = answeringCards - key

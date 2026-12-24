@@ -271,6 +271,7 @@ internal fun BoardScreen(
                             PendingBoardEdit(edit, discardOnly = board?.replaced == true) { keep -> onResolve(source.id, edit.token, keep) }
                         }
                         if (!showColumns) {
+                            val issues = board?.pendingIssueIds().orEmpty()
                             val cards = board?.cards?.values.orEmpty()
                                 .filter { filter == null || it.status == filter }
                                 .sortedWith(compareBy<BoardCard> { boardStatuses.indexOf(it.status) }.thenBy { it.title.lowercase() })
@@ -281,7 +282,7 @@ internal fun BoardScreen(
                                     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(statusLabel(row.status), color = statusColor(row.status))
                                         if (row.owner.isNotBlank()) Text(row.owner, color = Palette.Muted)
-                                        if (board?.edits.orEmpty().any { it.id == row.id && it.issue != null })
+                                        if (row.id in issues)
                                             Text("Review pending edit", color = Palette.OrangeInk)
                                     }
                                     HorizontalDivider()
@@ -292,9 +293,10 @@ internal fun BoardScreen(
                     if (showColumns && sources.isNotEmpty()) {
                         val entries = sources.flatMap { source ->
                             val board = state[source.id]
+                            val issues = board?.pendingIssueIds().orEmpty()
                             board?.cards?.values.orEmpty().filter { filter == null || it.status == filter }.map {
                                 BoardColumnEntry(source.id, source.label.takeIf { sources.size > 1 }, it,
-                                    board?.edits.orEmpty().any { edit -> edit.id == it.id && edit.issue != null })
+                                    it.id in issues)
                             }
                         }
                         item(key = "columns") {

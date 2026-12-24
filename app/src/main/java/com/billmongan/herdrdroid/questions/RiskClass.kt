@@ -6,11 +6,13 @@ import com.billmongan.herdrdroid.herdr.Prompt
 internal enum class Risk { LOW, HIGH }
 
 private val HIGH_RISK = Regex(
-    """\b(rm|remove|delete|del|push|force|sudo|drop|transfer|pay|purchase|policy|permission)\b""",
+    """\b(rm|remove|delete|del|push|force|sudo|drop|transfer|pay|purchase|policy|permission|shutdown|reboot|mkfs|dd|chmod|chown|kill|pkill|scp|ssh|nc|format(?=\s+[a-z]:))\b""",
     RegexOption.IGNORE_CASE,
 )
 
-/** HIGH when any command, choice label or laid-out block names a remove/delete command, push, force, sudo, drop, transfer, pay, purchase, policy or permission rule. */
+private val DOWNLOAD_TO_SHELL = Regex("""\b(?:curl|wget)\b[^|\n]*\|\s*(?:ba)?sh\b""", RegexOption.IGNORE_CASE)
+
+/** Check the question, all choices and any command blocks before offering a timed answer. */
 internal fun riskOf(prompt: Prompt): Risk {
     val blocks = prompt.parts?.blocks?.joinToString("\n") { it.text } ?: ""
     val text = prompt.question + " " + blocks + " " + prompt.choices.joinToString(" ") { it.label }
@@ -18,4 +20,4 @@ internal fun riskOf(prompt: Prompt): Risk {
 }
 
 /** The same words in any text, for a request that is no card. */
-internal fun highRisk(text: String): Boolean = HIGH_RISK.containsMatchIn(text)
+internal fun highRisk(text: String): Boolean = HIGH_RISK.containsMatchIn(text) || DOWNLOAD_TO_SHELL.containsMatchIn(text)

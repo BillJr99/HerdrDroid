@@ -111,6 +111,22 @@ class AgentTmpSendHost2217UiTest {
         cond()
     }
 
+    /** It may have gone, so the sheet stays with its draft and the same tap can't send it twice. */
+    @Test fun aSendThatBreaksIsSaidAndCannotBeTappedTwice() {
+        val v = vmWith(QuietWire())
+        val refused = mutableListOf<String>()
+        rule.setContent {
+            AgentTmpSendHost(vm = v, origin = origin, onSend = { _, _ -> throw java.io.IOException() },
+                onDismiss = {}, onRefused = { refused += it })
+        }
+        waitCondition { v.tmpProbeFor(server.id) is com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported }
+        rule.onNodeWithTag("tmp-send-button").assertIsEnabled().performClick()
+        waitCondition { refused.isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("tmp-send-button").assertIsNotEnabled()
+        assertEquals("please run the audit", v.composerDraft("p1"))
+    }
+
     @Test fun acknowledgedSentDelegatesOnceClearsOpenStateAndDismisses() {
         val wire = QuietWire()
         val v = vmWith(wire)

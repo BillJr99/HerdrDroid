@@ -38,7 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -90,6 +90,7 @@ import com.billmongan.herdrdroid.transcript.DiffData
 import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
+import com.billmongan.herdrdroid.transcript.nextMessageAfter
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.QState
 import com.billmongan.herdrdroid.transcript.QuestionItem
@@ -415,7 +416,7 @@ fun TranscriptChat(
                     }
                 }
             }
-            items(rows, key = { it.key }) { row ->
+            itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                 val focused = row.key == actions.focusKey
                 // Rows slide into place but never fade: a re-read that rebuilt a row made it blink.
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(
@@ -425,7 +426,7 @@ fun TranscriptChat(
                     when (row) {
                         is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val item = row.item
-                            ItemView(item, rows, size, family, actions, itemTimes)
+                            ItemView(item, rows, index, size, family, actions, itemTimes)
                             if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
                         }
                         is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
@@ -537,22 +538,20 @@ fun TranscriptChat(
 }
 
 @Composable
-private fun ItemView(item: Item, rows: List<ChatRow>, size: Float, family: FontFamily, actions: ChatActions, itemTimes: Map<String, Long>) {
+private fun ItemView(item: Item, rows: List<ChatRow>, index: Int, size: Float, family: FontFamily, actions: ChatActions, itemTimes: Map<String, Long>) {
     when (item) {
         is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key,
             undo = if (item.sending) null else actions.undo?.invoke(item.key))
         is TextItem -> {
-            val idx = rows.indexOfFirst { it.key == item.key }
-            // The reply's actions sit under the last piece of the agent's text in a turn.
-            val endsTurn = rows.drop(idx + 1).firstOrNull { it is OneRow && (it.item is UserItem || it.item is TextItem) }
-                .let { it == null || (it as OneRow).item is UserItem }
+            val next = rows.nextMessageAfter(index)
+            val endsTurn = next == null || next is UserItem
             val files = remember(item.text) { mentionedFiles(item.text) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // 2.2.0: long-press for Copy, Copy for each box, and Select text (which selects as before).
                 var selecting by remember(item.key) { mutableStateOf(false) }
                 var menu by remember(item.key) { mutableStateOf(false) }
                 // 2.3.0: a long reply is cut to its first lines, but not the newest one: that is the one being read.
-                val newest = rows.drop(idx + 1).none { it is OneRow && (it.item is UserItem || it.item is TextItem) }
+                val newest = next == null
                 var expanded by rememberSaveable(item.key) { mutableStateOf<Boolean?>(null) }
                 val cut = remember(item.text) { longMessage(item.text) }
                 val whole = selecting || cut == null || actions.focusKey == item.key || (expanded ?: newest)
