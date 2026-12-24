@@ -157,6 +157,23 @@ class AskTwo232UiTest {
         rule.onNodeWithTag("ask-two-compare-answer").assertIsDisplayed()
     }
 
+    @Test fun closedPairStaysInEarlierAndOpensAgain() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        show(v)
+        rule.onNodeWithTag("ask-two-question").performTextInput("Which is better?")
+        rule.onNodeWithTag("ask-two-first-p1").performClick()
+        rule.onNodeWithTag("ask-two-second-p2").performClick()
+        rule.onNodeWithTag("ask-two-ask").performClick()
+        val id = rule.runOnIdle { v.askTwoLive.values.single().id }
+        log = listOf("user" to "Which is better?\n\nASK TWO $id", "text" to "Use X.")
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Use X.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-close").performClick()
+        rule.onNodeWithText("Earlier", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("ask-two-history-open-$id").performClick()
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Use X.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ask-two-answer-p1").assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "w800dp-h2000dp")
     fun answersShowSideBySideWhenWide() {

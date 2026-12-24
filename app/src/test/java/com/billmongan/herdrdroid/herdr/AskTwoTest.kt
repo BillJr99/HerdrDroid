@@ -79,6 +79,15 @@ class AskTwoTest {
         assertTrue(m, "differ" in m)
     }
 
+    @Test fun keptSessionsRoundTrip() {
+        val s = AskTwoSession("id1", "Which?", 123L, listOf(
+            AskTwoSide("s1", "Main", "p1", "Claude", AskTwoSideState.ANSWERED, null, "Use X."),
+            AskTwoSide("s1", "Main", "p2", "Codex", AskTwoSideState.FAILED, "gone", null),
+        ), AskTwoCompare("s1", "Main", "p3", "Grok", AskTwoSideState.ANSWERED, null, "X wins."))
+        assertEquals(s, askTwoFromJson(askTwoToJson(s)))
+        assertNull(askTwoFromJson("junk"))
+    }
+
     @Test fun sideStates() {
         assertEquals(AskTwoSideState.ANSWERED to null, askTwoSideState(answered = true, error = null, status = Status.WORKING))
         assertEquals(AskTwoSideState.FAILED to "gone", askTwoSideState(answered = false, error = "gone", status = Status.IDLE))

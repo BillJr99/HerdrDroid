@@ -129,6 +129,23 @@ class AskTwoVm232Test {
         assertEquals(AskTwoSideState.ANSWERED, session.compare?.state)
     }
 
+    @Test fun keptFiveSealedCloseAndReopen() {
+        val v = vm(pane("p1", "claude"), pane("p2", "codex"))
+        val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
+        val session = assertNotNull(s)
+        assertEquals(listOf(session.id), v.askTwoKept().map { it.id })
+        log = listOf("user" to "Which?\n\n${askTwoMarker(session.id)}", "text" to "Use X.")
+        runBlocking { v.askTwoPoll(session, now = 20_000) }
+        // A fresh view model — the app restarted — reads the kept pair with its answers.
+        val v2 = vm(pane("p1", "claude"), pane("p2", "codex"))
+        assertEquals(listOf("Use X."), v2.askTwoKept().flatMap { it.sides.mapNotNull { side -> side.answer } }.distinct())
+        assertEquals(session.id, v2.askTwoOpen(session.id)?.id)
+        assertEquals(session.id, v2.askTwoLive[session.id]?.id)
+        v2.askTwoClose(session.id)
+        assertTrue(v2.askTwoKept().isEmpty())
+        assertNull(v2.askTwoLive[session.id])
+    }
+
     @Test fun refreshFollowsWhatEachPaneDoesNow() {
         val v = vm(pane("p1", "claude", Status.WORKING), pane("p2", "codex", Status.NEEDS_YOU))
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
