@@ -58,7 +58,7 @@ class PressIdentity2220UiTest {
     @Test fun aTapRightAfterTheCardChangedAnswersTheNewQuestion() {
         show()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { card = ask("Delete everything?") }
+        rule.runOnUiThread { card = ask("Delete everything?"); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
         rule.mainClock.advanceTimeBy(100)
         yes.performClick()
         rule.mainClock.advanceTimeByFrame()

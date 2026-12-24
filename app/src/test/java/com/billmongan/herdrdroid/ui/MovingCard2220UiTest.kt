@@ -203,7 +203,7 @@ class MovingCard2220UiTest {
         assertEquals("the notice is on top", listOf("Dismiss"), taps)
         taps.clear()
         rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { notice = null }
+        apply { notice = null }
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         tap()
         rule.mainClock.advanceTimeByFrame()
