@@ -91,7 +91,7 @@ class FastSwitchLatency2233Test {
                 vm.clearForTest(); rest(100)
             }
             val vm = model(dir)
-            vm.pendingOpen = "w1:p1" // as a start does, from the last agent
+            vm.pendingOpen = com.billmongan.herdrdroid.herdr.PendingPane(far.server.id, "w1:p1") // as a start does, from the last agent
             val cold = System.nanoTime()
             fun since(at: Long) = (System.nanoTime() - at) / 1_000_000
             vm.connect(far.server, "fixture", remember = false, openAgent = true)

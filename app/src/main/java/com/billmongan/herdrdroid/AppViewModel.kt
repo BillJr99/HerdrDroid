@@ -42,6 +42,7 @@ import com.billmongan.herdrdroid.herdr.KeyBind
 import com.billmongan.herdrdroid.herdr.KeyRebindRefused
 import com.billmongan.herdrdroid.herdr.LongText
 import com.billmongan.herdrdroid.herdr.LostEnter
+import com.billmongan.herdrdroid.herdr.PendingPane
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.OccupantChanged
 import com.billmongan.herdrdroid.herdr.OmpAsk
@@ -257,6 +258,8 @@ import com.billmongan.herdrdroid.store.ServerStore
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.ui.ReadingFont
 import com.billmongan.herdrdroid.ui.ThemeMode
+import com.billmongan.herdrdroid.ui.startServer
+import com.billmongan.herdrdroid.questions.KeptAnswer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -293,6 +296,7 @@ internal const val ARROW_UNVERIFIED_CARD_REFUSAL = "Couldn't send the key: the c
 internal const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
 /** The same refusal when the pane's last read failed, so the user is not told to wait for a read that came back with a problem. */
 internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last read of this pane failed, so the card on screen can't be checked. Try again once the pane reads."
+private const val NOT_CONNECTED_END = " isn't connected just now."
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
 private const val NOTICE_TICK_MS = 30_000L
 /** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
@@ -527,6 +531,9 @@ class AppViewModel internal constructor(
             carriedAnswer = null
         }
         link = to
+        // 2.3.2: the link is back, so "Not stopped: ... isn't connected" has had its say.
+        if (to == Link.CONNECTED && sendNotices.any { it.text.endsWith(NOT_CONNECTED_END) })
+            sendNotices = sendNotices.filterNot { it.text.endsWith(NOT_CONNECTED_END) }
     }
     var linkProblem by mutableStateOf<String?>(null)
         private set
@@ -1155,8 +1162,11 @@ class AppViewModel internal constructor(
         screen = Screen.Servers
     }
 
+    /** A test stands in for the Keystore, which a unit test has not. */
+    internal var openPassword: (String) -> String = PasswordVault::decrypt
+
     fun savedPassword(server: Server): String? =
-        server.passwordCipher?.let { c -> runCatching { PasswordVault.decrypt(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
+        server.passwordCipher?.let { c -> runCatching { openPassword(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
 
     /** Servers already told "unlock to keep watching" since the last unlock. */
     private val lockedNoticeSent = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
@@ -1277,7 +1287,7 @@ class AppViewModel internal constructor(
         connecting = true
         error = null
         val run = ++connectRun
-        showKept(server.id, server.label, pendingOpen)
+        showKept(server.id, server.label, PendingPane.on(server.id, signInPane, pendingOpen))
         connectJob = viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             var stage = LinkDiag.Stage.LOGIN
@@ -1413,8 +1423,9 @@ class AppViewModel internal constructor(
                 resumeHeldSends(saved.id)
                 // A usage dialog the app left open here (the app was closed or killed) is closed first (2.1.4).
                 retryLeftOpenUsage()
-                val want = pendingOpen
+                val want = PendingPane.on(saved.id, signInPane, pendingOpen)
                 pendingOpen = null
+                if (signInPane?.serverId == saved.id) signInPane = null
                 when {
                     want != null && panes.any { it.id == want } -> openPane(want, "after connecting")
                     // From the drawer or at startup: straight to an agent, the one most worth seeing.
@@ -1906,6 +1917,7 @@ class AppViewModel internal constructor(
     /** [byUser]: an answer that waits for this server goes with it; after a problem it stays and says what became of it. */
     fun disconnect(byUser: Boolean = true) {
         current?.id?.let { cardCache.dropServer(it); if (byUser) dropAnswers(it) }
+        if (byUser) signInPane = null
         endLinkSession("disconnect")
         smallPacketFallback.disarm()
         fleet?.stop()
@@ -4778,7 +4790,12 @@ class AppViewModel internal constructor(
         val h = herdr
         val connection = h?.connectionIdentity
         if (h == null || connection == null || link != Link.CONNECTED || locked) {
-            flash("Not stopped: ${pane.agentName} isn't connected just now.")
+            val why = "Not stopped: ${pane.agentName} isn't connected just now."
+            val sid = current?.id
+            // 2.3.2: while the link is down the note stays until it is back or closed. Stop is never sent later.
+            if (link != Link.CONNECTED && sid != null) {
+                sendNotices = sendNotices.filterNot { it.serverId == sid && it.paneId == pane.id && it.text == why } + SendNotice(sid, pane.id, why)
+            } else flash(why)
             return
         }
         val keys = com.billmongan.herdrdroid.herdr.stopKeys(pane.agent)
@@ -6669,6 +6686,9 @@ class AppViewModel internal constructor(
     internal fun lostEnterWatching(paneId: String): Boolean =
         current?.id?.let { lostEnterJobs[it to paneId]?.isActive } == true
 
+    /** 2.3.2: messages that had their one extra Enter, however many watches each gets. */
+    private val lostEnterPressed = mutableSetOf<Long>()
+
     /**
      * 2.2.15: a message herdr took, whose Enter the agent never saw (its text still sits in the input
      * box, the agent idle, no turn started). The pane is read a few times after the send; only when two
@@ -6685,7 +6705,9 @@ class AppViewModel internal constructor(
         val lane = server to sent.id
         lostEnterJobs[lane]?.cancel()
         val job = viewModelScope.launch {
-            val watch = LostEnter.Watch(text)
+            // 2.3.2: muse may give the message back much later. Not for a send that may already have arrived.
+            val awaitRestore = sent.agent.equals("muse", true) && pendingSends.none { it.id == pendingId && it.held == MAY_HAVE_SENT }
+            val watch = if (awaitRestore) LostEnter.Watch(text, LostEnter.MUSE_LOOKS, awaitRestore = true) else LostEnter.Watch(text)
             // A transport acknowledgement or an unchanged box cannot prove the agent took the message.
             // Require a new, complete user entry after this chat's last known item before deleting text.
             val anchor = transcriptItems.lastOrNull()?.key?.takeIf { transcriptPane == sent.id }
@@ -6712,7 +6734,7 @@ class AppViewModel internal constructor(
                 val box = if (screen != null && fresh != null) com.billmongan.herdrdroid.herdr.paneDraftOf(screen, fresh.agent)?.text else null
                 lastBox = box
                 val next = if (verdict == LostEnter.Verdict.SUBMIT && confirmed())
-                    LostEnter.Step.Stop("the agent logged this message") else watch.next(verdict, box)
+                    LostEnter.Step.Stop("the agent logged this message") else watch.next(verdict, box, LostEnter.museRestored(screen))
                 when (val step = next) {
                     LostEnter.Step.LookAgain -> delay(LostEnter.LOOK_EVERY_MS)
                     is LostEnter.Step.Stop -> {
@@ -6725,7 +6747,8 @@ class AppViewModel internal constructor(
                         if (!whole && LostEnter.leftoverOf(text, lastBox)) {
                             noteSendProblem(server, sent.id, LostEnter.prefixLeft(sent.agentName))
                         }
-                        if (whole) {
+                        // 2.3.2: never cleared once muse emptied its box or says it did not take the message.
+                        if (whole && !watch.emptied && !LostEnter.museRestored(screen)) {
                             // What the clear's own reread found in the box, when it got that far.
                             var reread = false
                             var rereadBox: String? = null
@@ -6749,6 +6772,8 @@ class AppViewModel internal constructor(
                         return@launch
                     }
                     is LostEnter.Step.Press -> {
+                        // 2.3.2: once per message, however many watches it gets.
+                        if (!lostEnterPressed.add(pendingId)) return@launch
                         pressLostEnter(server, checkNotNull(fresh), pendingId, text, step.boxText, h, connection, ::allowed, ::confirmed)
                         return@launch
                     }
@@ -8734,6 +8759,8 @@ class AppViewModel internal constructor(
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
         if (draft == null) chatAnswerDrafts.remove(server to paneId) else chatAnswerDrafts[server to paneId] = draft
+        if (server != null && draft != null) keptAnswers.remove(server to paneId)
+        saveDrafts()
         chatDraftMismatch?.takeIf { it.server == server && it.paneId == paneId && it.draft != draft }?.let { chatDraftMismatch = null }
     }
 
@@ -10772,7 +10799,9 @@ class AppViewModel internal constructor(
     internal val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
-    internal var pendingOpen: String? = null
+    internal var pendingOpen: PendingPane? = null
+    /** 2.3.2: the pane tapped on a server that still needs its sign-in; other servers connecting leave it. */
+    private var signInPane: PendingPane? = null
 
     /** What the other watched servers' agents are doing, by server id. */
     val fleetStates: Map<String, FleetState> get() = fleet?.states ?: emptyMap()
@@ -11988,21 +12017,27 @@ class AppViewModel internal constructor(
         }
         val s = servers.firstOrNull { it.id == serverId } ?: return
         // A fingerprint-locked server opens only if it was already unlocked this session.
+        signInPane = null
         if (!canSignInSilently(s)) {
-            screen = Screen.Servers
+            signInPane = PendingPane(serverId, paneId)
+            openServers()
             return
         }
-        pendingOpen = paneId
+        pendingOpen = PendingPane(serverId, paneId)
         connect(s, savedPassword(s), remember = false)
     }
 
     /**
      * Switches to another server from the machine menu: straight away when it signs in without
-     * asking, otherwise back to the server list to sign in there.
+     * asking, otherwise the server list opens over this server with [s]'s sign-in.
      */
     fun switchServer(s: Server) {
-        if (canSignInSilently(s) && s.fingerprint != null) switchTo(s.id, null)
-        else disconnect(byUser = false)
+        if (canSignInSilently(s) && s.fingerprint != null) { switchTo(s.id, null); return }
+        // 2.3.2: the open server stays connected under the list; a sign-in that succeeds replaces it.
+        cancelConnect()
+        signInPane = null
+        openServers()
+        startServer(s)
     }
 
     /** Switches to another watched server from the "needs you" list. */
@@ -12013,12 +12048,18 @@ class AppViewModel internal constructor(
             return
         }
         val s = servers.firstOrNull { it.id == serverId } ?: return
-        if (!canSignInSilently(s)) { cancelConnect(); screen = Screen.Servers; return }
+        signInPane = null
+        if (!canSignInSilently(s)) {
+            cancelConnect()
+            signInPane = paneId?.let { PendingPane(serverId, it) }
+            openServers()
+            return
+        }
         // If that server doesn't answer, come back to the agent you were on (its connection is
         // parked, so this is quick) rather than leaving an empty screen or the server list.
         val backServer = current
-        val backPane = (screen as? Screen.Agent)?.paneId
-        pendingOpen = paneId
+        val back = screen
+        pendingOpen = paneId?.let { PendingPane(serverId, it) }
         if (current != null) disconnectQuietly()
         connect(s, savedPassword(s), remember = false, openAgent = true, voice = voice)
         val run = connectRun
@@ -12027,11 +12068,13 @@ class AppViewModel internal constructor(
             job?.join()
             if (run == connectRun && current == null && backServer != null && pendingHostKey == null && pendingBackendChoice == null) {
                 val why = error
-                pendingOpen = backPane
-                connect(backServer, savedPassword(backServer), remember = false, openAgent = true)
+                pendingOpen = (back as? Screen.Agent)?.let { PendingPane(backServer.id, it.paneId) }
+                connect(backServer, savedPassword(backServer), remember = false)
                 val fallbackRun = connectRun
                 connectJob?.join()
                 if (fallbackRun != connectRun) return@launch
+                // 2.3.2: back to the screen that was left (Waiting on you, the tabs), never another agent's chat.
+                if (back !is Screen.Agent && current?.id == backServer.id && screen == Screen.Tabs) screen = back
                 error = "${s.label} didn't answer" + (why?.let { ": $it" } ?: ".")
             }
         }
@@ -12374,7 +12417,7 @@ class AppViewModel internal constructor(
                 for (s in order) {
                     startingOn = s.label
                     error = null
-                    pendingOpen = pid?.takeIf { s.id == sid }
+                    pendingOpen = pid?.takeIf { s.id == sid }?.let { PendingPane(s.id, it) }
                     connect(s, savedPassword(s), remember = false, openAgent = true)
                     connectJob?.join()
                     // A server waiting on a choice (which herdr to use, a new host key) stops here,
@@ -14934,6 +14977,39 @@ class AppViewModel internal constructor(
     private val draftStore = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
     private val queueStore = QueuedPromptStore(draftStore)
     private var draftSave: Job? = null
+    /** 2.3.2: answers typed before the app was last ended, waiting to see whether their question is still up. */
+    private val keptAnswers = KeptAnswer.load(draftStore).associateBy { it.server to it.paneId }.toMutableMap()
+
+    /** Every unsent typed answer whose pane occupant is known, plus those still waiting from the last run. */
+    private fun answersToKeep(): List<KeptAnswer> = keptAnswers.values + chatAnswerDrafts.mapNotNull { (key, d) ->
+        val sid = key.first ?: return@mapNotNull null
+        if (d.text.isBlank() || d.text.lines().any(SecretDrop::isSecretPath)) return@mapNotNull null
+        val on = d.target?.pane ?: pane(key.second)?.takeIf { current?.id == sid } ?: return@mapNotNull null
+        KeptAnswer(sid, key.second, KeptAnswer.occupantOf(on), KeptAnswer.questionOf(d.prompt), d.choice?.keys, d.text)
+    }
+
+    /**
+     * 2.3.2: once the pane reads, a kept answer goes back into the answer box of the same question, or else
+     * into the pane's message box. Nothing is sent either way.
+     */
+    internal fun restoreKeptAnswer(server: String, paneId: String) {
+        val kept = keptAnswers[server to paneId] ?: return
+        if (server != current?.id || link != Link.CONNECTED || locked || !panesComplete) return
+        if (paneTextPane != paneId || paneReadProblem != null || paneText.isEmpty()) return
+        val on = pane(paneId) ?: return
+        val asked = liveComposerQuestion(paneId)
+        // It says it needs you and no question reads yet: wait for one.
+        if (asked == null && on.status == Status.NEEDS_YOU) return
+        if (asked != null && kept.fits(on, asked) && chatAnswerDraft(server, paneId) == null) {
+            val target = cardTarget(paneId) ?: return
+            setChatAnswerDraft(server, paneId, ChatAnswerDraft(target, asked, kept.choiceIn(asked), kept.text))
+            return
+        }
+        keptAnswers.remove(server to paneId)
+        putBackInDraft(server, paneId, kept.text)
+        saveDrafts()
+        paneFlash(server, paneId, "Your words are in the message box.")
+    }
 
     /**
      * The unsent text for [paneId] on the open server. A send that was never delivered (its pending
@@ -15236,10 +15312,12 @@ class AppViewModel internal constructor(
         val changed = queueStore.followEdits(composerDrafts, draftsInFlight)
         if (changed) saveQueue()
         val write = draftStore.snapshotDrafts(composerDrafts - queueStore.returned.keys, unsentTexts(), heldPaths())
-        if (immediate || changed) synchronized(draftStore) { write() }
+        val answers = answersToKeep()
+        fun writeAll() { write(); KeptAnswer.save(draftStore, answers) }
+        if (immediate || changed) synchronized(draftStore) { writeAll() }
         else draftSave = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
-            synchronized(draftStore) { if (isActive) write() }
+            synchronized(draftStore) { if (isActive) writeAll() }
         }
     }
 
