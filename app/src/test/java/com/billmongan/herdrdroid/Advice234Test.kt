@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT
 import com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK
 import com.billmongan.herdrdroid.herdr.Pane
@@ -38,6 +39,7 @@ import com.billmongan.herdrdroid.questions.ADVICE_QUIET
 import com.billmongan.herdrdroid.questions.ADVICE_QUOTA
 import com.billmongan.herdrdroid.questions.ADVICE_SOON
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
+import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.answerRecommended
@@ -248,10 +250,19 @@ class Advice234Test {
         b.ask("Q-2"); vm.changeCoordinatorAdvice(b.server.id, AdviceMode.NEVER)
         look(); later(); later()
         assertEquals(emptyList<String>(), a.prompts + b.prompts)
-        assertEquals(NO_COORDINATOR, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
-        assertEquals(listOf(NO_COORDINATOR, null), vm.waiting.open().sortedBy { it.item.id }.map(vm.waiting.batch.advice::note))
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp) } }
+        assertEquals(NONE_SET, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(listOf(NONE_SET, null), vm.waiting.open().sortedBy { it.item.id }.map(vm.waiting.batch.advice::note))
+        assertEquals("the bar says it", NONE_SET, vm.recommendations().note)
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(checkNotNull(entry(a).prompt), "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
+            ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp)
+        } }
         rule.onAllNodesWithTag("send-recommended").assertCountEquals(0)
+        for (tag in listOf("question-advice", "ask-advice")) rule.onAllNodesWithTag(tag).assertCountEquals(0)
+        // One is set, and no pane of it is there: both cards say so.
+        rule.runOnUiThread { vm.coordinatorSync.files[a.server.id] = CoordinatorFile(name = "gone") }
+        rule.waitForIdle()
+        for (tag in listOf("question-advice", "ask-advice")) rule.onNodeWithTag(tag).assertTextContains(NO_COORDINATOR)
     }
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */

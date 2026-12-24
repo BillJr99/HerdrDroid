@@ -52,6 +52,7 @@ import com.billmongan.herdrdroid.questions.ADVICE_OFF
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.questionAdvice
+import com.billmongan.herdrdroid.questions.onCard
 import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendedOf
 
@@ -94,7 +95,7 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
     val source = remember(vm, serverId, paneId) {
         serverId?.let {
             QuestionAdviceSource({ p -> vm.questionAdvice(it, paneId, p) }, { q -> vm.questionAdvice(it, paneId, q) },
-                { p -> vm.questionNote(it, paneId, p) }, { q -> vm.questionNote(it, paneId, q) }, { vm.screen = Screen.Plugins(vm.screen) })
+                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.screen = Screen.Plugins(vm.screen) })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)

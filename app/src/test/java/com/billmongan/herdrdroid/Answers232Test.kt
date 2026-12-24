@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
+import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.OwnWhy
 import com.billmongan.herdrdroid.questions.answerRecommended
@@ -121,7 +122,7 @@ class Answers232Test {
     @Test fun theButtonSaysWhenNoCoordinatorCanBeReached() = rig {
         a.ask("Q-1")
         read()
-        assertEquals("none is set", NO_COORDINATOR, vm.recommendations().note)
+        assertEquals(NONE_SET, vm.recommendations().note)
         vm.coordinatorSync.files[a.server.id] = CoordinatorFile(name = "lead")
         assertEquals(NO_COORDINATOR, vm.recommendations().note)
         bar()
