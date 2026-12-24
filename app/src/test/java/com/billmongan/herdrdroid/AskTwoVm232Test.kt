@@ -215,7 +215,8 @@ class AskTwoVm232Test {
         val s = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))
         assertNotNull(s)
         val session = s!!
-        runBlocking { v.askTwoUpdate(session.id) { it.withSide(1) { side -> side.copy(sent = true, state = AskTwoSideState.SENT) } } }
+        change(v, "p2") { it.copy(leaving = true, sending = true) }
+        v.leaveQueue(v.queued.single { it.paneId == "p2" }.id)
         state(v, "panes", listOf(pane("p1", "claude")))
         v.askTwoRefresh(session)
         val cur = v.askTwoLive[session.id] ?: session

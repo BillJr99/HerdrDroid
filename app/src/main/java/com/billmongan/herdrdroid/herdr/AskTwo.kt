@@ -172,5 +172,5 @@ internal fun askTwoReply(items: List<Item>, marker: String, over: Boolean): Stri
     if (asked < 0) return null
     val texts = items.drop(asked + 1).takeWhile { it !is UserItem }.filterIsInstance<TextItem>().map { it.text }
     if (texts.isEmpty()) return null
-    return redactSecrets(texts.joinToString("\n")).let { if (it.length > ASK_TWO_ANSWER_MAX) it.take(ASK_TWO_ANSWER_MAX) + "…" else it }
+    return redactSecrets(texts.joinToString("\n").ifBlank { "" }).let { if (it.length > ASK_TWO_ANSWER_MAX) it.take(ASK_TWO_ANSWER_MAX) + "…" else it }
 }
