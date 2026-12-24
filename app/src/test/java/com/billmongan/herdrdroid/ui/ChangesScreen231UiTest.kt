@@ -185,6 +185,15 @@ class ChangesScreen231UiTest {
         rule.onNodeWithText("Submodule x: no").assertIsDisplayed()
     }
 
+    /** 2.3.2: a list with the same row twice closed the app. A folder named twice in .gitmodules gives one. */
+    @Test fun whatTheServerNamesTwiceIsShownOnce() {
+        val file = """{"part":"changed","code":"M","id":"YQ==","path":"a","repo":"cw=="}"""
+        val list = com.billmongan.herdrdroid.herdr.Changes.list("""{"ok":true,"root":"/work","files":[$file,$file],"notes":["Submodule s/: no","Submodule s/: no"]}""")
+        rule.setContent { ChangedFiles(list, null, emptyList()) {} }
+        rule.onNodeWithText("a").assertIsDisplayed()
+        rule.onNodeWithText("Submodule s/: no").assertIsDisplayed()
+    }
+
     @Test fun aCutASecretAndABinaryFileSaySo() {
         var d by mutableStateOf(FileDiff(emptyList(), cut = true))
         val f = ChangedFile(ChangePart.CHANGED, "M", "YQ==", "a", added = 9000, removed = 0, filter = true)

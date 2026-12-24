@@ -458,6 +458,12 @@ GEMINI 4 ARGON
         assertEquals("next week", shortReset("next week", now))
     }
 
+    /** 2.3.2: it threw, in the middle of drawing the Usage screen. */
+    @Test fun aLengthTooBigToBeOneIsShownAsItCame() {
+        val now = java.time.ZonedDateTime.of(2026, 11, 13, 9, 0, 0, 0, java.time.ZoneId.of("UTC"))
+        for (raw in listOf("in 99999999999999999999 days", "in 9999999999999 days")) assertEquals(raw, shortReset(raw, now))
+    }
+
     @Test fun temporaryPiPanesReportTheirActualModels() {
         val model = "LongCat-2.6-Flash-Preview · medium"
         val row = "↑330k ↓202k R48M CH99.9% 46.8%/1.0M (auto)         longcat__LongCat-2.6-Flash-Preview • medium"

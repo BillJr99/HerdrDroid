@@ -253,6 +253,9 @@ internal object TestSummary {
 
     private fun number(text: String, word: String) = Regex("""(\d+) $word""").find(text)?.groupValues?.get(1)?.toInt() ?: 0
 
+    /** 2.3.2: a number no count reaches, and no Int may hold. A line with one is not a summary. */
+    private val TOO_BIG = Regex("""(?<![\d.])\d{10}""")
+
     /** All the summaries together, or null when there is none. */
     fun read(output: List<String>): Result? {
         var passed: Int? = null
@@ -263,7 +266,7 @@ internal object TestSummary {
         var ran: Int? = null
         for (raw in output) {
             val s = COLOR.replace(raw, "").trim()
-            if (s.isEmpty() || s.length > 400) continue
+            if (s.isEmpty() || s.length > 400 || TOO_BIG.containsMatchIn(s)) continue
             fun on(r: Regex, use: (List<String>) -> Unit): Boolean = r.find(s)?.let { use(it.groupValues); true } ?: false
             // "OK" or "FAILED" belongs to the "Ran N tests" above it.
             val n = ran

@@ -1258,6 +1258,12 @@ class WatchService : Service() {
         // Android can refuse it (2.2.32): the day's time for this kind of service is used up.
         running = runCatching { ServiceCompat.startForeground(this, 7, n, type) }
             .onFailure { com.billmongan.herdrdroid.diag.DiagLog.log("link", "background service refused (${it.javaClass.simpleName})") }.isSuccess
+        starting = false
+        if (stopWanted) {
+            stopWanted = false
+            running = false
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         if (!running) stopSelf()
         return START_NOT_STICKY
     }
@@ -1292,10 +1298,19 @@ class WatchService : Service() {
 
         fun start(ctx: Context, text: String, title: String? = null) {
             val i = Intent(ctx, WatchService::class.java).putExtra("text", text).putExtra("title", title)
-            runCatching { ContextCompat.startForegroundService(ctx, i) }
+            stopWanted = false
+            if (runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess && !running) starting = true
         }
 
+        /**
+         * 2.3.2: Android crashes the app when a service that was asked for is stopped before it called startForeground,
+         * as when a server is left just after it opened. Such a stop waits for that call.
+         */
+        private var starting = false
+        private var stopWanted = false
+
         fun stop(ctx: Context) {
+            if (starting) { stopWanted = true; return }
             ctx.stopService(Intent(ctx, WatchService::class.java))
         }
     }

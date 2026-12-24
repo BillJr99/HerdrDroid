@@ -22,7 +22,7 @@ import java.io.File
 
 /**
  * On the next start after a crash or freeze, offers to send the report. One file per event; the
- * report is deleted after Send or Dismiss, so the offer is shown once.
+ * report is deleted after Send or Dismiss. Back only puts the offer away.
  */
 @Composable
 fun CrashReportOffer() {
@@ -51,12 +51,13 @@ fun ReportProblemRow() {
 private fun CrashReportDialog(report: PendingCrashReport, onDone: (PendingCrashReport) -> Unit) {
     val context = LocalContext.current
     AlertDialog(
-        onDismissRequest = { CrashReport.discard(report); onDone(report) },
+        // 2.3.2: Back or a tap beside it keeps the report for Settings; only the buttons delete it.
+        onDismissRequest = { onDone(report) },
         title = { Text("Report a problem") },
         text = {
             Text(
                 "HerdrDroid found a ${report.kind} report from last time. Send it? It holds the stack, the app " +
-                    "version and the agent list, with secrets taken out. No screen text is included.",
+                    "version, the agent list, the phone's memory and which pages were open, with secrets taken out. No screen text is included.",
             )
         },
         confirmButton = {

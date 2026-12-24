@@ -62,6 +62,21 @@ class CrashReportTest {
         assertTrue(pending.single().text.contains("main stack line"))
     }
 
+    /** 2.3.2: enough to tell a crash apart, and only the kind of a page: never the pane, server or path it shows. */
+    @Test fun theReportSaysWhichPagesWereOpenAndHowMuchMemoryIsUsed() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(app)
+        vm.screen = com.billmongan.herdrdroid.Screen.Home
+        repeat(9) {
+            vm.screen = com.billmongan.herdrdroid.Screen.Files("/made-up/folder", com.billmongan.herdrdroid.Screen.Home)
+            vm.screen = com.billmongan.herdrdroid.Screen.Agent("made-up-pane")
+        }
+        CrashReport.write(app, "crash", "stack", "agents")
+        val text = CrashReport.pending(app).single().text
+        assertTrue(text, text.lines().contains("screens: " + List(4) { "Files > Agent" }.joinToString(" > ")))
+        assertTrue(text, Regex("""(?m)^android: \d+\nrunning for: \d+ s\nmemory: \d+ of \d+ MB$""").containsMatchIn(text))
+        assertFalse(text, text.contains("made-up"))
+    }
+
     @Test fun discardRemovesTheFileSoTheOfferIsShownOnce() {
         CrashReport.write(app, "crash", "stack", "agents")
         val report = CrashReport.pending(app).single()

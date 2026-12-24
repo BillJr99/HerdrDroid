@@ -30,7 +30,7 @@ internal object GrokDashboard {
     private const val OPEN = """Enter:open"""
     /** The selected row is a waiting one: the mark "▏" on it and on the "Pending:" row under it. */
     private const val PICKED = """(?m)^\s*▏.*\n\s*▏\s+Pending:"""
-    private val COUNT = Regex("""(?m)^[\s▏]*▾ [A-Z][A-Za-z ]+? (\d+) ─""")
+    private val COUNT = Regex("""(?m)^[\s▏]*▾ [A-Z][A-Za-z ]+? (\d{1,6}) ─""")
 
     const val OPEN_DASHBOARD = """ctrl+\"""
     const val NEXT_SESSION = "ctrl+]"

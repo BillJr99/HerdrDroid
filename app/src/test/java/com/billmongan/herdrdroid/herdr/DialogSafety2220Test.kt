@@ -458,6 +458,11 @@ $rows
         assertEquals(listOf("Allow once", "Always allow (\"ls *\")", "Deny", "Or reject with a reason"), labels(seen.last()))
     }
 
+    /** 2.3.2: a number too big to be a place in the list threw. */
+    @Test fun aFreehandCountTooBigToBeOneIsNotRead() {
+        for (count in listOf("99999999999 of 15", "1 of 99999999999")) detectFreehandPicker(" Model\n ❯ model-1\n   model-2\n $count\n ↑↓ move · enter select · es…")
+    }
+
     /** L3: a list that does not show all its options says so. */
     @Test fun aFreehandListThatShowsAPartSaysSo() {
         val p = answerable("short", " Model\n ❯ model-1\n   model-2\n 1 of 15\n ↑↓ move · enter select · es…", "freehand")
