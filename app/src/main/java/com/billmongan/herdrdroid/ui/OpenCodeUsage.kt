@@ -213,7 +213,7 @@ private fun LimitRow(use: OpenCodeUse?, limit: ManualLimit, settings: UseSetting
             sum?.unpriced?.takeIf { it.isNotEmpty() }?.let { Small("No price for ${it.joinToString(", ")}, so its use is not counted. Set it under Prices.", warn = true) }
             Small(limit.resetsAt(now)?.let { "Resets ${shortReset(Instant.ofEpochMilli(it).toString())}" } ?: "Rolling: use stops counting when it is ${periodText(limit)} old")
             val points = remember(use, limit, settings) { use?.let { usePlot(it, limit.target, limit, limit.unit, settings) }.orEmpty() }
-            if (percent != null && points.size >= 2) UseChart(points)
+            if (percent != null && points.size >= 2) UseChart(points, reset = limit.resetsAt(now), start = limit.startsAt(now))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!superseded) TextButton(onClick = edit, modifier = Modifier.semantics { contentDescription = "Edit ${limit.label}" }) { Text("Edit") }
