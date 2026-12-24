@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
@@ -114,11 +115,12 @@ class OneTapYes231UiTest {
         assertEquals(0, told())
     }
 
-    @Test fun oneSwipeAllowsALongApproval() {
+    @Test fun aDragToEitherSideSendsNothing() {
         show(approval(long))
         rule.onNodeWithTag("question-entry").performTouchInput { swipeRight(startX = left + 10f, endX = right - 10f, durationMillis = 150) }
+        rule.onNodeWithTag("question-entry").performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 150) }
         rule.waitForIdle()
-        sent("1")
+        sent()
     }
 
     /** The real chat, over a permission prompt of Claude Code whose command is made long. */

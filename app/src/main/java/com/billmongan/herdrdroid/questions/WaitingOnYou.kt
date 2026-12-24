@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.recordAnswer
 import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -416,6 +417,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (busy(row)) return null
         refusal(row, approve)?.let {
             if (hold != null && (it == ASK_OFFLINE || it == ASK_STALE)) { chat.hold(row, approve, hold); poke(); return null }
+            record(row, approve, com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
             note(row, it); poke(); return it
         }
         val client = vm.clientFor(row.serverId)
@@ -446,6 +448,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             exit == null || exit < 0 -> ASK_UNSURE
             else -> ASK_TROUBLE
         }
+        record(row, approve, when {
+            mine -> com.billmongan.herdrdroid.herdr.Arrival.ARRIVED
+            exit == null || exit < 0 -> com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED
+            else -> com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT
+        })
         if (exit == MASKED_EXIT) masked[row.key] = true
         if (exit == 0 || exit == ALREADY_EXIT) {
             rows = rows + (row.serverId to rows[row.serverId].orEmpty().filterNot { it.key == row.key })
@@ -456,6 +463,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         } else note(row, text)
         return text
     }
+
+    /** For the history of answers. The code of an answer given with one is not passed here. */
+    private fun record(row: AskRow, approve: Boolean, arrival: com.billmongan.herdrdroid.herdr.Arrival) =
+        vm.recordAnswer(row.serverId, row.agentName, row.item.command.ifBlank { row.item.summary }, if (approve) "Approve" else "Deny",
+            arrival, prompt = row.item.summary, server = row.serverLabel)
 
     private fun decided(serverId: String) { decisions[serverId] = (decisions[serverId] ?: 0) + 1 }
 

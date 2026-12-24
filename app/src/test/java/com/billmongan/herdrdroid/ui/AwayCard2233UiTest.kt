@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,7 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.33: what happened while you were away. 2.3.0: in a window that the drawer opens. */
+/** 2.2.33: what happened while you were away. 2.3.1: on a page that the drawer opens. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h640dp")
 class AwayCard2233UiTest {
@@ -40,20 +41,18 @@ class AwayCard2233UiTest {
 
     private fun show(s: AwaySummary, scale: Float = 1f, needs: Boolean = true, open: (AwayEvent) -> Unit = {}, close: () -> Unit = {}) = rule.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-            AwayWindow(s.showing { needs }, open, close)
+            AwayPage(s.showing { needs }, open, close)
         }
     }
 
-    @Test fun eightLinesThenAllAndEachOpensItsPane() {
+    @Test fun everyLineIsThereAndEachOpensItsPane() {
         var opened = ""
         var closed = 0
         show(AwaySummary(at, at, (1..12).map { event(it) }, emptyList()), open = { opened = it.paneId }, close = { closed++ })
-        rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().also { assertEquals(8, it.size) }
-        rule.onNodeWithText("Show all 12").performScrollTo().performClick()
         assertEquals(12, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
         rule.onNodeWithText("agent 12 finished", substring = true).performScrollTo().performClick()
         assertEquals("p12", opened)
-        rule.onNodeWithText("Close").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, closed)
     }
 
@@ -80,9 +79,8 @@ class AwayCard2233UiTest {
 
     @Test fun everythingIsReachableAtTheLargestFont() {
         show(AwaySummary(at, at, (1..9).map { event(it) }, listOf(AwayGap("t", "Other", at))), scale = 2f)
-        assertEquals(7, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
+        assertEquals(9, rule.onAllNodesWithTag("away-row").fetchSemanticsNodes().size)
         rule.onNodeWithText("one server could not be read", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Close").assertIsDisplayed()
-        rule.onNodeWithText("Show all 9").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
 }

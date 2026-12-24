@@ -88,6 +88,19 @@ class WaitingOnYou2233Test {
         assertEquals(1, a.decided.size)
     }
 
+    @Test fun theHistorySaysWhetherADecisionArrived() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
+        read()
+        a.decideExit = null
+        decide(row("Q-1"))
+        a.decideExit = 3
+        decide(row("Q-2"))
+        a.decideExit = 0
+        decide(row("Q-3"), approve = false)
+        val kept = answerHistory(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        assertEquals(listOf("Deny" to "arrived", "Approve" to "not sent", "Approve" to "not confirmed"), kept.map { it.answer to it.arrival.words })
+    }
+
     @Test fun aShortenedCommandIsApprovedForExactlyThatRequestOpenedOrNot() = rig {
         a.ask("Q-1", command = "echo start", cut = true)
         a.whole["Q-1"] = "echo start; echo end"
@@ -327,6 +340,11 @@ class WaitingOnYou2233Test {
         assertEquals(listOf("000000\n", "123456\n"), a.stdin)
         assertFalse("the code is in no command line", a.answers.flatten().any { "123456" in it })
         assertEquals(1, a.decided.size)
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        assertEquals(2, answerHistory(app).count { it.arrival == com.billmongan.herdrdroid.herdr.Arrival.ARRIVED })
+        // The times are long numbers that could hold any six digits.
+        val log = com.billmongan.herdrdroid.store.AppPrefs(app).answerLog.replace(Regex("\"at\":\\d+"), "")
+        assertFalse("no code is in the history", "123456" in log || "000000" in log)
     }
 
     @Test fun aToolThatTakesNoCodeIsReachedThroughThePluginOnly() = rig {

@@ -111,23 +111,20 @@ class AwayLog2233Test {
     private fun event(kind: AwayKind, server: String, pane: String, at: Long = 0) =
         AwayEvent(kind, server, "Server $server", pane, "claude", at, AwayWhen.EXACT)
 
-    @Test fun whatNeedsYouComesFirstAndTheCardHasAtMostEightLines() {
+    @Test fun whatNeedsYouComesFirstAndNothingIsLeftOut() {
         val finished = (1..9).map { event(AwayKind.FINISHED, "s", "f$it", it.toLong()) }
         val log = AwayLog(1, 2, mapOf("gone" to AwayServer("Gone", 5, emptyMap())),
             finished + event(AwayKind.FAILED, "t", "x") + event(AwayKind.NEEDS_YOU, "t", "n"))
         val whole = checkNotNull(log.summary(emptySet()))
         assertEquals(listOf(AwayKind.NEEDS_YOU, AwayKind.FAILED), whole.events.take(2).map { it.kind })
         assertEquals("then the newest", "f9", whole.events[2].paneId)
-        assertEquals(8, whole.short().size)
-        assertTrue("the ones cut are finishes", whole.short().map { it.paneId }.containsAll(listOf("x", "n")))
         assertEquals(11, whole.all().size)
-        assertEquals("a line is left for the gap", 7, checkNotNull(log.summary(setOf("gone"))).short().size)
     }
 
     @Test fun eachServersLinesStandTogether() {
         val s = AwaySummary(1, 2, listOf(event(AwayKind.NEEDS_YOU, "s", "a"), event(AwayKind.NEEDS_YOU, "t", "b"), event(AwayKind.FINISHED, "s", "c")), emptyList())
-        assertEquals(listOf("s", "s", "t"), s.short().map { it.serverId })
-        assertTrue(awayLine(s.short()[0], true) { "9:40" }.startsWith("Server s: claude needs you since 9:40"))
+        assertEquals(listOf("s", "s", "t"), s.all().map { it.serverId })
+        assertTrue(awayLine(s.all()[0], true) { "9:40" }.startsWith("Server s: claude needs you since 9:40"))
     }
 
     @Test fun aServerThatCouldNotBeReadIsNamedWithTheTimeOfItsLastList() {

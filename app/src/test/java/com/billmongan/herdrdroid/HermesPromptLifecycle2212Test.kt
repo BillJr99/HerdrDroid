@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.hermes.HermesGatewayPort
@@ -36,6 +37,25 @@ class HermesPromptLifecycle2212Test {
             assertFalse(observer.open)
             assertEquals(1, observer.closed)
             assertTrue(vm.hermesPromptCards.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    @Test fun anAnsweredChatPromptIsInTheHistory() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        try {
+            state(vm, "current", fixtureServer(null))
+            val chat = com.billmongan.herdrdroid.hermes.HermesChat(Recorder(), vm.viewModelScope)
+            val prompt = com.billmongan.herdrdroid.hermes.HermesNativePrompt(
+                com.billmongan.herdrdroid.hermes.HermesNativePromptTarget("session", "prompt", 1L, 1, Any(), Any()),
+                com.billmongan.herdrdroid.hermes.HermesNativePromptKind.APPROVAL, "Run the pump?", null, null, listOf("once", "deny"), false)
+            AppViewModel::class.java.getDeclaredMethod("recordHermesPromptAnswer", com.billmongan.herdrdroid.hermes.HermesChat::class.java,
+                com.billmongan.herdrdroid.hermes.HermesNativePrompt::class.java, String::class.java).apply { isAccessible = true }.invoke(vm, chat, prompt, "once")
+            val kept = answerHistory(app).single()
+            assertEquals("Run the pump?" to "once", kept.question to kept.answer)
+            assertEquals("arrived", kept.arrival.words)
         } finally {
             vm.clearForTest()
         }
