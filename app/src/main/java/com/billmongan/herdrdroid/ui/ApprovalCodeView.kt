@@ -53,14 +53,12 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.questions.CODE_TOOL
 import com.billmongan.herdrdroid.questions.CodeSetup
 import com.billmongan.herdrdroid.questions.CodeState
 import com.billmongan.herdrdroid.questions.CodeStep
-import com.billmongan.herdrdroid.questions.QUEUE_TOOL
 import com.billmongan.herdrdroid.questions.authenticatorLink
 import com.billmongan.herdrdroid.questions.keyGroups
-import com.billmongan.herdrdroid.questions.toolNameOk
+import com.billmongan.herdrdroid.store.Server
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
@@ -108,58 +106,53 @@ internal fun copyKey(vm: AppViewModel, context: Context, key: String) {
 }
 internal const val KEY_COPY_MS = 60_000L
 
-/** Settings, Questions and approvals: the state of each server's code, and what its two tools are called. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Plugins, under Approvals: each server's code and "Run as me". [having]: the servers with the plugin. A server where one
+ * of the tools was found, or where "Run as me" is on, has its lines without it, so nothing that works there is lost.
+ */
 @Composable
-internal fun ApprovalCodeSettings(vm: AppViewModel, lock: PhoneLock = THIS_PHONE) {
+internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.servers, lock: PhoneLock = THIS_PHONE) {
     val code = vm.waiting.code
     val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
     LaunchedEffect(live) { vm.servers.forEach { code.refresh(it.id) } }
-    Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
-    Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
-    vm.servers.forEach { s -> androidx.compose.runtime.key(s.id) {
-        val now = code.status[s.id]
-        val state = now?.state ?: CodeState.ASKING
-        var names by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
-            Text(s.label, color = Palette.Ink, fontSize = 15.sp)
-            Text(state.words, color = if (state == CodeState.SET) Palette.Ink else Palette.Muted, fontSize = 14.sp, modifier = Modifier.polite())
-            val on = s.id in vm.runAsMeServers
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch) { vm.changeRunAsMe(s.id, it) }.testTag("run-as-me-switch"),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Run as me", color = Palette.Ink, fontSize = 15.sp)
-                    Text("A command card can run its command with your own login, after a code from your authenticator app.", color = Palette.Muted, fontSize = 13.sp)
-                }
-                Switch(checked = on, onCheckedChange = null)
-            }
-            if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
-                Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
-            if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
-                if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
-                TextButton(onClick = { names = !names }, modifier = Modifier.testTag("code-names")) { Text(if (names) "Hide tool names" else "Tool names") }
-            }
-            if (names || state == CodeState.NO_QUEUE || state == CodeState.NO_TOOL) {
-                ToolName("Approval tool", QUEUE_TOOL, vm.approvalTool(s.id), now?.queue.orEmpty(), "tool-queue") { vm.changeApprovalTool(s.id, it) }
-                ToolName("Code tool", CODE_TOOL, vm.codeTool(s.id), now?.tool.orEmpty(), "tool-code") { vm.changeCodeTool(s.id, it) }
-            }
-        }
-    } }
+    val shown = vm.servers.filter { s ->
+        val found = code.status[s.id]
+        having.any { it.id == s.id } || s.id in vm.runAsMeServers || found != null && (found.tool.isNotEmpty() || found.queue.isNotEmpty())
+    }
+    if (shown.isNotEmpty()) Column {
+        Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
+        shown.forEach { s -> androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) } }
+    }
     code.setup?.let { ApprovalCodeDialog(vm, it, lock) }
 }
 
-/** What a tool is called on one server; empty: the app looks for [default]. */
+/** One server's lines, complete in themselves, so they can move under another plugin. */
 @Composable
-private fun ToolName(label: String, default: String, set: String, found: String, tag: String, onSave: (String) -> Unit) {
-    var text by remember(set) { mutableStateOf(set) }
-    val typed = text.trim()
-    val fine = typed.isEmpty() || toolNameOk(typed)
-    OutlinedTextField(text, { text = it.take(200) }, label = { Text(label) }, placeholder = { Text(default) }, singleLine = true, isError = !fine,
-        supportingText = { Text(if (!fine) "One program name or its whole path, without spaces." else if (found.isNotEmpty()) "Found: $found" else "Not found on the server") },
-        modifier = Modifier.fillMaxWidth().testTag(tag))
-    if (typed != set) TextButton(enabled = fine, onClick = { onSave(typed) }, modifier = Modifier.testTag("$tag-save")) { Text("Save") }
+internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
+    val code = vm.waiting.code
+    val state = code.status[s.id]?.state ?: CodeState.ASKING
+    val missing = state == CodeState.NO_TOOL || state == CodeState.NO_QUEUE
+    val on = s.id in vm.runAsMeServers
+    val usable = on || !missing
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
+        Text(s.label, color = Palette.Ink, fontSize = 15.sp)
+        Text(if (missing) "A code here needs the Approval code plugin." else state.words,
+            color = if (state == CodeState.SET) Palette.Ink else Palette.Muted, fontSize = 14.sp, modifier = Modifier.polite())
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, enabled = usable, role = Role.Switch) { vm.changeRunAsMe(s.id, it) }.testTag("run-as-me-switch"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Run as me", color = if (usable) Palette.Ink else Palette.Muted, fontSize = 15.sp)
+                Text("A command card can run its command with your own login, after a code from your authenticator app.", color = Palette.Muted, fontSize = 13.sp)
+            }
+            Switch(checked = on, enabled = usable, onCheckedChange = null)
+        }
+        if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
+            Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
+        if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
+        if (state == CodeState.NONE) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
+        if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
+    }
 }
 
 /**

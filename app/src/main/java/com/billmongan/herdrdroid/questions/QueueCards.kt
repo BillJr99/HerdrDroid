@@ -68,7 +68,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
      * them for the list itself. While the server is away these are the last known ones.
      */
     fun rows(serverId: String, pane: Pane, text: String = ""): List<AskRow> {
-        val all = namesQueueList(text, vm.approvalTool(serverId))
+        val all = namesQueueList(text)
         return waiting.listed().filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
             .sortedWith(compareBy({ it.item.created }, { it.item.id }))
     }
@@ -185,7 +185,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         terminal = t
         t.job = vm.viewModelScope.launch {
             val exit = try {
-                client.askQueueTerminal(connection, row.item, t.typed, vm.approvalTool(row.serverId)) { more -> vm.viewModelScope.launch { t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX) } }
+                client.askQueueTerminal(connection, row.item, t.typed) { more -> vm.viewModelScope.launch { t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX) } }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             t.running = false
             when (exit) {

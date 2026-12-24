@@ -203,6 +203,7 @@ private fun PluginRow(vm: AppViewModel, server: Server, plugin: AppPlugin, havin
                 }
             }
         } }
+        if (plugin == AppPlugin.APPROVALS) ApprovalCodeSettings(vm, having)
         // The message pause shows once: when a server has the plugin, so it can be started here, and always while on.
         // has() covers the on case and the fresh answer, which the snapshot in having() may not have seen yet.
         if (plugin.settings.any { !it.perServer } && (having.isNotEmpty() || checks.has(server.id, plugin))) {

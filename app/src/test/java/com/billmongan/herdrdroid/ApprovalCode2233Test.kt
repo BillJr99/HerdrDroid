@@ -113,9 +113,17 @@ class ApprovalCode2233Test {
         state("locked", false)
     }
 
-    @Test fun aNameThatWasSetIsUsedForTheTools() = rig {
-        vm.changeCodeTool(a.server.id, "gatekeeper-codes"); tool.commands.clear(); state()
-        assertTrue(tool.commands.isNotEmpty() && tool.commands.all { "gatekeeper-codes" in it && "user-totp" !in it })
+    @Test fun aNameThatWasTypedBeforeIsIgnoredAndForgotten() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val saved = app.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+        saved.edit().putString("toolNames", """{"code|fixture-a":"gatekeeper-codes","queue|fixture-a":"gatekeeper"}""").commit()
+        rig {
+            assertFalse(saved.contains("toolNames"))
+            assertEquals(CodeState.NONE, state())
+            val asked = (tool.finders + tool.commands).joinToString()
+            assertTrue("user-totp" in asked && "user-ask-queue" in asked)
+            assertFalse("gatekeeper" in asked)
+        }
     }
 
     @Test fun theLinkIsTheOneThatAuthenticatorsRead() {
