@@ -83,6 +83,66 @@ private fun Tour.makeCode(): String {
     return key
 }
 
+private val COORDINATOR_FILE = mapOf("~/.herdrdroid/coordinator.json" to """{"version":1,"coordinator":"coordinator","pane_id":"w1:p9","paused":false,"settings":{}}""")
+
+private fun coordinator(busy: Boolean, then: List<JSONObject> = emptyList()) = pane("w1:p9", "coordinator", status = if (busy) "working" else "idle",
+    screen = if (busy) "claude/working.ansi" else "claude/idle.ansi", chat = listOf(user("You coordinate the others."), says("Ready.")), then = then, more = { put("reply", "Noted.") })
+
+/** What the app sent to the coordinator. */
+private fun Tour.notices(): List<String> = received().filter { it.optString("pane") == "w1:p9" && it.optString("kind") in setOf("message", "text") }.map { it.getString("text") }
+
+/** Waits until the coordinator has got [times] notices. */
+private fun Tour.asked(times: Int) {
+    val end = System.currentTimeMillis() + 150_000
+    while (notices().size < times) { check(System.currentTimeMillis() < end) { "it got ${notices().size} notices, not $times\n" + report() }; settle(2_000) }
+}
+
+/** The queue's tool behind a script that notes each decision, so that a second one shows although the queue refuses it. */
+private const val COUNT_DECISIONS = """rm ~/.local/bin/user-ask-queue && cat > ~/.local/bin/user-ask-queue <<'END' && chmod 755 ~/.local/bin/user-ask-queue
+#!/bin/sh
+case "${'$'}1" in decide|answer) echo "${'$'}*" >> ~/.tour/decisions;; esac
+exec ~/approval-queue/user-ask-queue "${'$'}@"
+END"""
+
+/** The coordinator recommends answers to a question and to two requests, and one tap sends all three. */
+private fun recommendations(name: String, busy: Boolean) = Scene(name, mapOf(HARBOR to scene(
+    pane("w1:p1", "website", chat = listOf(user("Prepare the beds."), says("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))),
+    coordinator(busy), files = COORDINATOR_FILE, run = listOf(WITH_QUEUE, COUNT_DECISIONS, PUBLISH, TIDY)))) {
+    var label = ""
+    /** The question as the notice to the coordinator has it: one line of JSON with its choices. */
+    fun question(): JSONObject? = notices().flatMap { it.lines() }.filter { it.startsWith("{") }.mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+        .lastOrNull { it.has("options") && it.has("digest") }
+    part("sign in") { signIn() }
+    part("before the advice") {
+        if (busy) check(vm.pane("w1:p9")?.status == com.billmongan.herdrdroid.herdr.Status.WORKING) { "the coordinator is ${vm.pane("w1:p9")?.status}" }
+        fromDrawer("Waiting on you"); settle(4_000); pages("list", 6)
+    }
+    part("the coordinator is asked") {
+        val end = System.currentTimeMillis() + 180_000
+        while (question() == null || notices().none { "make publish" in it && "make tidy" in it }) {
+            check(System.currentTimeMillis() < end) { "it was not asked about both kinds. It got:\n" + notices().joinToString("\n") { it.takeLast(400) } }; settle(2_000)
+        }
+        picture("asked")
+    }
+    part("the advice comes") {
+        val q = checkNotNull(question())
+        label = q.getJSONArray("options").getString(0)
+        val said = JSONObject().put("v", 1).put("id", q.getString("id")).put("digest", q.getString("digest")).put("answer", label).put("reason", "The soil is warm enough.").put("by", "coordinator")
+        atComputer(HARBOR, ADVISE)
+        atComputer(HARBOR, "cat > ~/.local/share/user-suggestions/coordinator/${q.getString("id")}.json <<'END'\n$said\nEND")
+        settle(25_000); at(Screen.Questions); pages("advised", 6)
+    }
+    part("answer all") {
+        at(Screen.Questions); goTag("answer-coordinator"); settle(10_000); picture("done"); waits(0)
+        val sent = received().filter { it.optString("pane") == "w1:p1" && it.optString("kind") in setOf("message", "text") }.map { it.getString("text") }
+        check(sent.size == 1 && label.isNotBlank() && label in sent.single()) { "the question got $sent, not \"$label\" once" }
+        val requests = JSONObject(atComputer(HARBOR, "user-ask-queue list --json")).getJSONArray("items").let { a -> (0 until a.length()).map(a::getJSONObject) }
+        check(requests.map { it.getString("status") }.sorted() == listOf("approved", "denied")) { "the requests ended as $requests" }
+        val decisions = atComputer(HARBOR, "cat ~/.tour/decisions")
+        requests.forEach { r -> check(decisions.split(r.getString("id")).size == 2) { "${r.getString("id")} was not decided exactly once:\n$decisions" } }
+    }
+}
+
 private val APPROVAL_SCENES = listOf(
     Scene("requests", mapOf(HARBOR to scene(WEBSITE, run = listOf(WITH_QUEUE, PUBLISH, TIDY, LONG)))) {
         part("sign in") { signIn() }
@@ -101,20 +161,22 @@ private val APPROVAL_SCENES = listOf(
         part("a wrong code") { type("code-field", "000000"); settle(4_000); picture("refused"); waits(2) }
         part("the right code") { nextCode(); type("code-field", codeFor(key)); settle(5_000); picture("approved"); waits(1) }
     },
-    Scene("recommendations", mapOf(HARBOR to scene(
-        pane("w1:p1", "website", chat = listOf(user("Prepare the beds."), says("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))),
-        pane("w1:p9", "coordinator", chat = listOf(user("You coordinate the others."), says("Ready.")), more = { put("reply", "Noted.") }),
-        files = mapOf("~/.herdrdroid/coordinator.json" to """{"version":1,"coordinator":"coordinator","pane_id":"w1:p9","paused":false,"settings":{}}"""),
-        run = listOf(WITH_QUEUE, PUBLISH, TIDY)))) {
+    recommendations("recommendations", busy = false),
+    // Before 2.3.4 a coordinator that was at work was never asked.
+    recommendations("recommendations-while-busy", busy = true),
+    Scene("advice-setting", mapOf(HARBOR to scene(WEBSITE,
+        coordinator(busy = true, then = listOf(after("wake", "claude/idle.ansi", "idle"), after("work", "claude/working.ansi", "working"))),
+        files = COORDINATOR_FILE, run = listOf(WITH_QUEUE, PUBLISH)))) {
+        fun choose(mode: String) { plugins(); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
+        fun stays(asked: Int) { fromDrawer("Waiting on you"); settle(60_000); picture("a minute later"); check(notices().size == asked) { "the coordinator got ${notices().size} notices, not $asked" } }
         part("sign in") { signIn() }
-        part("before the advice") { fromDrawer("Waiting on you"); settle(4_000); pages("list", 6) }
-        part("the coordinator is asked") {
-            val end = System.currentTimeMillis() + 120_000
-            while (received().none { it.optString("pane") == "w1:p9" }) { check(System.currentTimeMillis() < end) { "it was never asked\n" + report() }; settle(2_000) }
-            picture("asked")
+        part("never") { choose("never"); stays(0) }
+        part("only when it isn't busy, and it is") { choose("idle"); stays(0) }
+        part("only when it isn't busy, and it is free") { atComputer(HARBOR, "herdr pane send-keys w1:p9 wake"); asked(1); picture("asked") }
+        part("always, while it works") {
+            settle(8_000); atComputer(HARBOR, "herdr pane send-keys w1:p9 work"); choose("always")
+            atComputer(HARBOR, TIDY); fromDrawer("Waiting on you"); asked(2); picture("asked")
         }
-        part("the advice comes") { atComputer(HARBOR, ADVISE); settle(20_000); at(Screen.Questions); pages("advised", 6) }
-        part("answer all") { at(Screen.Questions); goTag("answer-coordinator"); settle(6_000); picture("done"); waits(0) }
     },
     Scene("plugins", mapOf(HARBOR to scene(WEBSITE), MEADOW to scene(pane("w1:p1", "orchard")))) {
         part("sign in") { signIn(); settle(3_000) }
