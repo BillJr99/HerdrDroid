@@ -207,6 +207,8 @@ class SearchAll231UiTest {
         went = ""
         rule.runOnIdle { v.chatSearch.target = ChatTarget(here.id, "p1", "c9", "lantern") }
         rule.mainClock.advanceTimeBy(6_000)
-        rule.runOnIdle { assertEquals("", went); assertNull(v.chatSearch.target); assertEquals(FOUND_NOT_HERE, v.notice) }
+        rule.runOnIdle { assertEquals("nothing is marked as found", "", went) }
+        rule.runOnIdle { assertNull("the message is given up", v.chatSearch.target) }
+        rule.runOnIdle { assertEquals("and the chat says so", FOUND_NOT_HERE, v.notice) }
     }
 }

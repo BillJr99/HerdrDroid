@@ -283,6 +283,15 @@ fun TranscriptChat(
         if (rows.isEmpty() && !appended) return@LaunchedEffect
         val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
+        // 2.3.1: while a search result's message is shown, nothing here moves the chat, to the New line or to its end.
+        // A message you just sent still does.
+        if (mark?.found == true && !pendingGrew) {
+            first = false
+            stick = false
+            if (mark.settled) opening.done = true
+            lastCount = rows.size
+            return@LaunchedEffect
+        }
         // Where this opening goes: the first unread message, once the log has answered. Not under a question card (the chat
         // then opens at its end), and not when you had scrolled up here before.
         if (mark != null && !opening.done) {
