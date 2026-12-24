@@ -42,6 +42,7 @@ import com.billmongan.herdrdroid.herdr.KeyBind
 import com.billmongan.herdrdroid.herdr.KeyRebindRefused
 import com.billmongan.herdrdroid.herdr.LongText
 import com.billmongan.herdrdroid.herdr.LostEnter
+import com.billmongan.herdrdroid.herdr.PendingPane
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.OccupantChanged
 import com.billmongan.herdrdroid.herdr.OmpAsk
@@ -1279,7 +1280,7 @@ class AppViewModel internal constructor(
         connecting = true
         error = null
         val run = ++connectRun
-        showKept(server.id, server.label, pendingOpen)
+        showKept(server.id, server.label, PendingPane.on(server.id, signInPane, pendingOpen))
         connectJob = viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             var stage = LinkDiag.Stage.LOGIN
@@ -1415,8 +1416,9 @@ class AppViewModel internal constructor(
                 resumeHeldSends(saved.id)
                 // A usage dialog the app left open here (the app was closed or killed) is closed first (2.1.4).
                 retryLeftOpenUsage()
-                val want = pendingOpen
+                val want = PendingPane.on(saved.id, signInPane, pendingOpen)
                 pendingOpen = null
+                if (signInPane?.serverId == saved.id) signInPane = null
                 when {
                     want != null && panes.any { it.id == want } -> openPane(want, "after connecting")
                     // From the drawer or at startup: straight to an agent, the one most worth seeing.
@@ -1908,6 +1910,7 @@ class AppViewModel internal constructor(
     /** [byUser]: an answer that waits for this server goes with it; after a problem it stays and says what became of it. */
     fun disconnect(byUser: Boolean = true) {
         current?.id?.let { cardCache.dropServer(it); if (byUser) dropAnswers(it) }
+        if (byUser) signInPane = null
         endLinkSession("disconnect")
         smallPacketFallback.disarm()
         fleet?.stop()
@@ -10753,7 +10756,9 @@ class AppViewModel internal constructor(
     internal val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
-    internal var pendingOpen: String? = null
+    internal var pendingOpen: PendingPane? = null
+    /** 2.3.2: the pane tapped on a server that still needs its sign-in; other servers connecting leave it. */
+    private var signInPane: PendingPane? = null
 
     /** What the other watched servers' agents are doing, by server id. */
     val fleetStates: Map<String, FleetState> get() = fleet?.states ?: emptyMap()
@@ -11970,11 +11975,13 @@ class AppViewModel internal constructor(
         }
         val s = servers.firstOrNull { it.id == serverId } ?: return
         // A fingerprint-locked server opens only if it was already unlocked this session.
+        signInPane = null
         if (!canSignInSilently(s)) {
-            screen = Screen.Servers
+            signInPane = PendingPane(serverId, paneId)
+            openServers()
             return
         }
-        pendingOpen = paneId
+        pendingOpen = PendingPane(serverId, paneId)
         connect(s, savedPassword(s), remember = false)
     }
 
@@ -11999,12 +12006,18 @@ class AppViewModel internal constructor(
             return
         }
         val s = servers.firstOrNull { it.id == serverId } ?: return
-        if (!canSignInSilently(s)) { cancelConnect(); screen = Screen.Servers; return }
+        signInPane = null
+        if (!canSignInSilently(s)) {
+            cancelConnect()
+            signInPane = paneId?.let { PendingPane(serverId, it) }
+            openServers()
+            return
+        }
         // If that server doesn't answer, come back to the agent you were on (its connection is
         // parked, so this is quick) rather than leaving an empty screen or the server list.
         val backServer = current
-        val backPane = (screen as? Screen.Agent)?.paneId
-        pendingOpen = paneId
+        val back = screen
+        pendingOpen = paneId?.let { PendingPane(serverId, it) }
         if (current != null) disconnectQuietly()
         connect(s, savedPassword(s), remember = false, openAgent = true, voice = voice)
         val run = connectRun
@@ -12013,11 +12026,13 @@ class AppViewModel internal constructor(
             job?.join()
             if (run == connectRun && current == null && backServer != null && pendingHostKey == null && pendingBackendChoice == null) {
                 val why = error
-                pendingOpen = backPane
-                connect(backServer, savedPassword(backServer), remember = false, openAgent = true)
+                pendingOpen = (back as? Screen.Agent)?.let { PendingPane(backServer.id, it.paneId) }
+                connect(backServer, savedPassword(backServer), remember = false)
                 val fallbackRun = connectRun
                 connectJob?.join()
                 if (fallbackRun != connectRun) return@launch
+                // 2.3.2: back to the screen that was left (Waiting on you, the tabs), never another agent's chat.
+                if (back !is Screen.Agent && current?.id == backServer.id && screen == Screen.Tabs) screen = back
                 error = "${s.label} didn't answer" + (why?.let { ": $it" } ?: ".")
             }
         }
@@ -12360,7 +12375,7 @@ class AppViewModel internal constructor(
                 for (s in order) {
                     startingOn = s.label
                     error = null
-                    pendingOpen = pid?.takeIf { s.id == sid }
+                    pendingOpen = pid?.takeIf { s.id == sid }?.let { PendingPane(s.id, it) }
                     connect(s, savedPassword(s), remember = false, openAgent = true)
                     connectJob?.join()
                     // A server waiting on a choice (which herdr to use, a new host key) stops here,
