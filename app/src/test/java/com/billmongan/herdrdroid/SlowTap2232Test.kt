@@ -205,8 +205,12 @@ class SlowTap2232Test {
             dialog.replace("Yes", "Yes, and don't ask again") to "The options are different now.")) run(asks()) {
             val card = card()
             frame = plain(next)
-            tap(card, "Yes"); settle(5_000)
-            assertEquals(emptyList<String>() to said, sent to (vm.carriedChange ?: vm.heldAnswer("fixture", "p1")?.changed))
+            tap(card, "Yes")
+            fun changed() = vm.carriedChange ?: vm.heldAnswer("fixture", "p1")?.changed
+            drainWithTime { changed() != null }
+            assertEquals(said, changed())
+            settle()
+            assertEquals(emptyList<String>(), sent)
         }
     }
 

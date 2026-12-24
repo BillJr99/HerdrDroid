@@ -89,6 +89,9 @@ private fun sameWhole(shown: Prompt, live: Prompt): Boolean {
         sameRows(shown.openCodeQuestionFrame, live.openCodeQuestionFrame)
 }
 
+/** A question that approves nothing, also one of an agent whose menus have no mark of their own. */
+private fun isPlain(p: Prompt): Boolean = isMenu(p) || !asksPermission(p) && !changesFiles(p)
+
 /** What an answer to one question is worth for the question on the screen now: [act] when it can go to it, else [why] not (for the log). */
 internal class Follow(val act: AnswerAct?, val why: String)
 
@@ -110,7 +113,12 @@ internal fun follow(shown: Prompt, live: Prompt, act: AnswerAct): Follow {
     val places = listOf(shown, live).map { p -> p.choices.associate { said(it).label to it.keys } }
     // Only a number is a place in the list. A letter or a typed command can belong to one request.
     if (places[0] != places[1] && places.any { p -> p.values.any { key -> key.isEmpty() || !key.all { it in '0'..'9' } } }) return no("option keys")
-    val menu = isMenu(shown) || isMenu(live)
+    // The copy that is whole says whether it lets the agent do something. Two parts need the mark of a question of its own.
+    val menu = when {
+        !partlyRead(live) -> isPlain(live) && (partlyRead(shown) || isPlain(shown))
+        !partlyRead(shown) -> isPlain(shown)
+        else -> isMenu(shown) && isMenu(live)
+    }
     if (was == null) return if (menu) Follow(act, "") else no("typed answer")
     if (was !in shown.choices) return no("options")
     val same = live.choices.singleOrNull { said(it).label == said(was).label } ?: return no("options")
@@ -142,6 +150,8 @@ internal fun whatChanged(shown: Prompt, live: Prompt): String? = when {
     // The card had only a part of it: not another question, but there is more to read.
     partlyRead(shown) && !live.terminalReview && live.choices.map { said(it).label } == shown.choices.map { said(it).label } && fitsInside(shown, live) ->
         if (commands(live).any { it.isNotBlank() }) "The command is longer than the card showed." else "The question is longer than the card showed."
+    // Nothing can be said about what is not on the screen.
+    partlyRead(live) && (live.choices.isEmpty() || fitsInside(live, shown)) -> null
     else -> difference(shown, live)?.let { "The $it ${if (it == "options") "are" else "is"} different now." }
 }
 
