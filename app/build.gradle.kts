@@ -8,7 +8,7 @@ plugins {
 }
 
 // The plugins that the Plugins screen installs on a server. PluginList2233Test checks this list against the app's own.
-val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/hermes-telegram", "plugins/approvals", "plugins/approval-code", "plugins/approval-queue","plugins/herdr-bridge")
+val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/hermes-telegram", "plugins/approvals", "plugins/approval-code", "plugins/approval-queue", "plugins/herdr-bridge")
 val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
 val bundlePlugins by tasks.registering(Sync::class) {
     appPlugins.forEach { path ->
