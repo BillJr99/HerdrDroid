@@ -222,6 +222,11 @@ jobs:
           pattern: tour-[es]*
           path: parts
 
+      # The set of checks must be exactly the one of the run the list comes from: a part that quietly
+      # disappeared, or a check that went missing or double, fails the run (tools/tour/check_parts.py).
+      - name: The same parts and checks
+        run: python3 -I tools/tour/check_parts.py tools/tour/parts-before.txt parts
+
       - name: One folder and its index
         run: |
           python3 -I tools/tour/index.py parts pictures
