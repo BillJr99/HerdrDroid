@@ -96,6 +96,8 @@ class BangOnceHd235Test {
 
         init { open() }
 
+        private val app = ApplicationProvider.getApplicationContext<Application>()
+
         private fun open() {
             vm = AppViewModel(app)
             val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this).also { it.bangReadPauseMs = 0 }
