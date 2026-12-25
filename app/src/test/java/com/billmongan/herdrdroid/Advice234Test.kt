@@ -284,6 +284,34 @@ class Advice234Test {
         assertEquals("both kinds, once it is free", 2, a.prompts.size)
     }
 
+    @Test fun theFirstListUsesTheSavedChoiceWithoutWaiting() {
+        val prefs = com.billmongan.herdrdroid.store.AppPrefs(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        prefs.coordinatorAdviceOff = setOf("fixture-b")
+        val rig = AdviceRig(AdviceSide("fixture-a").apply { ask("Q-1") }, AdviceSide("fixture-b").apply { ask("Q-2") })
+        with(rig) {
+            try {
+                look()
+                assertEquals(1, a.prompts.size)
+                assertTrue("\"Q-1\"" in a.prompts.single())
+                assertTrue(b.prompts.isEmpty())
+                later(60)
+                assertTrue(b.prompts.isEmpty())
+            } finally { ask.close(); a.home.deleteRecursively(); b.home.deleteRecursively() }
+        }
+    }
+
+    @Test fun choosingNeverWhileTheWriteWaitsStopsTheNotice() = adviceRig {
+        var reached = false
+        vm.waiting.batch.advice.beforeWriteForTest = {
+            reached = true
+            vm.changeCoordinatorAdvice(a.server.id, AdviceMode.NEVER)
+        }
+        a.ask("Q-1"); look()
+        assertTrue(reached)
+        later(60)
+        assertTrue(a.prompts.isEmpty())
+    }
+
     @Test fun whatComesWhileTheCoordinatorWorksGoesInOneMessage() = adviceRig {
         a.ask("Q-1")
         look()

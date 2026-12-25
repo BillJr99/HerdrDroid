@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -113,6 +114,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             part("start") {
                 scene.servers.forEach { (user, state) -> reset(user, state) }
                 forget()
+                if (scene.name == "advice-setting") com.billmongan.herdrdroid.store.AppPrefs(app).coordinatorAdviceOff = setOf(HARBOR)
                 rule.mainClock.autoAdvance = false
                 open()
             }
@@ -212,8 +214,11 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun fromDrawer(entry: String) {
         // The page behind the drawer can mention the link in a note before the row has scrolled into view.
         fun choose() {
-            reveal(entry, hasClickAction() and hasText(entry, substring = true))
-            tap(entry)
+            if (entry != "Plugins") return go(entry)
+            val link = hasAnyAncestor(hasTestTag("session-drawer-list")) and hasClickAction() and hasText(entry)
+            reveal(entry, link)
+            untilShown(entry) { check(on(link).isNotEmpty()) }
+            press { rule.onNode(link) }
         }
         drawer(); settle(1_500)
         if (runCatching { choose() }.isFailure) { drawer(); choose() }

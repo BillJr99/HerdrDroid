@@ -110,6 +110,7 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
 
 /** One attempt per server at a time. The next queue refresh retries a hold, never an uncertain write. */
 internal class CoordinatorAdvice(private val vm: AppViewModel) {
+    @Volatile internal var beforeWriteForTest: (() -> Unit)? = null
     private val jobs = mutableMapOf<String, Job>()
     private val clocks = mutableMapOf<String, AdviceClock>()
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("coordinator-advice", Context.MODE_PRIVATE) }
