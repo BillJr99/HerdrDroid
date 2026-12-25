@@ -70,7 +70,7 @@ internal data class KindDollars(val input: Double, val cachedInput: Double, val 
     val total: Double get() = input + cachedInput + cacheWrite + output
 }
 
-/** One row's priced kinds, and whether every kind with tokens had a price (a kind with no tokens is $0). */
+/** One row's priced kinds from the table, and whether every kind with tokens had a price (a kind with no tokens is $0). */
 internal data class PricedKinds(val dollars: KindDollars, val allKnown: Boolean)
 
 /** The four rates for one reply, null where no price is known. */
@@ -80,46 +80,110 @@ internal data class Rates(val input: Double?, val cachedInput: Double?, val cach
 internal fun priceRowFor(row: UseRow): PriceRow? = PriceTable.forRef(ModelRef(row.store, row.provider, row.model))
 
 /**
- * Prices one [UseRow]. A price the user set wins. A kind with no tokens is $0 even when its price is missing;
- * a kind with tokens and no price is left out of the total and makes [PricedKinds.allKnown] false. Null only when
- * the model itself is unknown. Never a guess.
+ * Prices one [UseRow] from the table. A kind with no tokens is $0 even when its price is missing; a kind with
+ * tokens and no price is left out and makes [PricedKinds.allKnown] false. Null when the model is unknown.
  */
-internal fun kindDollars(row: UseRow, price: PriceRow?, settings: UseSettings = UseSettings()): PricedKinds? {
-    val rates = settings.priceOf(row)?.rates(row)
-        ?: price?.let { Rates(it.input, it.cachedInput, it.cacheWrite, it.output) }
-        ?: return null
+internal fun kindDollars(row: UseRow, price: PriceRow?): PricedKinds? {
+    if (price == null) return null
     fun kind(tokens: Long, rate: Double?): Pair<Double, Boolean> = when {
         tokens <= 0L -> 0.0 to true
         rate == null -> 0.0 to false
         else -> tokens * rate / 1_000_000.0 to true
     }
-    val (i, ik) = kind(row.input, rates.input)
-    val (c, ck) = kind(row.cacheRead, rates.cachedInput)
-    val (w, wk) = kind(row.cacheWrite, rates.cacheWrite)
-    val (o, ok) = kind(row.output + row.reasoning, rates.output)
+    val (i, ik) = kind(row.input, price.input)
+    val (c, ck) = kind(row.cacheRead, price.cachedInput)
+    val (w, wk) = kind(row.cacheWrite, price.cacheWrite)
+    val (o, ok) = kind(row.output + row.reasoning, price.output)
     return PricedKinds(KindDollars(i, c, w, o), ik && ck && wk && ok)
 }
 
-/** The dollars for one reply, or null when the model is unknown. A user-set price wins. */
-internal fun dollarsFor(row: UseRow, settings: UseSettings): Double? =
-    kindDollars(row, priceRowFor(row), settings)?.dollars?.total
+/**
+ * One row's dollars under the one order: a price the user set, else the cost OpenCode recorded (when it recorded
+ * one), else the table, else not known. [kinds] is null when the row has no kind breakdown (a recorded cost, or a
+ * table price missing a kind); [partial] marks a counted row whose kinds are not all known.
+ */
+internal data class RowCost(val total: Double, val kinds: KindDollars?, val estimated: Boolean, val known: Boolean, val partial: Boolean)
 
-/** The four kinds and their total, for the Usage screen line. The flag is false when a kind had tokens and no price. */
-internal fun kindDollarsFor(rows: List<UseRow>, settings: UseSettings): Pair<KindDollars, Boolean>? {
+internal fun rowCost(row: UseRow, settings: UseSettings): RowCost {
+    settings.priceOf(row)?.let { p ->
+        val r = p.rates(row)
+        val k = KindDollars(
+            row.input * (r.input ?: 0.0) / 1_000_000.0,
+            row.cacheRead * (r.cachedInput ?: 0.0) / 1_000_000.0,
+            row.cacheWrite * (r.cacheWrite ?: 0.0) / 1_000_000.0,
+            (row.output + row.reasoning) * (r.output ?: 0.0) / 1_000_000.0,
+        )
+        return RowCost(k.total, k, estimated = true, known = true, partial = false)
+    }
+    if (row.cost > 0.0 && row.uncosted == 0L) return RowCost(row.cost, null, estimated = false, known = true, partial = false)
+    val price = priceRowFor(row)
+    val priced = kindDollars(row, price)
+    if (priced != null) {
+        return RowCost(
+            priced.dollars.total,
+            if (priced.allKnown) priced.dollars else null,
+            estimated = price?.note != "free",
+            known = true,
+            partial = !priced.allKnown,
+        )
+    }
+    return RowCost(0.0, null, estimated = false, known = false, partial = false)
+}
+
+/** The dollars of a set of rows in the one order, shared by the limit bar and the Usage line so the two agree. */
+internal data class UseDollars(
+    val total: Double,
+    val kinds: KindDollars?,
+    val estimated: Boolean,
+    val known: Boolean,
+    val missing: Boolean,
+    val unpriced: List<String>,
+)
+
+internal fun useDollars(rows: List<UseRow>, settings: UseSettings): UseDollars {
+    var total = 0.0
     var input = 0.0
     var cached = 0.0
     var write = 0.0
     var output = 0.0
     var any = false
-    var allKnown = true
+    var estimated = false
+    var kindsKnown = true
+    var missing = false
+    val unpriced = mutableListOf<String>()
     for (row in rows) {
-        val priced = kindDollars(row, priceRowFor(row), settings) ?: continue
+        val c = rowCost(row, settings)
+        if (!c.known) {
+            if (row.tokens > 0) {
+                unpriced += redactSecrets(row.model)
+                missing = true
+            }
+            continue
+        }
         any = true
-        input += priced.dollars.input
-        cached += priced.dollars.cachedInput
-        write += priced.dollars.cacheWrite
-        output += priced.dollars.output
-        if (!priced.allKnown) allKnown = false
+        total += c.total
+        if (c.estimated) estimated = true
+        if (c.partial) missing = true
+        val k = c.kinds
+        if (k != null) {
+            input += k.input
+            cached += k.cachedInput
+            write += k.cacheWrite
+            output += k.output
+        } else {
+            kindsKnown = false
+        }
     }
-    return if (any) KindDollars(input, cached, write, output) to allKnown else null
+    return UseDollars(
+        total = total,
+        kinds = if (any && kindsKnown) KindDollars(input, cached, write, output) else null,
+        estimated = estimated,
+        known = any,
+        missing = missing,
+        unpriced = unpriced.distinct(),
+    )
 }
+
+/** The dollars for one reply, or null when nothing prices it. A user-set price wins. */
+internal fun dollarsFor(row: UseRow, settings: UseSettings): Double? =
+    rowCost(row, settings).takeIf { it.known }?.total

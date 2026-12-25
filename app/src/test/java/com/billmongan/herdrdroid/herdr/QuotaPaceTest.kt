@@ -76,18 +76,22 @@ class QuotaPaceTest {
         assertEquals(1_209_600L, limit.durationSeconds())
     }
 
-    @Test fun theDetailLineIsOrangeOnlyForFreshAbovePace() {
+    @Test fun theDetailLineIsOrangeForAbovePaceAndAtLimitWhenFresh() {
         val fresh = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val atLimit = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 96.0, 604_800L, 0.5)))
         val onPace = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 20.0, 604_800L, 0.5)))
         val stale = QuotaReading(now.toEpochMilli() - 3 * 3_600_000L, listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
         val a = checkNotNull(quotaStatusDetail(fresh, now))
         assertEquals("Above pace this week, 35% used, 17% of the time gone", a.text)
-        assertTrue(a.abovePace)
+        assertTrue(a.highlight)
+        val l = checkNotNull(quotaStatusDetail(atLimit, now))
+        assertEquals("At limit this week, 96% used, 50% of the time gone", l.text)
+        assertTrue(l.highlight)
         val b = checkNotNull(quotaStatusDetail(onPace, now))
         assertEquals("On pace this week, 20% used, 50% of the time gone", b.text)
-        assertFalse(b.abovePace)
+        assertFalse(b.highlight)
         val c = checkNotNull(quotaStatusDetail(stale, now))
         assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
-        assertFalse(c.abovePace)
+        assertFalse(c.highlight)
     }
 }

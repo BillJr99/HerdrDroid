@@ -154,15 +154,13 @@ data class UseAmount(val value: Double, val estimated: Boolean = false, val unpr
     val unknown: Boolean get() = value == 0.0 && unpriced.isNotEmpty()
 }
 
-/** The user's price wins over the cost OpenCode noted, which is 0 for a provider it has no price for. */
+/** The user's price, then the cost OpenCode noted, then the price table; the Usage line uses the same order. */
 internal fun useAmount(rows: List<UseRow>, unit: LimitUnit, settings: UseSettings): UseAmount = when (unit) {
     LimitUnit.TOKENS -> UseAmount(rows.sumOf { it.tokens }.toDouble())
     LimitUnit.REQUESTS -> UseAmount(rows.sumOf { it.requests }.toDouble())
     LimitUnit.DOLLARS -> {
-        // Pairs, not a map: two hours of the same use are equal rows and both count.
-        val priced = rows.map { it to settings.priceOf(it) }
-        UseAmount(priced.sumOf { (row, p) -> p?.cost(row) ?: row.cost }, priced.any { (_, p) -> p != null },
-            priced.filter { (row, p) -> p == null && row.uncosted > 0 }.map { (row, _) -> redactSecrets(row.model) }.distinct())
+        val d = useDollars(rows, settings)
+        UseAmount(d.total, d.estimated, d.unpriced)
     }
 }
 

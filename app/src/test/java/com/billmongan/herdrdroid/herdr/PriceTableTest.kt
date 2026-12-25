@@ -2,7 +2,6 @@ package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,21 +48,6 @@ class PriceTableTest {
         assertNull(priceOf("anthropic", "claude-sonnet-4-5-6"))
     }
 
-    @Test fun aUserPriceWinsOnTheKindLine() {
-        val settings = UseSettings(prices = listOf(ModelPrice("acme", "acme", "mystery-1", 2.0, 4.0, 0.0, 0.0)))
-        val k = kindDollars(row("acme", "mystery-1", output = 1_000_000), null, settings)!!
-        assertTrue(k.allKnown)
-        assertEquals(2.0, k.dollars.input, 0.0001)
-        assertEquals(4.0, k.dollars.output, 0.0001)
-        val (total, allKnown) = kindDollarsFor(
-            listOf(row("acme", "mystery-1", output = 1_000_000), row("anthropic", "claude-sonnet-4-5")),
-            settings,
-        )!!
-        assertTrue(allKnown)
-        assertEquals(2.0 + 3.0, total.input, 0.0001)
-        assertEquals(4.0, total.output, 0.0001)
-    }
-
     @Test fun zeroTokensAtAMissingPriceIsZeroAndTokensAreNotKnown() {
         val zero = kindDollars(row("openai", "gpt-5"), priceOf("openai", "gpt-5"))!!
         assertTrue(zero.allKnown)
@@ -73,6 +57,48 @@ class PriceTableTest {
         assertEquals(0.0, some.dollars.cacheWrite, 0.0001)
         assertEquals(1.25, some.dollars.input, 0.0001)
         assertEquals(10.0, some.dollars.output, 0.0001)
+    }
+
+    @Test fun aUserPriceWinsOverTheRecordedCostAndTheTable() {
+        val settings = UseSettings(prices = listOf(ModelPrice("acme", "acme", "mystery-1", 2.0, 4.0, 0.0, 0.0)))
+        val d = useDollars(listOf(row("acme", "mystery-1", output = 1_000_000)), settings)
+        assertTrue(d.known)
+        assertTrue(d.estimated)
+        assertEquals(2.0, d.kinds!!.input, 0.0001)
+        assertEquals(4.0, d.kinds!!.output, 0.0001)
+    }
+
+    @Test fun aRecordedCostBeatsTheTableAndIsNotEstimated() {
+        val recorded = row("anthropic", "claude-sonnet-4-5").copy(cost = 1.25, uncosted = 0)
+        val d = useDollars(listOf(recorded), UseSettings())
+        assertEquals(1.25, d.total, 0.0001)
+        assertNull(d.kinds)
+        assertFalse(d.estimated)
+        assertTrue(d.known)
+    }
+
+    @Test fun aRecordedCostWithUncostedRowsIsNotUsed() {
+        val recorded = row("anthropic", "claude-sonnet-4-5").copy(cost = 1.25, uncosted = 3)
+        val d = useDollars(listOf(recorded), UseSettings())
+        assertEquals(3.0, d.total, 0.0001)
+        assertTrue(d.estimated)
+    }
+
+    @Test fun anUnknownModelWithTokensMakesTheRealCostHigher() {
+        val d = useDollars(listOf(row("openai", "gpt-5"), row("acme", "mystery-1")), UseSettings())
+        assertTrue(d.known)
+        assertTrue(d.missing)
+        assertEquals(listOf("mystery-1"), d.unpriced)
+    }
+
+    @Test fun theLimitBarAndTheLineUseTheSameTotal() {
+        val rows = listOf(row("anthropic", "claude-sonnet-4-5"), row("acme", "mystery-1"))
+        val settings = UseSettings()
+        val d = useDollars(rows, settings)
+        val amount = useAmount(rows, LimitUnit.DOLLARS, settings)
+        assertEquals(d.total, amount.value, 0.0001)
+        assertEquals(d.estimated, amount.estimated)
+        assertEquals(d.unpriced, amount.unpriced)
     }
 
     @Test fun tableCarriesADateAndASource() {

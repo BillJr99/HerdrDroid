@@ -700,19 +700,19 @@ private val BAR = Regex("[█░▓▒■□▤▦▩▏▎▍▌▋▊▉━]")
 private val PERCENT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%""")
 private val RESET_INLINE = Regex("""resets?:?\s+(?:in\s+)?([^)·•│┃]+)""", RegexOption.IGNORE_CASE)
 
-private val FIVE_HOUR_RE = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
-private val WEEK_RE = Regex("(?i)week")
-private val MONTH_RE = Regex("(?i)month")
-private val DAY_RE = Regex("(?i)day|24[ -]?hour|daily")
-private val HOUR_RE = Regex("(?i)hour")
+internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+internal val WINDOW_WEEK = Regex("(?i)week")
+internal val WINDOW_MONTH = Regex("(?i)month")
+internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
+internal val WINDOW_HOUR = Regex("(?i)hour")
 
 /** A window's length in seconds from its label, or null when the label does not say (2.3.5 pace). */
 internal fun durationOf(label: String): Long? = when {
-    FIVE_HOUR_RE.containsMatchIn(label) -> 18_000L
-    WEEK_RE.containsMatchIn(label) -> 604_800L
-    MONTH_RE.containsMatchIn(label) -> 2_592_000L
-    DAY_RE.containsMatchIn(label) -> 86_400L
-    HOUR_RE.containsMatchIn(label) -> 3_600L
+    WINDOW_FIVE_HOUR.containsMatchIn(label) -> 18_000L
+    WINDOW_WEEK.containsMatchIn(label) -> 604_800L
+    WINDOW_MONTH.containsMatchIn(label) -> 2_592_000L
+    WINDOW_DAY.containsMatchIn(label) -> 86_400L
+    WINDOW_HOUR.containsMatchIn(label) -> 3_600L
     else -> null
 }
 

@@ -8,6 +8,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
+import com.billmongan.herdrdroid.herdr.WINDOW_DAY
+import com.billmongan.herdrdroid.herdr.WINDOW_FIVE_HOUR
+import com.billmongan.herdrdroid.herdr.WINDOW_MONTH
+import com.billmongan.herdrdroid.herdr.WINDOW_WEEK
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.real
@@ -80,17 +84,12 @@ private fun paceRank(word: String): Int = when (word) {
     else -> 1
 }
 
-private val FIVE_HOUR_RE = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
-private val WEEK_RE = Regex("(?i)week")
-private val MONTH_RE = Regex("(?i)month")
-private val DAY_RE = Regex("(?i)day|24[ -]?hour|daily")
-
 /** "week", "5h", "month": the window's short name for the menu form. */
 internal fun paceWindow(label: String): String = when {
-    FIVE_HOUR_RE.containsMatchIn(label) -> "5h"
-    WEEK_RE.containsMatchIn(label) -> "week"
-    MONTH_RE.containsMatchIn(label) -> "month"
-    DAY_RE.containsMatchIn(label) -> "day"
+    WINDOW_FIVE_HOUR.containsMatchIn(label) -> "5h"
+    WINDOW_WEEK.containsMatchIn(label) -> "week"
+    WINDOW_MONTH.containsMatchIn(label) -> "month"
+    WINDOW_DAY.containsMatchIn(label) -> "day"
     else -> label
 }
 
@@ -139,7 +138,7 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
 }
 
 /** The Usage screen's longer form: "Above pace this week, 35% used, 17% of the time gone". */
-internal data class PaceDetail(val text: String, val abovePace: Boolean)
+internal data class PaceDetail(val text: String, val highlight: Boolean)
 
 internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
     if (reading?.plan == null) return null
@@ -156,7 +155,7 @@ internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = 
     } else pace.word
     return PaceDetail(
         word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,
-        abovePace = pace.word == "Above pace" && !stale,
+        highlight = (pace.word == "Above pace" || pace.word == "At limit") && !stale,
     )
 }
 
