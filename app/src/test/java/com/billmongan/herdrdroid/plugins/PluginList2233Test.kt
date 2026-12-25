@@ -99,7 +99,7 @@ class PluginList2233Test {
             if (listOf("//", "*", "/*", "#").any(line::startsWith) || readLines.any(line::contains)) continue
             for (pattern in if (file.extension != "kt") home + stateFile else home) for (hit in pattern.findAll(line)) {
                 val path = hit.groupValues[1]
-                if (path !in onlyRead && path.trimEnd('.') !in section) missing[path] = file.name
+                if (path !in onlyRead && path.trimEnd('.', '/') !in section) missing[path] = file.name
             }
         }
         assertEquals("write these in the README's section, or add them to onlyRead", emptyMap<String, String>(), missing.toMap())

@@ -40,6 +40,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -123,12 +125,20 @@ internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.se
         val found = code.status[s.id]
         having.any { it.id == s.id } || s.id in vm.runAsMeServers || found != null && found.tool.isNotEmpty()
     }
-    if (shown.isNotEmpty()) Column {
+    // 2.3.5: what an unreachable server has is not known, so it says that instead of going missing.
+    val away = vm.servers.filter { it !in shown && it.id !in live }
+    if (shown.isNotEmpty() || away.isNotEmpty()) Column {
         Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
         Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
-        shown.forEach { s -> androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) } }
+        vm.servers.forEach { s ->
+            if (s in shown) androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) }
+            else if (s in away) Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-away-${s.id}")) {
+                Text(s.label, color = Palette.Ink, fontSize = 15.sp)
+                Text("Not connected.", color = Palette.Muted, fontSize = 14.sp)
+            }
+        }
     }
-    code.setup?.let { ApprovalCodeDialog(vm, it, lock) }
+    code.setup?.let { InTurn(vm.pluginChecks.turns) { ApprovalCodeDialog(vm, it, lock) } }
 }
 
 /** One server's lines, complete in themselves, so they can move under another plugin. */
@@ -202,7 +212,12 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     val usable = code.sources.filter { it.note == null }
     val sameServer = setup.from?.id == setup.server.id
     val copyFirst = setup.step == CodeStep.START && setup.from == null && !setup.replace && usable.isNotEmpty()
-    fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(code.typed) else code.create(code.typed) } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The keyboard goes first, so the dialog does not move while the code is copied.
+    fun start() {
+        keyboard?.hide()
+        lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(code.typed) else code.create(code.typed) } }
+    }
     fun confirm() { if (ready) { val c = code.typed; code.typed = ""; code.confirm(c) } }
     val field: @Composable (String, () -> Unit) -> Unit = { label, done ->
         CodeField(label, code.typed, "code-setup-field", { code.typed = it }, done)
@@ -213,7 +228,9 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         modifier = Modifier.semantics { contentDescription = "Approval code" },
         title = { Text(if (setup.step == CodeStep.CHOOSE) "Copy this code to another server" else if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { if (it.id == setup.server.id) "Use the older tool's code" else "Use the code from ${it.label}" } ?: "Set up a code") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The wait and its result take the same room, so one follows the other in place.
+            val calm = if (setup.step == CodeStep.WORKING || setup.step == CodeStep.DONE) with(LocalDensity.current) { 88.sp.toDp() } else 0.dp
+            Column(Modifier.heightIn(min = calm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (setup.step) {
                     CodeStep.CHOOSE -> {
                         Text("Which server gets the code of ${setup.server.label}? One entry in your authenticator app then works for both.")
@@ -254,7 +271,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                             TextButton(onClick = { code.begin(setup.server) }, modifier = Modifier.testTag("code-look-again")) { Text("Look again") }
                         }
                     }
-                    CodeStep.WORKING -> Text("Asking the server…", Modifier.polite())
+                    CodeStep.WORKING -> Text(if (setup.from != null && !sameServer) "Copying the code to ${setup.server.label}…" else "Asking the server…", Modifier.polite())
                     CodeStep.KEY -> if (setup.from != null) {
                         Text("${setup.server.label} has the key now. Wait for the next code in your authenticator app and type it. The key works there after that.")
                         field("Next 6-digit code", ::confirm)
@@ -290,7 +307,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                 CodeStep.WORKING, CodeStep.CHOOSE -> {}
             }
         },
-        dismissButton = { if (setup.step != CodeStep.DONE && !code.confirming) TextButton(onClick = code::close, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
+        dismissButton = { if (setup.step != CodeStep.DONE) TextButton(onClick = code::close, enabled = !code.confirming, modifier = Modifier.testTag("code-stop")) { Text("Cancel") } },
     )
 }
 

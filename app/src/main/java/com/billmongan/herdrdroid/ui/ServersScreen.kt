@@ -155,8 +155,10 @@ fun ServersScreen(vm: AppViewModel) {
                 }
             }
             PullRefresh({ vm.checkServers() }, Modifier.fillMaxSize()) {
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(vm.seek) { if (vm.seek == SEEK_CONNECTION) { list.scrollToItem(vm.servers.size); vm.seek = null } }
             LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(vm.servers, key = { it.id }) { s ->
@@ -257,16 +259,15 @@ fun ServersScreen(vm: AppViewModel) {
                         }
                     }
                 }
+                item(key = "connection") { Section("Connection") { KeepConnectedSetting(vm) } }
                 item { Spacer(Modifier.height(96.dp)) }
             }
             }
         }
         if (vm.connecting) ServerConnecting(vm.connectNote, vm::cancelConnect)
         // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap.
-        androidx.compose.material3.OutlinedButton(
-            onClick = { finding = true },
-            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
-        ) { Text("Find on this network") }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { androidx.compose.material3.OutlinedButton(onClick = { finding = true }) { Text("Find on this network") } }
         ExtendedFloatingActionButton(
             onClick = { vm.screen = Screen.EditServer(null) },
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -274,9 +275,9 @@ fun ServersScreen(vm: AppViewModel) {
             containerColor = Palette.Blue,
             contentColor = Palette.OnBlue,
             // Named for screen readers and UI automation, which did not see its text.
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
-                .semantics { contentDescription = "Add server" },
+            modifier = Modifier.semantics { contentDescription = "Add server" },
         )
+        }
     }
 
     if (finding) LanFinderDialog(vm) { finding = false }
@@ -565,7 +566,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
         OutlinedTextField(
             paneQuotaCommand,
             { paneQuotaCommand = it.filterNot(Char::isISOControl).take(com.billmongan.herdrdroid.herdr.QUOTA_COMMAND_LIMIT) },
-            label = { Text("Pane quota command (optional)") }, singleLine = true,
+            label = { Text("Command that reads the quota (optional)") }, singleLine = true,
             supportingText = { Text("Runs over SSH. Use a trusted, read-only command that prints quota JSON keyed by pane ID.") },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -752,7 +753,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             onDismissRequest = { confirmDelete = false },
             title = { Text("Remove ${existing.label}?") },
             text = { Text("Its saved password, key and fingerprint are deleted from this phone. Nothing changes on the computer.") },
-            confirmButton = { Button(onClick = { vm.deleteServer(existing) }) { Text("Remove") } },
+            confirmButton = { Button(onClick = { vm.deleteServer(existing) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Orange)) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }

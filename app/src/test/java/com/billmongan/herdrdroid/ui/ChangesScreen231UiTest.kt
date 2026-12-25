@@ -21,10 +21,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.mergePull
-import com.billmongan.herdrdroid.prTarget
-import com.billmongan.herdrdroid.pullRequest
-import com.billmongan.herdrdroid.options
 import com.billmongan.herdrdroid.DraftSeal
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
@@ -75,31 +71,11 @@ class ChangesScreen231UiTest {
     @Before fun plainSeal() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("change-comments", 0).edit().clear().commit() }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
-    /** Runs the app's command for the changes in a real shell. GitHub commands use canned replies. */
+    /** Runs the app's command for the changes in a real shell. */
     private class Shell : Herdr.Commands {
-        val merges = mutableListOf<String>()
-        var drop = false
-        var status = "BLOCKED"
-        var checkState = "FAILURE"
-        var comments = ""
-        var head = "a".repeat(40)
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) =
-            when {
-                "gh pr merge" in command -> {
-                    merges += command
-                    if (drop) throw java.io.IOException()
-                    if (checkState == "SUCCESS") ExecResult(0, "", "")
-                    else ExecResult(1, "", "Server policy refused the merge.")
-                }
-                "gh repo view" in command -> ExecResult(0, """{"mergeCommitAllowed":true}""", "")
-                "gh api" in command -> ExecResult(0, "true", "")
-                "gh pr view" in command -> ExecResult(0, """{"number":7,"headRefOid":"$head","state":"OPEN","isDraft":false,"baseRefName":"main","title":"Example","url":"https://example.org/team/demo/pull/7",
-                "mergeStateStatus":"$status","mergeable":"MERGEABLE","comments":[$comments],
-                "statusCheckRollup":[{"name":"/clear","state":"$checkState","targetUrl":"https://example.org/log"}]}""", "")
-                else -> ExecResult(0, "", "")
-            }
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("changes.py" !in command) return ExecResult(0, "", "")
             val p = ProcessBuilder("sh", "-c", command).start()
@@ -236,59 +212,5 @@ class ChangesScreen231UiTest {
         rule.onNodeWithTag("diff-binary").assertIsDisplayed()
         rule.runOnIdle { d = FileDiff(emptyList(), secret = true) }
         rule.onNodeWithTag("diff-secret").assertIsDisplayed()
-    }
-
-    @Test fun mergeIsBoundToTheHeadAndNeverRetried() {
-        for (mode in listOf("refused", "dropped", "changed", "passed", "unstable")) {
-            val v = vm(tmp.newFolder(mode))
-            val fake = v.herdr!!.commands as Shell
-            val target = rule.runOnUiThread { checkNotNull(v.prTarget("p1")) }
-            if (mode == "passed") fake.checkState = "PENDING"
-            val plan = kotlinx.coroutines.runBlocking { target.options(target.pullRequest()) }
-            if (mode == "passed") {
-                fake.checkState = "SUCCESS"
-                fake.status = "CLEAN"
-                fake.comments = """{"body":"New comment"}"""
-            }
-            if (mode == "unstable") fake.status = "UNSTABLE"
-            fake.drop = mode == "dropped"
-            if (mode == "changed") fake.head = "b".repeat(40)
-            val key = v.prMerges.key(target, plan.pr)
-            var refreshes = 0
-            fun submit() {
-                rule.runOnIdle { v.mergePull(target, plan, plan.methods.single()) { refreshes++ } }
-                awaitReply { v.prMerges.results[key]?.message?.startsWith("Checking") == false }
-            }
-            submit()
-            val outcome = v.prMerges.results.getValue(key)
-            val message = outcome.message
-            when (mode) {
-                "refused" -> assertEquals("Server policy refused the merge.", message)
-                "dropped" -> assertTrue(message.startsWith("It may have"))
-                "changed", "unstable" -> assertTrue(message.startsWith("Nothing sent"))
-                "passed" -> assertTrue(message.startsWith("Set to merge"))
-            }
-            assertEquals(mode !in listOf("passed", "dropped"), outcome.canRetry)
-            assertEquals(if (mode in listOf("changed", "unstable")) 0 else 1, fake.merges.size)
-            fake.head = plan.pr.head
-            fake.status = "BLOCKED"
-            fake.checkState = "SUCCESS"
-            submit()
-            assertEquals(if (mode == "refused") 2 else 1, fake.merges.size)
-            assertEquals(if (mode == "dropped") 0 else 1, refreshes)
-        }
-    }
-
-    @Test fun failedCheckOnlyAddsToTheDraft() {
-        val v = vm(repo())
-        val page = Screen.Pull("p1", v.screen)
-        rule.runOnUiThread { v.screen = page; v.setComposerDraft("p1", "Keep this") }
-        rule.setContent { if (v.screen == page) PullRequestScreen(v, page) }
-        waitForText("Failed checks")
-        rule.onNodeWithText("Ask the agent to fix it").performClick()
-        rule.runOnIdle {
-            assertEquals("Keep this\nFix this check in pull request #7, then push: /clear\nhttps://example.org/log", v.composerDraft("p1"))
-            assertEquals(Screen.Agent("p1"), v.screen)
-        }
     }
 }

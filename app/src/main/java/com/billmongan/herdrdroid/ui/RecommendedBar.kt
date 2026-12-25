@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.Recommendations
 import com.billmongan.herdrdroid.questions.Recommended
 import com.billmongan.herdrdroid.questions.answerRecommended
@@ -50,14 +50,15 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             }
             @Composable
             fun advice() {
-                r.note?.let { AdviceNote(it, "recommended-advice") { vm.screen = Screen.Plugins(vm.screen) } }
+                r.note?.let { AdviceNote(it, "recommended-advice") { vm.openAdviceSettings() } }
             }
-            // 2.3.4: this button and the line under it are always there, in the same room, so advice that comes moves neither.
-            if (r.total > 0) {
+            // Keep the button steady while advice is pending. Without a coordinator only the explanation is needed.
+            if (coordinator.isEmpty() && r.note == NONE_SET) advice()
+            else if (r.total > 0) {
                 Button(onClick = { vm.answerRecommended(coordinator, place) }, enabled = coordinator.isNotEmpty(), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue, disabledContainerColor = Palette.Line, disabledContentColor = Palette.Muted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
-                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else ""})",
+                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else if (coordinator.size < r.total) ", ${r.total - coordinator.size} left for you" else ""})",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, minLines = 2)
                 }
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {

@@ -405,6 +405,22 @@ class QuestionText222Test {
         }
     }
 
+    /** 2.3.5: OpenCode draws a sidebar beside its question on a wide pane; its words are not the options'. */
+    @Test fun anOptionsNoteHasNothingOfTheSidebarBesideIt() {
+        fun notes(screen: String): Map<String, String> = CardFormat.optionNotes(screen, checkNotNull(detectPrompt(screen, true, "opencode")).choices)
+        val wide = checkNotNull(javaClass.classLoader?.getResource("screens/opencode/question.ansi")).readText()
+        assertEquals("A long description of Two columns that keeps going so the option row wraps over several lines at sixty columns and pushes the menu past the bottom of a short screen.", notes(wide)["2"])
+        assertTrue(notes(wide).toString(), notes(wide).values.none { sidebar.containsMatchIn(it) })
+        // The other sidebar, with the session's use: beside it and without it the notes are the same.
+        val dialog = listOf("┃", "┃  Questions", "┃", "┃  Where do the made-up seeds go?", "┃", "┃  1. North shelf", "┃     One hour of sun.", "┃  2. South window",
+            "┃     Seven hours of sun, and a draft at night.", "┃  3. Type your own answer", "┃", "┃  ↑↓ select  enter submit  esc dismiss")
+        val beside = mapOf(1 to "Seeds", 3 to "Context", 4 to "12,400 tokens", 5 to "6% used", 6 to "$0.00 spent", 8 to "MCP", 9 to "• demo Connected")
+        val both = dialog.mapIndexed { i, row -> beside[i]?.let { row.padEnd(92) + it } ?: row }
+        val narrow = notes(dialog.joinToString("\n"))
+        assertEquals(mapOf("1" to "One hour of sun.", "2" to "Seven hours of sun, and a draft at night."), narrow)
+        assertEquals(narrow, notes(both.joinToString("\n")))
+    }
+
     // ---- Every capture ------------------------------------------------------------------------
 
     private val leadMarker = Regex("""^(?:[❯›▶▸➤⟩→]\s|>\s+\d{1,2}[.)]\s)""")
@@ -412,6 +428,8 @@ class QuestionText222Test {
     private val ansi = Regex("""\u001B|(?<![\w\]])\[\d{1,3}(?:;\d{1,3})*m""")
     private val hint = Regex("""Enter to select|Esc to cancel|↑/↓ to navigate|Tab to amend|Arrow keys to navigate""", RegexOption.IGNORE_CASE)
     private val dangling = Regex("""\p{L}{2,}- (?!and\b|or\b|nor\b|to\b)\p{Ll}""")
+
+    private val sidebar = Regex("""Getting started|75\+ providers|you can start immediately|Connect provider|(?<!clear context \()\b[0-9]+% used""")
 
     private fun leaks(where: String, s: String, code: Boolean = false): List<String> {
         val out = mutableListOf<String>()
@@ -430,11 +448,18 @@ class QuestionText222Test {
             if (leadMarker.containsMatchIn(l)) out += "$where: focus marker in \"$l\""
             if (box.containsMatchIn(l)) out += "$where: gutter or box character in \"$l\""
             if (hint.containsMatchIn(l)) out += "$where: key hint in \"$l\""
+            if (sidebar.containsMatchIn(l)) out += "$where: OpenCode's sidebar in \"$l\""
             if (l.contains("  ")) out += "$where: repeated spaces in \"$l\""
             if (dangling.containsMatchIn(l)) out += "$where: dangling hyphen in \"$l\""
             if (l != l.trim()) out += "$where: surrounding space in \"$l\""
         }
         return out
+    }
+
+    @Test fun contextUseInAChoiceIsNotASidebar() {
+        val choice = "Yes, clear context (34% used) and auto-accept edits"
+        assertTrue(leaks("choice", choice).isEmpty())
+        assertTrue(leaks("choice", "$choice 34% used").any { "sidebar" in it })
     }
 
     @Test fun noCaptureShowsALeakAnywhereItsQuestionIsShown() {

@@ -82,7 +82,7 @@ fun AskTwoScreen(vm: AppViewModel) {
 
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.screen = Screen.Home }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
+            IconButton(onClick = { vm.screen = vm.chatToolBack }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Ask two agents", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
         }
         HorizontalDivider(color = Palette.Line)
@@ -307,7 +307,7 @@ private fun AskTwoPicker(title: String, picks: List<AskTwoPick>, chosen: String?
             ) {
                 RadioButton(selected = key == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${sessionName(p.pane)} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
+                    Text("${p.pane.tabName} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
                         fontSize = 15.sp, maxLines = 1)
                     if (p.note != null) Text(p.note, color = Palette.Muted, fontSize = 13.sp)
                     else if (!enabled) Text("picked above", color = Palette.Muted, fontSize = 13.sp)

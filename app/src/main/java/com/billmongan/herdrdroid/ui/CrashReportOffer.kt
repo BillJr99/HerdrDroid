@@ -73,7 +73,7 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
             Column {
                 Text(
                     "HerdrDroid found a ${report.kind} report from last time. It holds the stack, the app version, the " +
-                        "agent list, the phone's memory and which pages were open, with secrets taken out. No screen text is included. It is kept in Settings, Diagnostics.",
+                        "agent list, the phone's memory and which pages were open, with secrets taken out. No screen text is included. It is kept in Diagnostics.",
                 )
                 result?.let { Said(it, "crash-result") }
             }
@@ -118,7 +118,7 @@ private fun summary(text: String): Pair<String, String> {
     return version to lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() }.orEmpty().trim()
 }
 
-/** Settings, Diagnostics: every crash and freeze report on this phone. */
+/** Diagnostics: every crash and freeze report on this phone. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null) {

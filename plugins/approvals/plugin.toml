@@ -26,18 +26,12 @@ sha256 = "c26b6bd794553b7bc10996991b757582239f49db7a503417517c128730a947be"
 
 [[files]]
 path = "README.md"
-sha256 = "4709a4ce3fbeabc68860a614c692ee3ccd2a4158ed76f5dac4c80a1689aa1839"
+sha256 = "98abf1efe03a16edb4b0ab44dc1c4840c825432df328992b93cfd0dd38f5393e"
 
 [[settings]]
 key = "approval-notice"
 label = "Tell agents how you answer"
 text = "The app sends each agent there a short notice, when the agent is idle."
-scope = "per-server"
-
-[[settings]]
-key = "coordinator-advice"
-label = "Ask the coordinator for a recommendation"
-text = "The coordinator can suggest answers to approval requests and open questions. You decide what to send."
 scope = "per-server"
 
 [[leaves]]

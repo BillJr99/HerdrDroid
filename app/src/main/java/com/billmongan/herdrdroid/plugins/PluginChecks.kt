@@ -50,6 +50,25 @@ internal class PluginChecks(private val vm: AppViewModel) {
 
     val updates = PluginUpdates(vm, this)
 
+    /** 2.3.5: the dialogs of the Plugins screen, in the order they came. Only the first one shows ([com.billmongan.herdrdroid.ui.InTurn]). */
+    val turns = androidx.compose.runtime.mutableStateListOf<Any>()
+
+    /** 2.3.5: what the user unfolded or folded on the Plugins screen, by plugin key, while the app runs. */
+    var unfolded by mutableStateOf(emptySet<String>())
+    private var folded by mutableStateOf(emptySet<String>())
+    fun fold(plugin: AppPlugin, open: Boolean) {
+        if (open) { unfolded = unfolded + plugin.key; folded = folded - plugin.key } else { unfolded = unfolded - plugin.key; folded = folded + plugin.key }
+    }
+    /** Unfolded by the user, or because something there needs them. */
+    fun unfoldedNow(plugin: AppPlugin): Boolean = plugin.key in unfolded || plugin.key !in folded && vm.servers.any { needsYou(it.id, plugin) }
+
+    /** Something on [server] waits for the user: an update, a question, or a change that failed or runs. */
+    fun needsYou(server: String, plugin: AppPlugin): Boolean {
+        val s = state(server, plugin)
+        val w = work(server, plugin)
+        return w != null && (w.running || w.failed || w.asks.isNotEmpty()) || vm.serverLive(server) && s is PluginState.Installed && (outdated(s) || s.changed && s.newer != null)
+    }
+
     private val prefs get() = vm.getApplication<Application>().getSharedPreferences("plugins", Context.MODE_PRIVATE)
     /** Whether a server had a plugin when it last answered, by "server|plugin". Kept on the phone: an offline server's settings stay. */
     private var seen by mutableStateOf(runCatching {

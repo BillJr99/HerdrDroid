@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -200,6 +201,26 @@ object Md {
     private fun Double.em() = androidx.compose.ui.unit.TextUnit(this.toFloat(), androidx.compose.ui.unit.TextUnitType.Em)
 }
 
+internal val LocalChatFind = compositionLocalOf { "" }
+
+/** Add the search colours last so a link or syntax colour cannot hide a match. */
+@Composable
+internal fun AnnotatedString.markChatMatches(): AnnotatedString {
+    val query = LocalChatFind.current
+    if (query.isEmpty()) return this
+    var start = text.indexOf(query, ignoreCase = true)
+    if (start < 0) return this
+    val mark = SpanStyle(color = Palette.OnBlue, background = Palette.Blue)
+    return buildAnnotatedString {
+        append(this@markChatMatches)
+        while (start >= 0) {
+            val end = start + query.length
+            addStyle(mark, start, end)
+            start = this@markChatMatches.text.indexOf(query, end, ignoreCase = true)
+        }
+    }
+}
+
 /** Draws a Markdown reply. [size] is the reading size in sp. */
 @Composable
 fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifier = Modifier) {
@@ -210,7 +231,7 @@ fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifi
         blocks.forEach { b ->
             when (b) {
                 is MdBlock.Heading -> Text(
-                    Md.inline(b.text, codeBg, link, Fonts.Mono),
+                    Md.inline(b.text, codeBg, link, Fonts.Mono).markChatMatches(),
                     fontFamily = Fonts.Sans,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = (size * when (b.level) { 1 -> 1.35f; 2 -> 1.22f; 3 -> 1.1f; else -> 1.0f }).sp,
@@ -219,7 +240,7 @@ fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifi
                     modifier = Modifier.padding(top = (size * 0.3f).dp),
                 )
                 is MdBlock.Para -> Text(
-                    Md.inline(b.text, codeBg, link, Fonts.Mono),
+                    Md.inline(b.text, codeBg, link, Fonts.Mono).markChatMatches(),
                     fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.55f).sp, color = Palette.Ink,
                 )
                 is MdBlock.ListItem -> Row(Modifier.padding(start = (b.depth * 16).dp)) {
@@ -235,7 +256,7 @@ fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifi
                         color = Palette.Muted, modifier = Modifier.widthIn(min = (size * 1.5f).dp).padding(end = 4.dp),
                     )
                     Text(
-                        Md.inline(b.text, codeBg, link, Fonts.Mono),
+                        Md.inline(b.text, codeBg, link, Fonts.Mono).markChatMatches(),
                         fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.55f).sp, color = Palette.Ink,
                         modifier = Modifier.weight(1f),
                     )
@@ -243,7 +264,7 @@ fun MarkdownText(text: String, size: Float, family: FontFamily, modifier: Modifi
                 is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                     Box(Modifier.width(3.dp).fillMaxHeight().background(Palette.Line, RoundedCornerShape(2.dp)))
                     Text(
-                        Md.inline(b.text, codeBg, link, Fonts.Mono),
+                        Md.inline(b.text, codeBg, link, Fonts.Mono).markChatMatches(),
                         fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.55f).sp, color = Palette.Muted,
                         modifier = Modifier.padding(start = 10.dp),
                     )
@@ -293,7 +314,7 @@ fun CodeBlock(code: String, lang: String, size: Float, offersRun: Boolean = true
                 CopyMenu(true, p, emptyList(), onDismiss = { pressed = null }, commands = listOfNotNull(com.billmongan.herdrdroid.herdr.BangCommands.fromCode(p, lang)))
             }
             Text(
-                remember(code, lang, Palette.dark) { Highlight.code(code, lang) },
+                remember(code, lang, Palette.dark) { Highlight.code(code, lang) }.markChatMatches(),
                 fontFamily = Fonts.Mono,
                 fontSize = (size * 0.84f).sp,
                 lineHeight = (size * 0.84f * 1.45f).sp,
@@ -309,28 +330,47 @@ fun CodeBlock(code: String, lang: String, size: Float, offersRun: Boolean = true
 @Composable
 private fun MdTable(t: MdBlock.Table, size: Float, family: FontFamily) {
     val cols = maxOf(t.header.size, t.rows.maxOfOrNull { it.size } ?: 0)
+    if (cols == 0) return
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.Line),
     ) {
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            val all = listOf(t.header) + t.rows
+        val all = listOf(t.header) + t.rows
+        // One width for each column, so the rows line up and the head's shade reaches the edge.
+        androidx.compose.ui.layout.Layout(modifier = Modifier.horizontalScroll(rememberScrollState()), content = {
+            Box(Modifier.background(Palette.CodeHead))
+            repeat(all.size - 1) { HorizontalDivider(color = Palette.Line) }
             all.forEachIndexed { r, row ->
-                Row(Modifier.background(if (r == 0) Palette.CodeHead else Color.Transparent)) {
-                    for (c in 0 until cols) {
-                        Text(
-                            Md.inline(row.getOrElse(c) { "" }, Palette.InlineCode, Palette.Blue, Fonts.Mono),
-                            fontFamily = family,
-                            fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = (size * 0.9f).sp,
-                            lineHeight = (size * 1.35f).sp,
-                            color = Palette.Ink,
-                            modifier = Modifier.widthIn(min = 64.dp, max = 260.dp).padding(horizontal = 10.dp, vertical = 7.dp),
-                        )
-                    }
+                for (c in 0 until cols) {
+                    Text(
+                        Md.inline(row.getOrElse(c) { "" }, Palette.InlineCode, Palette.Blue, Fonts.Mono).markChatMatches(),
+                        fontFamily = family,
+                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = (size * 0.9f).sp,
+                        lineHeight = (size * 1.35f).sp,
+                        color = Palette.Ink,
+                        modifier = Modifier.widthIn(min = 64.dp, max = 260.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
                 }
-                if (r < all.size - 1) HorizontalDivider(color = Palette.Line)
+            }
+        }) { parts, _ ->
+            val cells = parts.drop(all.size).map { it.measure(androidx.compose.ui.unit.Constraints()) }
+            val widths = List(cols) { c -> all.indices.maxOf { r -> cells[r * cols + c].width } }
+            val heights = all.indices.map { r -> (0 until cols).maxOf { c -> cells[r * cols + c].height } }
+            val line = 1.dp.roundToPx()
+            val head = parts[0].measure(androidx.compose.ui.unit.Constraints.fixed(widths.sum(), heights[0]))
+            val lines = parts.subList(1, all.size).map { it.measure(androidx.compose.ui.unit.Constraints.fixed(widths.sum(), line)) }
+            layout(widths.sum(), heights.sum() + line * lines.size) {
+                head.place(0, 0)
+                var y = 0
+                for (r in all.indices) {
+                    var x = 0
+                    for (c in 0 until cols) { cells[r * cols + c].place(x, y); x += widths[c] }
+                    y += heights[r]
+                    lines.getOrNull(r)?.place(0, y)
+                    y += line
+                }
             }
         }
     }

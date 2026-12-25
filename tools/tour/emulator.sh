@@ -1,16 +1,41 @@
 #!/usr/bin/env bash
-# One part of the tour on the emulator that is running: emulator.sh 2/6 (docs/tour.md).
+# One part of the tour on the emulator that is running: emulator.sh 2/6, its memory: emulator.sh memory, or its times beside
+# those of the version in the folder "before": emulator.sh speed (docs/tour.md).
 set -uo pipefail
 # The emulator's screen is 320 by 640 and can be at most doubled: at this density that is 411 by 822 dp.
 adb shell wm size 640x1280
 adb shell wm density 249
 adb logcat -c
+out=app/build/outputs/connected_android_test_additional_output
+if [ "$1" = speed ]; then
+  # Two versions take turns on the same emulator, because two runners are not equally fast.
+  app=com.billmongan.herdrdroid
+  on=/sdcard/Android/media/$app/additional_test_output
+  mkdir -p "$out"
+  status=0
+  for run in 1 2; do
+    for version in before now; do
+      apks=app/build/outputs/apk
+      [ $version = before ] && apks=before/$apks
+      adb uninstall $app >/dev/null; adb uninstall $app.test >/dev/null
+      adb install -g $apks/debug/app-debug.apk && adb install -g $apks/androidTest/debug/app-debug-androidTest.apk || exit 1
+      adb shell mkdir -p $on
+      timeout 9m adb shell am instrument -w -e class $app.tour.SpeedTest -e tour speed -e additionalTestOutputDir $on \
+        $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
+      grep -q '^OK' run.txt || status=1
+      adb pull $on/speed.txt speed-$version-$run.txt || status=1
+    done
+  done
+  python3 -I tools/tour/speed.py speed-*.txt | tee "$out/speed.txt"
+  exit $status
+fi
+class=TourTest
+[ "$1" = memory ] && class=MemoryTest
 timeout 28m ./gradlew --no-daemon --console=plain connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.billmongan.herdrdroid.tour.TourTest \
+  -Pandroid.testInstrumentationRunnerArguments.class="com.billmongan.herdrdroid.tour.$class" \
   "-Pandroid.testInstrumentationRunnerArguments.tour=$1"
 status=$?
 # A run that was cut off has not copied its pictures yet.
-out=app/build/outputs/connected_android_test_additional_output
 if [ -z "$(find "$out" -name '*.jsonl' 2>/dev/null)" ]; then
   mkdir -p "$out"
   adb shell 'ls -d /sdcard/Android/media/*/additional_test_output' | tr -d '\r' | while read -r dir; do adb pull "$dir" "$out/" </dev/null; done

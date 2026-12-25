@@ -91,8 +91,8 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
     val pane = vm.pane(s.paneId)
     val server = vm.current?.id
     val all = vm.doneWhenOf(s.paneId)
-    var picked by rememberSaveable(s.paneId) { mutableStateOf<String?>(null) }
-    val work = all.firstOrNull { it.id == picked } ?: pane?.let { p -> all.lastOrNull { it.isFor(p) } }
+    var picked by rememberSaveable(s.paneId, s.workId) { mutableStateOf(s.workId) }
+    val work = all.firstOrNull { it.id == picked && pane != null && it.isFor(pane) } ?: pane?.let { p -> all.lastOrNull { it.isFor(p) } }
     var writing by rememberSaveable(s.paneId) { mutableStateOf(false) }
     var asking by rememberSaveable(s.paneId) { mutableStateOf(s.ask) }
     var skipped by rememberSaveable(s.paneId) { mutableStateOf(false) }
@@ -260,6 +260,7 @@ private fun rememberAnswer(vm: AppViewModel, paneId: String, work: DoneWhen, c: 
 
 @Composable
 private fun CheckResult(vm: AppViewModel, paneId: String, work: DoneWhen, c: Challenge, onBack: (String) -> Unit) {
+    LaunchedEffect(c.id, c.answer) { if (c.answer != null) vm.readOpinions[c.id] = Unit }
     val (why, again) = rememberAnswer(vm, paneId, work, c)
     val waits = vm.queued.any { it.paneId == c.pane && it.serverId == vm.current?.id && "CHECK ${c.id}" in it.text }
     ChallengeCard(c, when {
@@ -348,22 +349,21 @@ internal fun DoneWhenForMessage(message: String, onClose: () -> Unit, onMessage:
     onClose,
 ) { onMessage(DoneWhenText.put(message, it)); onClose() }
 
-/** What stands under a finished turn: its proof, and under the newest one the way to have it checked. */
+/** The newest turn keeps the requested check visible until its answer is read. */
 @Composable
 internal fun UnderTurn(vm: AppViewModel, paneId: String, turn: Turn, newest: Boolean) = Column(Modifier.fillMaxWidth()) {
     if (vm.turnProofs.on) TurnProofLine(vm, paneId, turn)
     val server = vm.current?.id
     val pane = vm.pane(paneId)
     if (!newest || server == null || pane == null || vm.paneIsPrivate(server, pane) == true) return@Column
-    // A check asked before this turn began was about other work.
-    val work = vm.doneWhenOf(paneId).lastOrNull { it.isFor(pane) }
-    val asked = work?.challenge?.takeIf { turn.started != null && it.at >= turn.started + vm.hostOffsetMs() }
-    val line = if (work == null || asked == null) SECOND_OPINION else {
-        rememberAnswer(vm, paneId, work, asked)
-        challengeLine(asked)
-    }
+    val work = vm.doneWhenOf(paneId).lastOrNull {
+        it.isFor(pane) && it.challenge?.let { check -> check.id !in vm.readOpinions } == true
+    } ?: return@Column
+    val asked = work.challenge ?: return@Column
+    rememberAnswer(vm, paneId, work, asked)
+    val line = challengeLine(asked)
     Text(line, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.heightIn(min = 40.dp)
-        .clickable(role = Role.Button) { vm.screen = Screen.Challenge(paneId, ask = work == null || asked == null) }.padding(vertical = 10.dp).testTag("challenge-line"))
+        .clickable(role = Role.Button) { vm.screen = Screen.Challenge(paneId, workId = work.id) }.padding(vertical = 10.dp).testTag("challenge-line"))
 }
 
 /** "Checked by Codex: 2 met, 1 not met" */

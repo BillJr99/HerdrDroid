@@ -17,6 +17,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.CachedCard
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Choice
@@ -72,6 +73,7 @@ class QuestionsScreen228UiTest {
     @Test fun anEntryShowsItsAgentServerWaitAndTheCardsOwnAnswers() {
         val e = entry("laptop", "claude-1", current = true)
         rule.setContent { list(listOf(e)) }
+        rule.onNodeWithText("claude-1").assertIsDisplayed()
         rule.onNodeWithText("Laptop · first seen 4m ago").assertIsDisplayed()
         rule.onNodeWithText("Run npm test?").assertIsDisplayed()
         rule.onNodeWithText("Yes, for this session", substring = true).assertIsDisplayed()
@@ -84,6 +86,20 @@ class QuestionsScreen228UiTest {
         rule.runOnIdle {
             assertEquals(listOf("choice:3", "key:esc", "open:claude-1"), events)
         }
+    }
+
+    @Test fun optionDescriptionsBelongOnlyToTheConfirmedQuestion() {
+        val screen = requireNotNull(javaClass.getResource("/screens/claude/captured-2026-11-13/multi-question.txt")).readText()
+        val parsed = requireNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(screen, true, "claude"))
+        // Only the cached screen supplies notes here. Descriptions on the prompt survive a cache miss.
+        val prompt = parsed.copy(choices = parsed.choices.map { it.copy(description = null) })
+        val e = entry("laptop", "claude-1", current = true).copy(prompt = prompt)
+        var cached by mutableStateOf(CachedCard(e.source.pane, prompt, screen, now))
+        rule.setContent { list(listOf(e), cached = cached) }
+        rule.onNodeWithText("Mark 537 resolved now.").assertIsDisplayed()
+        rule.onNodeWithText("Leave it for a later pass.").assertIsDisplayed()
+        rule.runOnIdle { cached = cached.copy(prompt = approval) }
+        rule.onNodeWithText("Mark 537 resolved now.").assertDoesNotExist()
     }
 
     @Test fun anEntryOnAServerThatIsNotConnectedSaysWhyAndOffersReconnectAndOpenPane() {
@@ -161,7 +177,7 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>,
+    private fun list(entries: List<QuestionEntry>, cached: CachedCard? = null,
         carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
             entries, now, sending = { false },
@@ -170,6 +186,7 @@ class QuestionsScreen228UiTest {
             onChoice = { _, _, c -> events += "choice:${c.keys}" },
             onKey = { _, _, k -> events += "key:$k" },
             onType = { _, _, c -> events += "type:${c?.keys}" },
+            cachedCard = { cached },
             carriedAnswer = carried,
             onReconnect = { events += "reconnect:$it" },
         )

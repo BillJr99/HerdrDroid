@@ -54,7 +54,7 @@ class CogloadScreen2215UiTest {
         rule.onNodeWithText("Coordinator").assertExists()
         rule.onNodeWithTag("cogload-summary").assertExists()
         rule.onNodeWithText("Needs you: 1. Doing: 0. Blocked: 0. Waiting: 0 (0 ready). Review: 0. Done: 0.").assertExists()
-        rule.onNodeWithText("To coordinator").performClick()
+        rule.onNodeWithText("Message").performClick()
         rule.onNodeWithTag("cogload-send").assertIsNotEnabled()
         rule.runOnIdle { assertEquals(0, sent) }
         sendEnabled = true

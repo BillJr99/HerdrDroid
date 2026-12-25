@@ -430,7 +430,7 @@ class StableLayout2220Test {
         val v = model(pane("p1", "claude"), pane("p2", "codex"), pane("p3", "pi"))
         rule.setContent { ForwardPicker(v, exclude = null, onPick = { fired += it.id }, onDismiss = {}) }
         staysPut(inDialog) { v.panes = listOf(pane("p0", "grok"), pane("p2", "codex"), pane("p3", "pi")) }
-        rule.onNodeWithText("p2", substring = true).performClick()
+        rule.onNodeWithText("Codex", substring = true).performClick()
         rule.runOnIdle { assertEquals(listOf("p2"), fired) }
     }
 
@@ -438,7 +438,7 @@ class StableLayout2220Test {
         val v = model(pane("p1", "claude"), pane("p2", "codex"))
         rule.setContent { ForwardPicker(v, exclude = null, onPick = { fired += "${it.id}:${it.agent}" }, onDismiss = {}) }
         rule.runOnIdle { v.panes = listOf(pane("p1", "claude"), pane("p2", "pi")) }
-        rule.onAllNodesWithText("p2", substring = true).onFirst().performClick()
+        rule.onNodeWithText("No longer open: Codex", substring = true).assertIsNotEnabled().performClick()
         rule.runOnIdle { assertEquals(emptyList<String>(), fired) }
     }
 

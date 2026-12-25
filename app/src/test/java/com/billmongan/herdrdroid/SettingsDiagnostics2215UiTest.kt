@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.SettingsPart
+import com.billmongan.herdrdroid.ui.SettingsPartScreen
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
@@ -17,7 +19,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
-import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,8 +71,8 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun copyGivesTheBundleOfThePaneSettingsCameFrom() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p2")) }
-        rule.onNodeWithText("Diagnostics").performScrollTo().assertIsDisplayed()
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p2"))) }
+        rule.onNodeWithText("Diagnostics").assertIsDisplayed()
         rule.onNodeWithText("Copy debug bundle").performScrollTo().performClick()
         val (label, text) = rule.runOnIdle { clip() }
         assertEquals("HerdrDroid debug bundle", label)
@@ -82,7 +83,7 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun anotherAgentCanBePickedAndShareOpensTheSameChooser() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p2")) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p2"))) }
         rule.onNodeWithTag("diag-agent").performScrollTo().performClick()
         val first = rule.runOnIdle { com.billmongan.herdrdroid.ui.sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(first, substring = true).performClick()
@@ -100,7 +101,7 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun exportPaneScreenAndPaneReadsOpenTheirDialogs() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p1")) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p1"))) }
         rule.onNodeWithText("Pane reads…").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Pane reads").assertIsDisplayed()
         rule.onNodeWithText("Close").performClick()
@@ -110,7 +111,7 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun withNoAgentItSaysSoAndKeepsPaneReads() {
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
-        rule.setContent { SettingsScreen(v, Screen.Tabs) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Tabs)) }
         rule.onNodeWithText("No agent to report on", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Pane reads…").performScrollTo().assertIsDisplayed()
     }

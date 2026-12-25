@@ -138,6 +138,8 @@ internal abstract class Glass(protected val rule: ComposeTestRule, private val p
         repeat(60) {
             val target = find().fetchSemanticsNode()
             val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
+            // A menu that fits has nowhere to go: a drag of a few pixels on it would be a tap.
+            if (list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() == 0f) return
             val view = list.boundsInRoot
             val by = target.positionInRoot.y + target.size.height / 2f - (view.top + view.height * 0.35f)
             if (abs(by) < view.height / 8) return

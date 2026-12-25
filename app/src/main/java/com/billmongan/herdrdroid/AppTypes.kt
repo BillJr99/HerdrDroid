@@ -23,6 +23,8 @@ sealed interface Screen {
     data object Home : Screen
     data class Agent(val paneId: String) : Screen
     data class Settings(val back: Screen) : Screen
+    /** 2.3.5: one page of settings: a section of Settings, or a page that the left menu opens. */
+    data class Part(val part: com.billmongan.herdrdroid.ui.SettingsPart, val back: Screen) : Screen
     /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
     data class Plugins(val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
@@ -35,10 +37,9 @@ sealed interface Screen {
     data class Work(val paneId: String, val kind: String? = null, val file: String? = null, val title: String? = null) : Screen
     /** 2.3.1: what changed in the folder of the agent in [paneId]; with [file] set, the lines of that one. */
     data class Changes(val paneId: String, val file: com.billmongan.herdrdroid.herdr.ChangedFile? = null) : Screen
-    data class Pull(val paneId: String, val back: Screen) : Screen
     /** 2.3.1: a second agent checks what the agent in [paneId] did. */
     /** [ask]: "Done when..." is asked for first. */
-    data class Challenge(val paneId: String, val ask: Boolean = false) : Screen
+    data class Challenge(val paneId: String, val ask: Boolean = false, val workId: String? = null) : Screen
     /** hd232-ask-two: ask two agents the same question and compare their answers side by side. */
     data object AskTwo : Screen
     /** Search every agent's past conversations on this server. */
@@ -54,9 +55,9 @@ sealed interface Screen {
     data object Board : Screen
     /** 2.2.15: coordinator inbox, queue, health, needs-you and the board summary. */
     data object Cogload : Screen
-    /** 2.2.17: the hidden parser self-check (tap the version row seven times in Settings), read-only. */
+    /** 2.2.17: the hidden parser self-check (tap the version row seven times in Settings, Updates), read-only. */
     data class ParserSelfCheck(val back: Screen) : Screen
-    /** 2.2.20: the manual phone bench checks under Settings, Diagnostics. */
+    /** 2.2.20: the manual phone bench checks under Diagnostics. */
     data class Bench(val back: Screen) : Screen
     /** 2.3.1: what is new in the last three versions. */
     data object WhatsNew : Screen

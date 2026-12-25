@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -88,7 +89,7 @@ class PluginUpdates232UiTest {
         a.plugins.theirs += "user-totp"; a.plugins.older += "user-totp"
         open(); rule.waitUntil(10_000) { shown() }
         line(AppPlugin.APPROVAL_CODE, a).assertExists(); line(AppPlugin.APPROVAL_CODE, b).assertDoesNotExist()
-        rule.onNodeWithTag("plugin-updates-older").assertExists()
+        rule.onNodeWithText(com.billmongan.herdrdroid.plugins.OLDER_STAYS).assertExists()
         assertEquals("nothing by itself", emptyList<String>(), a.plugins.ran)
         rule.onNodeWithTag("plugin-updates-not-now").performClick(); rule.waitForIdle()
         rule.runOnIdle { vm.viewModelScope.launch { vm.pluginChecks.updates.look(a.server.id) } }; rule.waitForIdle()

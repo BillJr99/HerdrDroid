@@ -55,6 +55,7 @@ import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -69,9 +70,11 @@ internal class AdviceSide(id: String) : AskSide(id) {
     class Row(val id: String, val tab: String, val label: String, var status: String, var frame: String, var title: String = "")
     val worker = Row("p1", "tab", "worker", "idle", "Done.\n❯ ")
     val lead = Row("p9", "t9", "lead", "working", "✳ Working… (12s)\n❯ ", "◑ A long turn")
-    private val rows = listOf(worker, lead)
+    var coordinator = lead
+    private val rows get() = listOf(worker, lead, coordinator).distinctBy { it.id }
     /** Whether the coordinator's file is there. */
     var named = true
+    var settings = JSONObject()
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
     /** So many times the computer has no free channel for an answer: it never runs. */
@@ -95,7 +98,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
         command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
-        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"lead","pane_id":"p9"}""" else "null")
+        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"${coordinator.label}","pane_id":"${coordinator.id}","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
         " 'answer' " in command -> refused() ?: super.input(command, input, expectedConnection)
         else -> super.input(command, input, expectedConnection)
@@ -131,11 +134,11 @@ internal class AdviceSide(id: String) : AskSide(id) {
     }
 
     /** What the coordinator does with a notice: it writes [answer] for every question or request in it whose text has [about]. */
-    fun leadAnswers(about: String, answer: String, reason: String = "It fits the plan."): Int {
+    fun leadAnswers(about: String, answer: String, reason: String = "It fits the plan.", by: String = "lead"): Int {
         val folder = java.io.File(hints, "coordinator").apply { mkdirs() }
         val asked = prompts.flatMap { it.lines() }.filter { it.startsWith("{\"") && about in it }.map(::JSONObject)
         for (o in asked) java.io.File(folder, "${o.getString("id")}.json").writeText(
-            JSONObject().put("v", 1).put("id", o.getString("id")).put("digest", o.getString("digest")).put("answer", answer).put("reason", reason).put("by", "lead").toString())
+            JSONObject().put("v", 1).put("id", o.getString("id")).put("digest", o.getString("digest")).put("answer", answer).put("reason", reason).put("by", by).toString())
         return asked.size
     }
 }
@@ -191,6 +194,29 @@ class Advice234Test {
     private val permission = (listOf("● Listing the parts", "", "─".repeat(94), " Bash command", " List the parts", "", "╌".repeat(94), " ls part1 part2", "╌".repeat(94), "",
         " Rule Bash from command line arguments says to ask.", " /permissions to update rules", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "",
         " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel")).joinToString("\n")
+
+    /** 2.3.5: a question in the agent's own words with buttons under it needed its own tap, although its answer was recommended. */
+    @Test fun answerAllTakesAQuestionInWordsWhoseButtonIsRecommendedAndNotARiskyOne() = adviceRig {
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
+        val push = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The branch is ready.\n\nShall I force-push it now?\n\n1. Yes, force-push it\n2. No, wait"))
+        val sent = mutableListOf<Pair<String, String>>()
+        vm.prose.deliver = { w, text, _ -> sent += w.serverId to text; null }
+        fun wait() { for ((side, q) in listOf(a to beans, b to push)) vm.prose.note(side.server.id, side.panes().single { it.id == "p1" }, q, null) }
+        wait(); look(); wait(); later()
+        assertEquals("no advice yet", emptyList<String>(), vm.recommendations().coordinator.map { it.answer })
+        assertEquals(1, a.leadAnswers("plant the beans", "Yes, plant them")); assertEquals(1, b.leadAnswers("force-push", "Yes, force-push it"))
+        later()
+        val drawn = vm.recommendations()
+        assertEquals(listOf("Yes, plant them"), drawn.coordinator.map { it.answer })
+        assertEquals(listOf("risky yes"), drawn.left.map { it.why.said })
+        vm.answerRecommended(drawn.coordinator)
+        settle { vm.recommendedRun.line != null }
+        assertEquals(listOf(a.server.id to beans.choices.first().send), sent)
+        assertEquals("1 answered", vm.recommendedRun.line)
+        vm.answerRecommended(drawn.coordinator)
+        settle { vm.recommendedRun.line?.contains("still open") == true }
+        assertEquals("a second tap sends nothing", 1, sent.size)
+    }
 
     /** Why nothing ever showed: a coordinator in a turn was never asked. No plugin is installed on either server here. */
     @Test fun aQuestionReachesAWorkingCoordinatorOnceAndItsAnswerComesBack() = adviceRig {
@@ -267,6 +293,7 @@ class Advice234Test {
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */
     @Test fun aRequestIsAskedAboutWithItsMaskedPartStillMasked() = adviceRig {
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, "/srv/approvals")
         a.ask("Q-1", command = "tool --key [masked] run"); a.items.getValue("Q-1").put("masked", true)
         a.ask("Q-2", tab = "t9")
         look(); later()
@@ -274,9 +301,14 @@ class Advice234Test {
         assertEquals("tool --key [masked] run", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
         assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
-        assertTrue("its own request is not for it", "Q-2" !in a.prompts.single())
+        assertFalse(line.has("note"))
+        val own = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-2\"") })
+        assertEquals("This is your own request", own.getString("note"))
+        assertEquals(1, a.leadAnswers("Q-2", "no"))
         a.leadAnswers("Q-1", "yes")
         later()
+        assertEquals(1, a.prompts.size)
+        assertEquals(true, vm.waiting.hintOf(vm.waiting.open().single { it.item.id == "Q-2" })?.coordinator)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { ApprovalForm(vm, "chat", vm.waiting.open().filter { it.item.id == "Q-1" }, 1900.dp) } }
         rule.onAllNodesWithTag("send-recommended").assertCountEquals(0)
     }
@@ -404,7 +436,7 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
         a.leadAnswers("Which cleanup", "Keep everything"); a.leadAnswers("Q-1", "no")
         later(); rule.waitForIdle()
-        answerAll("2 of 3").assertIsEnabled()
+        answerAll("2 of 3, 1 left for you").assertIsEnabled()
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 
@@ -427,6 +459,63 @@ class Advice234Test {
         assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
     }
 
+    @Test fun reviewNamesTheCoordinatorAsTheAgentThatFiledTheRequest() = adviceRig {
+        a.ask("Q-1", tab = "t9")
+        look(); later()
+        assertEquals(1, a.leadAnswers("Q-1", "no"))
+        later()
+        bar()
+        rule.onNodeWithText("the agent that asks", substring = true).assertExists()
+        assertTrue(a.decided.isEmpty())
+    }
+
+    @Test fun aSingleMissingRoundDoesNotForgetTheBackupOrRepeatTheNotice() = adviceRig {
+        val server = a.server.id
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("question-advice", 0)
+        val key = "question:digest"
+        prefs.edit().putStringSet(server, setOf(key, "again $key")).putString("$server:$key", "worker").apply()
+        val hints = vm.waiting.batch.questionHints
+        hints.forgetClosed(server, emptySet())
+        hints.forgetClosed(server, setOf(key))
+        hints.forgetClosed(server, emptySet())
+        assertEquals("worker", prefs.getString("$server:$key", null))
+        assertEquals(setOf(key, "again $key"), prefs.getStringSet(server, null))
+        hints.forgetClosed(server, emptySet())
+        assertFalse(prefs.contains("$server:$key"))
+        assertTrue(prefs.getStringSet(server, null).orEmpty().isEmpty())
+    }
+
+    @Test fun backupReplySurvivesHandoffOnlyForTheOpenQuestion() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead","worker"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu.replace("(Recommended)", "")
+        look(); later()
+        val p = checkNotNull(vm.questionsFeed.entries.single { it.source.pane.id == "p9" }.prompt)
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("question-advice", 0)
+        val key = prefs.all.keys.single { it.startsWith("${a.server.id}:") }
+        assertEquals("worker", prefs.getString(key, null))
+        a.coordinator = AdviceSide.Row("p8", "t8", "next", "idle", "Done.\n❯ ")
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything", by = "worker"))
+        later()
+        val reply = checkNotNull(vm.questionAdvice(a.server.id, "p9", p))
+        assertEquals("Keep everything", reply.answer)
+        assertTrue(reply.reason.startsWith("worker recommends"))
+        a.lead.status = "idle"
+        a.lead.frame = "Done.\n❯ "
+        look(); later()
+        assertFalse(prefs.contains(key))
+    }
+
+    @Test fun aPublicOnlyWorkerNeverGetsTheCoordinatorsDialog() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead","worker"],"public_only":["worker"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu.replace("(Recommended)", "")
+        look(); later()
+        val p = checkNotNull(vm.questionsFeed.entries.single { it.source.pane.id == "p9" }.prompt)
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertTrue(a.prompts.isEmpty())
+    }
+
     @Test fun eachReasonForNoAdviceHasItsWords() = adviceRig {
         a.ask("Q-1"); a.ask("Q-2", tab = "t9")
         question(a, menu); look()
@@ -435,8 +524,11 @@ class Advice234Test {
         val p = checkNotNull(entry(a).prompt)
         assertEquals(ADVICE_SOON, note())
         assertEquals("what stops one does not hide what the others wait for", ADVICE_SOON, vm.recommendations().note)
-        assertEquals(ADVICE_OWN, vm.waiting.batch.advice.note(own))
-        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertEquals(ADVICE_SOON, vm.waiting.batch.advice.note(own))
+        assertNotNull(vm.questionAdvice(a.server.id, "p9", p))
+        assertNull(vm.questionNote(a.server.id, "p9", p))
+        val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", unmarked))
         assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
         val file = vm.coordinatorSync.files.getValue(a.server.id)
         vm.coordinatorSync.files[a.server.id] = file.copy(paused = true)
@@ -466,7 +558,7 @@ class Advice234Test {
             vm.screen = Screen.Tabs
             rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()
             rule.waitForIdle()
-            assertTrue(tag, vm.screen is Screen.Plugins)
+            assertEquals(tag, Screen.Cogload, vm.screen)
         }
         a.lead.status = "idle"; a.lead.frame = "❯ "; a.lead.title = ""
         later(); later()
@@ -516,7 +608,7 @@ class Advice234Test {
         vm.screen = Screen.Tabs
         rule.onNodeWithTag("recommended-advice").performScrollTo().assertTextContains(ADVICE_OFF).performClick()
         rule.waitForIdle()
-        assertTrue(vm.screen is Screen.Plugins)
+        assertEquals(Screen.Cogload, vm.screen)
     }
 
     /** The old switch, turned off by hand, is Never now. On or untouched is Always. */

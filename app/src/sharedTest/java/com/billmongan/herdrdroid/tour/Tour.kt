@@ -127,6 +127,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     private fun open() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        check(vm.getApplication<android.app.Application>() === app) { "the app of an earlier scene is still in use" }
         settle(500)
     }
 
@@ -157,9 +158,10 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** Waits until the computer got what [test] looks for, and then a little longer: it has to come [times] times and no more. */
     fun arrived(what: String, user: String = HARBOR, times: Int = 1, test: (JSONObject) -> Boolean) {
-        fun got() = "The computer got:\n" + received(user).filter { it.optString("kind") != "refused" }.takeLast(10).joinToString("\n") { it.toString().take(300) } + "\n" + report()
+        fun got() = "The computer got:\n" + runCatching { received(user) }.getOrElse { listOf(JSONObject().put("no answer", "$it")) }.filter { it.optString("kind") != "refused" }.takeLast(10).joinToString("\n") { it.toString().take(300) } + "\n" + report()
         val end = System.currentTimeMillis() + 30_000
-        while (received(user).count(test) < times) {
+        // While the connection is broken on purpose, a look can fail too.
+        while (runCatching { received(user).count(test) }.getOrDefault(0) < times) {
             check(System.currentTimeMillis() < end) { "$what did not arrive. " + got() }
             settle(400)
         }
@@ -268,7 +270,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         at.performTouchInput { down(center) }
         repeat(8) { step() }
         settle(500)
-        runCatching { at.performTouchInput { up() } }
+        // The row may have moved away meanwhile. A finger that stays down would spoil every later hold.
+        runCatching { at.performTouchInput { up() } }.recoverCatching { rule.onAllNodes(androidx.compose.ui.test.isRoot())[0].performTouchInput { up() } }
         settle(700)
     }
     private fun holdable(label: String) = on(SemanticsMatcher("can be held: $label") { n ->
@@ -301,8 +304,11 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
             if ("idle" in e.message.orEmpty()) write("windows", windows())
+            if (runCatching { !connected() }.getOrDefault(false)) write("link", com.billmongan.herdrdroid.diag.DiagLog.text().lines().filter { "link" in it || "connect" in it }.takeLast(25).joinToString("\n"))
             began = System.currentTimeMillis()
             runCatching { picture("failed") }
+            // A window that this part left open would fail every part after it.
+            runCatching { dismiss() }
         } finally { began = 0 }
     }
 

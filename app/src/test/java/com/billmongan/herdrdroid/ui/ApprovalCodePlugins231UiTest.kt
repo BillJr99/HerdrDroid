@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -31,7 +30,8 @@ import org.robolectric.annotation.Config
 
 /** 2.3.1: the approval code and "Run as me" sit under the Approval code plugin, for the servers that they concern. */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w360dp-h1600dp")
+// Robolectric never comes to rest with a text field in a wider dialog (robolectric#8460). ApprovalCodeRest235Test shows that the app does.
+@Config(qualifiers = "w320dp-h1600dp")
 class ApprovalCodePlugins231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
@@ -62,9 +62,22 @@ class ApprovalCodePlugins231UiTest {
         lines(b.server.id).assertDoesNotExist()
     }
 
+    @Test fun aServerThatIsNotConnectedSaysSoInsteadOfGoingMissing() = screen({ plugin() }) {
+        rule.runOnUiThread { state("link", com.billmongan.herdrdroid.Link.OFFLINE) }
+        rule.waitForIdle()
+        rule.onNode(hasTestTag("approval-code-away-fixture-a") or hasTestTag("approval-code-fixture-a")).performScrollTo().assertExists()
+        rule.onNodeWithTag("approval-code-away-fixture-b").assertDoesNotExist()
+        lines(b.server.id).assertDoesNotExist()
+        rule.runOnUiThread { state("current", b.server) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("approval-code-away-fixture-b").performScrollTo().assertExists()
+        rule.onNode(androidx.compose.ui.test.hasText("Not connected.") and hasAnyAncestor(hasTestTag("approval-code-away-fixture-b"))).assertExists()
+    }
+
     @Test fun aServerWithItsOwnToolSaysInstalledAndOffersNoChange() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
         rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed. This server has its own copy; the app leaves it as it is.")
-        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertIsNotEnabled().assertTextEquals("Installed")
+        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-more-approval-code").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-remove-approval-code-fixture-a").assertDoesNotExist()
         own("code-create").assertExists()
         assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)

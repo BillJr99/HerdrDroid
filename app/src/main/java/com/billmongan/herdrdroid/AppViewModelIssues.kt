@@ -100,7 +100,7 @@ internal fun AppViewModel.saveCrash(report: PendingCrashReport, done: (String, B
     val server = current
     val client = server?.let { s -> clientFor(s.id)?.takeIf { serverLive(s.id) } }
     if (server == null || client == null || locked || bytes.isEmpty()) {
-        done("Not saved: no server is connected. Open one, then use Settings, Diagnostics, Crash reports.", false)
+        done("Not saved: no server is connected. Open one, then use Diagnostics, Crash reports.", false)
         return
     }
     viewModelScope.launch {

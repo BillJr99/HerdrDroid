@@ -177,6 +177,7 @@ import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.notificationAnswerStillFits
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.ui.DarkPalette
+import com.billmongan.herdrdroid.ui.leadsBackTo
 import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
 import com.billmongan.herdrdroid.ui.stuckPaneDraftIds
@@ -260,6 +261,7 @@ import com.billmongan.herdrdroid.store.ServerStore
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.ui.ReadingFont
 import com.billmongan.herdrdroid.ui.ThemeMode
+import com.billmongan.herdrdroid.ui.openFrom
 import com.billmongan.herdrdroid.ui.startServer
 import com.billmongan.herdrdroid.questions.KeptAnswer
 import kotlinx.coroutines.CancellationException
@@ -305,6 +307,8 @@ private const val NOTICE_TICK_MS = 30_000L
 private const val KEY_REREADS = 7
 private const val SUBMIT_RECEIPT_MS = 700L
 private const val SUBMIT_STABLE_MS = 400L
+
+internal fun needText(n: Int): String = if (n == 1) "1 needs you" else "$n need you"
 
 class AppViewModel internal constructor(
     app: Application,
@@ -399,8 +403,6 @@ class AppViewModel internal constructor(
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
     var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
         private set
-    var approvalNoticeText by mutableStateOf(com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(prefs.approvalNoticeText))
-        private set
 
     fun changeApprovalNotice(server: String, on: Boolean) {
         approvalNoticeServers = if (on) approvalNoticeServers + server else approvalNoticeServers - server
@@ -422,12 +424,6 @@ class AppViewModel internal constructor(
         private set
     fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
     fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
-
-    /** The default's own text is not kept, so that a later app's default counts. */
-    fun changeApprovalNoticeText(text: String) {
-        approvalNoticeText = com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(text)
-        prefs.approvalNoticeText = approvalNoticeText.takeIf { it != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT }.orEmpty()
-    }
 
     /**
      * 2.2.19: "Ask before
@@ -478,10 +474,23 @@ class AppViewModel internal constructor(
         }
     /** The waiting list is what you look at, as a page or as that sheet. */
     internal val listOnScreen: Boolean get() = screen == Screen.Questions || waitingSheet
+    internal var chatToolBack: Screen = Screen.Home
+        private set
+    internal val readOpinions = mutableStateMapOf<String, Unit>()
+
     var screen: Screen
         get() = currentScreen
         set(value) {
             if (currentScreen != value) {
+                if (value == Screen.SearchAll || value == Screen.AskTwo) {
+                    chatToolBack = currentScreen
+                    if (value == Screen.SearchAll) {
+                        val refresh = chatSearch.beginVisit((currentScreen as? Screen.Agent)?.let { agent ->
+                            current?.id?.let { it to agent.paneId }
+                        })
+                        if (refresh && !locked) searchAllChats(refresh = true)
+                    }
+                }
                 // 2.1.5: a card stays with its pane's chat; a send in flight stops at the next check.
                 crossServerPermit?.revoke()
                 openingPanePreview = null
@@ -490,6 +499,7 @@ class AppViewModel internal constructor(
                 keptPane.shows((value as? Screen.Agent)?.paneId)
                 com.billmongan.herdrdroid.diag.CrashReport.screen(value.javaClass.simpleName)
             }
+            cameFrom = cameFrom.dropLastWhile { !value.leadsBackTo(it.first) }
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)
             // 2.2.8: every way into or out of the Questions view starts a new visit of it, so its targets go stale.
@@ -694,7 +704,7 @@ class AppViewModel internal constructor(
             val list = panes
             val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
             val w = list.count { it.status == Status.WORKING }
-            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "$need need you · $w working", at)
+            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
             else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
         }
         return serverHealth[serverId]
@@ -1105,7 +1115,7 @@ class AppViewModel internal constructor(
 
     /** The server list and the screens opened from it: a server's form, and Settings with its line to Plugins. */
     private fun inServersFlow(s: Screen): Boolean =
-        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && s.back == Screen.Servers) || (s is Screen.Plugins && inServersFlow(s.back))
+        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && inServersFlow(s.back)) || (s is Screen.Part && inServersFlow(s.back)) || (s is Screen.Plugins && inServersFlow(s.back))
 
     /** Opens the server list (the drawer's "Servers"), remembering where Back returns to. */
     fun openServers() {
@@ -1684,7 +1694,7 @@ class AppViewModel internal constructor(
         val h = when {
             panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
             effectiveNeedsYou.isNotEmpty() ->
-                ServerHealth(Health.NEEDS_YOU, "${effectiveNeedsYou.size} need you · ${panes.count { it.status == Status.WORKING }} working", now)
+                ServerHealth(Health.NEEDS_YOU, "${needText(effectiveNeedsYou.size)} · ${panes.count { it.status == Status.WORKING }} working", now)
             else -> {
                 val w = panes.count { it.status == Status.WORKING }
                 ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
@@ -4075,7 +4085,7 @@ class AppViewModel internal constructor(
     }
 
     /** The open chat as it is now. */
-    private fun openChatNow(paneId: String) = CachedChat(transcriptItems, transcriptCursor, transcriptMore, transcriptTitle,
+    internal fun openChatNow(paneId: String) = CachedChat(transcriptItems, transcriptCursor, transcriptMore, transcriptTitle,
         transcriptStart, transcriptFile, pane(paneId)?.agent?.lowercase(), transcriptTimes, transcriptSeen, transcriptLogTimes, transcriptShown,
         itemsFrom.session, itemsFrom.terminal, itemsFrom.host)
 
@@ -7774,7 +7784,6 @@ class AppViewModel internal constructor(
 
     /** 2.3.2: the page before a report is posted on GitHub, and how each post went. */
     internal val issues = Issues()
-    internal val prMerges = PrMerges()
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 
@@ -11171,8 +11180,14 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Where Settings was scrolled to, kept across the rebuild a theme change causes. */
-    var settingsScroll = 0
+    /** Where each settings page was scrolled to, kept across the rebuild a theme change causes. */
+    internal val pagePlaces = HashMap<String, Int>()
+    /** 2.3.5: what is typed in the search of Settings. */
+    internal var settingsFind by mutableStateOf("")
+    /** 2.3.5: the part of the next screen to scroll to, once. */
+    internal var seek by mutableStateOf<String?>(null)
+    /** 2.3.5: each open page and the screen that led there, when that is not the main screen; the newest last. */
+    internal var cameFrom: List<Pair<Screen, Screen>> = emptyList()
 
     /** 2.2.33: the saved messages, which were called snippets before. */
     internal val savedMessages = SavedMessages({ prefs.snippets }) { prefs.snippets = it }
@@ -11775,7 +11790,7 @@ class AppViewModel internal constructor(
     fun openWhatsNew() {
         whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
         whatsNewOffer = false
-        screen = Screen.WhatsNew
+        openFrom(Screen.WhatsNew)
     }
 
     /** 2.3.1: the x on the quiet line; this version is seen and the line does not come back. */
@@ -11787,11 +11802,12 @@ class AppViewModel internal constructor(
     /** 2.3.1: a What's new button opens its feature's screen. */
     fun openWhatsNewTarget(target: WhatsNewTarget) {
         val back = screen
-        screen = when (target) {
-            WhatsNewTarget.QUESTIONS -> Screen.Questions
-            WhatsNewTarget.USAGE -> Screen.Usage
-            WhatsNewTarget.PLUGINS -> Screen.Plugins(back)
-            WhatsNewTarget.SETTINGS -> Screen.Settings(back)
+        when (target) {
+            WhatsNewTarget.QUESTIONS -> screen = Screen.Questions
+            WhatsNewTarget.USAGE -> openFrom(Screen.Usage)
+            WhatsNewTarget.PLUGINS -> screen = Screen.Plugins(back)
+            WhatsNewTarget.SETTINGS -> screen = Screen.Settings(back)
+            WhatsNewTarget.COORDINATOR -> { seek = com.billmongan.herdrdroid.ui.SEEK_ADVICE; openFrom(Screen.Cogload) }
         }
     }
 

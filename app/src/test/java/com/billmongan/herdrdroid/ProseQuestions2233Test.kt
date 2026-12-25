@@ -211,11 +211,14 @@ class ProseQuestions2233Test {
     private class Far(server: Server) : Herdr.Commands {
         override val connection: Any = Any()
         var screen = ""
+        /** What its log reader answers; null: it can't be read. */
+        var log: String? = null
         val run = mutableListOf<String>()
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(if (log == null) 1 else 0, log.orEmpty(), "")
         private fun answer(command: String): ExecResult { run += command; return ExecResult(0, screen, "") }
     }
 
@@ -263,6 +266,30 @@ class ProseQuestions2233Test {
         runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The beans are in.", 80, before = "yes, plant them")) }
         assertNull(vm.sessions().single().asks)
         assertEquals(0, vm.openQuestionCount())
+    }
+
+    /** 2.3.5: a panel over the chat hid the question, and the card said that the agent had gone on. */
+    @Test fun aQuestionThatTheScreenHidesStillWaitsWhenTheLogSaysSo() {
+        fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text)
+        fun log(vararg items: org.json.JSONObject) = org.json.JSONObject().put("ok", true).put("reset", true).put("items", org.json.JSONArray(items.toList())).toString()
+        val hidden = screen("claude", "Usage today: 12%", 80)
+        away(listOf(pane())) { vm, far, _ ->
+            far.log = log(item("user", "u", "dig the beds"), item("text", "t1", question))
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+            repeat(3) {
+                runBlocking { vm.prose.read(server.id, pane(), hidden) }
+                assertFalse(vm.prose.open().single().moved)
+            }
+        }
+        away(listOf(pane())) { vm, far, _ ->
+            far.log = log(item("user", "u", "dig the beds"), item("text", "t1", question), item("user", "u2", "[FROM:north] mend the hose"), item("text", "t2", "The hose is mended."))
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)); vm.prose.read(server.id, pane(), hidden) }
+            assertTrue("its log says that it went on", vm.prose.open().single().moved)
+        }
+        away(listOf(pane())) { vm, _, _ ->
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)); vm.prose.read(server.id, pane(), hidden) }
+            assertTrue("no log to ask", vm.prose.open().single().moved)
+        }
     }
 
     @Test fun aNewerQuestionTakesTheOldOnesPlace() = away(listOf(pane())) { vm, _, list ->

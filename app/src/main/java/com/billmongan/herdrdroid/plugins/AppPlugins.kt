@@ -771,7 +771,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
                 own?.let { "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is." },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
-                "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
+                "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server on the Coordinator screen.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "Then it opens the Hermes Telegram tab in herdr.".takeIf { plugin == AppPlugin.HERMES_TELEGRAM && act == PluginAct.INSTALL },
                 "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",

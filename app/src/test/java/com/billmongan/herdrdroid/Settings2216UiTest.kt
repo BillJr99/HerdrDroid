@@ -37,7 +37,7 @@ class Settings2216UiTest {
         rule.onNodeWithText("Hold automatic messages for 15 minutes").assertDoesNotExist()
         rule.onNodeWithText("Open Coordinator").assertDoesNotExist()
         rule.onNodeWithText("Quiet while I type").assertDoesNotExist()
-        rule.onNodeWithText("Usage alerts").performScrollTo().assertExists()
+        rule.onNodeWithText("Appearance").performScrollTo().assertExists()
     }
 
     @Test fun settingsHasNoPacketSizeControls() {
@@ -45,7 +45,7 @@ class Settings2216UiTest {
             AppViewModel(app).also { it.holdReconnectForTest() }
         }.also { vm = it }
         rule.setContent { SettingsScreen(v, Screen.Home) }
-        rule.onNodeWithText("Usage alerts").performScrollTo().assertExists()
+        rule.onNodeWithText("Appearance").performScrollTo().assertExists()
         rule.onNodeWithText("Small packets on", substring = true).assertDoesNotExist()
     }
 

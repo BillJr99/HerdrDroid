@@ -111,9 +111,6 @@ fun ChangesScreen(vm: AppViewModel, s: Screen.Changes) {
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()
-        if (file == null && list != null) {
-            TextButton(onClick = { vm.screen = Screen.Pull(s.paneId, s) }) { Text("Pull request") }
-        }
         PullRefresh(onRefresh = { read() }, modifier = Modifier.weight(1f)) {
             if (file == null) ChangedFiles(list, problem, comments, listState) { vm.screen = Screen.Changes(s.paneId, it) }
             else DiffLines(file, diff, diffProblem, comments, enabled = place != null, size = vm.current?.textSize ?: 12.5f) { editing = it }

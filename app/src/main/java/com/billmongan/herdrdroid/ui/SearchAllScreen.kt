@@ -26,6 +26,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,8 +49,8 @@ import java.text.DateFormat
 import java.util.Date
 
 internal const val SEARCH_ALL_SCOPE =
-    "Searches what you and your agents said in each agent's current chat, on every server. Tool output, thinking and " +
-        "Hermes Telegram conversations are not searched. Newest first over all servers, at most 10 results for an agent and 100 for a server."
+    "Searches what you and your agents said in each agent's current chat, on every server. This includes the open Hermes pane chat. Tool output, thinking and " +
+        "Hermes Telegram conversations are not searched. Open chat first, then newest first, at most 10 results for an agent and 100 for a server."
 
 /** 2.3.1, "Search chats": the current chat of every agent on every server. */
 @Composable
@@ -58,10 +60,12 @@ internal fun SearchAllScreen(vm: AppViewModel) {
     val asked = state.asked
     // In the servers' own order, so a server's line does not move when another answers.
     val servers = state.found.values.toList()
-    val rows = servers.flatMap { it.rows }.distinctBy { "${it.serverId}|${it.paneId}|${it.hit.key}" }.sortedByDescending { it.hit.at ?: 0L }
+    val rows = (state.local + servers.flatMap { it.rows }).distinctBy { "${it.serverId}|${it.paneId}|${it.hit.key}" }.sortedByDescending { it.hit.at ?: 0L }
+    val (hereRows, others) = rows.partition { state.openPane == (it.serverId to it.paneId) }
+    fun search() { focus.clearFocus(); vm.searchAllChats() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.goHome() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
+            IconButton(onClick = { vm.screen = vm.chatToolBack }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Search chats", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
@@ -69,16 +73,23 @@ internal fun SearchAllScreen(vm: AppViewModel) {
         OutlinedTextField(
             state.query, { state.query = it }, singleLine = true,
             label = { Text("Words to find (3 characters or more)") },
+            trailingIcon = { TextButton(onClick = { search() }, enabled = state.query.trim().length >= ChatSearch.MIN,
+                modifier = Modifier.testTag("search-all-submit")) { Text("Search") } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); vm.searchAllChats() }),
+            keyboardActions = KeyboardActions(onSearch = { search() }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("search-all-box"),
         )
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("search-all-list"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "scope") { Text(SEARCH_ALL_SCOPE, color = Palette.Muted, fontSize = 12.5.sp) }
             if (asked != null) {
+                if (hereRows.isNotEmpty()) {
+                    item(key = "here") { SearchHeading("This chat") }
+                    items(hereRows, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                }
+                if (state.openPane != null) item(key = "others") { SearchHeading("Other chats") }
                 items(servers.size, key = { "server$it" }) { ServerLines(servers[it]) }
                 if (servers.all { it.done } && rows.isEmpty()) item(key = "none") { Text("Nothing found.", color = Palette.Ink) }
-                items(rows, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                items(others, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
             }
             val here = vm.current?.label
             if (here != null) item(key = "past") {
@@ -86,6 +97,11 @@ internal fun SearchAllScreen(vm: AppViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun SearchHeading(label: String) {
+    Text(label, color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
 }
 
 @Composable

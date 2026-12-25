@@ -1,15 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -42,7 +37,7 @@ class UndoOffer(val open: (() -> Unit)?, val why: String? = null, val again: (()
 
 internal fun undoOffer(undo: UndoHere, pane: Pane, mark: UndoMark?): UndoOffer = when {
     mark?.id != null -> UndoOffer({ undo.open(pane, mark, again = false) }, again = mark.undone?.let { { undo.open(pane, mark, again = true) } })
-    else -> UndoOffer(null, mark?.why ?: if (undo.on) Checkpoints.NONE else "It is turned off in Settings.")
+    else -> UndoOffer(null, mark?.why ?: if (undo.on) Checkpoints.NONE else "It is turned off in Settings, Chats.")
 }
 
 @Composable
@@ -63,15 +58,9 @@ internal fun UndoItems(offer: UndoOffer, onDismiss: () -> Unit) {
 
 @Composable
 internal fun UndoSetting(on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { change(!on) }, verticalAlignment = Alignment.CenterVertically) {
-        Text("Make a checkpoint before each message", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = change)
-    }
-    Text(
+    SettingSwitch("Make a checkpoint before each message", on, "Lets you go back to before a message, in a git repository",
         "Before a message goes to an agent in a git repository, the app keeps the state of its files there. Long-press the message and choose Undo to here to go back. " +
-            "Your branches, commits and staged files are never touched. Files that git ignores, files that look like secrets and files over 20 MB are not kept.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
+            "Your branches, commits and staged files are never touched. Files that git ignores, files that look like secrets and files over 20 MB are not kept.", onChange = change)
 }
 
 /** The sheet for this pane, if one is open. */

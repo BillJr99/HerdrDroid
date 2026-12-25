@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,7 +25,7 @@ import com.billmongan.herdrdroid.Screen
 
 /**
  * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
- * debug tools that were in the Chat view's top-right menu, now in Settings, Diagnostics. The agent is the one Settings
+ * debug tools that were in the Chat view's top-right menu, now in Diagnostics. The agent is the one Settings
  * was opened from (any other on this server can be picked). Each tool works as before:
  *  - Copy debug bundle: [AppViewModel.debugBundle] (secrets redacted) to this phone's clipboard only;
  *  - Share debug bundle: the same text to Android's share sheet (ACTION_SEND, text/plain, a chooser);
@@ -36,7 +35,7 @@ import com.billmongan.herdrdroid.Screen
 @Composable
 internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
     val context = LocalContext.current
-    val from = (back as? Screen.Agent)?.paneId
+    val from = back.agentBehind()
     var chosen by remember { mutableStateOf(from) }
     var picking by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -48,12 +47,9 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
     val paneId = chosen?.takeIf { it in ids } ?: ids.firstOrNull()
     fun label(id: String) = vm.pane(id)?.let { p -> listOf(sessionName(p), p.folder).filter { it.isNotBlank() }.joinToString(" · ") } ?: id
 
-    Text("Agent debug tools", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-    Text(
-        "One agent's state for a bug report. The debug bundle has the parser's decision, the chat's cursor, this agent's " +
-            "log lines and its last screen, with secrets taken out. It goes only to this phone's clipboard or share sheet.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
+    SettingNote("One agent's state for a bug report, with secrets taken out.")
+    SettingMore("The debug bundle has the parser's decision, the chat's cursor, this agent's " +
+        "log lines and its last screen, with secrets taken out. It goes only to this phone's clipboard or share sheet.", "agent debug tools")
     if (paneId == null) {
         Text("No agent to report on. Open an agent, then come back here.", color = Palette.Muted, fontSize = 13.sp)
     } else androidx.compose.foundation.layout.Box {
@@ -90,5 +86,4 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
     if (exporting && paneId != null) PaneScreenExportHost(vm, paneId) { exporting = false }
     if (reads) PaneReadsDialog(vm) { reads = false }
-    Text("Connection log", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
 }

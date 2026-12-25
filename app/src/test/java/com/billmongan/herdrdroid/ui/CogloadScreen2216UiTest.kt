@@ -193,7 +193,7 @@ class CogloadScreen2216UiTest {
         rule.onNodeWithText("Moves your last-look mark to now so finished items clear.").assertExists()
         section = "Queue"
         rule.onNodeWithText("Cancel drops one waiting message; Merge combines everything queued for a tab into one send.").assertExists()
-        section = "To coordinator"
+        section = "Message"
         rule.onNodeWithText("Send checks delivery and keeps the draft until the message arrives.").assertExists()
 
         rule.onNodeWithTag("cogload-help-button").performClick()
@@ -232,7 +232,7 @@ class CogloadScreen2216UiTest {
         rule.onNodeWithText("Queue, Cancel & Merge").assertExists()
         rule.onNodeWithText("Decisions").assertExists()
         rule.onNodeWithText("Health").assertExists()
-        rule.onNodeWithText("To coordinator & Send").assertExists()
+        rule.onNodeWithText("Message & Send").assertExists()
         rule.onNodeWithText("Close").performClick()
         rule.runOnIdle { assertEquals(false, openHelp) }
     }

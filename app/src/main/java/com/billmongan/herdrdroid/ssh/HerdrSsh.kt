@@ -1113,8 +1113,16 @@ class HerdrSsh(
             clients to bridges
         }
         // Another open may start after a reset. Close only the resources detached above.
-        clientsToClose.forEach { c -> runCatching { c.disconnect() } }
-        bridgesToClose.forEach { it.close() }
+        fun close() {
+            fun closing(what: String, act: () -> Unit) = runCatching(act).onFailure { DiagLog.log("ssh", "$what did not close cleanly: ${DiagLog.describe(it)}", diagServerId) }
+            clientsToClose.forEach { c -> closing("a connection") { c.disconnect() } }
+            bridgesToClose.forEach { b -> closing("a WebSocket bridge") { b.close() } }
+        }
+        // Saying goodbye uses the network. Android refuses that on the main thread, and the connection then stayed open.
+        if (clientsToClose.isEmpty() && bridgesToClose.isEmpty()) return
+        // Tests on a plain JVM have no Looper.
+        if (runCatching { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }.getOrDefault(false)) kotlin.concurrent.thread(isDaemon = true, name = "ssh-close") { close() }
+        else close()
     }
 
     /** Opens (or keeps) the connection and runs nothing on it: the connection tests' seam. */

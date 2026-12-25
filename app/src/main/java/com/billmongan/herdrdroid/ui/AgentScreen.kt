@@ -41,7 +41,6 @@ import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -998,7 +997,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                ChatMoreButton(vm.summaryUnread()) { menu = true }
                 // S2: a fresh pinned status match decides whether the temporary close is offered
                 // here; the guarded route re-checks the registry again before its write.
                 var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
@@ -1045,14 +1044,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // With a limit set the dialog stays reachable, to take it off.
                     quotaLimitBlocked = pane?.takeIf { it.agent != null && vm.taskBudget(it.id) == null }?.let { vm.budgetBlocked(it) },
                 ))
-                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
+                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }, unread = vm.summaryUnread()) { item ->
                     menu = false
                     when (item.key) {
                         ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; vm.pickTerminal(paneId, fullTerminal); if (fullTerminal) follow.reopen() }
-                        ChatMenuKeys.FIND -> finding = true
+                        ChatMenuKeys.FIND, ChatMenuKeys.ASK_TWO, ChatMenuKeys.SUMMARY -> vm.openChatTool(item.key)
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
-                        ChatMenuKeys.PULL -> vm.screen = Screen.Pull(paneId, Screen.Agent(paneId))
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
                         ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId, ask = true)
                         ChatMenuKeys.MODEL -> choosingModel = true
@@ -1213,7 +1211,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.3.1: the message a search result opened stays the one shown when the matches change, until the words do.
         var foundKey by rememberSaveable(paneId, findText, finding) { mutableStateOf<String?>(null) }
         LaunchedEffect(matches, foundKey) { findAt = matches.indexOfFirst { it.second == foundKey }.takeIf { it >= 0 } ?: (matches.size - 1).coerceAtLeast(0) }
-        GoToFound(vm, paneId, matches, structured, find = { findText = it; finding = true }) { foundKey = it }
+        GoToFound(vm, paneId, matches, structured, find = { fullTerminal = false; hermesLive = false; findText = it; finding = true }) { foundKey = it }
         LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
         if (finding && structured) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1386,6 +1384,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
                     onOpen = { t -> kept.opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
+                    focusText = findText.trim(),
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
                     onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,
@@ -2198,6 +2197,7 @@ internal fun PendingMessageRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeyPad(
     ctrl: Hold,
@@ -2218,14 +2218,15 @@ internal fun KeyPad(
             ModifierKey("Shift", shift, onShift, Modifier.weight(1.2f), testTag = "key-shift")
             ArrowKeys(onKey, Modifier.weight(3.4f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(0.9f)) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(0.9f)) { onKey("tab") }
-            KeyButton("Space", Modifier.weight(1.2f).testTag("key-space")) { onKey("space") }
-            KeyButton("⌫", Modifier.weight(0.9f)) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1.2f)) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1.2f)) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1.3f), danger = true) { onCtrlC() }
+        // On a narrow phone or with large letters the last keys go to a second line. No label is cut.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            KeyButton("Esc", Modifier.weight(1f), tight = true) { onKey("esc") }
+            KeyButton("Tab", Modifier.weight(1f), tight = true) { onKey("tab") }
+            KeyButton("Space", Modifier.weight(1f).testTag("key-space"), tight = true) { onKey("space") }
+            KeyButton("⌫", Modifier.weight(1f), tight = true) { onKey("backspace") }
+            KeyButton("Enter", Modifier.weight(1f), tight = true) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", Modifier.weight(1f), tight = true) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", Modifier.weight(1f), tight = true, danger = true) { onCtrlC() }
         }
     }
 }
@@ -2256,14 +2257,14 @@ private fun ArrowKeys(onKey: (String) -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, selected: Boolean = false, tight: Boolean = false, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (danger) Palette.OrangeSoft else if (selected) Palette.BlueSoft else Palette.Key,
         border = BorderStroke(1.dp, if (danger) Palette.OrangeEdge else if (selected) Palette.Blue else Palette.KeyEdge),
-        modifier = modifier.height(KEY_HEIGHT).widthIn(min = 44.dp).clickable(onClick = onClick),
+        modifier = modifier.height(KEY_HEIGHT).widthIn(min = if (tight) 40.dp else 44.dp).clickable(onClick = onClick),
     ) {
-        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = if (tight) 3.dp else 6.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
                 color = if (danger) Palette.OrangeInk else Palette.Ink,
@@ -2817,6 +2818,7 @@ internal fun PromptCard(
                 return@Column
             }
             val advice = LocalQuestionAdvice.current?.menu(p)
+            val hasAdviceSource = LocalQuestionAdvice.current != null
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
@@ -2930,6 +2932,7 @@ internal fun PromptCard(
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
                     val first = if (carriedHere) c.label == carried else c == primary
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
+                    val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
                     }
@@ -2938,6 +2941,7 @@ internal fun PromptCard(
                     val selectedBox = nativeBox?.let { it != "[ ]" }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
+                            AdviceLabel(advice.marks(c.label), option != shownLabel, first)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (selectedBox != null) {
                                     val ink = if (first) Palette.OnBlue else Palette.Ink
@@ -2946,7 +2950,7 @@ internal fun PromptCard(
                                         colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
                                             checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
                                 }
-                                Text(optionLabel(if (nativeBox == null) shownLabel else shownLabel.drop(3).trimStart(),
+                                Text(optionLabel(if (nativeBox == null) option else option.drop(3).trimStart(),
                                     if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
                                     color = if (first) Palette.OnBlue else Palette.Ink,
@@ -3031,12 +3035,6 @@ internal fun PromptCard(
                 }
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
-            if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
-                "Each button types its key into the tab, exactly as if you typed it there. For any other " +
-                    "combination, turn on Ctrl or Alt below and type the letter.",
-                color = Palette.Muted,
-                fontSize = 12.sp,
-            )
             val recommended = recommendedOption(p, advice)
             QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p),
                 onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)

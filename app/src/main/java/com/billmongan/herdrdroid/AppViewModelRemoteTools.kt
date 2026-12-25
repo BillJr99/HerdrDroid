@@ -1085,7 +1085,7 @@ internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmon
         com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages)?.let { candidate(s, it, "") }
     }
     val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) && paneIsPrivate(it.server.id, it.pane) != true }
-        .map { candidate(it, com.billmongan.herdrdroid.herdr.ApprovalNotice.forServer(approvalNoticeText, waiting.hasQueue(it.server.id) == true), com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
+        .map { candidate(it, com.billmongan.herdrdroid.herdr.ApprovalNotice.forServer(waiting.hasQueue(it.server.id) == true), com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
     return messaging + cards
 }
 

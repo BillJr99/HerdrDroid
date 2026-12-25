@@ -87,7 +87,7 @@ internal val SCENES: List<Scene> = listOf(
             draft("Thank you. Add a test too."); picture("typed"); pressSend(); picture("sent")
             arrived("the message", test = message("w1:p1", "Add a test too.")); see("the tests pass"); picture("answered")
         }
-        part("message options") { hold("The dark theme is in"); picture("menu"); back() }
+        part("message options") { hold("Thank you. Add a test too."); picture("menu"); back() }
         part("terminal view") { openTerminal(); settle(1_500); picture("terminal"); more("Chat view"); picture("chat again") }
         part("a working agent") { openPane("w1:p2"); picture("working"); draft("And then the notes."); picture("typed while it works") }
         part("a shell") { openPane("w1:p5"); picture("shell") }
@@ -131,7 +131,8 @@ internal val SCENES: List<Scene> = listOf(
         part("answer a question in a message") { at(Screen.Questions); settle(1_000); go("Yes, plant them"); picture("tapped"); arrived("the answer", test = message("w1:p1", "Yes")); settle(1_500); picture("answered") }
         part("answer on the other server") { at(Screen.Questions); go("Number them"); arrived("the answer", MEADOW, test = message("w1:p1", "Number them")); picture("answered") }
         part("your answers") { at(Screen.Questions); goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
-        part("run a command") { at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
+        // The app reads a command to run from the agent's log, once its chat was open or its turn ended.
+        part("run a command") { openPane("w1:p2"); at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
         part("in the chat") { openPane("w1:p1"); picture("garden"); openPane("w1:p2"); picture("kitchen") }
     },
     Scene("start-work", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
@@ -143,14 +144,14 @@ internal val SCENES: List<Scene> = listOf(
         part("new task") { fromDrawer("New task"); pages("empty", 3); type("Goal", "Write the planting calendar"); type("Done when", "The calendar has all twelve months"); pages("filled in", 3) }
         part("check the task") { go("Review"); settle(5_000); pages("plan", 3) }
         part("start the task") {
-            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("pane") == "w1:n2" }); settle(6_000); pages("running", 3)
+            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("text") == "claude" && it.optString("pane") != "w1:n1" }); settle(6_000); pages("running", 3)
             arrived("the goal", test = { it.optString("kind") in setOf("message", "text") && "planting calendar" in it.optString("text") }); picture("started")
         }
     },
     Scene("ask-two", mapOf(HARBOR to scene(pane("w1:p1", "garden", more = { put("reply", "Plant the beans in **May**, after the last frost.") }),
         pane("w1:p2", "kitchen", more = { put("reply", "April is fine if you cover them at night.") }), pane("w1:p3", "helper", agent = "codex")))) {
         part("sign in") { signIn() }
-        part("the page") { fromDrawer("Ask two agents"); pages("empty", 3) }
+        part("the page") { openPane("w1:p1"); more("Ask two agents"); pages("empty", 3) }
         part("ask") {
             type("ask-two-question", "When do I plant beans?"); goTag("ask-two-first-w1:p1"); goTag("ask-two-second-w1:p2"); pages("picked", 2); goTag("ask-two-ask")
             arrived("the question at the first", test = message("w1:p1", "When do I plant beans?")); arrived("the question at the second", test = message("w1:p2", "When do I plant beans?"))
@@ -159,20 +160,24 @@ internal val SCENES: List<Scene> = listOf(
     },
     Scene("pages", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard", chat = CHAT)))) {
         part("sign in") { signIn(); settle(4_000) }
-        for (entry in listOf("Usage", "What's new", "Servers", "Coordinator", "Summary", "Plugins")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
-        part("search chats") { fromDrawer("Search chats"); picture("empty"); type("search-all-box", "dark theme"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
+        for (entry in listOf("Usage", "Servers", "Coordinator", "Plugins", "Voice Control", "Notifications", "Diagnostics")) part(entry) { if (entry == "Servers") at(Screen.Servers) else fromDrawer(entry); settle(3_000); pages(entry, 9) }
+        part("summary") { openPane("w1:p1"); more("Summary"); settle(3_000); pages("Summary", 9) }
+        part("search chats") { openPane("w1:p1"); more("Search chats"); picture("empty"); type("search-all-box", "dark theme"); goTag("search-all-submit"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
     },
     Scene("settings", mapOf(HARBOR to scene(*AGENTS))) {
         part("sign in") { signIn() }
-        part("every section") { fromDrawer("Settings"); pages("settings", 24) }
-        part("bench mode") { fromDrawer("Settings"); go("Bench mode"); settle(1_500); pages("bench", 3) }
-        part("crash reports") { fromDrawer("Settings"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
-        part("dark") { fromDrawer("Settings"); go("Dark"); settle(1_000); pages("settings", 4); openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
+        part("every section") { fromDrawer("Settings"); picture("list"); for (name in listOf("Appearance", "App lock", "Chats", "Updates")) { fromDrawer("Settings"); go(name); settle(800); pages(name, 5) } }
+        part("what's new") { fromDrawer("Settings"); go("Updates"); goTag("whats-new"); settle(800); pages("whats-new", 3) }
+        part("find a setting") { fromDrawer("Settings"); type("settings-find", "quiet"); settle(500); picture("found"); go("Quiet hours"); settle(800); picture("opened") }
+        part("timed default") { at(Screen.Questions); settle(1_500); goTag("waiting-settings"); settle(800); picture("page") }
+        part("bench mode") { fromDrawer("Diagnostics"); go("Bench mode"); settle(1_500); pages("bench", 3) }
+        part("crash reports") { fromDrawer("Diagnostics"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
+        part("dark") { fromDrawer("Settings"); picture("light"); go("Appearance"); go("Dark"); settle(1_000); pages("appearance", 4); for (name in listOf("Settings", "Plugins", "Voice Control", "Notifications", "Diagnostics", "Coordinator")) { fromDrawer(name); settle(1_500); pages(name, 6) }; openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
     },
     Scene("agent-menu", mapOf(HARBOR to scene(*AGENTS, run = REPO + "cd ~/demo && echo 'new line' >> notes.txt && echo 'more' > new.txt"))) {
         part("sign in") { signIn() }
-        for (entry in listOf("Find in chat", "History", "Files", "Changes", "Pull request", "Another agent checks this work", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
+        for (entry in listOf("Search chats", "History", "Files", "Changes", "Second opinion (say done when)", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
             part(entry) { dismiss(); openPane("w1:p1"); more(entry); settle(3_000); pages("open", 3) }
         part("a file") { dismiss(); openPane("w1:p1"); more("Files"); go("notes.txt"); settle(2_000); picture("open") }
     },
@@ -194,7 +199,7 @@ internal val SCENES: List<Scene> = listOf(
         part("a server without agents") { drawer(); picture("drawer") }
         part("a question it can't read") { openPane("w1:p6"); picture("chat"); at(Screen.Questions); settle(3_000); picture("waiting") }
         part("the connection breaks") {
-            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline")
+            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline"); settle(20_000)
             arrived("the message, once", test = message("w1:p1", "Written while it was away.")); picture("back")
         }
     },

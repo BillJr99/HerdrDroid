@@ -18,10 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.SendAnyway
-import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
-import com.billmongan.herdrdroid.plugins.OLDER_STAYS
 import com.billmongan.herdrdroid.plugins.updateLine
 
 /** Whether a question or an approval is on screen: nothing comes up over one. */
@@ -41,8 +39,8 @@ internal fun PluginUpdatePrompt(vm: AppViewModel) {
         LaunchedEffect(live) { if (live) updates.look(s.id) }
     } }
     val offer = updates.offer
-    if (offer.isEmpty() || vm.locked || vm.starting || vm.updates.dialog != null || SendAnyway.ask?.valid() == true ||
-        vm.screen is Screen.Plugins || vm.showsCard()) return
+    if (offer.isEmpty() || vm.locked || vm.starting || vm.updates.dialog != null || vm.updates.checking || vm.updates.asked || SendAnyway.ask?.valid() == true ||
+        vm.screen is Screen.Plugins || (vm.screen as? Screen.Part)?.part == SettingsPart.UPDATES || vm.showsCard()) return
     AlertDialog(
         // A tap beside it is no answer.
         onDismissRequest = {},
@@ -55,9 +53,7 @@ internal fun PluginUpdatePrompt(vm: AppViewModel) {
                     val state = checks.state(u.server, u.plugin) as? PluginState.Installed ?: return@forEach
                     Text(updateLine(u.plugin, vm.servers.first { it.id == u.server }.label, state), modifier = Modifier.testTag("plugin-update-${u.plugin.key}-${u.server}"))
                 }
-                Text("An update replaces only the app's own files. If you changed one of them, the Plugins screen asks first.")
-                if (offer.any { (checks.state(it.server, it.plugin) as? PluginState.Installed)?.theirs == true }) Text(OLDER_STAYS, modifier = Modifier.testTag("plugin-updates-older"))
-                if (offer.any { it.plugin.host == PluginHost.HERMES }) Text("Hermes loads its plugin at its next restart.")
+                updateNotes(vm, offer).forEach { Text(it) }
             }
         },
         confirmButton = { TextButton(onClick = { updates.updateAll(offer) }, modifier = Modifier.testTag("plugin-updates-all")) { Text("Update all") } },

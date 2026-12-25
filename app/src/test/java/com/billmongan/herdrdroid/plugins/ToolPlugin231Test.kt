@@ -45,6 +45,7 @@ class ToolPlugin231Test {
     private val AskRig.opened get() = vm.waiting.code.setup?.server?.id
 
     @Test fun aNewToolThatWasLinkedByHandWaitsForItsKey() = rig {
+        check() // which reads what the app brings along
         a.plugins.herdr[p.id] = FakePlugins.Entry(vm.pluginChecks.bundled(p)!!, true, "/home/dev/" + p.home)
         a.plugins.links += "user-totp"
         a.codeTool.beside = "key: present\nlocked out: no\n"

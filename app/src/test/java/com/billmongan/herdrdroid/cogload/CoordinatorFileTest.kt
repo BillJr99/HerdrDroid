@@ -34,9 +34,40 @@ class CoordinatorFileTest {
         }
     }
 
+    @Test fun publicWorkOnlyIsOffUnlessTheFileSaysSoClearly() {
+        assertEquals(emptyList<String>(), readCoordinator("""{"version":1,"settings":{"order":["agent-a"]}}""")?.publicOnly)
+        assertEquals(listOf("agent-b"), readCoordinator("""{"version":1,"settings":{"public_only":["agent-b"]}}""")?.publicOnly)
+        // One that can't be read never counts as "nobody is limited".
+        for (bad in listOf(""""agent-b"""", """["agent-b","agent-b"]""", """[1]""", "null"))
+            assertNull(bad, readCoordinator("""{"version":1,"settings":{"public_only":$bad}}"""))
+    }
+
+    @Test fun publicWorkOnlyIsWrittenAndEveryOtherFieldStays() {
+        val home = java.nio.file.Files.createTempDirectory("coordinator").toFile()
+        val file = File(home, ".herdrdroid/coordinator.json").apply { parentFile!!.mkdirs() }
+        file.writeText("""{"version":1,"coordinator":"agent-a","mine":{"x":1},"settings":{"order":["agent-a","agent-b"],"later":true}}""")
+        fun run(patch: String): String {
+            val p = ProcessBuilder("python3", "-I", "-B", "-c", coordinatorScript).apply { environment()["HOME"] = home.path }.start()
+            p.outputStream.use { it.write(patch.toByteArray()) }
+            return p.inputStream.bufferedReader().readText().trim().also { assertEquals(0, p.waitFor()) }
+        }
+        try {
+            assertEquals(listOf("agent-b"), readCoordinator(run("""{"public_only":["agent-b"]}"""))?.publicOnly)
+            assertEquals(listOf("agent-b"), readCoordinator(run("""{"handoff_percent":90}"""))?.publicOnly)
+            val saved = org.json.JSONObject(file.readText())
+            assertEquals(1, saved.getJSONObject("mine").getInt("x"))
+            assertTrue(saved.getJSONObject("settings").getBoolean("later"))
+            assertEquals(listOf("agent-a", "agent-b"), readCoordinator(file.readText())?.order)
+            assertEquals("null", run("""{"public_only":["a b"]}"""))
+            assertEquals("a refused change leaves the file", listOf("agent-b"), readCoordinator(file.readText())?.publicOnly)
+            assertEquals("and it goes off again", emptyList<String>(), readCoordinator(run("""{"public_only":[]}"""))?.publicOnly)
+        } finally { home.deleteRecursively() }
+    }
+
     @Test fun readme() {
         val doc = listOf(File("../README.md"), File("README.md")).first { it.exists() }.readText()
         val sample = doc.substringAfter("### Coordinator\n").substringAfter("```json\n").substringBefore("```")
         assertEquals("agent-a", readCoordinator(sample)?.name)
+        assertEquals(listOf("agent-b"), readCoordinator(sample)?.publicOnly)
     }
 }

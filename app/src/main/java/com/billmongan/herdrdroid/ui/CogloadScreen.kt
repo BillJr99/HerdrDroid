@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,13 +45,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
@@ -54,10 +62,10 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.cogload.COGLOAD_INSTALL_DIR
 import com.billmongan.herdrdroid.cogload.CogloadAction
 import com.billmongan.herdrdroid.cogload.CogloadCommand
-import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.cogload.CogloadPluginInfo
 import com.billmongan.herdrdroid.cogload.CogloadPluginStatus
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.cardsForSummary
 import com.billmongan.herdrdroid.cogload.classifyCogloadPlugin
@@ -65,14 +73,13 @@ import com.billmongan.herdrdroid.cogload.cogloadAccepts
 import com.billmongan.herdrdroid.cogload.cogloadFailure
 import com.billmongan.herdrdroid.cogload.cogloadInstallConfirmation
 import com.billmongan.herdrdroid.cogload.cogloadSession
-import com.billmongan.herdrdroid.cogload.CoordinatorFile
-import com.billmongan.herdrdroid.cogload.coordinatorLabel
-import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.coordinatorCandidates
 import com.billmongan.herdrdroid.cogload.coordinatorChoiceValue
+import com.billmongan.herdrdroid.cogload.coordinatorLabel
 import com.billmongan.herdrdroid.cogload.coordinatorOptionLabel
 import com.billmongan.herdrdroid.cogload.coordinatorOutcome
 import com.billmongan.herdrdroid.cogload.coordinatorSend
+import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.coordinatorTarget
 import com.billmongan.herdrdroid.cogload.parseBundledCogloadVersion
 import com.billmongan.herdrdroid.cogload.parseCards
@@ -84,10 +91,11 @@ import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.store.Server
 import org.json.JSONObject
 
-internal val cogloadSections = listOf("Health", "Queue", "Decisions", "To coordinator")
+internal val cogloadSections = listOf("Health", "Queue", "Decisions", "Message")
 
 internal fun cogloadSectionSubtitle(section: String): String = when (section) {
     "Status" -> "Counts board cards cached on this phone; no model call and no plugin needed."
@@ -95,10 +103,12 @@ internal fun cogloadSectionSubtitle(section: String): String = when (section) {
     "Health" -> "Pane model, context use, quota, active skills and queued message counts."
     "Queue" -> "Messages waiting for panes (bodies hidden). Cancel drops one; Merge combines a tab's queue."
     "Decisions" -> "Recent rules and quotes recorded in this server's decisions log."
-    "To coordinator" -> "Type a message to send to this server's chosen coordinator pane."
+    "Message" -> "It goes to the agent that coordinates on this server."
     else -> ""
 }
 
+/** 2.3.5: every setting of the coordinator is here, with or without its plugin, and with or without a coordinator. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CogloadScreen(vm: AppViewModel) {
     val context = LocalContext.current
@@ -112,7 +122,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     }
 
     var coordinator by remember(serverId) { mutableStateOf(CogloadPrefs.coordinator(context, serverId)) }
-    var section by remember { mutableStateOf("To coordinator") }
+    var section by remember { mutableStateOf("Message") }
     val sync = vm.coordinatorSync
     val id = serverId.orEmpty()
     val file = sync.files[id]
@@ -129,12 +139,14 @@ internal fun CogloadScreen(vm: AppViewModel) {
     var confirmInstall by remember(serverId) { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
 
-    val bundledVersion = remember(context) {
-        runCatching {
-            context.assets.open("cogload-plugin/herdr-plugin.toml").bufferedReader().use {
-                parseBundledCogloadVersion(it.readText())
-            }
-        }.getOrNull()
+    val bundledVersion by androidx.compose.runtime.produceState<String?>(null, context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                context.assets.open("cogload-plugin/herdr-plugin.toml").bufferedReader().use {
+                    parseBundledCogloadVersion(it.readText())
+                }
+            }.getOrNull()
+        }
     }
 
     val herdr = vm.cogloadHerdr()
@@ -247,7 +259,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
                         }
                         notice = msg
                         vm.cogloadSession.syncTypingHold()
-                        if (section != "Status" && section != "To coordinator") load(section, keepNotice = msg)
+                        if (section != "Status" && section != "Message") load(section, keepNotice = msg)
                     }
                     is PluginInstallResult.Asks -> installError = "Nothing was changed. Something of your own is in the way. Tap Install on the Plugins screen to choose what stays."
                     is PluginInstallResult.Failure -> {
@@ -269,7 +281,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
     }
 
     LaunchedEffect(section, serverId) {
-        if (section != "Status" && section != "To coordinator") load(section)
+        if (section != "Status" && section != "Message") load(section)
     }
 
     if (confirmInstall) {
@@ -288,6 +300,19 @@ internal fun CogloadScreen(vm: AppViewModel) {
         CogloadHelpDialog(onDismiss = { showHelp = false })
     }
 
+    val advicePlace = remember { BringIntoViewRequester() }
+    val pausePlace = remember { BringIntoViewRequester() }
+    var adviceFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(vm.seek) {
+        val seek = vm.seek ?: return@LaunchedEffect
+        val to = if (seek == SEEK_PAUSE) pausePlace else if (seek.startsWith(SEEK_ADVICE)) advicePlace else return@LaunchedEffect
+        if (to === advicePlace) adviceFor = seek.removePrefix(SEEK_ADVICE).trim().ifEmpty { null }
+        // The page is laid out first.
+        withFrameNanos { }
+        to.bringIntoView()
+        vm.seek = null
+    }
+
     ServerSignInDialogs(vm)
     if (vm.connecting) {
         ServerConnecting(vm.connectNote, vm::cancelConnect)
@@ -298,9 +323,7 @@ internal fun CogloadScreen(vm: AppViewModel) {
         candidates = coordinatorCandidates(vm.panes),
         settings = {
             key(id) {
-                CoordinatorSettings(file, coordinator, vm.panes, sync.notes[id], sync.queue[id]) { field, value ->
-                    sync.edit(id, field, value)
-                }
+                CoordinatorNow(file, coordinator, vm.panes) { field, value -> sync.edit(id, field, value) }
             }
         },
         serverLabel = serverLabel,
@@ -391,6 +414,20 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onRetryInstall = ::runInstall,
         onHelp = { showHelp = true },
         onMenu = { vm.drawerOpen = true },
+        sent = {
+            sync.queue[id]?.let { Text("Queued: $it", color = Palette.Ink, fontSize = 14.sp) }
+            sync.notes[id]?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.polite().testTag("coordinator-sent")) }
+        },
+        advice = {
+            Column(Modifier.bringIntoViewRequester(advicePlace).testTag("coordinator-settings-advice")) {
+                // A card of another server led here: its setting too, with its name.
+                Section("Recommendations") { CoordinatorAdviceSettings(vm, vm.servers.filter { it.id == id || it.id == adviceFor }) }
+            }
+        },
+        under = {
+            key(id) { CoordinatorHandOff(file, vm.panes, sync.notes[id]) { field, value -> sync.edit(id, field, value) } }
+            Column(Modifier.bringIntoViewRequester(pausePlace).testTag("coordinator-settings-pause")) { Section("Pause messages") { MessagePauseSettings(vm) } }
+        },
     )
 }
 
@@ -456,6 +493,10 @@ internal fun CogloadBody(
     onHelp: () -> Unit = {},
     onMenu: () -> Unit,
     settings: (@Composable () -> Unit)? = null,
+    advice: @Composable () -> Unit = {},
+    /** Under Send: what became of the message. */
+    sent: @Composable () -> Unit = {},
+    under: @Composable () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Surface(color = Palette.Card) {
@@ -492,6 +533,7 @@ internal fun CogloadBody(
                 serverLabel = serverLabel,
                 onSelect = onCoordinator,
             )
+            advice()
             CoordinatorSections(section, onSection)
             Text(
                 cogloadSectionSubtitle(section),
@@ -502,11 +544,11 @@ internal fun CogloadBody(
             notice?.let { Text(it, color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.testTag("cogload-notice")); ReportButton(it) }
             when (section) {
                 "Status" -> Text(summary, color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.testTag("cogload-summary"))
-                "To coordinator" -> {
+                "Message" -> {
                     OutlinedTextField(
                         value = draft,
                         onValueChange = onDraft,
-                        label = { Text("To coordinator") },
+                        label = { Text("Your message") },
                         modifier = Modifier.fillMaxWidth().testTag("cogload-draft"),
                         minLines = 3,
                     )
@@ -515,6 +557,7 @@ internal fun CogloadBody(
                             Text("Send")
                         }
                     }
+                    sent()
                     Text(
                         "Send checks delivery and keeps the draft until the message arrives.",
                         color = Palette.Muted, fontSize = 12.5.sp,
@@ -544,6 +587,7 @@ internal fun CogloadBody(
                     }
                 }
             }
+            under()
         }
     }
 }
@@ -588,7 +632,7 @@ private fun ServerPicker(servers: List<Server>, selectedServerId: String?, onSer
             }
         }
         Text(
-            "This screen reads and acts on the selected server only.",
+            "Everything on this page is about this server, except the pause at the end.",
             color = Palette.Muted, fontSize = 12.5.sp,
         )
     }
@@ -654,7 +698,7 @@ private fun CoordinatorPanePicker(
             }
         }
         Text(
-            "Open agent pane on this server that receives To coordinator messages. Saved per server.",
+            "Open agent pane on this server that receives your messages. Saved per server.",
             color = Palette.Muted, fontSize = 12.5.sp,
         )
         if (!CogloadPrefs.valid(coordinator)) {
@@ -775,13 +819,13 @@ internal fun CogloadInstallConfirmDialog(
 @Composable
 internal fun CogloadHelpDialog(onDismiss: () -> Unit) {
     val entries = listOf(
-        "Coordinator pane" to "Choose Automatic or an agent on this server. Set the fallback order and handoff percentage here.",
+        "Who coordinates" to "Choose Automatic or an agent on this server. Under Hand-off, set who takes over and when.",
         "Install / Update plugin" to "Uploads the bundled coordinator plugin to $COGLOAD_INSTALL_DIR over SSH, links and enables it in Herdr, and verifies with plugin list. Requires confirmation first; never uses sudo or deletes files.",
         "Refresh" to "Re-checks whether the coordinator plugin is installed and reloads the open section.",
         "Health" to "Shows pane model, reasoning, context use, quota, skills, queued messages and quota holds from the server's health tool.",
         "Queue, Cancel & Merge" to "Lists pending inter-pane messages without their text. Cancel removes one queued entry; Merge folds everything queued for a tab into one send.",
         "Decisions" to "Shows recent entries from the server's decisions log (time, quoted words, rule, section and card).",
-        "To coordinator & Send" to "Type a message and tap Send to reach the selected coordinator pane.",
+        "Message & Send" to "Type a message and tap Send to reach the coordinator of this server.",
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -808,6 +852,8 @@ internal fun CoordinatorFallbackChain(
     order: List<String>,
     onMove: (Int, Int) -> Unit,
     onRemove: (String) -> Unit,
+    publicOnly: Collection<String> = emptyList(),
+    onPublicOnly: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         order.forEachIndexed { index, label ->
@@ -819,45 +865,63 @@ internal fun CoordinatorFallbackChain(
                         TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
                         TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
                     }
+                    val on = label in publicOnly
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch) { onPublicOnly(label, it) }
+                        .semantics { contentDescription = "Public work only: $label" }.testTag("public-only-$label"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Public work only", Modifier.weight(1f), color = Palette.Ink, fontSize = 14.sp)
+                        Switch(checked = on, onCheckedChange = null)
+                    }
                 }
             }
         }
     }
 }
 
+/** A button that opens a list: "Automatic" with [automatic], and [choices]. */
 @Composable
-private fun CoordinatorSettings(
-    file: CoordinatorFile?, legacy: String, panes: List<Pane>, note: String?, queued: String?,
-    edit: (String, Any?) -> Unit,
-) {
-    val current = file ?: CoordinatorFile()
-    val agents = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && coordinatorLabel.matches(it.coordinatorTab) }
-        .groupBy { it.coordinatorTab }.filterValues { it.size == 1 }.keys.toList()
-    var menu by remember { mutableStateOf("") }
-    var percent by remember(current.percent) { mutableStateOf(current.percent.toString()) }
-    val order = current.order
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Coordinator pane", color = Palette.Muted)
-        if (file != null) Text(if (file.paused || file.name == null) "No coordinator right now" else "${file.name} coordinates now")
-        @Composable fun picker(title: String, type: String, choices: List<String>, pick: (String?) -> Unit) {
-            Box {
-                OutlinedButton(onClick = { menu = type }) { Text(title) }
-                if (menu == type) DropdownMenu(expanded = true, onDismissRequest = { menu = "" }) {
-                    if (type == "select") DropdownMenuItem(text = { Text("Automatic") },
-                        onClick = { menu = ""; pick(null) })
-                    if (choices.isEmpty()) DropdownMenuItem(text = { Text("No more open agents") }, enabled = false, onClick = {})
-                    rememberSteadyRows(choices, id = { it }).forEach { (label, here) ->
-                        key(label) {
-                            DropdownMenuItem(text = { Text(label) }, enabled = here,
-                                onClick = { menu = ""; pick(label) })
-                        }
-                    }
+private fun AgentPicker(title: String, choices: List<String>, automatic: Boolean, pick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text(title) }
+        if (open) DropdownMenu(expanded = true, onDismissRequest = { open = false }) {
+            if (automatic) DropdownMenuItem(text = { Text("Automatic") }, onClick = { open = false; pick(null) })
+            if (choices.isEmpty()) DropdownMenuItem(text = { Text("No more open agents") }, enabled = false, onClick = {})
+            rememberSteadyRows(choices, id = { it }).forEach { (label, here) ->
+                key(label) {
+                    DropdownMenuItem(text = { Text(label) }, enabled = here, onClick = { open = false; pick(label) })
                 }
             }
         }
-        picker(if (file == null) legacy else current.selected ?: "Automatic", "select", agents) { edit("selected", it) }
-        Text("Your choice hands off at the limit and returns when its quota resets.", fontSize = 13.sp)
-        Text("Fallback chain")
+    }
+}
+
+private fun coordinatorAgents(panes: List<Pane>) = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && coordinatorLabel.matches(it.coordinatorTab) }
+    .groupBy { it.coordinatorTab }.filterValues { it.size == 1 }.keys.toList()
+
+/** Who coordinates, and the choice of it. */
+@Composable
+private fun CoordinatorNow(file: CoordinatorFile?, legacy: String, panes: List<Pane>, edit: (String, Any?) -> Unit) {
+    Section("Who coordinates") {
+        if (file != null) Text(if (file.paused || file.name == null) "No coordinator right now" else "${file.name} coordinates now", color = Palette.Ink)
+        AgentPicker(if (file == null) legacy else file.selected ?: "Automatic", coordinatorAgents(panes), automatic = true) { edit("selected", it) }
+    }
+}
+
+/** Who takes over, when, and which agents take only public work. */
+@Composable
+private fun CoordinatorHandOff(file: CoordinatorFile?, panes: List<Pane>, note: String?, edit: (String, Any?) -> Unit) {
+    val current = file ?: CoordinatorFile()
+    val order = current.order
+    var percent by remember(current.percent) { mutableStateOf(current.percent.toString()) }
+    Section("Hand-off") {
+        SettingNote("At this much of its quota the coordinator hands over to the next agent in the list. The one you chose returns when its quota resets.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(percent, { percent = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f),
+                label = { Text("Hand off at (50 to 99%)") }, singleLine = true)
+            TextButton(enabled = (percent.toIntOrNull() ?: 0) in 50..99,
+                onClick = { edit("handoff_percent", percent.toInt()); percent = current.percent.toString() }) { Text("Save") }
+        }
         CoordinatorFallbackChain(
             order = order,
             onMove = { from, to ->
@@ -867,15 +931,11 @@ private fun CoordinatorSettings(
                 edit("order", org.json.JSONArray(updated))
             },
             onRemove = { edit("order", org.json.JSONArray(order - it)) },
+            publicOnly = current.publicOnly,
+            onPublicOnly = { label, on -> edit("public_only", org.json.JSONArray(if (on) current.publicOnly + label else current.publicOnly - label)) },
         )
-        picker("Add agent", "add", agents - order.toSet()) { if (it != null) edit("order", org.json.JSONArray(order + it)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(percent, { percent = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f),
-                label = { Text("Hand off at (50 to 99%)") }, singleLine = true)
-            TextButton(enabled = (percent.toIntOrNull() ?: 0) in 50..99,
-                onClick = { edit("handoff_percent", percent.toInt()); percent = current.percent.toString() }) { Text("Save") }
-        }
-        if (queued != null) Text("Queued: $queued")
-        if (note != null) Text(note)
+        if (order.isNotEmpty()) SettingNote("An agent with Public work only is never asked about the coordinator's own questions.")
+        AgentPicker("Add agent", coordinatorAgents(panes) - order.toSet(), automatic = false) { if (it != null) edit("order", org.json.JSONArray(order + it)) }
+        if (note != null) SettingNote(note)
     }
 }

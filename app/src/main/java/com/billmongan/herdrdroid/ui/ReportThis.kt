@@ -163,7 +163,7 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
                         throw c
                     } catch (e: Exception) {
                         "It could not be saved on $server: ${e.message ?: e.javaClass.simpleName}. " +
-                            if (store.stored(id)) "It is kept on this phone only (Settings, Reports)."
+                            if (store.stored(id)) "It is kept on this phone only (Diagnostics, Reports)."
                             else "This phone could not store it either, so share it now or save it again: it goes when the app closes."
                     } finally {
                         saving = false

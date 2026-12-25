@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -288,10 +290,11 @@ class FullModelName2232UiTest {
     }
 
     @Test fun agentCardsShowTheWholeModelAtEverySize() {
-        val cards = listOf(pane("p1", "pi", Status.WORKING, stale = true) to longest, pane("p2", "claude", Status.NEEDS_YOU) to "Opus 5.6 (1M)",
-            pane("p3", "vibe", Status.IDLE) to "GLM 5.3 Flash (Mistral Hosted) · high")
+        val cards = listOf(pane("p1", "pi", Status.WORKING, "sample", stale = true) to longest, pane("p2", "claude", Status.NEEDS_YOU, "sample") to "Opus 5.6 (1M)",
+            pane("p3", "vibe", Status.IDLE, "sample") to "GLM 5.3 Flash (Mistral Hosted) · high")
         everySize("cards", {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // TabsScreen measures each card in a scrolling list, even at the largest font.
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((p, model) in cards) PaneCard(p, "", model, null, checking = false, warningCount = 2.takeIf { p.id == "p1" }) {}
             }
         }) { at ->

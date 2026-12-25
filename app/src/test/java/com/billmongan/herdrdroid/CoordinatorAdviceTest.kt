@@ -32,7 +32,7 @@ class CoordinatorAdviceTest {
         assertNull(adviceBatch(reply().apply { getJSONArray("items").getJSONObject(1).put("digest", "x") }, requests, listOf(pane)))
     }
 
-    @Test fun absentPausedOrAskingCoordinatorGetsNothing() {
+    @Test fun pluginCannotRedirectOrIncludeRowsReservedForPhoneFormatting() {
         assertNull(adviceBatch(reply(), requests, emptyList()))
         assertNull(adviceBatch(reply().apply { getJSONObject("coordinator").put("paused", true) }, requests, listOf(pane)))
         for (row in listOf(requests.first().item.copy(tab = "t1"), requests.first().item.copy(pane = "lead"))) {
@@ -64,7 +64,14 @@ class CoordinatorAdviceTest {
         val line = batch.notice.lines().filter { it.startsWith("{") }.map(::JSONObject).single { it.optString("id") == "a" }
         assertEquals(odd.item.command, line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
-        assertNull(requestNotice(pane, listOf(odd.copy(item = odd.item.copy(tab = "t1")))))
+        for (item in listOf(odd.item.copy(tab = "t1"), odd.item.copy(pane = "lead"), odd.item.copy(pane = "p1"))) {
+            val own = odd.copy(item = item)
+            val mixed = checkNotNull(requestNotice(pane, listOf(own, requests.last(), own)))
+            val rows = mixed.notice.lines().filter { it.startsWith("{") }.map(::JSONObject)
+            assertEquals(listOf("a", "b"), rows.map { it.getString("id") })
+            assertEquals("This is your own request", rows.first().getString("note"))
+            assertFalse(rows.last().has("note"))
+        }
         assertNull(requestNotice(pane, listOf(odd.copy(item = odd.item.copy(command = "")))))
     }
 }

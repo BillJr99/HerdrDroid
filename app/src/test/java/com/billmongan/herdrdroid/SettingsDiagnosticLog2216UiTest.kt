@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.SettingsPart
+import com.billmongan.herdrdroid.ui.SettingsPartScreen
 import android.app.Activity
 import android.app.Application
 import android.content.ClipboardManager
@@ -20,7 +22,6 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.ui.SettingsScreen
 import java.io.ByteArrayOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,7 +52,7 @@ class SettingsDiagnosticLog2216UiTest {
         }.also { vm = it }
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-                SettingsScreen(v, Screen.Home)
+                SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Home))
             }
         }
     }

@@ -16,6 +16,8 @@ internal data class CoordinatorFile(
     val selected: String? = null,
     val order: List<String> = emptyList(),
     val percent: Int = 95,
+    /** 2.3.5: agents of the order that are never asked about the coordinator's own questions. */
+    val publicOnly: List<String> = emptyList(),
 ) {
     fun target(panes: List<Pane>): Pane? {
         if (paused || name == null) return null
@@ -30,13 +32,13 @@ internal fun readCoordinator(raw: String): CoordinatorFile? = runCatching {
     fun JSONObject.label(key: String) = if (isNull(key)) null else
         (get(key) as String).also { require(coordinatorLabel.matches(it)) }
     val settings = if (root.has("settings")) root.getJSONObject("settings") else JSONObject()
-    val order = if (!settings.has("order")) emptyList() else settings.getJSONArray("order").let { a ->
+    fun labels(key: String) = if (!settings.has(key)) emptyList() else settings.getJSONArray(key).let { a ->
         List(a.length()) { (a.get(it) as String).also { require(coordinatorLabel.matches(it)) } }
-    }
-    require(order.distinct() == order)
+    }.also { require(it.distinct() == it) }
+    val order = labels("order")
     CoordinatorFile(root.label("coordinator"), if (root.isNull("pane_id")) null else root.get("pane_id") as String,
         (root.opt("paused") ?: false) as Boolean, settings.label("selected"), order,
-        ((settings.opt("handoff_percent") ?: 95) as Int).also { require(it in 50..99) })
+        ((settings.opt("handoff_percent") ?: 95) as Int).also { require(it in 50..99) }, labels("public_only"))
 }.getOrNull()
 
 // The command is constant. The settings travel on stdin only.
@@ -47,9 +49,9 @@ def valid(settings):
     import re
     def label(s):
         return isinstance(s,str) and re.fullmatch('[A-Za-z0-9._-]{1,40}',s)
-    order = settings.get('order',[])
+    lists = [settings.get(k,[]) for k in ('order','public_only')]
     pct = settings.get('handoff_percent',95)
-    return (isinstance(order,list) and all(map(label,order)) and len(set(order)) == len(order)
+    return (all(isinstance(a,list) and all(map(label,a)) and len(set(a)) == len(a) for a in lists)
             and type(pct) is int and 50 <= pct <= 99
             and (settings.get('selected') is None or label(settings['selected'])))
 def update(patch):
@@ -75,7 +77,7 @@ def update(patch):
             return None
         if doc.get('pane_id') is not None and not isinstance(doc['pane_id'],str):
             return None
-        for key in ('order','handoff_percent','selected'):
+        for key in ('order','handoff_percent','selected','public_only'):
             if key in patch:
                 settings[key] = patch[key]
         if patch.get('selected') and not patch.get('migrate'):

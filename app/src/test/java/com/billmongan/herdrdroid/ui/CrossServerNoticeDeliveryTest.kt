@@ -21,7 +21,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,7 +33,6 @@ import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.CrossServerNoticeSettings
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -467,6 +465,8 @@ class CrossServerNoticeDeliveryTest {
         rule.waitForIdle()
         assertEquals(3, laptop.writes.size + server1.writes.size)
         rule.onNodeWithText("Skip agents at or above 95% of quota").assertExists()
+        rule.onNodeWithText("An agent whose usage is unknown is not skipped", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("More about the quota limit").performClick()
         rule.onNodeWithText("An agent whose usage is unknown is not skipped", substring = true).assertExists()
         rule.onNodeWithContentDescription("Lower quota limit").performClick()
         rule.onNodeWithText("Skip agents at or above 90% of quota").assertExists()
@@ -515,10 +515,6 @@ class CrossServerNoticeDeliveryTest {
             assertTrue(w, "question tool (for example AskUserQuestion or ask)" in w && "list the choices" in w)
             assertFalse(w, "approval" in w.lowercase() || "a code" in w)
         }
-        server1.connection = Any()
-        vm.changeApprovalNoticeText("My own words."); readQueues()
-        vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
-        assertTrue("what the user wrote goes as it is", server1.writes.drop(2).size == 2 && server1.writes.drop(2).all { "My own words." in it })
     }
 
     @Test fun theReminderDoesNothingWithoutItsPluginAndKeepsItsValue() {
@@ -545,18 +541,9 @@ class CrossServerNoticeDeliveryTest {
         server1.status["w2:p5"] = "idle"; watch()
         repeat(3) { tick() }
         assertEquals(2, server1.writes.size); assertEquals(2, toldCards(server1))
-        // Another text is told once, after the hour or with the button.
-        vm.changeApprovalNoticeText("My own words\u202E.")
+        vm.changeApprovalNotice("server1", false); now += 2 * 3_600_000
         tick()
         assertEquals(2, server1.writes.size)
-        vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
-        assertEquals(4, server1.writes.size)
-        assertTrue(server1.writes.last(), "My own words." in server1.writes.last())
-        vm.changeApprovalNotice("server1", false); vm.changeApprovalNoticeText(""); now += 2 * 3_600_000
-        tick()
-        assertEquals(4, server1.writes.size)
-        assertEquals(ApprovalNotice.DEFAULT, vm.approvalNoticeText)
-        assertEquals("", AppPrefs(app).approvalNoticeText)
     }
 
     @Test fun aPaneGetsOneOfTheTwoNoticesInAPass() {
@@ -584,17 +571,16 @@ class CrossServerNoticeDeliveryTest {
         assertEquals(1, checkNotNull(vm.approvalNoticeSummary["server1"]).waiting.size)
     }
 
-    @Test fun theApprovalNoticesTextIsEditedAndResetInSettings() {
+    /** 2.3.5: a text that the user had changed on the phone is not used any more, and nothing on the phone changes one. */
+    @Test fun theNoticesTextIsTheAppsOwn() {
+        app.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().putString("approvalNoticeText", "My own words.").commit()
+        noHermes(); server1.queue = true
+        vm.changeApprovalNotice("server1", true); readQueues(); tick()
+        assertEquals(2, toldCards(server1)); assertTrue(server1.writes.none { "My own words." in it })
+        vm.changeApprovalNotice("server1", false)
         rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { ApprovalNoticeSettings(vm) } }
         rule.onNodeWithTag("approval-notice-server1").performScrollTo().assertIsOff().performClick().assertIsOn()
-        rule.onNodeWithTag("approval-notice-reset").assertDoesNotExist()
-        rule.onNodeWithTag("approval-notice-edit").performScrollTo().performClick()
-        rule.onNodeWithTag("approval-notice-field").performTextReplacement("Ask one thing at a time.")
-        assertEquals("not before Save", ApprovalNotice.DEFAULT, vm.approvalNoticeText)
-        rule.onNodeWithTag("approval-notice-save").performScrollTo().performClick()
-        assertEquals("Ask one thing at a time.", AppPrefs(app).approvalNoticeText)
-        rule.onNodeWithTag("approval-notice-reset").performScrollTo().performClick()
-        assertEquals(ApprovalNotice.DEFAULT, vm.approvalNoticeText)
+        rule.onNodeWithTag("approval-notice-edit").assertDoesNotExist()
         assertEquals(setOf("server1"), AppPrefs(app).approvalNoticeServers)
         rule.onNodeWithTag("approval-notice-server1").performScrollTo().performClick()
         assertEquals(emptySet<String>(), AppPrefs(app).approvalNoticeServers)

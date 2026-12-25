@@ -1,22 +1,21 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,14 +25,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.AppScreens
-import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,7 +78,7 @@ class CogloadScreen2222UiTest {
                 selectedServerId = selected,
                 onServer = { selected = it },
                 serverLabel = if (selected == "s1") "One" else "Two",
-                section = "To coordinator",
+                section = "Message",
                 summary = "",
                 lines = emptyList(),
                 actions = emptyList(),
@@ -157,7 +159,7 @@ class CogloadScreen2222UiTest {
         rule.setContent {
             CogloadBody(
                 coordinator = "claude",
-                section = "To coordinator",
+                section = "Message",
                 summary = "",
                 lines = emptyList(),
                 actions = emptyList(),
@@ -180,7 +182,7 @@ class CogloadScreen2222UiTest {
     }
 
     @Test fun statusAndNeedsYouAreNotSectionsOnTheCoordinatorScreen() {
-        assertEquals(listOf("Health", "Queue", "Decisions", "To coordinator"), cogloadSections)
+        assertEquals(listOf("Health", "Queue", "Decisions", "Message"), cogloadSections)
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
@@ -198,7 +200,7 @@ class CogloadScreen2222UiTest {
     }
 
     private fun checkSectionRows(rows: Int, scale: Float = 1f) {
-        var selected by mutableStateOf("To coordinator")
+        var selected by mutableStateOf("Message")
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
@@ -229,6 +231,14 @@ class CogloadScreen2222UiTest {
             button.assertIsSelected()
             rule.runOnIdle { assertEquals(cogloadSections[i], selected) }
         }
+    }
+
+    @Test fun publicWorkOnlyIsASwitchForEachAgent() {
+        val told = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent { CoordinatorFallbackChain(listOf("claude", "codex"), { _, _ -> }, {}, listOf("codex")) { name, on -> told += name to on } }
+        rule.onNodeWithTag("public-only-claude").assertIsOff().performClick()
+        rule.onNodeWithTag("public-only-codex").assertIsOn().performClick()
+        assertEquals(listOf("claude" to true, "codex" to false), told)
     }
 
     @Test fun namesHaveTheirOwnLineOnWideScreensToo() {

@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.tour
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.ui.showPlugin
 import java.nio.ByteBuffer
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -18,7 +20,7 @@ private const val CODE = "approval-code"
 private fun plugin(key: String, tool: String) =
     "cp -r /plugins/$key ~/$key && chmod 755 ~/$key/$tool && herdr plugin link ~/$key && ln -s ~/$key/$tool ~/.local/bin/$tool"
 private val WITH_QUEUE = plugin(QUEUE, "user-ask-queue")
-private val WITH_CODE = plugin(CODE, "user-totp")
+internal val WITH_CODE = plugin(CODE, "user-totp")
 
 private fun request(command: String, reason: String, summary: String, undo: String) =
     "user-ask-queue request --reason '$reason' --summary '$summary' --undo $undo --agent website <<'END'\n$command\nEND"
@@ -65,6 +67,11 @@ private fun Tour.nextCode() {
 
 private fun Tour.plugins() { dismiss(); at(Screen.Plugins(Screen.Home)); settle(3_500) }
 
+/** The Plugins screen with one plugin unfolded, as after a tap on its card. */
+private fun Tour.plugin(key: String) {
+    dismiss(); onScreen { vm.drawerOpen = false; vm.showPlugin(AppPlugin.entries.first { it.key == key }) }; settle(3_500)
+}
+
 /**
  * Taps [tag], which asks for the phone's own lock. This phone has none, so the app says why it stops, and the walk then
  * takes the step that comes after a right fingerprint ([next]). The lock itself is not tested here.
@@ -73,7 +80,7 @@ private fun Tour.pastPhoneLock(tag: String, next: () -> Unit) { goTag(tag); sett
 
 /** Makes a code on Harbor as a person does, and gives its made-up key. */
 private fun Tour.makeCode(): String {
-    plugins()
+    plugin(CODE)
     goTag("code-create"); picture("start")
     val code = vm.waiting.code
     pastPhoneLock("code-make") { code.create(code.typed) }
@@ -135,13 +142,15 @@ private fun recommendations(name: String, busy: Boolean) = Scene(name, mapOf(HAR
         settle(25_000); at(Screen.Questions); pages("advised", 6)
     }
     part("answer all") {
-        at(Screen.Questions); goTag("answer-coordinator"); settle(10_000); picture("done"); waits(0)
+        at(Screen.Questions); goTag("answer-coordinator"); settle(10_000); picture("done")
+        // Publishing can't be undone, so its yes is left to the person.
+        waits(1)
         val sent = received().filter { it.optString("pane") == "w1:p1" && it.optString("kind") in setOf("message", "text") }.map { it.getString("text") }
         check(sent.size == 1 && label.isNotBlank() && label in sent.single()) { "the question got $sent, not \"$label\" once" }
         val requests = JSONObject(atComputer(HARBOR, "user-ask-queue list --json")).getJSONArray("items").let { a -> (0 until a.length()).map(a::getJSONObject) }
-        check(requests.map { it.getString("status") }.sorted() == listOf("approved", "denied")) { "the requests ended as $requests" }
+        check(requests.map { it.getString("status") }.sorted() == listOf("denied", "open")) { "the requests ended as $requests" }
         val decisions = atComputer(HARBOR, "cat ~/.tour/decisions")
-        requests.forEach { r -> check(decisions.split(r.getString("id")).size == 2) { "${r.getString("id")} was not decided exactly once:\n$decisions" } }
+        requests.forEach { r -> check(decisions.split(r.getString("id")).size == if (r.getString("status") == "open") 1 else 2) { "${r.getString("id")} was not decided as often as it should be:\n$decisions" } }
     }
 }
 
@@ -169,7 +178,7 @@ private val APPROVAL_SCENES = listOf(
     Scene("advice-setting", mapOf(HARBOR to scene(WEBSITE,
         coordinator(busy = true, then = listOf(after("wake", "claude/idle.ansi", "idle"), after("work", "claude/working.ansi", "working"))),
         files = COORDINATOR_FILE, run = listOf(WITH_QUEUE, PUBLISH)))) {
-        fun choose(mode: String) { plugins(); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
+        fun choose(mode: String) { fromDrawer("Coordinator"); settle(2_000); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
         fun stays(asked: Int) { fromDrawer("Waiting on you"); settle(60_000); picture("a minute later"); check(notices().size == asked) { "the coordinator got ${notices().size} notices, not $asked" } }
         part("sign in") { signIn() }
         part("never") { choose("never"); stays(0) }
@@ -182,13 +191,15 @@ private val APPROVAL_SCENES = listOf(
     },
     Scene("plugins", mapOf(HARBOR to scene(WEBSITE), MEADOW to scene(pane("w1:p1", "orchard")))) {
         part("sign in") { signIn(); settle(3_000) }
-        part("the list") { fromDrawer("Plugins"); settle(4_000); pages("plugins", 9) }
+        part("the list") { fromDrawer("Plugins"); settle(4_000); pages("plugins", 4) }
+        part("check for updates") { plugins(); goTag("plugins-check"); settle(5_000); picture("checked") }
+        part("all of one") { plugin(CODE); picture("unfolded"); goTag("plugin-more-$CODE"); picture("more") }
         for (key in listOf(QUEUE, CODE, "approvals", "cogload", "board")) part("install $key") {
-            plugins(); goTag("plugin-button-$key-harbor"); settle(1_500); picture("asks"); goTag("plugin-confirm"); picture("works")
+            plugin(key); picture("unfolded"); goTag("plugin-button-$key-harbor"); settle(1_500); picture("asks"); goTag("plugin-confirm"); picture("works")
             arrived("one link of $key", test = { it.optString("kind") == "plugin" && it.optString("text").startsWith("link ") && "/$key" in it.optString("text") }); settle(4_000); picture("installed")
         }
         part("remove the approval queue") {
-            plugins(); goTag("plugin-remove-$QUEUE-harbor"); settle(1_000); picture("asks"); goTag("plugin-confirm")
+            plugin(QUEUE); if (!there("plugin-remove-$QUEUE-harbor")) goTag("plugin-more-$QUEUE"); goTag("plugin-remove-$QUEUE-harbor"); settle(1_000); picture("asks"); goTag("plugin-confirm")
             arrived("one unlink", test = { it.optString("kind") == "plugin" && it.optString("text").startsWith("unlink ") }); settle(3_000); picture("removed")
             atComputer(HARBOR, "test ! -e ~/.local/bin/user-ask-queue")
         }
@@ -200,10 +211,12 @@ private val APPROVAL_SCENES = listOf(
         val code by lazy { vm.waiting.code }
         part("sign in") { signIn(); settle(4_000) }
         part("make a code") { key = makeCode() }
-        part("choose the other server") { plugins(); goTag("code-share"); settle(3_000); picture("which server"); goTag("code-to-meadow"); settle(1_500); picture("explained") }
+        part("choose the other server") { plugin(CODE); goTag("code-share"); settle(3_000); picture("which server"); goTag("code-to-meadow"); settle(1_500); picture("explained") }
         part("copy it") {
             nextCode(); type("code-setup-field", codeFor(key)); picture("typed"); pastPhoneLock("code-make") { code.copy(code.typed) }; picture("copied")
-            nextCode(); type("code-setup-field", codeFor(key)); goTag("code-confirm"); see("code-done"); picture("done"); goTag("code-done")
+            // One code is enough when the second server took it too, before it ran out.
+            if (!there("code-done")) { nextCode(); type("code-setup-field", codeFor(key)); goTag("code-confirm") }
+            see("code-done"); picture("done"); goTag("code-done")
             check("\"set\"" in atComputer(MEADOW, "user-totp status --json")) { "Meadow has no code" }
         }
     },
@@ -212,7 +225,7 @@ private val APPROVAL_SCENES = listOf(
         part("sign in") { signIn(); settle(2_000) }
         part("the card before it is on") { openPane("w1:p2"); see("bang-card"); picture("card") }
         part("make a code") { key = makeCode() }
-        part("turn it on") { plugins(); goTag("run-as-me-switch"); settle(1_500); picture("on"); check(HARBOR in vm.runAsMeServers) { "it is still off" } }
+        part("turn it on") { plugin(CODE); goTag("run-as-me-switch"); settle(1_500); picture("on"); check(HARBOR in vm.runAsMeServers) { "it is still off" } }
         part("the form") { openPane("w1:p2"); goTag("bang-shell"); settle(2_000); pages("form", 2) }
         part("a wrong code") { type("shell-code", "000000"); picture("typed"); goTag("shell-run"); settle(5_000); picture("refused"); check(!shows("notes.txt\n")) { "it ran" } }
         part("the right code") { if (!there("shell-code")) goTag("bang-shell"); nextCode(); type("shell-code", codeFor(key), replace = true); goTag("shell-run"); see("shell-output"); picture("ran") }

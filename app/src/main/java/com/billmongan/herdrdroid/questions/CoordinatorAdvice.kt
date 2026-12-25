@@ -71,9 +71,10 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
     val keys = mutableSetOf<String>()
     for (row in rows) {
         val item = row.item
-        if (item.command.isBlank() || item.asksAs(target)) continue
+        if (item.command.isBlank() || row.key in keys) continue
         val line = JSONObject().put("id", item.id).put("digest", item.digest).put("pane", item.pane).put("tab", item.tab).put("agent", item.agent)
             .put("cwd", item.cwd).put("reason", item.reason).put("summary", item.summary).put("command", item.command)
+            .apply { if (item.asksAs(target)) put("note", "This is your own request") }
             .put("masked", item.masked).put("cut", item.cut).toString()
             // No field may close the fence or pass for another sender's words.
             .replace("`", "\\u0060").replace(Regex("(?i)\\[(?=from:)"), "\\\\u005b") + "\n"
@@ -86,7 +87,7 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
 
 private const val NOTICE_MOST = 8192
 
-/** The request is [target]'s own: its advice on it would be no second opinion. */
+/** Match the queue's pane id, tab id or tab label. */
 private fun AskItem.asksAs(target: Pane): Boolean =
     namesPane(target) || pane == target.id || pane.equals(target.coordinatorTab, true) || tab.equals(target.coordinatorTab, true)
 
@@ -125,7 +126,6 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         return when {
-            row.item.asksAs(lead) -> ADVICE_OWN
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
             row.key !in askedKeys[row.serverId].orEmpty() && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
@@ -155,14 +155,14 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
             try {
                 fun panes() = vm.sessions().filter { it.server.id == server }.map { it.pane }
                 val root = vm.pluginChecks.approvalsRoot(client, connection)
-                val batch = if (root != null) {
+                // Older plugins omit the coordinator's own rows. Format the entire batch once on the phone in that case.
+                val lead = client.coordinatorFile(connection, JSONObject())?.target(panes()) ?: return@launch
+                val batch = if (root != null && pending.none { it.item.asksAs(lead) }) {
                     val items = JSONArray()
                     for (row in pending) items.put(JSONObject().put("id", row.item.id).put("digest", row.item.digest))
                     adviceBatch(client.callPlugin(root, checkNotNull(AppPlugin.APPROVALS.answersInfo), "advice", JSONObject().put("items", items),
                         connection, "approvals", optional = true), pending, panes())
                 } else {
-                    // The queue and the suggestions need no plugin, so neither does the advice.
-                    val lead = client.coordinatorFile(connection, JSONObject())?.target(panes()) ?: return@launch
                     requestNotice(lead, pending)
                 } ?: return@launch
                 fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection && batch.current(open())

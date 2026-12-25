@@ -7,6 +7,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +71,7 @@ import com.billmongan.herdrdroid.store.Server
  * server, then the servers as a quiet status list, then the app's other places. A row opens its
  * agent; a long press renames, pins, or closes it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long = { System.currentTimeMillis() }) {
     val listState = rememberLazyListState()
@@ -74,7 +80,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     // The server captured at tap time, not a Boolean over the live current server: the sheet's target
     // must not silently retarget if the current server changes while it is open.
     var creatingTmp by remember { mutableStateOf<Server?>(null) }
@@ -126,21 +132,21 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("HerdrDroid", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.weight(1f))
         }
-        // One row for both, so the list below keeps its height.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // One row for both, so the list below keeps its height; with large letters one under the other.
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { creating = true },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).width(IntrinsicSize.Max),
             ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
             Button(
                 onClick = vm::openNewTask,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).width(IntrinsicSize.Max),
             ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
         }
         WaitingBar(vm.openQuestionCount()) { vm.drawerOpen = false; vm.screen = Screen.Questions }
@@ -259,56 +265,28 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
-            item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
-            item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.SearchAll } }
-            item(key = "whats-new") { DrawerLink("What's new") { vm.drawerOpen = false; vm.openWhatsNew() } }
-            item(key = "server-settings") { DrawerLink("Servers") { vm.drawerOpen = false; vm.openServers() } }
-            // 2.2.15: Coordinator sits with Board and Questions, above Settings.
-            item(key = "coordinator") {
-                DrawerLink("Coordinator") {
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Cogload
-                }
-            }
-            // 2.2.12 (the user): Board and Questions above Settings, which is last. 2.2.33: Plugins next to it.
-            if (vm.boardPageAvailable) item(key = "board") {
-                BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
-            }
+            // 2.3.5 (the user): first what you work with, then the app itself, Settings last.
             item(key = "questions") {
                 QuestionsDrawerItem(vm.openQuestionCount(), selected = vm.screen == Screen.Questions) {
                     vm.drawerOpen = false
                     vm.screen = Screen.Questions
                 }
             }
-            item(key = "ask-two") {
-                DrawerLink("Ask two agents") {
-                    vm.drawerOpen = false
-                    vm.screen = Screen.AskTwo
-                }
+            if (vm.boardPageAvailable) item(key = "board") {
+                BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
-            item(key = "away") {
-                val there = vm.away.card.showing(needsYou) != null
-                DrawerLink("Summary", mark = there && vm.away.unread) {
-                    val back = vm.screen
-                    vm.away.opened()
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Away(back)
-                }
+            fun link(label: String, open: () -> Unit) = item(key = if (label == "Settings") "settings" else "link-$label") {
+                DrawerLink(label) { vm.drawerOpen = false; vm.cameFrom = emptyList(); vm.seek = null; open() }
             }
-            item(key = "plugins") {
-                DrawerLink("Plugins") {
-                    val back = vm.screen
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Plugins(back)
-                }
-            }
-            item(key = "settings") {
-                DrawerLink("Settings") {
-                    val back = vm.screen
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Settings(back)
-                }
-            }
+            link("Coordinator") { vm.screen = Screen.Cogload }
+            link("Usage") { vm.screen = Screen.Usage }
+            item(key = "links-app") { HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 4.dp)) }
+            link("Servers") { vm.openServers() }
+            link("Plugins") { vm.screen = Screen.Plugins(vm.screen) }
+            link("Voice Control") { vm.openPart(SettingsPart.VOICE) }
+            link("Notifications") { vm.openPart(SettingsPart.NOTIFICATIONS) }
+            link("Diagnostics") { vm.openPart(SettingsPart.DIAGNOSTICS) }
+            link("Settings") { vm.settingsFind = ""; vm.screen = Screen.Settings(vm.screen) }
             item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
         }
     }
@@ -360,11 +338,9 @@ internal fun QuotaReportNote(report: QuotaReport, nowMs: Long) {
 }
 
 @Composable
-private fun DrawerLink(text: String, mark: Boolean = false, onClick: () -> Unit) {
+private fun DrawerLink(text: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = Palette.Ink, fontSize = 15.sp)
-        if (mark) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Palette.Blue, CircleShape)
-            .semantics { contentDescription = "New" }.testTag("away-new"))
     }
 }
 
@@ -442,7 +418,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Capture screen as fixture") }, onClick = { menu = false; onCapture() })
+            DropdownMenuItem(text = { Text("Report how this screen is read") }, onClick = { menu = false; onCapture() })
             if (onRelay != null) DropdownMenuItem(text = { Text("Send prompt…") }, onClick = { menu = false; onRelay() })
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
@@ -505,33 +481,38 @@ private fun RenameDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onSave:
  * and an optional first message.
  */
 @Composable
-internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> List<String> = vm::installedAgents, onDismiss: () -> Unit) {
     val reachable = vm.serverStates().filter { it.reachable == true }.map { it.server }
-    var server by remember { mutableStateOf<Server?>(reachable.firstOrNull { it.id == vm.current?.id } ?: reachable.firstOrNull()) }
+    // The first one that is there is kept, also one that connects while this is open. It never changes to another by itself.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val offered = reachable.firstOrNull { it.id == vm.current?.id } ?: reachable.firstOrNull()
+    LaunchedEffect(offered?.id) { if (picked == null) picked = offered?.id }
+    val server = reachable.firstOrNull { it.id == picked }
     var agents by remember { mutableStateOf<List<String>?>(null) }
     var kind by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf("~") }
-    var first by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var folder by rememberSaveable { mutableStateOf("~") }
+    var first by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(server?.id) {
-        agents = null; kind = null
-        server?.let { s -> agents = vm.installedAgents(s.id).also { kind = it.firstOrNull() } }
+        agents = null
+        // One that dropped and came back keeps the agent that was picked.
+        server?.let { s -> agents = installed(s.id).also { found -> kind = kind?.takeIf { it in found } ?: found.firstOrNull() } }
     }
     FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") })
-                ServerAndAgentFields(reachable, server, { server = it }, agents, kind) { kind = it }
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") }, modifier = Modifier.fillMaxWidth())
+                ServerAndAgentFields(reachable, server, { picked = it.id; kind = null }, agents, kind, vm.waitsForServer(picked)) { kind = it }
                 FolderField(vm, server?.id, folder) { folder = it }
-                OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4)
+                OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)
             }
         },
         confirmButton = {
-            Button(enabled = server != null && kind != null && name.isNotBlank() && vm.sessionBusy == null, onClick = {
-                vm.newSession(server!!.id, kind!!, folder.trim(), name.trim(), first.trim().ifBlank { null })
+            Button(enabled = server != null && agents != null && kind != null && name.isNotBlank() && vm.sessionBusy == null, onClick = {
+                vm.newSession(checkNotNull(server).id, kind!!, folder.trim(), name.trim(), first.trim().ifBlank { null })
                 onDismiss()
             }) { Text("Create") }
         },
@@ -539,27 +520,34 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     )
 }
 
-/** The server and agent fields of New session and New task. */
+/** What the server field says while the server [wanted], or the open one, can't be used yet. */
+internal fun AppViewModel.waitsForServer(wanted: String?): String {
+    val s = servers.firstOrNull { it.id == wanted } ?: current ?: servers.firstOrNull() ?: return "Add a server first"
+    return if (s.id == current?.id && link == com.billmongan.herdrdroid.Link.RECONNECTING) "Reconnecting to ${s.label}…" else "${s.label} isn't connected"
+}
+
+/** The server and agent fields of New session and New task. With no [server], [waits] says why. */
 @Composable
 internal fun ServerAndAgentFields(
-    reachable: List<Server>, server: Server?, onServer: (Server) -> Unit, agents: List<String>?, kind: String?, onKind: (String) -> Unit,
+    reachable: List<Server>, server: Server?, onServer: (Server) -> Unit, agents: List<String>?, kind: String?, waits: String, onKind: (String) -> Unit,
 ) {
     var pickServer by remember { mutableStateOf(false) }
     var pickAgent by remember { mutableStateOf(false) }
     Box {
-        OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
-            trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
+        OutlinedTextField(server?.label ?: waits, {}, readOnly = true, label = { Text("Server") }, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { if (reachable.isNotEmpty()) TextButton(onClick = { pickServer = true }) { Text("Change") } },
+            supportingText = if (server != null) null else ({ Text("This goes on by itself when it connects.", modifier = Modifier.polite().testTag("server-waits")) }))
         DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
             reachable.forEach { s ->
                 androidx.compose.runtime.key(s.id) {
-                    DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; onServer(s) })
+                    DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; if (s.id != server?.id) onServer(s) })
                 }
             }
         }
     }
     Box {
         OutlinedTextField(
-            kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") },
+            if (server == null) kind ?: "Known once it connects" else if (agents == null) "Checking what's installed…" else kind ?: "No agents found there", {}, readOnly = true, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
         )
         DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
@@ -576,7 +564,7 @@ internal fun ServerAndAgentFields(
 @Composable
 internal fun FolderField(vm: AppViewModel, serverId: String?, folder: String, onFolder: (String) -> Unit) {
     val recent = vm.sessions().filter { it.server.id == serverId }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(3)
-    OutlinedTextField(folder, onFolder, singleLine = true, label = { Text("Folder") })
+    OutlinedTextField(folder, onFolder, singleLine = true, label = { Text("Folder") }, modifier = Modifier.fillMaxWidth())
     if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         recent.forEach { r ->
             androidx.compose.runtime.key(serverId, r) {
