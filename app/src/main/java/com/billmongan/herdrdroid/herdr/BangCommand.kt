@@ -114,8 +114,10 @@ internal object BangCommands {
                 if (ids.count(settled) > 0) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
                 if (r.command in answered && !r.fenced && !r.alone && !AGAIN.containsMatchIn(item.text) && !pleased(item.text, r.command)) continue
-                // hd235: an ended agent turn is its own proof that the turn is over, so finished=false does not hide it.
-                if ((i <= typed || !finished && i > newestTurn && !turnedOver) && ids.none(open)) continue
+                // hd235 point 1: the newest user turn closes every earlier one. A request before it is a card this read
+                // no longer opens, whatever earlier reply had ended; an ended agent text inside the newest turn is its
+                // own proof that the turn is over, so a finished=false read does not hide that one.
+                if ((i <= typed || i < newestTurn || !finished && i > newestTurn && !turnedOver) && ids.none(open)) continue
                 live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key, blank = blankIn(r.command, item.text))
             }
         }
