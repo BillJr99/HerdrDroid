@@ -437,17 +437,17 @@ class TextQuestionChat2219UiTest {
     @Test fun aTappedAnswerThatIsGoneSendsNothing() = assertEquals(emptyList<String>(), tappedOver(picks("Delete", "Tests")))
 
     /** Only the read of the send itself sees the other list. */
-    @Test fun aListThatChangesAfterTheTapGoesByTheScreenTheSendReads() {
+    @Test fun aListThatChangesAfterTheTapGoesByTheScreenTheSendReads() =
         assertTrue(tappedOver(picks("Docs", "Tests"), then = picks("Tests", "Docs")).single().endsWith("2. Docs"))
+    @Test fun anAnswerThatGoesAfterTheTapSendsNothing() =
         assertEquals(emptyList<String>(), tappedOver(picks("Docs", "Tests"), then = picks("Delete", "Tests")))
-    }
 
     /** It waits for a draft at the computer, and the list changes meanwhile. */
-    @Test fun aTappedAnswerThatWaitedGoesWithTheNumberItHasThen() {
-        val typing = picks("Docs", "Tests").replace("❯ ", "❯ half typed")
+    private val typing = picks("Docs", "Tests").replace("❯ ", "❯ half typed")
+    @Test fun aTappedAnswerThatWaitedGoesWithTheNumberItHasThen() =
         assertTrue(tappedOver(typing, held = picks("Tests", "Docs")).single().endsWith("2. Docs"))
+    @Test fun aTappedAnswerThatIsGoneAfterItsWaitSendsNothing() =
         assertEquals(emptyList<String>(), tappedOver(typing, held = picks("Delete", "Tests")))
-    }
 
     @Test fun aScreenThatCouldNotBeReadTakesNoReply() {
         val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))

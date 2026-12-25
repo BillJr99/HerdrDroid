@@ -301,10 +301,12 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val mark = if (item == null && same != null) same.mark else read
         if (repliedTo(key, mark, askedAt)) return
         val since = askedAt ?: same?.since ?: System.currentTimeMillis()
-        if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && TextQuestion.sameChoices(same.question, q)) return
+        // 2.3.5: "Should I proceed?" again, about something else, is not the same. A screen may show less of what is known.
+        val kept = same?.question?.takeIf { TextQuestion.sameChoices(it, q) && TextQuestion.showsPartOf(it, q) } ?: q
+        if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && kept === same.question) return
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         if (same == null) failures.remove(key)
-        held[key] = ProseWait(serverId, label, p, q, mark, since, moved)
+        held[key] = ProseWait(serverId, label, p, kept, mark, since, moved)
         if (same == null) vm.refreshWaitingSummaryAndTile()
     }
 
@@ -456,11 +458,12 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 if (now.status == Status.WORKING && !now.atPrompt) { readLog(serverId, now); continue }
                 val h = vm.clientFor(serverId) ?: return@launch
                 val connection = h.connectionIdentity ?: return@launch
+                val turn = turns[Follows.key(serverId, p)]
                 val text = try { h.read(p.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 // 2.3.5: only a look that worked counts ([read] notes it). After a broken connection the question was never found.
                 val who = Follows.key(serverId, p)
-                if (text != null) failedLooks.remove(who) else {
+                if (text != null) failedLooks.remove(who) else if (turns[who] == turn) {
                     val n = (failedLooks[who]?.takeIf { it.connection === connection }?.times ?: 0) + 1
                     failedLooks[who] = FailedLooks(connection, n, clock() + (RETRY_MS shl (n - 1).coerceAtMost(5)).coerceAtMost(AGAIN_MS))
                 }

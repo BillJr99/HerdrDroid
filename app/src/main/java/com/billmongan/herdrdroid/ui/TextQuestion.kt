@@ -451,6 +451,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
             items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
 
+        /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */
+        internal fun showsPartOf(q: TextQuestion, now: TextQuestion): Boolean = evened(paragraphOf(q)).endsWith(evened(paragraphOf(now)))
+
         /** 2.3.5: the paragraph that asks [q], whole: what "Should I proceed?" is about stands before it. */
         internal fun paragraphOf(q: TextQuestion): String = blocksOf(q.message).lastOrNull { it.options == null && asksIn(it.text, q) }?.text ?: q.question
 

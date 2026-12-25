@@ -351,7 +351,8 @@ class InstantCards2220UiTest {
         rule.runOnUiThread { status(Status.NEEDS_YOU); reconnected() }
         settle()
         assertEquals(emptyList<String>(), sent)
-        assertTrue("${vm.lastToast}", "Another agent or session is in this pane now" in vm.lastToast.orEmpty())
+        // 2.3.5: it waited, so its line stays on the card until it is read; a toast could be missed.
+        assertEquals(OCCUPANT_REFUSAL, vm.heldAnswer("fixture", "p1")?.note)
     }
 
     @Test fun anApprovalThatCannotBeReadInFullIsNotSent() = run {

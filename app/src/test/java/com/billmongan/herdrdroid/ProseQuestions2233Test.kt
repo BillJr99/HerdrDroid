@@ -512,8 +512,8 @@ class ProseQuestions2233Test {
             assertNull(vm.sessions().single().asks)
             far.broken = false
             if (turn) list(listOf(pane(status = Status.WORKING))) else far.connection = Any()
-            list(listOf(pane()))
-            repeat(4) { main.idleFor(java.time.Duration.ofSeconds(2)); Thread.sleep(50) }
+            // Lists keep coming, for much less time than the wait after so many failures.
+            repeat(6) { list(listOf(pane())); main.idleFor(java.time.Duration.ofSeconds(2)); Thread.sleep(50) }
             assertEquals("a new turn: $turn", "Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
         }
     }
