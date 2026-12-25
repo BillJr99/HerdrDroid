@@ -1489,6 +1489,10 @@ python3 -I tools/repo-checks/repo_checks.py --all --suggest
 
 and copy the entry it prints into `allowlist`, with a reason. `--all` also reports fingerprints that no longer match anything. Run `python3 -I tools/repo-checks/repo_checks.py --all` for a full scan and `python3 -I tools/repo-checks/test_repo_checks.py` for its tests. `tools/repo-checks/README.md` lists every option.
 
+### Tests that run two operations at once
+
+The temporary tab test starts two processes together. Each fake Herdr command locks the shared state file while it reads and updates it. The two callers still compete for tab numbers. The Changes screen test holds the key store until the file appears. It leaves the screen’s 20-second deadline in place and gives the simulated key store a longer timeout.
+
 ### Running the tests in Docker
 
 Two scripts in `tools/docker-test/` run the unit tests in a throwaway `eclipse-temurin:17-jdk` container, so a computer with Docker, git, bash and tar needs no JDK, Android SDK or Gradle of its own. The checkout must be a git working tree with at least one commit.
