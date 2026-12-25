@@ -57,10 +57,7 @@ class BangOnceHd235Test {
     }
 
     @Test fun aCommandAlreadyInTheLogIsNotTypedAgain() = phone {
-        works()
-        val card = cards(chat("make test")).single()
-        assertEquals(BangState.QUEUED, run(card))
-        holdRow()
+        val card = holdForLink()
         // Bill pastes it himself meanwhile; the log now has it.
         log = chat("make test", "make test")
         passes()
@@ -72,11 +69,7 @@ class BangOnceHd235Test {
 
     /** A row that waits for the link says what it waits for, and never sits silent. */
     @Test fun aQueuedRowThatWaitsSaysWhatItWaitsFor() = phone {
-        val card = cards(chat("make test")).single()
-        assertEquals(BangState.QUEUED, run(card))
-        // The row waits for the link, which is what a refused write leaves.
-        holdRow()
-        state("link", Link.OFFLINE)
+        val card = holdForLink()
         idles()
         passes()
         val note = vm.bangRun(card).note.orEmpty()
@@ -85,10 +78,8 @@ class BangOnceHd235Test {
 
     /** A row held by a working turn says so on the card. */
     @Test fun aRowWaitingForTheTurnToEndSaysSo() = phone {
+        val card = holdForLink()
         works()
-        val card = cards(chat("make test")).single()
-        assertEquals(BangState.QUEUED, run(card))
-        holdRow()
         passes()
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue("said \"$note\"", note.isNotBlank())
@@ -96,17 +87,21 @@ class BangOnceHd235Test {
 
     /** A command already typed at the computer while its row waits never goes a second time. */
     @Test fun aBlockedRowWhoseCommandIsAlreadyThereIsWithdrawn() = phone {
-        val card = cards(chat("make test")).single()
-        assertEquals(BangState.QUEUED, run(card))
-        holdRow()
+        val card = holdForLink()
         log = chat("make test", "make test")
         passes()
         assertTrue("row left: ${vm.queued.map { it.text }}", vm.queued.none { it.text.contains("make test") })
     }
 
-    /** The state a refused write leaves: the row stayed, and its last attempt typed nothing. */
-    private fun Phone.holdRow() {
-        state("queued", vm.queued.map { it.copy(blockedAt = 1L, triedAt = 1L, tries = 1) })
+    /**
+     * Tap Run while the link is down: the app keeps the row queued for the connection instead of typing anything, which
+     * is the state the double-run check exists for. Then the link comes back and the card is read as it waits.
+     */
+    private fun Phone.holdForLink(): BangCard {
+        val card = cards(chat("make test")).single()
+        state("link", Link.OFFLINE)
+        assertEquals(BangState.QUEUED, run(card))
+        return card
     }
 
     private class Phone : Herdr.Commands {

@@ -27,16 +27,24 @@ class BangMissedHd235Test {
         JSONObject().put("command", "echo fixture").toString(1), null, null, null,
         com.billmongan.herdrdroid.transcript.ToolState.RUNNING)
 
-    /** A user turn, an agent reply that ends its turn, then the next user turn asking for another command: both kept. */
-    @Test fun aRequestInTheTurnAfterAnEndedReplyIsKept() {
+    /**
+     * The boundary never moves (hd235 point 1): with a newer user turn present, an ended earlier reply does not open a
+     * card, because that request is in a turn before the newest one. Only the newest turn's request is read.
+     */
+    @Test fun anEndedEarlierReplyDoesNotOpenItsOlderTurnWhenANewerTurnCame() {
         val items = listOf(
             UserItem("u1", "first thing"),
             TextItem("a1", reply, ends = true),
             UserItem("u2", "second thing"),
             TextItem("a2", "Try this:\n\n```\n! make test\n```"),
         )
-        val found = BangCommands.requests(items, finished = false).map { it.command }
-        assertEquals(listOf(command, "make test"), found)
+        assertEquals(listOf("make test"), BangCommands.requests(items, finished = false).map { it.command })
+    }
+
+    /** The reported case is the newest turn: no newer user line exists, so its ended reply is the proof that it is over. */
+    @Test fun theNewestTurnsEndedReplyOpensItsCardEvenWhileHerdrSaysWorking() {
+        val items = listOf(UserItem("u", "go on"), TextItem("a", reply, ends = true))
+        assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
     }
 
     /** The reported case: the reply ended, herdr still says working, so a finished=false read must still open the card. */
