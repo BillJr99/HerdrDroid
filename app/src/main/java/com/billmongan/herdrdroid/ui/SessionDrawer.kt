@@ -259,56 +259,28 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             item(key = "links") {
                 HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(top = 8.dp))
             }
-            item(key = "usage") { DrawerLink("Usage") { vm.drawerOpen = false; vm.screen = Screen.Usage } }
-            item(key = "search") { DrawerLink("Search chats") { vm.drawerOpen = false; vm.screen = Screen.SearchAll } }
-            item(key = "whats-new") { DrawerLink("What's new") { vm.drawerOpen = false; vm.openWhatsNew() } }
-            item(key = "server-settings") { DrawerLink("Servers") { vm.drawerOpen = false; vm.openServers() } }
-            // 2.2.15: Coordinator sits with Board and Questions, above Settings.
-            item(key = "coordinator") {
-                DrawerLink("Coordinator") {
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Cogload
-                }
-            }
-            // 2.2.12 (the user): Board and Questions above Settings, which is last. 2.2.33: Plugins next to it.
-            if (vm.boardPageAvailable) item(key = "board") {
-                BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
-            }
+            // 2.3.5 (the user): first what you work with, then the app itself, Settings last.
             item(key = "questions") {
                 QuestionsDrawerItem(vm.openQuestionCount(), selected = vm.screen == Screen.Questions) {
                     vm.drawerOpen = false
                     vm.screen = Screen.Questions
                 }
             }
-            item(key = "ask-two") {
-                DrawerLink("Ask two agents") {
-                    vm.drawerOpen = false
-                    vm.screen = Screen.AskTwo
-                }
+            if (vm.boardPageAvailable) item(key = "board") {
+                BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
-            item(key = "away") {
-                val there = vm.away.card.showing(needsYou) != null
-                DrawerLink("Summary", mark = there && vm.away.unread) {
-                    val back = vm.screen
-                    vm.away.opened()
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Away(back)
-                }
+            fun link(label: String, open: () -> Unit) = item(key = if (label == "Settings") "settings" else "link-$label") {
+                DrawerLink(label) { vm.drawerOpen = false; vm.cameFrom = null; vm.seek = null; open() }
             }
-            item(key = "plugins") {
-                DrawerLink("Plugins") {
-                    val back = vm.screen
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Plugins(back)
-                }
-            }
-            item(key = "settings") {
-                DrawerLink("Settings") {
-                    val back = vm.screen
-                    vm.drawerOpen = false
-                    vm.screen = Screen.Settings(back)
-                }
-            }
+            link("Coordinator") { vm.screen = Screen.Cogload }
+            link("Usage") { vm.screen = Screen.Usage }
+            item(key = "links-app") { HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 4.dp)) }
+            link("Servers") { vm.openServers() }
+            link("Plugins") { vm.screen = Screen.Plugins(vm.screen) }
+            link("Voice Control") { vm.openPart(SettingsPart.VOICE) }
+            link("Notifications") { vm.openPart(SettingsPart.NOTIFICATIONS) }
+            link("Diagnostics") { vm.openPart(SettingsPart.DIAGNOSTICS) }
+            link("Settings") { vm.settingsFind = ""; vm.screen = Screen.Settings(vm.screen) }
             item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
         }
     }
@@ -360,11 +332,9 @@ internal fun QuotaReportNote(report: QuotaReport, nowMs: Long) {
 }
 
 @Composable
-private fun DrawerLink(text: String, mark: Boolean = false, onClick: () -> Unit) {
+private fun DrawerLink(text: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = Palette.Ink, fontSize = 15.sp)
-        if (mark) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Palette.Blue, CircleShape)
-            .semantics { contentDescription = "New" }.testTag("away-new"))
     }
 }
 

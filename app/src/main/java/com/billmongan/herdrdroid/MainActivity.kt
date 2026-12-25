@@ -51,6 +51,7 @@ import com.billmongan.herdrdroid.ui.LocalToast
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.EditServerScreen
 import com.billmongan.herdrdroid.ui.HerdrTheme
+import com.billmongan.herdrdroid.ui.leavePage
 import com.billmongan.herdrdroid.ui.Palette
 import com.billmongan.herdrdroid.ui.ServersScreen
 import com.billmongan.herdrdroid.ui.SettingsScreen
@@ -364,7 +365,7 @@ internal fun AppScreens(vm: AppViewModel) {
             is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload ->
                 SessionDrawerScreen(vm, s)
             Screen.Usage -> {
-                BackHandler { vm.goHome() }
+                BackHandler { vm.leavePage() }
                 com.billmongan.herdrdroid.ui.UsageScreen(vm)
             }
             is Screen.ParserSelfCheck -> {
@@ -383,6 +384,10 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = s.back }
                 SettingsScreen(vm, s.back)
             }
+            is Screen.Part -> {
+                BackHandler { vm.screen = s.back }
+                com.billmongan.herdrdroid.ui.SettingsPartScreen(vm, s)
+            }
             is Screen.Away -> {
                 BackHandler { vm.screen = s.back }
                 com.billmongan.herdrdroid.ui.SummaryScreen(vm, s.back)
@@ -400,7 +405,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
             }
             Screen.WhatsNew -> {
-                BackHandler { vm.goHome() }
+                BackHandler { vm.leavePage() }
                 com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
             }
             is Screen.Work -> {
@@ -441,7 +446,7 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
         androidx.compose.runtime.snapshotFlow { drawer.currentValue }.collect { vm.drawerOpen = it == androidx.compose.material3.DrawerValue.Open }
     }
     BackHandler {
-        if (s == Screen.Cogload && !vm.drawerOpen) vm.goHome()
+        if (s == Screen.Cogload && !vm.drawerOpen) vm.leavePage()
         else vm.drawerOpen = !vm.drawerOpen
     }
     com.billmongan.herdrdroid.ui.BackToWaiting(vm, s)

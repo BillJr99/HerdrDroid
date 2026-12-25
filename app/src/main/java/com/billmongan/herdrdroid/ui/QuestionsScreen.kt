@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -142,6 +143,9 @@ fun QuestionsScreen(vm: AppViewModel) {
             Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 10.dp))
             TextButton(onClick = { history = true }, modifier = Modifier.testTag("answer-history-open")) { Text("History") }
+            IconButton(onClick = { vm.openPart(SettingsPart.TIMED) }, modifier = Modifier.testTag("waiting-settings")) {
+                Icon(Icons.Filled.Settings, contentDescription = "Settings of Waiting on you", tint = Palette.Ink)
+            }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
         WaitingList(vm, "list", null, vm.waiting.place)

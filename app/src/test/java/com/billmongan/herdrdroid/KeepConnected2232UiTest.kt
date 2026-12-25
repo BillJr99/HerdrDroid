@@ -8,13 +8,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.store.AppPrefs
-import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,9 +33,9 @@ class KeepConnected2232UiTest {
 
     @Test fun theSwitchTurnsOnAndSaysWhatIsTrue() {
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
-        rule.setContent { SettingsScreen(v, Screen.Home) }
-        rule.onNodeWithText("this uses some battery", substring = true).performScrollTo().assertExists()
-        rule.onNodeWithTag("keep-connected").performScrollTo().assertIsOff().performClick()
+        rule.setContent { androidx.compose.foundation.layout.Column { com.billmongan.herdrdroid.ui.KeepConnectedSetting(v) } }
+        rule.onNodeWithText("this uses some battery", substring = true).assertExists()
+        rule.onNodeWithTag("keep-connected").assertIsOff().performClick()
         rule.onNodeWithTag("keep-connected").assertIsOn()
         rule.onNodeWithTag("keep-connected-state").assertTextContains("On. No server is open.")
         assertTrue(AppPrefs(app).keepConnected)
@@ -48,7 +46,7 @@ class KeepConnected2232UiTest {
         val store = com.billmongan.herdrdroid.transcript.ChatStore(dir, { b: ByteArray -> b }, { b: ByteArray -> b })
         store.saveScreens("s", "x".repeat(3_000))
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest(); it.chatStoreForTest = store } }.also { vm = it }
-        rule.setContent { SettingsScreen(v, Screen.Home) }
+        rule.setContent { androidx.compose.foundation.layout.Column { com.billmongan.herdrdroid.ui.KeepConnectedSetting(v) } }
         // keptBytes() reads on Dispatchers.IO and resumes on Robolectric's paused main looper, so each
         // pass drains the looper; without that the resume can sit queued while the clock runs (the same
         // race DrawerTmpClose2217UiTest fixed).
@@ -73,7 +71,7 @@ class KeepConnected2232UiTest {
             )
         }
         size("first", "2 KB")
-        rule.onNodeWithTag("clear-cache").performScrollTo().performClick()
+        rule.onNodeWithTag("clear-cache").performClick()
         size("second", "empty")
         assertTrue(store.loadScreens("s") == null)
     }

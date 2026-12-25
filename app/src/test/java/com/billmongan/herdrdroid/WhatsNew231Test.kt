@@ -112,6 +112,7 @@ class WhatsNew231Test {
                 com.billmongan.herdrdroid.herdr.WhatsNewTarget.USAGE -> assertEquals(Screen.Usage, screen)
                 com.billmongan.herdrdroid.herdr.WhatsNewTarget.PLUGINS -> assertEquals(Screen.Plugins(back), screen)
                 com.billmongan.herdrdroid.herdr.WhatsNewTarget.SETTINGS -> assertEquals(Screen.Settings(back), screen)
+                com.billmongan.herdrdroid.herdr.WhatsNewTarget.COORDINATOR -> assertEquals(Screen.Cogload, screen)
             }
         }
         vm.clearForTest()

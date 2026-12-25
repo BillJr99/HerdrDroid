@@ -25,7 +25,7 @@ internal object KeepConnected {
     private const val MAX_WAIT_MS = 5 * 60_000L
 
     const val NOTICE_TITLE = "Keeping your connection"
-    fun noticeText(server: String?) = "${server ?: "Your server"} opens faster when you come back. Turn this off in Settings."
+    fun noticeText(server: String?) = "${server ?: "Your server"} opens faster when you come back. Turn this off under Servers, Connection."
 
     /** The wait after a failed reconnect behind: Watching's own even gap, or, for a kept link alone, twice as long each time up to 5 minutes. */
     fun waitMs(failed: Int, screenOn: Boolean, watching: Boolean): Long {

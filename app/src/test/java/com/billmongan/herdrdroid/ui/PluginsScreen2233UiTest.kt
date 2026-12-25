@@ -7,11 +7,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -29,7 +26,6 @@ import com.billmongan.herdrdroid.FakePlugins
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -68,10 +64,10 @@ class PluginsScreen2233UiTest {
         open(); settled(); settled(b.server.id)
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
-        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertIsSelected()
-        rule.onNodeWithTag("coordinator-advice-${b.server.id}").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertDoesNotExist()
-        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-button-${p.key}-${a.server.id}").assertExists()
+        // 2.3.5: the coordinator's settings are on its own screen.
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("settings-pause-messages").assertDoesNotExist()
+        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-status-${p.key}-${a.server.id}").assertExists()
         rule.onNodeWithText("Agent cross-server messaging").performScrollTo().assertExists()
         rule.onNodeWithText("It needs no plugin on a server", substring = true).assertExists()
         // Two of the same control on one page are told apart by what they say.
@@ -80,15 +76,13 @@ class PluginsScreen2233UiTest {
     }
 
     @Test fun coordinatorAdviceDefaultsOnAndRemembersEachServersChoice() = rig {
-        a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
-        b.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
-        open(); settled(); settled(b.server.id)
+        rule.setContent { androidx.compose.foundation.layout.Column { CoordinatorAdviceSettings(vm, vm.servers) } }
         rule.onNodeWithText("Ask the coordinator for a recommendation").assertExists()
         fun first(mode: String) = rule.onNodeWithTag("coordinator-advice-$mode-${a.server.id}")
         fun saved() = AppPrefs(app).let { it.coordinatorAdviceOff to it.coordinatorAdviceIdle }
         val here = setOf(a.server.id)
         first("always").assertIsSelected()
-        first("never").performScrollTo().performClick().assertIsSelected()
+        first("never").performClick().assertIsSelected()
         rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertIsSelected()
         assertEquals(here to emptySet<String>(), saved())
         first("idle").performClick().assertIsSelected()
@@ -129,8 +123,6 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("plugin-button-approvals-${a.server.id}").assertTextContains("Install")
         // A fresh answer that the plugin is gone hides its settings, though their values stay.
         rule.onNodeWithTag(setting).assertDoesNotExist()
-        // The pause shows while a server has the plugin, so it can be started here.
-        rule.onNodeWithTag("plugin-setting-MESSAGE_PAUSE").assertExists()
     }
 
     /** What an app that is updated had stored: the keys are the old ones, and nothing is lost while its group is hidden. */
@@ -161,31 +153,11 @@ class PluginsScreen2233UiTest {
         assertEquals(8 to 24, AppPrefs(app).run { approvalNoticeHours to crossServerNoticeHours })
     }
 
-    @Test fun aPauseCanBeEndedWhereNoServerHasTheCoordinator() {
-        CogloadPrefs.setQuiet(app, true)
-        rig {
-            open(); settled()
-            rule.onNodeWithTag("settings-resume-messages").performScrollTo().performClick()
-            rule.onNodeWithTag("settings-pause-messages").assertExists()
-        }
-    }
-
     @Test fun backGoesWhereItCameFrom() = rig {
         val from = Screen.Settings(Screen.Tabs)
         open(back = from)
         rule.onNodeWithContentDescription("Back").performClick()
         rule.runOnIdle { assertEquals(from, vm.screen) }
-    }
-
-    @Test fun aTextThatIsBeingEditedAndThePlaceSurviveARotation() = rig {
-        a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
-        val page = StateRestorationTester(rule)
-        page.setContent { PluginsScreen(vm, Screen.Home) }
-        settled()
-        rule.onNodeWithTag("approval-notice-edit").performScrollTo().performClick()
-        rule.onNodeWithTag("approval-notice-field").performTextReplacement("Half a sentence")
-        page.emulateSavedInstanceStateRestore()
-        rule.onNodeWithTag("approval-notice-field").assertTextContains("Half a sentence")
     }
 
     @Test @Config(qualifiers = "w320dp-h480dp") fun largeTextOnANarrowPhoneKeepsEveryControlOnScreen() = rig { fits() }
@@ -195,8 +167,8 @@ class PluginsScreen2233UiTest {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/work/other")
         look(); vm.changeApprovalNotice(a.server.id, true); vm.changeAgentMessaging(true)
         open(font = 2f); settled()
-        for (tag in listOf("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited", "approval-notice-edit",
-            "settings-pause-messages", "notice-hours", "notice-now", "ask-before-agent-messages")) {
+        for (tag in listOf("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited",
+            "plugins-check", "plugin-fold-approvals", "plugin-more-approvals", "plugin-settings-cogload", "notice-hours", "notice-now", "ask-before-agent-messages")) {
             val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= width.dp && b.bottom - b.top >= 40.dp)
         }
@@ -218,8 +190,8 @@ class PluginsScreen2233UiTest {
             n.children.forEach(::walk)
         }
         walk(rule.onRoot().fetchSemanticsNode())
-        assertEquals(listOf("Plugins", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
-        val order = listOf(AppPlugin.APPROVALS.label, "Installed: ${AppPlugin.APPROVALS.label} on ${a.server.label}", "Tell agents how you answer", "On ${a.server.label}", "Agent messaging", "Agent cross-server messaging")
+        assertEquals(listOf("Plugins", "Updates", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
+        val order = listOf(AppPlugin.APPROVALS.label, "Tell agents how you answer", "On ${a.server.label}", "Agent messaging", "Agent cross-server messaging")
             .map { read.indexOf(it) }
         assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())
     }

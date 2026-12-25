@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,11 +130,7 @@ private fun Line(text: String, warn: Boolean = false) = Text(text, color = if (w
 
 @Composable
 internal fun TurnProofSetting(vm: AppViewModel) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("turn-proof-switch")
-        .toggleable(value = vm.turnProofs.on, role = Role.Switch) { vm.turnProofs.on = it }, verticalAlignment = Alignment.CenterVertically) {
-        Text("Show proof under a finished turn", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = vm.turnProofs.on, onCheckedChange = null)
-    }
-    Text("One line with the tests that ran, the commits and what is not committed. It comes from the results in the agent's log and from Git, never from what the agent says.",
-        color = Palette.Muted, fontSize = 13.sp)
+    SettingSwitch("Show proof under a finished turn", vm.turnProofs.on, "The tests, the commits and what is not committed",
+        "One line with the tests that ran, the commits and what is not committed. It comes from the results in the agent's log and from Git, never from what the agent says.",
+        "turn-proof-switch") { vm.turnProofs.on = it }
 }

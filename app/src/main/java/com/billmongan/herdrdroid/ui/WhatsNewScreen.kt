@@ -38,7 +38,7 @@ import com.billmongan.herdrdroid.herdr.WHAT_NEW
 fun WhatsNewScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.goHome() }) {
+            IconButton(onClick = { vm.leavePage() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink)
             }
             Text("What's new", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)

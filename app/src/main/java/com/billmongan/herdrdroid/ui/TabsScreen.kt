@@ -191,7 +191,7 @@ fun TabsScreen(vm: AppViewModel) {
                             enabled = anyWorking,
                             onClick = { menu = false; stopAll = panes.filter(::stopsWithEverything) },
                         )
-                        // 2.2.12 (the user): Board and Questions above Settings, which is last.
+                        // 2.3.5: in the order of the left menu.
                         if (board) DropdownMenuItem(text = { Text("Board") }, enabled = vm.boardPageAvailable, onClick = { menu = false; vm.openBoard() })
                         DropdownMenuItem(text = { Text("Waiting on you") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Plugins") }, onClick = { menu = false; vm.screen = Screen.Plugins(Screen.Tabs) })

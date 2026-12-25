@@ -8,6 +8,7 @@ enum class WhatsNewTarget(val label: String) {
     USAGE("Usage"),
     PLUGINS("Plugins"),
     SETTINGS("Settings"),
+    COORDINATOR("Coordinator"),
 }
 
 /** One line of a version's list. [target] is null when the feature has no screen to open. */
@@ -22,10 +23,19 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.5",
+        listOf(
+            WhatsNewItem("A shorter left menu, and Settings as a list with a search. Your choices stay.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("Plugins fold, and one check looks for updates on all servers.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("All settings of the coordinator are on its own screen.", WhatsNewTarget.COORDINATOR),
+            WhatsNewItem("Notices to agents use the app's own text again. The README has it."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.4",
         listOf(
             WhatsNewItem("The coordinator recommends answers while it works too, and one button sends them all.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("Your answer follows a question that was only drawn again.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("What you send no longer fails because the computer runs too many commands."),
             WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
@@ -36,23 +46,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.3",
         listOf(
             WhatsNewItem("Fixed a crash when an agent has used up its quota."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.2",
-        listOf(
-            WhatsNewItem("Answer everything at once with what the coordinator recommends.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Run and Approve work at any time, and long commands scroll inside their card.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Plugins shows every server at once and offers updates.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("One approval code can serve several servers.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Crash reports stay on the phone, and you can post one to GitHub after you check it.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("Summary, in the left menu, shows what waits, what is stuck and what finished."),
-            WhatsNewItem("New task starts an agent on a goal in its own working copy."),
-            WhatsNewItem("Ask two agents the same question and compare their answers."),
-            WhatsNewItem("Quota limit stops a task after its share of the quota."),
-            WhatsNewItem("Pull request shows checks and comments, and can merge."),
-            WhatsNewItem("Terminal view keeps the rows that scrolled away."),
-            WhatsNewItem("Turning the phone keeps what you typed."),
         ),
     ),
 )

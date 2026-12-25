@@ -345,31 +345,6 @@
       "reason": "a fixed list: no row ever goes or moves"
     },
     {
-      "file": "SettingsScreen.kt",
-      "loop": "ThemeMode.entries",
-      "reason": "a fixed list: no row ever goes or moves"
-    },
-    {
-      "file": "SettingsScreen.kt",
-      "loop": "LightPalette.entries",
-      "reason": "a fixed list: no row ever goes or moves"
-    },
-    {
-      "file": "SettingsScreen.kt",
-      "loop": "DarkPalette.entries",
-      "reason": "a fixed list: no row ever goes or moves"
-    },
-    {
-      "file": "SettingsScreen.kt",
-      "loop": "ReadingFont.entries",
-      "reason": "a fixed list: no row ever goes or moves"
-    },
-    {
-      "file": "SettingsScreen.kt",
-      "loop": "routes.forEach",
-      "reason": "a fixed list: no row ever goes or moves"
-    },
-    {
       "file": "TabsScreen.kt",
       "loop": "Filter.entries",
       "reason": "a fixed list: no row ever goes or moves"

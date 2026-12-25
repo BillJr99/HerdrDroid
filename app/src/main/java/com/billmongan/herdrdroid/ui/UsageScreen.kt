@@ -49,20 +49,20 @@ fun UsageScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.refreshUsageServers() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.goHome() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
+            IconButton(onClick = { vm.leavePage() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Text("Usage", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
-        if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty()) {
-            Text("No usage read yet. Readings appear here as the app checks each agent.",
-                color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            return
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(vm.seek) { if (vm.seek == SEEK_USAGE) { list.scrollToItem(Int.MAX_VALUE); vm.seek = null } }
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Spacer(Modifier.height(6.dp)) }
+            if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty()) item {
+                Text("No usage read yet. Readings appear here as the app checks each agent.", color = Palette.Muted)
+            }
             items(all, key = { it.agent }) { entry ->
                 Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -115,6 +115,7 @@ fun UsageScreen(vm: AppViewModel) {
             }
             items(openCode, key = { "opencode-${it.id}" }) { OpenCodeUsageCard(vm, it) }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
+            item(key = "usage-alerts") { UsageAlertSetting(vm) }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }

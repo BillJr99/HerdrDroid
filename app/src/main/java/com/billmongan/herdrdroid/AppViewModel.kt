@@ -260,6 +260,7 @@ import com.billmongan.herdrdroid.store.ServerStore
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.ui.ReadingFont
 import com.billmongan.herdrdroid.ui.ThemeMode
+import com.billmongan.herdrdroid.ui.openFrom
 import com.billmongan.herdrdroid.ui.startServer
 import com.billmongan.herdrdroid.questions.KeptAnswer
 import kotlinx.coroutines.CancellationException
@@ -399,8 +400,6 @@ class AppViewModel internal constructor(
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
     var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
         private set
-    var approvalNoticeText by mutableStateOf(com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(prefs.approvalNoticeText))
-        private set
 
     fun changeApprovalNotice(server: String, on: Boolean) {
         approvalNoticeServers = if (on) approvalNoticeServers + server else approvalNoticeServers - server
@@ -422,12 +421,6 @@ class AppViewModel internal constructor(
         private set
     fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
     fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
-
-    /** The default's own text is not kept, so that a later app's default counts. */
-    fun changeApprovalNoticeText(text: String) {
-        approvalNoticeText = com.billmongan.herdrdroid.herdr.ApprovalNotice.clean(text)
-        prefs.approvalNoticeText = approvalNoticeText.takeIf { it != com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT }.orEmpty()
-    }
 
     /**
      * 2.2.19: "Ask before
@@ -490,6 +483,7 @@ class AppViewModel internal constructor(
                 keptPane.shows((value as? Screen.Agent)?.paneId)
                 com.billmongan.herdrdroid.diag.CrashReport.screen(value.javaClass.simpleName)
             }
+            if (cameFrom?.first != value) cameFrom = null
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)
             // 2.2.8: every way into or out of the Questions view starts a new visit of it, so its targets go stale.
@@ -1105,7 +1099,7 @@ class AppViewModel internal constructor(
 
     /** The server list and the screens opened from it: a server's form, and Settings with its line to Plugins. */
     private fun inServersFlow(s: Screen): Boolean =
-        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && s.back == Screen.Servers) || (s is Screen.Plugins && inServersFlow(s.back))
+        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && inServersFlow(s.back)) || (s is Screen.Part && inServersFlow(s.back)) || (s is Screen.Plugins && inServersFlow(s.back))
 
     /** Opens the server list (the drawer's "Servers"), remembering where Back returns to. */
     fun openServers() {
@@ -11169,8 +11163,14 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Where Settings was scrolled to, kept across the rebuild a theme change causes. */
-    var settingsScroll = 0
+    /** Where each settings page was scrolled to, kept across the rebuild a theme change causes. */
+    internal val pagePlaces = HashMap<String, Int>()
+    /** 2.3.5: what is typed in the search of Settings. */
+    internal var settingsFind by mutableStateOf("")
+    /** 2.3.5: the part of the next screen to scroll to, once. */
+    internal var seek by mutableStateOf<String?>(null)
+    /** 2.3.5: a page and the screen that led there, when that is not the main screen. */
+    internal var cameFrom: Pair<Screen, Screen>? = null
 
     /** 2.2.33: the saved messages, which were called snippets before. */
     internal val savedMessages = SavedMessages({ prefs.snippets }) { prefs.snippets = it }
@@ -11773,7 +11773,7 @@ class AppViewModel internal constructor(
     fun openWhatsNew() {
         whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
         whatsNewOffer = false
-        screen = Screen.WhatsNew
+        openFrom(Screen.WhatsNew)
     }
 
     /** 2.3.1: the x on the quiet line; this version is seen and the line does not come back. */
@@ -11785,11 +11785,12 @@ class AppViewModel internal constructor(
     /** 2.3.1: a What's new button opens its feature's screen. */
     fun openWhatsNewTarget(target: WhatsNewTarget) {
         val back = screen
-        screen = when (target) {
-            WhatsNewTarget.QUESTIONS -> Screen.Questions
-            WhatsNewTarget.USAGE -> Screen.Usage
-            WhatsNewTarget.PLUGINS -> Screen.Plugins(back)
-            WhatsNewTarget.SETTINGS -> Screen.Settings(back)
+        when (target) {
+            WhatsNewTarget.QUESTIONS -> screen = Screen.Questions
+            WhatsNewTarget.USAGE -> openFrom(Screen.Usage)
+            WhatsNewTarget.PLUGINS -> screen = Screen.Plugins(back)
+            WhatsNewTarget.SETTINGS -> screen = Screen.Settings(back)
+            WhatsNewTarget.COORDINATOR -> { seek = com.billmongan.herdrdroid.ui.SEEK_ADVICE; openFrom(Screen.Cogload) }
         }
     }
 

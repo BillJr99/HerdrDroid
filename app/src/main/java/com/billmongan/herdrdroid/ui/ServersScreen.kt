@@ -155,8 +155,10 @@ fun ServersScreen(vm: AppViewModel) {
                 }
             }
             PullRefresh({ vm.checkServers() }, Modifier.fillMaxSize()) {
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(vm.seek) { if (vm.seek == SEEK_CONNECTION) { list.scrollToItem(vm.servers.size); vm.seek = null } }
             LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(vm.servers, key = { it.id }) { s ->
@@ -257,6 +259,7 @@ fun ServersScreen(vm: AppViewModel) {
                         }
                     }
                 }
+                item(key = "connection") { Section("Connection") { KeepConnectedSetting(vm) } }
                 item { Spacer(Modifier.height(96.dp)) }
             }
             }

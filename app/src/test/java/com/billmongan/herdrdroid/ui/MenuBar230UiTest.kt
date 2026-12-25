@@ -10,9 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
@@ -62,10 +60,10 @@ class MenuBar230UiTest {
 
     @Test fun settingsSaysWhatMakesASoundAboveQuietHoursEveryTime() = rig {
         var shown by androidx.compose.runtime.mutableStateOf(true)
-        rule.setContent { if (shown) SettingsScreen(vm, Screen.Home) }
+        rule.setContent { if (shown) SettingsPartScreen(vm, Screen.Part(SettingsPart.NOTIFICATIONS, Screen.Home)) }
         repeat(2) {
-            val heading = rule.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
-            val text = rule.onNodeWithText("The app makes a sound only when", substring = true).assertExists().getUnclippedBoundsInRoot()
+            val heading = rule.onAllNodesWithText("Notifications")[0].assertIsDisplayed().getUnclippedBoundsInRoot()
+            val text = rule.onNodeWithText("The app makes a sound only when an agent needs you or something failed.").assertExists().getUnclippedBoundsInRoot()
             val quiet = rule.onAllNodesWithText("Quiet hours")[0].getUnclippedBoundsInRoot()
             assertTrue("$heading $text $quiet", heading.top < text.top && text.bottom <= quiet.top)
             noNote()

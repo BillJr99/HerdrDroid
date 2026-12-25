@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -65,7 +64,8 @@ class ApprovalCodePlugins231UiTest {
 
     @Test fun aServerWithItsOwnToolSaysInstalledAndOffersNoChange() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
         rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed. This server has its own copy; the app leaves it as it is.")
-        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertIsNotEnabled().assertTextEquals("Installed")
+        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-more-approval-code").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-remove-approval-code-fixture-a").assertDoesNotExist()
         own("code-create").assertExists()
         assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)

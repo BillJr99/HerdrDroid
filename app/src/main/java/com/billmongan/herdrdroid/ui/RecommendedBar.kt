@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.questions.Recommendations
 import com.billmongan.herdrdroid.questions.Recommended
 import com.billmongan.herdrdroid.questions.answerRecommended
@@ -50,7 +49,7 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             }
             @Composable
             fun advice() {
-                r.note?.let { AdviceNote(it, "recommended-advice") { vm.screen = Screen.Plugins(vm.screen) } }
+                r.note?.let { AdviceNote(it, "recommended-advice") { vm.openAdviceSettings() } }
             }
             // 2.3.4: this button and the line under it are always there, in the same room, so advice that comes moves neither.
             if (r.total > 0) {

@@ -295,11 +295,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("approvalNoticeHours", 0)
         set(v) = prefs.edit().putInt("approvalNoticeHours", v).apply()
 
-    /** 2.2.33: the user's own words for it; blank: the default. */
-    var approvalNoticeText: String
-        get() = prefs.getString("approvalNoticeText", "").orEmpty()
-        set(v) = prefs.edit().putString("approvalNoticeText", v).apply()
-
     /** 2.1.4: which notice each pane and agent session was sent, as JSON (see NoticeLedger). */
     var crossServerNoticeLedger: String
         get() = prefs.getString("crossServerNoticeLedger", "{}") ?: "{}"

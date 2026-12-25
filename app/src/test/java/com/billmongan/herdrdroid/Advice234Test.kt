@@ -466,7 +466,7 @@ class Advice234Test {
             vm.screen = Screen.Tabs
             rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()
             rule.waitForIdle()
-            assertTrue(tag, vm.screen is Screen.Plugins)
+            assertEquals(tag, Screen.Cogload, vm.screen)
         }
         a.lead.status = "idle"; a.lead.frame = "❯ "; a.lead.title = ""
         later(); later()
@@ -516,7 +516,7 @@ class Advice234Test {
         vm.screen = Screen.Tabs
         rule.onNodeWithTag("recommended-advice").performScrollTo().assertTextContains(ADVICE_OFF).performClick()
         rule.waitForIdle()
-        assertTrue(vm.screen is Screen.Plugins)
+        assertEquals(Screen.Cogload, vm.screen)
     }
 
     /** The old switch, turned off by hand, is Never now. On or untouched is Always. */

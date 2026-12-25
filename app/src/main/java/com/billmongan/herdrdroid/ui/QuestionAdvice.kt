@@ -37,7 +37,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.addsUp
 import com.billmongan.herdrdroid.herdr.ApprovalScope
 import com.billmongan.herdrdroid.herdr.CHECKBOX_LABEL
@@ -95,7 +94,7 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
     val source = remember(vm, serverId, paneId) {
         serverId?.let {
             QuestionAdviceSource({ p -> vm.questionAdvice(it, paneId, p) }, { q -> vm.questionAdvice(it, paneId, q) },
-                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.screen = Screen.Plugins(vm.screen) })
+                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.openAdviceSettings() })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)

@@ -1,9 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,13 +25,9 @@ import kotlinx.coroutines.launch
 /** 2.2.32: "Keep connected in the background", its cost, and what is true now. */
 @Composable
 internal fun KeepConnectedSetting(vm: AppViewModel) {
-    Row(Modifier.fillMaxWidth().clickable { vm.changeKeepConnected(!vm.keepConnected) }, verticalAlignment = Alignment.CenterVertically) {
-        Text("Keep connected in the background", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = vm.keepConnected, onCheckedChange = { vm.changeKeepConnected(it) }, modifier = Modifier.testTag("keep-connected"))
-    }
-    Text("The open server opens again without reconnecting, and its agents' screens stay up to date while the phone is idle or locked, " +
-        "for as long as Android allows. It stops when HerdrDroid itself locks, and this uses some battery and a little data.",
-        color = Palette.Muted, fontSize = 13.sp)
+    SettingSwitch("Keep connected in the background", vm.keepConnected, "Opens at once; this uses some battery",
+        "The open server opens again without reconnecting, and its agents' screens stay up to date while the phone is idle or locked, " +
+            "for as long as Android allows. It stops when HerdrDroid itself locks, and this uses some battery and a little data.", "keep-connected") { vm.changeKeepConnected(it) }
     Text(
         KeepConnected.line(vm.keepConnected, vm.current?.label, vm.current?.overWebSocket == true, vm.link, WatchService.running, WatchService.timedOut),
         color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("keep-connected-state"),
@@ -52,8 +46,8 @@ private fun KeptCacheSetting(vm: AppViewModel) {
             modifier = Modifier.weight(1f).testTag("cache-size"))
         TextButton(onClick = { scope.launch { vm.clearKept(); bytes = vm.keptBytes() } }, modifier = Modifier.testTag("clear-cache")) { Text("Clear cache") }
     }
-    Text("Encrypted on this phone, never backed up, and up to 64 MB of chats. Agents show from it at once while the live view loads. Clearing it deletes nothing on your computers.",
-        color = Palette.Muted, fontSize = 13.sp)
+    SettingNote("Clearing it deletes nothing on your computers.")
+    SettingMore("Encrypted on this phone, never backed up, and up to 64 MB of chats. Agents show from it at once while the live view loads.", "cached chats")
 }
 
 internal fun cacheSize(bytes: Long): String = when {

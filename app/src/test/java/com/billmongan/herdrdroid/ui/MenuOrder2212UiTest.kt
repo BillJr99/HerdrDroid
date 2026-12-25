@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
@@ -56,10 +55,11 @@ class MenuOrder2212UiTest {
         assertAbove("Questions", questions, "Settings", settings)
         assertAbove("Servers", servers, "Settings", settings)
         rule.onNodeWithText("Servers…").assertDoesNotExist()
-        // 2.2.33: Plugins sits directly above Settings.
-        val plugins = rule.onNodeWithText("Plugins").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertAbove("Questions", questions, "Plugins", plugins.top); assertAbove("Plugins", plugins.top, "Settings", settings)
-        assertTrue("nothing between them", settings - plugins.bottom < 20.dp)
+        // 2.3.5: what you work with, then the app itself.
+        val order = listOf("Waiting on you", "Board", "Coordinator", "Usage", "Servers", "Plugins", "Voice Control", "Notifications", "Diagnostics", "Settings")
+        val tops = order.map { rule.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot().top }
+        assertTrue("$order $tops", tops == tops.sorted() && tops.toSet().size == tops.size)
+        for (gone in listOf("What's new", "Ask two agents", "Summary", "Search chats")) rule.onNodeWithText(gone).assertDoesNotExist()
     }
 
     @Test fun cardListMenuListsBoardAndQuestionsAboveSettingsLast() = withBoard { vm ->

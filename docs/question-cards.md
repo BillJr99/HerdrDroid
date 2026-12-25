@@ -157,7 +157,7 @@ A card for a dialog on an agent's screen sends the choice you tap, and its blue 
 
 ### Coordinator recommendations
 
-In **Plugins**, **Ask the coordinator for a recommendation** has three choices for each server: **Always** (the default), **Only when the coordinator isn't busy** and **Never**. With a coordinator set, the unlocked app waits until a question has been open for at least 20 seconds. It asks the coordinator once per question and digest: an idle one, or since 2.3.4 a Claude Code that is working, which keeps the message until its current step is done. You can answer sooner. A group can include several steps from the same menu, an ask tool, and questions at the end of a message. Each step shows its advice when you reach it.
+On the **Coordinator** screen, **Ask the coordinator for a recommendation** has three choices for each server: **Always** (the default), **Only when the coordinator isn't busy** and **Never**. With a coordinator set, the unlocked app waits until a question has been open for at least 20 seconds. It asks the coordinator once per question and digest: an idle one, or since 2.3.4 a Claude Code that is working, which keeps the message until its current step is done. You can answer sooner. A group can include several steps from the same menu, an ask tool, and questions at the end of a message. Each step shows its advice when you reach it.
 
 The coordinator writes one file per question in `~/.local/share/user-suggestions/coordinator/ID.json`. Copy the id and digest from the notice. Use the exact option label, a list of labels for several choices, or a short written answer. Give one sentence explaining the choice. For example,
 

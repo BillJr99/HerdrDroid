@@ -159,16 +159,19 @@ internal val SCENES: List<Scene> = listOf(
     },
     Scene("pages", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard", chat = CHAT)))) {
         part("sign in") { signIn(); settle(4_000) }
-        for (entry in listOf("Usage", "What's new", "Servers", "Coordinator", "Summary", "Plugins")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
+        for (entry in listOf("Usage", "Servers", "Coordinator", "Plugins", "Voice Control", "Notifications", "Diagnostics")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
         part("search chats") { fromDrawer("Search chats"); picture("empty"); type("search-all-box", "dark theme"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
     },
     Scene("settings", mapOf(HARBOR to scene(*AGENTS))) {
         part("sign in") { signIn() }
-        part("every section") { fromDrawer("Settings"); pages("settings", 24) }
-        part("bench mode") { fromDrawer("Settings"); go("Bench mode"); settle(1_500); pages("bench", 3) }
-        part("crash reports") { fromDrawer("Settings"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
-        part("dark") { fromDrawer("Settings"); go("Dark"); settle(1_000); pages("settings", 4); openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
+        part("every section") { fromDrawer("Settings"); picture("list"); for (name in listOf("Appearance", "App lock", "Chats", "Updates")) { fromDrawer("Settings"); go(name); settle(800); pages(name, 5) } }
+        part("what's new") { fromDrawer("Settings"); go("Updates"); goTag("whats-new"); settle(800); pages("whats-new", 3) }
+        part("find a setting") { fromDrawer("Settings"); type("settings-find", "quiet"); settle(500); picture("found"); go("Quiet hours"); settle(800); picture("opened") }
+        part("timed default") { at(Screen.Questions); settle(1_500); goTag("waiting-settings"); settle(800); picture("page") }
+        part("bench mode") { fromDrawer("Diagnostics"); go("Bench mode"); settle(1_500); pages("bench", 3) }
+        part("crash reports") { fromDrawer("Diagnostics"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
+        part("dark") { fromDrawer("Settings"); picture("light"); go("Appearance"); go("Dark"); settle(1_000); pages("appearance", 4); for (name in listOf("Settings", "Plugins", "Voice Control", "Notifications", "Diagnostics", "Coordinator")) { fromDrawer(name); settle(1_500); pages(name, 6) }; openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
     },
     Scene("agent-menu", mapOf(HARBOR to scene(*AGENTS, run = REPO + "cd ~/demo && echo 'new line' >> notes.txt && echo 'more' > new.txt"))) {
         part("sign in") { signIn() }

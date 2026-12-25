@@ -232,7 +232,7 @@ internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modi
         shell = vm.bangCards.shells[card.key],
         asMe = vm.asMe(card.serverId),
         onShell = { vm.askShellRun(card) },
-        onSetUp = { vm.screen = Screen.Plugins(vm.screen) },
+        onSetUp = { vm.showPlugin(com.billmongan.herdrdroid.plugins.AppPlugin.APPROVAL_CODE) },
         onQueue = { vm.screen = Screen.Questions },
         onCopyText = { text -> copyBangCommand(context, card, text); vm.flashNote("Copied the output.") },
         onEdit = { vm.editBangCard(card) })

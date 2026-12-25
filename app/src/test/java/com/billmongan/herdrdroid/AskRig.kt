@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
@@ -434,6 +435,8 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         field("lastWorkAt").setLong(vm, Long.MAX_VALUE)
         field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
         vm.screen = Screen.Questions
+        // The Plugins screen folds its cards; the tests of what is in them see them unfolded.
+        vm.pluginChecks.unfolded = com.billmongan.herdrdroid.plugins.AppPlugin.entries.map { it.key }.toSet() + com.billmongan.herdrdroid.ui.MESSAGING
         idle()
     }
 

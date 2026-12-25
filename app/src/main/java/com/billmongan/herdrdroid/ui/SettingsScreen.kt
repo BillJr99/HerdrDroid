@@ -1,17 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,305 +10,282 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.openIssue
-import com.billmongan.herdrdroid.saveCrash
 import com.billmongan.herdrdroid.BuildConfig
-import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.shortLabel
+import com.billmongan.herdrdroid.openIssue
+import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.saveCrash
 import com.billmongan.herdrdroid.voice.HandsFreeService
 import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
 import com.billmongan.herdrdroid.voice.voiceCommandHelp
 
+/** 2.3.5: Settings is a short list. A tap opens a section as a page of its own, and Back returns to the same place in the list. */
 @Composable
 fun SettingsScreen(vm: AppViewModel, back: Screen) {
+    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
+        PageBar("Settings") { vm.screen = back }
+        ScreenToast()
+        Column(Modifier.fillMaxSize().verticalScroll(rememberPlace(vm, "settings")).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            OutlinedTextField(vm.settingsFind, { vm.settingsFind = it }, singleLine = true, label = { Text("Find a setting") },
+                modifier = Modifier.fillMaxWidth().testTag("settings-find"))
+            if (vm.settingsFind.isNotBlank()) {
+                val found = findSettings(vm.settingsFind)
+                if (found.isEmpty()) SettingNote("Nothing found.")
+                else SettingsGroup { found.forEach { e -> key(e.label) { SettingLink(e.label, e.where, "settings-found") { vm.openSetting(e) } } } }
+            } else {
+                SettingsGroup { SettingsPart.entries.filter { it.inSettings }.forEach { p -> key(p) {
+                    SettingLink(p.title, vm.settingsSummary(p), "settings-${p.name.lowercase()}") { vm.openPart(p) }
+                } } }
+                SettingNote("Notifications, Voice Control and Diagnostics are in the left menu. Everything else is on the page that it belongs to; the search above finds it.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(rows: @Composable () -> Unit) =
+    Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) { Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { rows() } }
+
+/** The bar of a settings page. */
+@Composable
+internal fun PageBar(title: String, onBack: () -> Unit) = Surface(color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
+    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink) }
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+    }
+}
+
+/** Choosing a theme or palette rebuilds every screen, so how far a page was scrolled is kept in the view model. */
+@Composable
+internal fun rememberPlace(vm: AppViewModel, page: String): androidx.compose.foundation.ScrollState {
+    val scroll = remember(page) { androidx.compose.foundation.ScrollState(vm.pagePlaces[page] ?: 0) }
+    LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { vm.pagePlaces[page] = it } }
+    return scroll
+}
+
+/** One page of settings: a section of Settings, or a page that the left menu opens. */
+@Composable
+internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
+    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
+        PageBar(page.part.title) { vm.screen = page.back }
+        ScreenToast()
+        Column(Modifier.fillMaxSize().verticalScroll(rememberPlace(vm, page.part.name)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            when (page.part) {
+                SettingsPart.APPEARANCE -> AppearanceSettings(vm)
+                SettingsPart.LOCK -> Section("When the app starts") {
+                    SettingSwitch("Ask for my fingerprint when HerdrDroid opens", vm.appLock, "Your fingerprint or the phone's screen lock",
+                        "One unlock when the app starts, for every server. After it, the app checks all your servers at once: whether each is up, its agents, and their usage limits.") { vm.changeAppLock(it) }
+                }
+                SettingsPart.CHATS -> {
+                    Section("Saved messages") {
+                        SavedMessagesSetting(vm)
+                        SettingNote("Pick one from the menu next to the message box, or hold it there to send it.")
+                    }
+                    Section("Finished turns") { TurnProofSetting(vm) }
+                    Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
+                }
+                SettingsPart.UPDATES -> UpdatesSettings(vm, page)
+                SettingsPart.VOICE -> LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) } ?: SettingNote("Voice Control is not available on this phone.")
+                SettingsPart.NOTIFICATIONS -> NotificationSettings(vm)
+                SettingsPart.DIAGNOSTICS -> {
+                    Section("Reports") { ReportsSetting(vm); CrashReportsRow(vm::openIssue, vm::saveCrash) }
+                    Section("Agent debug tools") { PaneDiagnostics(vm, page.back) }
+                    Section("Connection log") { Diagnostics() }
+                    Section("Bench mode") {
+                        OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { vm.screen = Screen.Bench(page) }) { Text("Bench mode…") }
+                        SettingNote("The checks on a real phone before a release.")
+                    }
+                }
+                SettingsPart.TIMED -> Section("Answer by itself") { TimedDefaultSetting(vm) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettings(vm: AppViewModel) {
+    Section("Theme") { Column(Modifier.selectableGroup()) { ThemeMode.entries.forEach { m -> key(m) { SettingChoice(m.label, vm.themeMode == m) { vm.setTheme(m) } } } } }
+    // Only the palettes for the look in use now (with Match phone, whichever the phone shows).
+    Section("Palette") {
+        Column(Modifier.selectableGroup()) {
+            if (Palette.dark) DarkPalette.entries.forEach { p -> key(p) { SettingChoice(p.label, vm.darkPalette == p) { vm.chooseDarkPalette(p) } } }
+            else LightPalette.entries.forEach { p -> key(p) { SettingChoice(p.label, vm.lightPalette == p) { vm.chooseLightPalette(p) } } }
+        }
+        SettingNote(if (Palette.dark) "Switch to Light above to choose a light palette." else "Switch to Dark above to choose a dark palette.")
+    }
+    Section("Reading font") {
+        SettingNote("For the agent's replies. Tables, code and the terminal keep the monospace font.")
+        Column(Modifier.selectableGroup()) {
+            ReadingFont.entries.forEach { f -> key(f) {
+                SettingChoice(f.label, vm.readingFont == f, "Done. All 16 tests pass, and the APK is ready.", noteFont = f.family) { vm.chooseReadingFont(f) }
+            } }
+        }
+    }
+}
+
+@Composable
+private fun NotificationSettings(vm: AppViewModel) {
     val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted -> vm.changeWatching(granted) }
-    // Choosing a theme or palette rebuilds every screen; the scroll position is kept in the view
-    // model so Settings stays where it was instead of jumping to the top.
-    val scroll = androidx.compose.runtime.remember { androidx.compose.foundation.ScrollState(vm.settingsScroll) }
-    // 2.2.17: the hidden parser self-check opens after seven taps on the version row.
-    var versionTaps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(scroll) {
-        androidx.compose.runtime.snapshotFlow { scroll.value }.collect { vm.settingsScroll = it }
+    Section("Alerts") {
+        SettingSwitch("Tell me when an agent needs me", vm.watching, "Also when one stops with an error",
+            "While connected, the app keeps watching in the background (a quiet \"Watching\" notification shows) and alerts you when an agent starts waiting on you " +
+                "or stops with an error, with its first two choices, Esc and Reply as buttons. A button answers only if the same question is still on screen. " +
+                "Agents are checked every 3 seconds. Alerts are made on the phone from what it reads over SSH; nothing is set up or left running on the computer. Watching uses some battery.\n\n" +
+                "A message or answer that failed sounds too. Finished agents and other news wait in one silent notification. " +
+                "To hear when one agent finishes, long-press it in the agent list and choose Tell me when it finishes.") { on ->
+            if (on && android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.changeWatching(on)
+        }
+        SettingSwitch("Watch my other servers too", vm.watchOthers, "Those that sign in without asking",
+            "Servers that sign in without asking (a key or a saved password; fingerprint-locked ones once unlocked) are checked every 5 seconds with alerts on (15 without), " +
+                "and their agents are listed under the ones on this server. A server reached over a WebSocket is watched only while the app is open, so it can sleep when you're away.") { vm.changeWatchOthers(it) }
     }
-    Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
-        Surface(color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.screen = back }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
-                }
-                Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
-            }
-        }
-        ScreenToast()
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Section("Appearance") {
-                ThemeMode.entries.forEach { m ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.setTheme(m) }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = vm.themeMode == m, onClick = { vm.setTheme(m) })
-                        Text(m.label, color = Palette.Ink, fontSize = 16.sp)
-                    }
-                }
-            }
-            Section("App lock") {
-                Row(Modifier.fillMaxWidth().clickable { vm.changeAppLock(!vm.appLock) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ask for my fingerprint when HerdrDroid opens", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.appLock, onCheckedChange = { vm.changeAppLock(it) })
-                }
-                Text(
-                    "One unlock (fingerprint or the phone's screen lock) when the app starts, for every server. After it, " +
-                        "the app checks all your servers at once: whether each is up, its agents, and their usage limits.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) }
-            // Only the palettes for the look in use now (with System, whichever the phone shows).
-            if (!Palette.dark) Section("Light palette") {
-                LightPalette.entries.forEach { p ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.chooseLightPalette(p) }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = vm.lightPalette == p, onClick = { vm.chooseLightPalette(p) })
-                        Text(p.label, color = Palette.Ink, fontSize = 16.sp)
-                    }
-                }
-                Text("Switch to Dark above (or the phone's dark mode) to choose a dark palette.", color = Palette.Muted, fontSize = 13.sp)
-            }
-            if (Palette.dark) Section("Dark palette") {
-                DarkPalette.entries.forEach { p ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.chooseDarkPalette(p) }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = vm.darkPalette == p, onClick = { vm.chooseDarkPalette(p) })
-                        Text(p.label, color = Palette.Ink, fontSize = 16.sp)
-                    }
-                }
-                Text("Switch to Light above (or the phone's light mode) to choose a light palette.", color = Palette.Muted, fontSize = 13.sp)
-            }
-            Section("Alerts") {
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        if (vm.watching) vm.changeWatching(false)
-                        else if (android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        else vm.changeWatching(true)
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Tell me when an agent needs me", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.watching, onCheckedChange = { on ->
-                        if (!on) vm.changeWatching(false)
-                        else if (android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        else vm.changeWatching(true)
-                    })
-                }
-                Text(
-                    "While connected, the app keeps watching in the background (a quiet \"Watching\" notification shows) " +
-                        "and alerts you when an agent starts waiting on you or stops with an error, with its first two choices, Esc and Reply as buttons. A " +
-                        "button answers only if the same question is still on screen. Agents are checked every 3 seconds. " +
-                        "Alerts are made on the phone from what it reads over SSH; nothing is set up or left running on the " +
-                        "computer. Watching uses some battery.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                Text("A message or answer that failed sounds too. Finished agents and other news wait in one silent notification. " +
-                    "To hear when one agent finishes, long-press it in the agent list and choose Tell me when it finishes.",
-                    color = Palette.Muted, fontSize = 13.sp)
-                Row(Modifier.fillMaxWidth().clickable { vm.changeWatchOthers(!vm.watchOthers) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Watch my other servers too", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.watchOthers, onCheckedChange = { vm.changeWatchOthers(it) })
-                }
-                Text(
-                    "Servers that sign in without asking (a key or a saved password; fingerprint-locked ones once " +
-                        "unlocked) are checked every 5 seconds with alerts on (15 without), and their agents are listed " +
-                        "under the ones on this server. A server reached over a WebSocket is watched only while the " +
-                        "app is open, so it can sleep when you're away.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            Section("Notifications") {
-                Text("The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, " +
-                    "or when an agent you follow finishes. The rest waits in one silent notification. " +
-                    "Notification settings you changed in Android stay as they are.", color = Palette.Muted, fontSize = 13.sp)
-                MorningSetting(vm.away::saveCounts)
-            }
-            Section("Quiet hours") { QuietHoursSetting() }
-            Section("Connection") { KeepConnectedSetting(vm) }
-            Section("Usage alerts") {
-                Row(Modifier.fillMaxWidth().clickable { vm.changeAlertUsage(!vm.alertUsage) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tell me when a limit passes 80% or 95%, or resets", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.alertUsage, onCheckedChange = { vm.changeAlertUsage(it) })
-                }
-                Text(
-                    "Checked each time the app reads an agent's usage, on this server and the others it watches. It joins the silent summary, unless you set Usage limits to sound in Android's notification settings.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
-            Section("Timed default") {
-                Row(Modifier.fillMaxWidth().clickable { vm.changeTimedDefaultEnabled(!vm.timedDefaultEnabled) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pick a reversible recommended option after a wait", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = vm.timedDefaultEnabled, onCheckedChange = { vm.changeTimedDefaultEnabled(it) })
-                }
-                Text(
-                    "Off by default. When on, a menu whose recommended option is marked reversible is answered with that option after the wait below, unless you tap Keep waiting on its card. It never answers an approval or permission card, or anything risky, and it never guesses: a menu without the word reversible is left alone.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-                var minutesText by remember { mutableStateOf(vm.timedDefaultMinutes.toString()) }
-                androidx.compose.material3.OutlinedTextField(
-                    value = minutesText,
-                    onValueChange = { text ->
-                        minutesText = text.filter { it.isDigit() }.take(4)
-                        minutesText.toLongOrNull()?.takeIf { it >= 1L }?.let { vm.changeTimedDefaultMinutes(it) }
-                    },
-                    label = { Text("Wait minutes") },
-                    enabled = vm.timedDefaultEnabled,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    singleLine = true,
-                )
-            }
-            Section("Messages") {
-                SavedMessagesSetting(vm)
-                Text("Messages you send often. Pick one from the menu next to the message box, or hold it there to send it.", color = Palette.Muted, fontSize = 13.sp)
-            }
-            Section("Finished turns") { TurnProofSetting(vm) }
-            Section("Diagnostics") {
-                ReportsSetting(vm)
-                PaneDiagnostics(vm, back)
-                Diagnostics(vm)
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { vm.screen = Screen.Bench(Screen.Settings(back)) },
-                ) { Text("Bench mode…") }
-            }
-            Section("Reading font") {
-                ReadingFont.entries.forEach { f ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.chooseReadingFont(f) }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = vm.readingFont == f, onClick = { vm.chooseReadingFont(f) })
-                        Column {
-                            Text(f.label, color = Palette.Ink, fontSize = 16.sp)
-                            Text(
-                                "Done. All 16 tests pass, and the APK is ready.",
-                                color = Palette.Muted, fontSize = 14.sp, fontFamily = f.family,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "Used for the agent's replies. Tables, code and the full terminal always use the monospace font.",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
-            }
-            Section("Updates") {
-                val u = vm.updates
-                com.billmongan.herdrdroid.update.UpdateSettings(
-                    installedVersion = u.installedVersion,
-                    checkOnLaunch = u.checkOnLaunch,
-                    lastCheckAt = u.lastCheckAt,
-                    checking = u.checking,
-                    note = u.note,
-                    onCheckOnLaunch = u::changeCheckOnLaunch,
-                    onCheckNow = u::checkNow,
-                )
-            }
-            Text(
-                "HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp,
-                modifier = Modifier.clickable {
-                    versionTaps++
-                    if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(Screen.Settings(back)) }
-                },
-            )
-        }
+    Section("Notifications") {
+        SettingNote("The app makes a sound only when an agent needs you or something failed.")
+        SettingMore("The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, or when an agent you follow finishes. " +
+            "The rest waits in one silent notification. Notification settings you changed in Android stay as they are.", "sounds")
+        MorningSetting(vm.away::saveCounts)
+    }
+    Section("Quiet hours") { QuietHoursSetting() }
+}
+
+@Composable
+private fun TimedDefaultSetting(vm: AppViewModel) {
+    SettingSwitch("Pick a reversible recommended option after a wait", vm.timedDefaultEnabled, "Never an approval, and never anything risky",
+        "Off by default. When on, a menu whose recommended option is marked reversible is answered with that option after the wait below, unless you tap Keep waiting on its card. " +
+            "It never answers an approval or permission card, or anything risky, and it never guesses: a menu without the word reversible is left alone.") { vm.changeTimedDefaultEnabled(it) }
+    var minutesText by remember { mutableStateOf(vm.timedDefaultMinutes.toString()) }
+    OutlinedTextField(
+        value = minutesText,
+        onValueChange = { text ->
+            minutesText = text.filter { it.isDigit() }.take(4)
+            minutesText.toLongOrNull()?.takeIf { it >= 1L }?.let { vm.changeTimedDefaultMinutes(it) }
+        },
+        label = { Text("Wait minutes") },
+        enabled = vm.timedDefaultEnabled,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        singleLine = true,
+    )
+}
+
+/** The end of the Usage screen. */
+@Composable
+internal fun UsageAlertSetting(vm: AppViewModel) = Section("Usage alerts") {
+    SettingSwitch("Tell me when a limit passes 80% or 95%, or resets", vm.alertUsage, "In the silent notification",
+        "Checked each time the app reads an agent's usage, on this server and the others it watches. It joins the silent summary, unless you set Usage limits to sound in Android's notification settings.") { vm.changeAlertUsage(it) }
+}
+
+@Composable
+private fun UpdatesSettings(vm: AppViewModel, page: Screen.Part) {
+    val u = vm.updates
+    val plugins = vm.pluginChecks.updates
+    Section("Check for updates") {
+        com.billmongan.herdrdroid.update.UpdateSettings(
+            installedVersion = u.installedVersion,
+            checkOnLaunch = u.checkOnLaunch,
+            lastCheckAt = u.lastCheckAt,
+            checking = u.checking || plugins.checking,
+            note = u.note,
+            onCheckOnLaunch = u::changeCheckOnLaunch,
+            onCheckNow = { u.checkNow(); plugins.checkAll() },
+        )
+        if (u.newer != null) androidx.compose.material3.Button(onClick = u::offer, modifier = Modifier.testTag("app-update")) { Text("Install HerdrDroid ${u.newer?.version}") }
+    }
+    Section("Plugins on your servers") {
+        if (u.newer != null) SettingNote("Install the app first. It brings the newest plugins, and asks about them when it starts again.")
+        PluginCheckResult(vm)
+    }
+    Section("This version") {
+        OutlinedButton(onClick = { vm.openWhatsNew() }, modifier = Modifier.testTag("whats-new")) { Text("What's new") }
+        // 2.2.17: the hidden parser self-check opens after seven taps on the version row.
+        var versionTaps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        Text(
+            "HerdrDroid ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.heightIn(min = 48.dp).clickable {
+                versionTaps++
+                if (versionTaps >= 7) { versionTaps = 0; vm.screen = Screen.ParserSelfCheck(page) }
+            }.padding(vertical = 14.dp),
+        )
     }
 }
 
 @Composable
 internal fun VoiceSettings(voice: VoiceUi, active: Boolean, appLock: Boolean) {
     Section("Voice") {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Voice Control", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            Switch(checked = voice.enabled, onCheckedChange = voice.setEnabled,
-                modifier = Modifier.semantics { contentDescription = "Voice Control" })
-        }
-        Text("Voice audio route", color = Palette.Ink, fontSize = 16.sp)
-        val routes = if (android.os.Build.VERSION.SDK_INT >= 31) VoiceRoute.entries else listOf(VoiceRoute.PHONE)
-        Column(Modifier.selectableGroup()) {
-            routes.forEach { route ->
-                Row(Modifier.fillMaxWidth().selectable(
-                    selected = route == voice.route, role = Role.RadioButton,
-                    onClick = { voice.chooseRoute(route) },
-                ).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = route == voice.route, onClick = null, modifier = Modifier.padding(end = 12.dp))
-                    Text(route.label, color = Palette.Ink)
-                }
-            }
-        }
-        Text("The selected route is used for hands-free and Read aloud. Bluetooth needs Android 12 or later and Phone calls enabled on the Bluetooth device.",
-            color = Palette.Muted, fontSize = 13.sp)
+        SettingSwitch("Voice Control", voice.enabled, "Speak to your agents, by the chat's microphone or hands-free", onChange = voice.setEnabled)
         TextButton(enabled = active || voice.enabled, onClick = if (active) voice.stopHandsFree else voice.startHandsFree) {
             Text(if (active) "Stop hands-free" else "Start hands-free")
         }
-        Text(when {
+        SettingNote(when {
             active -> "Hands-free is on. Stop it here or from its notification to restore normal app-lock checks."
             !voice.enabled -> "Turn on Voice Control to start a hands-free session."
             appLock -> "Unlock HerdrDroid and start hands-free yourself. App unlock prompts wait until the session ends."
             else -> "Hands-free listens only after you start it. It can continue when Android locks the screen."
-        }, color = Palette.Muted, fontSize = 13.sp)
-        Text("Voice commands", color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-        Text("Hold the chat mic for a voice command, or in hands-free say “Hey Herdr,” wait for the tone, then give one command. Wake it again for each follow-up. New completed replies in the open chat are read aloud during a hands-free session.",
-            color = Palette.Muted, fontSize = 13.sp)
+        })
+    }
+    Section("Voice audio route") {
+        val routes = if (android.os.Build.VERSION.SDK_INT >= 31) VoiceRoute.entries else listOf(VoiceRoute.PHONE)
+        Column(Modifier.selectableGroup()) { routes.forEach { route -> key(route) { SettingChoice(route.label, route == voice.route) { voice.chooseRoute(route) } } } }
+        SettingNote("For hands-free and Read aloud. Bluetooth needs Android 12 or later and Phone calls enabled on the Bluetooth device.")
+    }
+    Section("Voice commands") {
+        SettingNote("Hold the chat mic for a command, or say “Hey Herdr” in hands-free and wait for the tone.")
         voiceCommandHelp.forEach { Text(it, color = Palette.Ink, fontSize = 14.sp) }
-        Text("“List questions” checks connected panes. In the open chat, say “Read question” or go straight to “Answer option one.” After the full readback, say “Confirm answer” or “Cancel answer.” One-time approvals and denials are supported where the card can be verified. Use the phone for standing permission, typed answers, or complex cards.",
-            color = Palette.Muted, fontSize = 13.sp)
-        Text("Use a unique pane name from the drawer. Sending a message directly to another server needs a live Fleet connection and an idle pane.",
-            color = Palette.Muted, fontSize = 13.sp)
+        SettingMore("Give one command after each “Hey Herdr.” New completed replies in the open chat are read aloud during a hands-free session.\n\n" +
+            "“List questions” checks connected panes. In the open chat, say “Read question” or go straight to “Answer option one.” After the full readback, say “Confirm answer” or “Cancel answer.” " +
+            "One-time approvals and denials are supported where the card can be verified. Use the phone for standing permission, typed answers, or complex cards.\n\n" +
+            "Use a unique pane name from the drawer. Sending a message directly to another server needs a live Fleet connection and an idle pane.", "voice commands")
     }
 }
 
@@ -459,7 +424,7 @@ internal fun rememberTextSave(say: (String) -> Unit, text: (String) -> String?):
  * It holds no addresses of WebSocket servers, keys, passwords or file contents.
  */
 @Composable
-private fun Diagnostics(vm: AppViewModel) {
+private fun Diagnostics() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
@@ -489,7 +454,6 @@ private fun Diagnostics(vm: AppViewModel) {
         }) { Text("Clear") }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
-    CrashReportsRow(vm::openIssue, vm::saveCrash)
 }
 
 /**

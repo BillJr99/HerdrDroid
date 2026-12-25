@@ -33,6 +33,39 @@ internal class PluginUpdates(private val vm: AppViewModel, private val checks: P
     /** What this app brings along. "Not now" holds until this changes. */
     private val shipped get() = "${BuildConfig.VERSION_CODE} " + AppPlugin.entries.joinToString(" ") { "${it.key}=${checks.bundled(it)}" }
 
+    /** 2.3.5: a check of every server that the user asked for is under way. */
+    var checking by mutableStateOf(false)
+        private set
+    /** When the last check ended in which a server answered. */
+    var checkedAt by mutableStateOf(prefs.getLong("updates_checked_at", 0))
+        private set
+    private fun answered(server: String) = vm.serverLive(server) && AppPlugin.entries.any { p -> checks.state(server, p).let { it !is PluginState.Unknown && it !is PluginState.Checking } }
+    /** The servers that the app can't look at now, by name. */
+    val silent: List<String> get() = vm.servers.filterNot { answered(it.id) }.map { it.label }
+
+    /** Every plugin that the app may update now, whether or not the prompt was answered. */
+    val ready: List<PluginUpdate> get() = vm.servers.filter { vm.serverLive(it.id) }.flatMap { s -> AppPlugin.entries.map { PluginUpdate(s.id, it) } }
+        .filter { checks.work(it.server, it.plugin)?.running != true && outdated(checks.state(it.server, it.plugin)) }
+
+    /** Older copies that someone changed: the app never replaces those by itself. */
+    val edited: List<String> get() = vm.servers.filter { vm.serverLive(it.id) }.flatMap { s -> AppPlugin.entries.filter { p ->
+        (checks.state(s.id, p) as? PluginState.Installed)?.let { it.newer != null && it.changed } == true }.map { "${it.label} on ${s.label}" } }
+
+    /** Asks every server at once what it has. It changes nothing there. */
+    fun checkAll() {
+        if (checking) return
+        checking = true
+        vm.viewModelScope.launch {
+            try {
+                val got = vm.servers.map { s -> checks.check(s.id) }.awaitAll()
+                if (got.any { all -> all.values.any { it !is PluginState.Unknown } }) {
+                    checkedAt = System.currentTimeMillis()
+                    prefs.edit().putLong("updates_checked_at", checkedAt).apply()
+                }
+            } finally { checking = false }
+        }
+    }
+
     /** What the prompt lists now. Something that was updated or went away since is left out. */
     val offer: List<PluginUpdate> get() = found.filter { u ->
         vm.serverLive(u.server) && vm.servers.any { it.id == u.server } && checks.work(u.server, u.plugin)?.running != true && outdated(checks.state(u.server, u.plugin))

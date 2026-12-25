@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -391,7 +392,27 @@ internal fun CogloadScreen(vm: AppViewModel) {
         onRetryInstall = ::runInstall,
         onHelp = { showHelp = true },
         onMenu = { vm.drawerOpen = true },
+        ownSettings = { CoordinatorOwnSettings(vm) },
     )
+}
+
+/** 2.3.5: every setting of the coordinator is here, with or without its plugin, and with or without a coordinator. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CoordinatorOwnSettings(vm: AppViewModel) {
+    val advice = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val pause = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(vm.seek) {
+        val to = when (vm.seek) { SEEK_ADVICE -> advice; SEEK_PAUSE -> pause; else -> return@LaunchedEffect }
+        // The page is laid out first.
+        androidx.compose.runtime.withFrameNanos { }
+        to.bringIntoView()
+        vm.seek = null
+    }
+    Column(Modifier.bringIntoViewRequester(advice).testTag("coordinator-settings-advice")) {
+        Section("Recommendations") { CoordinatorAdviceSettings(vm, vm.servers) }
+    }
+    Column(Modifier.bringIntoViewRequester(pause).testTag("coordinator-settings-pause")) { Section("Pause messages") { MessagePauseSettings(vm) } }
 }
 
 @Composable
@@ -456,6 +477,7 @@ internal fun CogloadBody(
     onHelp: () -> Unit = {},
     onMenu: () -> Unit,
     settings: (@Composable () -> Unit)? = null,
+    ownSettings: @Composable () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Surface(color = Palette.Card) {
@@ -544,6 +566,7 @@ internal fun CogloadBody(
                     }
                 }
             }
+            ownSettings()
         }
     }
 }
