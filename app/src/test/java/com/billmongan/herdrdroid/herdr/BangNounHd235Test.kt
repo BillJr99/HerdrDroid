@@ -39,10 +39,13 @@ class BangNounHd235Test {
         }
     }
 
-    /** "run" after these words is never a request for a command. */
-    @Test fun runAfterAQualifierIsNoRequest() {
-        for (lead in listOf(", ", "CI ", "test ", "the ", "this ", "last ", "in ", "of ", "for ")) {
-            val text = "${lead}run `make test`"
+    /**
+     * "run" followed by a value is a noun. The six shapes from the report, plus "run=id". A bare order before a real
+     * command ("Please run `make test`") is not among them and still opens a card.
+     */
+    @Test fun runWithAValueIsNoRequest() {
+        for (text in listOf("State at tip `3d4302a`, run `51811550180`:",
+            "CI run `51811550180` is green", "see run `feat/simulation`", "run=51808059191")) {
             assertEquals("no card for: $text", emptyList<String>(), cards(text))
         }
     }

@@ -51,7 +51,9 @@ class BangOnceHd235Test {
         works()
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
-        // Bill pastes it himself while the row waits; the log now has it.
+        // The send typed nothing and went on waiting: that is the row the check exists for.
+        state("queued", vm.queued.map { it.copy(blockedAt = android.os.SystemClock.elapsedRealtime(), tries = 1) })
+        // Bill pastes it himself meanwhile; the log now has it.
         log = chat("make test", "make test")
         passes()
         val after = vm.bangRun(card)
@@ -60,17 +62,19 @@ class BangOnceHd235Test {
         assertTrue("writes ${writes().size}", writes().size <= 1)
     }
 
+    /** A row that waits for the link says what it waits for, and never sits silent. */
     @Test fun aQueuedRowThatWaitsSaysWhatItWaitsFor() = phone {
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
-        state("queued", vm.queued.map { it.copy(askedAt = android.os.SystemClock.elapsedRealtime() - 5_000L) })
+        // Hold it before the send: the row stays queued with the link down.
+        state("link", Link.OFFLINE)
         idles()
         passes()
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue("a queued card said \"$note\"", note.isNotBlank())
     }
 
-    /** The turn runs: the row holds until it ends, and says so. */
+    /** A row held by a working turn says so on the card. */
     @Test fun aRowWaitingForTheTurnToEndSaysSo() = phone {
         works()
         val card = cards(chat("make test")).single()
@@ -78,6 +82,16 @@ class BangOnceHd235Test {
         passes()
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue("said \"$note\"", note.isNotBlank())
+    }
+
+    /** A command already typed at the computer while its row waits never goes a second time. */
+    @Test fun aBlockedRowWhoseCommandIsAlreadyThereIsWithdrawn() = phone {
+        val card = cards(chat("make test")).single()
+        assertEquals(BangState.QUEUED, run(card))
+        state("queued", vm.queued.map { it.copy(blockedAt = android.os.SystemClock.elapsedRealtime(), tries = 1) })
+        log = chat("make test", "make test")
+        passes()
+        assertTrue("row left: ${vm.queued.map { it.text }}", vm.queued.none { it.text.contains("make test") })
     }
 
     private class Phone : Herdr.Commands {

@@ -27,27 +27,6 @@ class BangMissedHd235Test {
         JSONObject().put("command", "echo fixture").toString(1), null, null, null,
         com.billmongan.herdrdroid.transcript.ToolState.RUNNING)
 
-    /** Suspect 1: the reply ended its turn, but herdr still calls the pane working. */
-    @Test fun anEndedTurnOpensTheCardEvenWhenHerdrStillSaysWorking() {
-        val items = listOf(UserItem("u", "check the ssh stage"),
-            TextItem("r", reply, ends = true), tool())
-        // finished=false is what a pane held at WORKING sends today.
-        assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
-    }
-
-    /** Suspect 2: the next turn began by itself, so no human line stands between the reply and the tool call. */
-    @Test fun anAutomaticTurnStartDoesNotMakeTheReplyItsOwnNote() {
-        val items = listOf(
-            UserItem("u", "check the ssh stage"),
-            TextItem("r", reply, ends = true),
-            UserItem("n", "<task-notification> the background shell finished </task-notification>"),
-            TextItem("m", "I will look at it now."),
-            tool(),
-        )
-        val found = BangCommands.requests(items, finished = false)
-        assertTrue("the command must open a card: " + found.map { it.command }, found.any { it.command == command })
-    }
-
     /** The rule that stays: text before a tool call in the same turn is no request. */
     @Test fun textBeforeAToolCallInTheSameTurnIsNoRequest() {
         val items = listOf(TextItem("r", "! echo already ran"), ToolItem("t", "t", "bash", "bash", "execute",

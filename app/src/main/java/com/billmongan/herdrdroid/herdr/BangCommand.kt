@@ -364,8 +364,11 @@ internal object BangCommands {
             val asked = chain >= 0 && CHAIN.matches(line.substring(chain, m.range.first)) ||
                 ORDER_SPAN.containsMatchIn(orderText(line.substring(0, m.range.first)))
             val lead = orderText(line.substring(0, m.range.first))
+            // hd235: "run" with a value after it is a noun (a CI run number, a commit, a version, a branch, an id), so
+            // those open no card; anything else keeps the rule that was there.
+            val nounRun = NOT_A_RUN_ORDER.containsMatchIn(lead) || runIsALabel(line)
             val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) &&
-                looksLikeCommand(c) && asked && !NOT_A_RUN_ORDER.containsMatchIn(lead) && !runIsALabel(line) &&
+                !nounRun && looksLikeCommand(c) && asked &&
                 (ORDER_TAIL.containsMatchIn(tail) || NEXT.containsMatchIn(tail))
             chain = if (take) m.range.last + 1 else -1
             c.takeIf { take }?.let { plain(it) }
@@ -506,7 +509,7 @@ internal object BangCommands {
         val span = whole(rest.removeSuffix(".").trimEnd())
         // Words that are no code span are a command only behind a colon: "You can run into trouble there" is not one.
         val body = span?.groupValues?.get(2) ?: rest.takeIf {
-            ask.trimEnd().endsWith(':') && BARE.matches(it) && looksLikeCommand(it) && !PROSE.containsMatchIn(it) && '`' !in it
+            ask.trimEnd().endsWith(':') && BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
         } ?: return null
         return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
     }
