@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
+import com.billmongan.herdrdroid.providerUsageSections
+import com.billmongan.herdrdroid.refreshProviderUsage
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
@@ -46,7 +48,14 @@ import com.billmongan.herdrdroid.herdr.windowStart
 @Composable
 fun UsageScreen(vm: AppViewModel) {
     val all = vm.usageAccounts()
-    LaunchedEffect(Unit) { vm.refreshUsageServers() }
+    // The screen's own round: read when it opens, then every minute, and on a pull.
+    LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
+        while (true) {
+            vm.refreshUsageServers()
+            vm.refreshProviderUsage()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.leavePage() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
@@ -56,11 +65,16 @@ fun UsageScreen(vm: AppViewModel) {
         ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
+        val providers = vm.providerUsageSections()
+        PullRefresh(
+            onRefresh = { vm.refreshUsageServers(); vm.refreshProviderUsage() },
+            modifier = Modifier.fillMaxSize(),
+        ) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         LaunchedEffect(vm.seek) { if (vm.seek == SEEK_USAGE) { list.scrollToItem(Int.MAX_VALUE); vm.seek = null } }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Spacer(Modifier.height(6.dp)) }
-            if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty()) item {
+            if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty() && providers.isEmpty()) item {
                 Text("No usage read yet. Readings appear here as the app checks each agent.", color = Palette.Muted)
             }
             items(all, key = { it.agent }) { entry ->
@@ -115,8 +129,27 @@ fun UsageScreen(vm: AppViewModel) {
             }
             items(openCode, key = { "opencode-${it.id}" }) { OpenCodeUsageCard(vm, it) }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
+            if (providers.isNotEmpty()) {
+                item { Spacer(Modifier.height(12.dp)) }
+                item { Text("Providers", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
+            }
+            for (section in providers) {
+                item(key = "provider-group-${section.group.name}") {
+                    Text(section.group.title, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+                items(section.cards, key = { "provider-${section.group.name}-${it.providerId}" }) { ProviderCardView(it) }
+                if (section.unavailable.isNotEmpty()) {
+                    item(key = "provider-unavailable-${section.group.name}") { UnavailableProvidersView(section.unavailable) }
+                }
+                if (section.needsUpdate > 0) {
+                    item(key = "provider-newer-${section.group.name}") {
+                        Text("${section.needsUpdate} figures need a newer app", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
             item(key = "usage-alerts") { UsageAlertSetting(vm) }
             item { Spacer(Modifier.height(24.dp)) }
+        }
         }
     }
 }

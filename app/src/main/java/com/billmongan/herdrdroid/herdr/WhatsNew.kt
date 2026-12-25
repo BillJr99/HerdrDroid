@@ -25,6 +25,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.5",
         listOf(
+            WhatsNewItem("Usage shows more providers: subscriptions, money spent and traffic.", WhatsNewTarget.USAGE),
             WhatsNewItem("A shorter left menu, and Settings as a list with a search. Your choices stay.", WhatsNewTarget.SETTINGS),
             WhatsNewItem("Plugins fold, and one check looks for updates on all servers.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("All settings of the coordinator are on its own screen.", WhatsNewTarget.COORDINATOR),
