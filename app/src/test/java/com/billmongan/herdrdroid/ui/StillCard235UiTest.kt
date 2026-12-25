@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -43,12 +44,13 @@ class StillCard235UiTest {
     @get:Rule val rule = createComposeRule()
 
     private var n by mutableIntStateOf(0)
+    private var replies by mutableIntStateOf(14)
     private var question by mutableStateOf("Which bed first?")
 
     /** The newest message grows, a line for "working" comes and goes. */
     private fun chat(works: (Int) -> Boolean, grows: Boolean, footerKey: () -> String?, card: @Composable () -> Unit) = rule.setContent {
         Column(Modifier.size(360.dp, 600.dp)) {
-            TranscriptChat((1..14).map { OneRow(TextItem("r$it", if (it == 14 && grows) "Reply $it, after ${n % 9} s" else "Reply number $it")) }, working = works(n), workingLabel = "",
+            TranscriptChat((1..replies).map { OneRow(TextItem("r$it", if (it == 14 && grows) "Reply $it, after ${n % 9} s" else "Reply number $it")) }, working = works(n), workingLabel = "",
                 agentName = "Claude", pending = emptyList(), more = false, size = 15f, family = FontFamily.Default, actions = ChatActions(onQuote = {}),
                 footer = { Column(Modifier.testTag("the-card")) { card() } }, footerKey = footerKey(), state = androidx.compose.runtime.remember { LazyListState() }, modifier = Modifier.weight(1f))
         }
@@ -96,4 +98,23 @@ class StillCard235UiTest {
         assertTrue("the end of the card is at $end", end in 500f..600f)
         staysStill()
     }
+
+    /** A real new message brings the chat down to it, in one go: each frame shows it at the same place or nearer to its own. */
+    private fun aNewMessage(card: @Composable () -> Unit) {
+        chat({ false }, false, { null }, card)
+        rule.waitForIdle(); rule.mainClock.advanceTimeBy(2_000); rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        val tops = mutableListOf<Float>()
+        rule.runOnUiThread { replies++; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        repeat(150) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onAllNodesWithText("Reply number 14", substring = true).fetchSemanticsNodes().singleOrNull()?.let { tops += it.positionInRoot.y }
+        }
+        val bottom = with(rule.density) { rule.onNodeWithTag("the-card").getUnclippedBoundsInRoot().bottom.toPx() }
+        assertTrue("the end is at $bottom", bottom in with(rule.density) { 540.dp.toPx()..600.dp.toPx() })
+        assertTrue("the message before went up: ${tops.first()} to ${tops.last()}", tops.last() < tops.first() || tops.size < 150)
+        assertEquals("only up: $tops", tops.sortedDescending(), tops)
+    }
+    @Test fun aNewMessageBringsTheChatDownOnce() = aNewMessage {}
+    @Test fun aNewMessageBringsTheChatDownOnceWithACard() = aNewMessage(plain(150))
 }

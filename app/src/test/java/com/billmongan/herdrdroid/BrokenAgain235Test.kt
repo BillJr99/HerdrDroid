@@ -64,10 +64,12 @@ class BrokenAgain235Test {
     }
     private var lists = 0
     private var breaks = 0
+    private var duringList: () -> Unit = {}
     private val commands = object : Herdr.Commands {
         override val connection: Any? get() = ssh.connectionIdentity
         override suspend fun bulk(command: String): ExecResult {
             lists++
+            duringList()
             if (breaks-- > 0) throw LinkDown(java.io.IOException("made up: broken again"))
             return ExecResult(0, "{\"result\":{\"panes\":[]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}\n", "")
         }
@@ -78,15 +80,19 @@ class BrokenAgain235Test {
     @Suppress("UNCHECKED_CAST")
     private fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
-    /** Connected again, after the list of panes broke the connection [times] times in a row. */
-    private fun comesBack(times: Int) = try {
+    private fun connected() {
         state("current", server)
         state("foreground", true)
         field("ssh").set(vm, ssh)
         field("herdr").set(vm, Herdr(ssh, "herdr", Backend.TUI, null, commands))
         state("link", Link.CONNECTED)
+    }
+
+    /** Connected again, after the list of panes broke the connection [times] times in a row. [start]: what looks for the connection. */
+    private fun comesBack(times: Int, start: () -> Unit = { vm.linkLostForPaneRead(LinkDown(java.io.IOException("made up: broken"))) }) = try {
+        connected()
         breaks = times
-        vm.linkLostForPaneRead(LinkDown(java.io.IOException("made up: broken")))
+        start()
         assertEquals(Link.RECONNECTING, vm.link)
         val end = System.nanoTime() + 10_000_000_000L
         while ((lists <= times || vm.link != Link.CONNECTED) && System.nanoTime() < end) {
@@ -101,5 +107,23 @@ class BrokenAgain235Test {
 
     @Test fun aConnectionThatHoldsIsReadOnce() = comesBack(0)
     @Test fun oneThatBreaksDuringTheFirstListIsMadeAgain() = comesBack(1)
-    @Test fun andAgain() = comesBack(3)
+    @Test fun andAgain() = comesBack(2)
+    @Test fun andOnceMore() = comesBack(3)
+    /** The look at a link that was kept in the background reads the list in the same way. */
+    @Test fun aKeptLinkThatBreaksDuringTheListIsMadeAgain() = comesBack(1) {
+        kotlinx.coroutines.runBlocking { ssh.openOnly() }
+        vm.checkKeptLink()
+    }
+
+    @Test fun youDisconnectInThatMomentAndItStaysSo() = try {
+        connected()
+        breaks = 1
+        duringList = { vm.disconnect() }
+        vm.linkLostForPaneRead(LinkDown(java.io.IOException("made up: broken")))
+        repeat(300) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(1) }
+        assertEquals("lists read, server, still trying", Triple(1, null, false), Triple(lists, vm.current, vm.reconnectJob?.isActive == true))
+    } finally {
+        vm.clearForTest()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
 }

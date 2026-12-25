@@ -654,6 +654,16 @@ class ProseQuestions2233Test {
         assertTrue(vm.prose.open().isEmpty())
     }
 
+    /** 2.3.5: each read measures the clocks anew, a few ms off, and two cards asked at one time changed places in the list. */
+    @Test fun aQuestionKeepsItsTimeWhenTheClocksAreMeasuredAgain() = away(listOf(pane())) { vm, _, _ ->
+        val log = listOf(UserItem("u", "dig the beds"), ask)
+        val asked = System.currentTimeMillis() - 12 * 60_000
+        fun since(offset: Long) = runBlocking { vm.prose.logged(server.id, pane(), log, mapOf("t1" to asked), offset) }.let { vm.prose.open().single().since }
+        assertEquals(asked + 40, since(40))
+        assertEquals(asked + 40, since(-25))
+        assertEquals("a clock that was set right counts", asked - 60_000, since(-60_000))
+    }
+
     /** The log can lag behind the answer, and a queued answer reaches it only when the agent takes it. */
     @Test fun anAnsweredQuestionDoesNotComeBackFromAnOldLog() = away(listOf(pane())) { vm, _, list ->
         val log = listOf(UserItem("u", "dig the beds"), ask)

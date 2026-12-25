@@ -451,6 +451,21 @@ class TextQuestionChat2219UiTest {
         rule.onNodeWithTag("prose-about").assertTextEquals("I can destroy the database.")
     }
 
+    /** 2.3.5: the line came and went with an agent that starts and stops, and moved every card below it. */
+    @Test fun theLineThatTheAgentWentOnKeepsItsRoom() {
+        val pane = com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work")
+        val q = checkNotNull(TextQuestion.of("Should I plant the beans now?"))
+        val moved = androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent { com.billmongan.herdrdroid.ui.ProseCard(com.billmongan.herdrdroid.ProseWait("s", "Far", pane, q, "m", 0L, moved.value, moved.value), 60_000L, {}, {}, {}) }
+        rule.onNodeWithTag("prose-moved").assertDoesNotExist()
+        fun size() = rule.onNodeWithTag("prose-card").fetchSemanticsNode().size.height
+        moved.value = true; rule.waitForIdle()
+        val high = size()
+        moved.value = false; rule.waitForIdle()
+        rule.onNodeWithTag("prose-moved").assertTextEquals("Asked 1m ago; it has gone on since")
+        assertEquals(high, size())
+    }
+
     /** It waits for a draft at the computer, and the list changes meanwhile. */
     private val typing = picks("Docs", "Tests").replace("❯ ", "❯ half typed")
     @Test fun aTappedAnswerThatWaitedGoesWithTheNumberItHasThen() =

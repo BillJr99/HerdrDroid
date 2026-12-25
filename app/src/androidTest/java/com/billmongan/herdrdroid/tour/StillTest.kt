@@ -102,7 +102,8 @@ class StillTest : RealTime() {
         val most = { m: Map<String, Int> -> m.entries.sortedByDescending { it.value }.take(4) }
         File(folder, "still.txt").appendText("STILL $name: frames=${frames.size} moves=$moves back=${back.values.maxOrNull() ?: 0} again=${again.values.maxOrNull() ?: 0}\n" +
             "  back: ${most(back)}\n  again: ${most(again)}\n" + (events.take(24) + "  ... ${events.size} in all").joinToString("\n") + "\n")
-        return maxOf(back.values.maxOrNull() ?: 0, again.values.maxOrNull() ?: 0)
+        // A word that comes and goes in its own place (a status) moves nothing; a part of a card that does is a card that went away.
+        return maxOf(back.values.maxOrNull() ?: 0, again.filterKeys { it.startsWith("#") }.values.maxOrNull() ?: 0)
     }
 
     private fun shell(line: String) = ParcelFileDescriptor.AutoCloseInputStream(tests.uiAutomation.executeShellCommand(line)).use { it.readBytes() }
