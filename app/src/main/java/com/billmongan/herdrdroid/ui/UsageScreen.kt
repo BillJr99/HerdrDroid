@@ -105,6 +105,7 @@ fun UsageScreen(vm: AppViewModel) {
                             } else {
                                 QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                             }
+                            quotaStatusDetail(reading = r)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
                             r.items.forEach { i ->
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row {

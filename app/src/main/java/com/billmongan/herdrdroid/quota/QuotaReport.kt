@@ -173,7 +173,11 @@ private fun reading(root: JSONObject, provider: String, nowMs: Long): QuotaReadi
         // A label may be relative to the reading ("in 2h 23m"), so it is turned into a time here.
         val resets = w.optDouble("reset_at", 0.0).takeIf { it > 0 }?.let { Instant.ofEpochSecond(it.toLong()).toString() }
             ?: (w.opt("reset_label") as? String)?.let { label -> resetTime(label, seen)?.toInstant()?.toString() ?: label }
-        QuotaItem(windowLabel(provider, w), used.coerceAtMost(100.0), resets, w.optString("scope").takeIf { it.endsWith("-shared") })
+        QuotaItem(
+            windowLabel(provider, w), used.coerceAtMost(100.0), resets,
+            w.optString("scope").takeIf { it.endsWith("-shared") },
+            durationSeconds = (w.opt("duration_seconds") as? Number)?.toLong()?.takeIf { it > 0 },
+        )
     }
     return items.takeIf { it.isNotEmpty() }?.let { QuotaReading(at, it) }
 }

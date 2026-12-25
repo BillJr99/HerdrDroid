@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
@@ -30,7 +31,10 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     figure?.let { PaneQuotaText(it, withServer) }
     val held = liveHold(reading, model, hold)
     if (held == null) {
-        Text(quotaStatus(figure, reading, held, now, agent, hold), color = Palette.Muted, fontSize = 12.sp)
+        val status = quotaStatus(figure, reading, held, now, agent, hold)
+        // Above pace is orange, never red; held comes first and stays as it is (2.3.5).
+        val above = status.startsWith("Above pace") || status.startsWith("Was above pace")
+        Text(status, color = if (above) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp)
     } else {
         if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
         HeldText(held)
@@ -38,25 +42,92 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
 }
 
+/** The worst window's pace against the part of it that has passed (2.3.5, the user plans by pace). */
+internal data class PaceStatus(
+    val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
+)
+
+/**
+ * 2.3.5 (hd235-usage): for every window with a reset and a duration, elapsed = 1 - (reset - now) / duration.
+ * used >= 95 is "At limit"; used > elapsed + 1 point is "Above pace"; else "On pace". The worst window decides.
+ * A window with no reset, no duration, still in its first 2%, or already reset is left out; null when none can be read,
+ * so the caller shows only the figure and no pace word.
+ */
+internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean = false): PaceStatus? {
+    var worst: PaceStatus? = null
+    for (item in items) {
+        val reset = item.resets?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: continue
+        val duration = item.durationSeconds ?: continue
+        if (duration <= 0L || reset <= nowMs) continue
+        val elapsed = 1.0 - (reset - nowMs).toDouble() / (duration * 1000.0)
+        if (elapsed < 0.02) continue
+        val word = when {
+            item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"
+            item.usedPercent > elapsed * 100.0 + 1.0 -> "Above pace"
+            else -> "On pace"
+        }
+        if (worst == null || paceRank(word) > paceRank(worst.word)) {
+            worst = PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
+        }
+    }
+    return worst
+}
+
+private fun paceRank(word: String): Int = when (word) {
+    "At limit" -> 3
+    "Above pace" -> 2
+    else -> 1
+}
+
+/** "week", "5h", "month": the window's short name for the menu form. */
+internal fun paceWindow(label: String): String = when {
+    Regex("(?i)five[ -]?hour|5[ -]?hour|5h").containsMatchIn(label) -> "5h"
+    Regex("(?i)week").containsMatchIn(label) -> "week"
+    Regex("(?i)month").containsMatchIn(label) -> "month"
+    Regex("(?i)day|24[ -]?hour|daily").containsMatchIn(label) -> "day"
+    else -> label
+}
+
 internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null): String {
     // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure. Only a reset that has
     // passed estimates less than that, and then the window is no longer at its limit.
     val last = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
     val realPercent = if (figure?.estimated == true && last != null) minOf(last, figure.usedPercent) else last
-    return when {
-    held != null -> held
-    figure == null && QuotaProfiles.noPlan(agent) -> quotaMissing(reading, agent)
-    figure == null -> quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
+    held?.let { return it }
+    if (figure == null) return quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
     // 2.3.1: the user's own limit warns; a hold on it would have come first, as held.
-    figure?.manual == true && figure.usedPercent >= QUOTA_HOLD_PERCENT ->
-        (if (figure.usedPercent > 100) "Over" else "At") + " the limit you set"
-    // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
-    reading?.from != null -> if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
-    reading?.plan == null -> unheld(hold)
-    // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
-    quotaAge(figure, now) != null -> if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "Was at limit" else "Was below limit"
-    else -> "Below limit"
+    if (figure.manual && figure.usedPercent >= QUOTA_HOLD_PERCENT) {
+        return (if (figure.usedPercent > 100) "Over" else "At") + " the limit you set"
     }
+    // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
+    if (reading?.from != null && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) {
+        return "At limit on ${reading.from} · ${unheld(hold)}"
+    }
+    if (reading?.plan == null) return unheld(hold)
+    val old = quotaAge(figure, now) != null
+    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated)
+    if (pace == null) {
+        // No reset or no duration: no word on pace, only the figure (2.3.5).
+        val pct = quotaPercent(realPercent ?: figure.usedPercent)
+        return if (old) "Was $pct used" else "$pct used"
+    }
+    val est = if (pace.estimated) " (estimated)" else ""
+    if (old) return "Was ${pace.word}".replace("Above pace", "above pace").replace("On pace", "on pace") + est
+    return when (pace.word) {
+        "At limit" -> "At limit" + est
+        "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
+        else -> "On pace (${paceWindow(pace.window)})" + est
+    }
+}
+
+/** The Usage screen's longer form: "Above pace this week, 35% used, 17% of the time gone". */
+internal fun quotaStatusDetail(figure: PaneQuotaReading?, reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): String? {
+    if (reading?.plan == null) return null
+    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated) ?: return null
+    val est = if (pace.estimated) " (estimated)" else ""
+    val window = paceWindow(pace.window)
+    val thisWindow = if (window == "5h") "this 5 hours" else "this $window"
+    return pace.word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est
 }
 
 private fun unheld(hold: PaneQuotaHold?): String = if (hold?.none == true) "No hold" else "Hold unknown"
