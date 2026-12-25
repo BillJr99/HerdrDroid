@@ -25,12 +25,19 @@ class PromptIdentityHd235Test {
         assertEquals(1, distinctWaits(listOf(a, b)).size)
     }
 
-    @Test fun allThreeSourcesAreOneAndTheAnswerableCopyWins() {
+    @Test fun allThreeSourcesOfOnePromptAreOneAndTheAnswerableCopyWins() {
+        // The summary names its conversation, so it is the same prompt as the card and the gateway snapshot.
         val copies = listOf(card("srv", "tg-one", "p1"), gateway("srv", "tg-one", "p1"),
-            PromptWait("srv", words = "Hermes has a question."))
+            PromptWait("srv", sessionId = "tg-one", words = "Hermes has a question."))
         val out = distinctWaits(copies)
         assertEquals(1, out.size)
         assertTrue(out.single().answerable)
+    }
+
+    /** A summary that names no conversation stands on its own words, so it is not merged with another's ids. */
+    @Test fun anUnnamedSummaryIsItsOwnEntry() {
+        val out = distinctWaits(listOf(gateway("srv", "tg-one", "p1"), PromptWait("srv", words = "another conversation")))
+        assertEquals(2, out.size)
     }
 
     @Test fun twoRealPromptsStayTwoEvenWithEqualWords() {
