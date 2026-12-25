@@ -266,10 +266,8 @@ fun ServersScreen(vm: AppViewModel) {
         }
         if (vm.connecting) ServerConnecting(vm.connectNote, vm::cancelConnect)
         // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap.
-        androidx.compose.material3.OutlinedButton(
-            onClick = { finding = true },
-            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
-        ) { Text("Find on this network") }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { androidx.compose.material3.OutlinedButton(onClick = { finding = true }) { Text("Find on this network") } }
         ExtendedFloatingActionButton(
             onClick = { vm.screen = Screen.EditServer(null) },
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -277,9 +275,9 @@ fun ServersScreen(vm: AppViewModel) {
             containerColor = Palette.Blue,
             contentColor = Palette.OnBlue,
             // Named for screen readers and UI automation, which did not see its text.
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
-                .semantics { contentDescription = "Add server" },
+            modifier = Modifier.semantics { contentDescription = "Add server" },
         )
+        }
     }
 
     if (finding) LanFinderDialog(vm) { finding = false }
@@ -755,7 +753,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             onDismissRequest = { confirmDelete = false },
             title = { Text("Remove ${existing.label}?") },
             text = { Text("Its saved password, key and fingerprint are deleted from this phone. Nothing changes on the computer.") },
-            confirmButton = { Button(onClick = { vm.deleteServer(existing) }) { Text("Remove") } },
+            confirmButton = { Button(onClick = { vm.deleteServer(existing) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Orange)) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }

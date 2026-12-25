@@ -307,6 +307,8 @@ private const val KEY_REREADS = 7
 private const val SUBMIT_RECEIPT_MS = 700L
 private const val SUBMIT_STABLE_MS = 400L
 
+internal fun needText(n: Int): String = if (n == 1) "1 needs you" else "$n need you"
+
 class AppViewModel internal constructor(
     app: Application,
     // Keep all adapter work in this scope; recheck cancellation at the final submission boundary.
@@ -688,7 +690,7 @@ class AppViewModel internal constructor(
             val list = panes
             val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
             val w = list.count { it.status == Status.WORKING }
-            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "$need need you · $w working", at)
+            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
             else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
         }
         return serverHealth[serverId]
@@ -1678,7 +1680,7 @@ class AppViewModel internal constructor(
         val h = when {
             panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
             effectiveNeedsYou.isNotEmpty() ->
-                ServerHealth(Health.NEEDS_YOU, "${effectiveNeedsYou.size} need you · ${panes.count { it.status == Status.WORKING }} working", now)
+                ServerHealth(Health.NEEDS_YOU, "${needText(effectiveNeedsYou.size)} · ${panes.count { it.status == Status.WORKING }} working", now)
             else -> {
                 val w = panes.count { it.status == Status.WORKING }
                 ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)

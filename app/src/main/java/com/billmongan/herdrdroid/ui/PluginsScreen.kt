@@ -217,9 +217,9 @@ private fun NoticeControls(vm: AppViewModel, cards: Boolean, enabled: Boolean) {
             color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f),
         )
         TextButton(enabled = pct > 50, onClick = { vm.changeCrossServerNoticeQuota(pct - 5) },
-            modifier = Modifier.semantics { contentDescription = "Lower quota limit$about" }) { Text("\u2212") }
+            modifier = Modifier.semantics { contentDescription = "Lower quota limit$about" }) { Text("\u2212", fontSize = 22.sp) }
         TextButton(enabled = pct < 100, onClick = { vm.changeCrossServerNoticeQuota(pct + 5) },
-            modifier = Modifier.semantics { contentDescription = "Raise quota limit$about" }) { Text("+") }
+            modifier = Modifier.semantics { contentDescription = "Raise quota limit$about" }) { Text("+", fontSize = 22.sp) }
     }
     SettingMore("Those agents are told once their usage falls below it. An agent whose usage is unknown is not skipped. This limit and the switch above it count for both notices, the one about messaging and the one about questions.", "the quota limit$about")
 }

@@ -197,6 +197,23 @@ class Pages235UiTest {
         rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Everything is up to date.")
     }
 
+    @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp") fun theTwoButtonsOfServersDoNotTouch() = rig {
+        screens(); show(Screen.Servers)
+        val find = rule.onNodeWithText("Find on this network").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val add = rule.onNodeWithContentDescription("Add server").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$find $add", find.right < add.left)
+    }
+
+    @Test fun theColumnsOfATableLineUp() {
+        rule.setContent { MarkdownText("| File | Lines |\n|---|---|\n| a-long-name.css | 48 |\n| b.js | 1200 |", 16f, androidx.compose.ui.text.font.FontFamily.Default) }
+        fun left(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.x
+        assertEquals(listOf(left("File"), left("File")), listOf(left("a-long-name.css"), left("b.js")))
+        assertEquals(listOf(left("Lines"), left("Lines")), listOf(left("48"), left("1200")))
+        assertTrue(left("Lines") > left("File") + 64)
+    }
+
+    @Test fun oneAgentNeedsYou() = assertEquals(listOf("1 needs you", "2 need you"), listOf(1, 2).map(com.billmongan.herdrdroid::needText))
+
     @Test fun theWordsForSeveralServers() {
         val old = PluginState.Installed("1.0.0", true, newer = "1.1.0")
         assertEquals("Up to date", pluginStands(listOf(pluginStatus(old.copy(newer = null), false), "Up to date")))

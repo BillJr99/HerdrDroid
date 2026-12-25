@@ -309,28 +309,47 @@ fun CodeBlock(code: String, lang: String, size: Float, offersRun: Boolean = true
 @Composable
 private fun MdTable(t: MdBlock.Table, size: Float, family: FontFamily) {
     val cols = maxOf(t.header.size, t.rows.maxOfOrNull { it.size } ?: 0)
+    if (cols == 0) return
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.Line),
     ) {
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            val all = listOf(t.header) + t.rows
+        val all = listOf(t.header) + t.rows
+        // One width for each column, so the rows line up and the head's shade reaches the edge.
+        androidx.compose.ui.layout.Layout(modifier = Modifier.horizontalScroll(rememberScrollState()), content = {
+            Box(Modifier.background(Palette.CodeHead))
+            repeat(all.size - 1) { HorizontalDivider(color = Palette.Line) }
             all.forEachIndexed { r, row ->
-                Row(Modifier.background(if (r == 0) Palette.CodeHead else Color.Transparent)) {
-                    for (c in 0 until cols) {
-                        Text(
-                            Md.inline(row.getOrElse(c) { "" }, Palette.InlineCode, Palette.Blue, Fonts.Mono),
-                            fontFamily = family,
-                            fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = (size * 0.9f).sp,
-                            lineHeight = (size * 1.35f).sp,
-                            color = Palette.Ink,
-                            modifier = Modifier.widthIn(min = 64.dp, max = 260.dp).padding(horizontal = 10.dp, vertical = 7.dp),
-                        )
-                    }
+                for (c in 0 until cols) {
+                    Text(
+                        Md.inline(row.getOrElse(c) { "" }, Palette.InlineCode, Palette.Blue, Fonts.Mono),
+                        fontFamily = family,
+                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = (size * 0.9f).sp,
+                        lineHeight = (size * 1.35f).sp,
+                        color = Palette.Ink,
+                        modifier = Modifier.widthIn(min = 64.dp, max = 260.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
                 }
-                if (r < all.size - 1) HorizontalDivider(color = Palette.Line)
+            }
+        }) { parts, _ ->
+            val cells = parts.drop(all.size).map { it.measure(androidx.compose.ui.unit.Constraints()) }
+            val widths = List(cols) { c -> all.indices.maxOf { r -> cells[r * cols + c].width } }
+            val heights = all.indices.map { r -> (0 until cols).maxOf { c -> cells[r * cols + c].height } }
+            val line = 1.dp.roundToPx()
+            val head = parts[0].measure(androidx.compose.ui.unit.Constraints.fixed(widths.sum(), heights[0]))
+            val lines = parts.subList(1, all.size).map { it.measure(androidx.compose.ui.unit.Constraints.fixed(widths.sum(), line)) }
+            layout(widths.sum(), heights.sum() + line * lines.size) {
+                head.place(0, 0)
+                var y = 0
+                for (r in all.indices) {
+                    var x = 0
+                    for (c in 0 until cols) { cells[r * cols + c].place(x, y); x += widths[c] }
+                    y += heights[r]
+                    lines.getOrNull(r)?.place(0, y)
+                    y += line
+                }
             }
         }
     }
