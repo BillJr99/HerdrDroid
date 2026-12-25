@@ -137,6 +137,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.sendAllImmediately
+import com.billmongan.herdrdroid.sendAllMenuEntry
+import com.billmongan.herdrdroid.sendAllProgressText
+import com.billmongan.herdrdroid.stopSendAll
 import com.billmongan.herdrdroid.PaneKept
 import com.billmongan.herdrdroid.grokOtherSession
 import com.billmongan.herdrdroid.showGrokQuestion
