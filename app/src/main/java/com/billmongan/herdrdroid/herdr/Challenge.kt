@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
+import com.billmongan.herdrdroid.store.KeptLists
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
@@ -266,21 +265,14 @@ object Challenges {
 }
 
 /** What was sent and checked, by server and pane, oldest first. */
-class DoneWhenBook(private val read: (String) -> String?, private val write: (String, String?) -> Unit) {
-    private val states = HashMap<String, MutableState<List<DoneWhen>>>()
+class DoneWhenBook(read: (String) -> String?, write: (String, String?) -> Unit, aside: Boolean = false) {
+    private val kept = KeptLists<DoneWhen>({ read(it)?.let(Challenges::fromJson).orEmpty() }, { place, all -> write(place, Challenges.toJson(all)) }, aside)
 
-    private fun state(place: String) = states.getOrPut(place) {
-        mutableStateOf(runCatching { read(place)?.let(Challenges::fromJson) }.getOrNull().orEmpty())
-    }
-
-    fun of(place: String): List<DoneWhen> = state(place).value
+    fun of(place: String): List<DoneWhen> = kept.of(place)
 
     /** Adds [d], or puts it in place of the one with its id. */
-    fun put(place: String, d: DoneWhen) {
-        val all = of(place)
-        val next = if (all.any { it.id == d.id }) all.map { if (it.id == d.id) d else it } else (all + d).takeLast(KEPT)
-        state(place).value = next
-        write(place, Challenges.toJson(next))
+    fun put(place: String, d: DoneWhen) = kept.change(place) { all ->
+        if (all.any { it.id == d.id }) all.map { if (it.id == d.id) d else it } else (all + d).takeLast(KEPT)
     }
 
     companion object {

@@ -249,12 +249,11 @@ import com.billmongan.herdrdroid.ssh.AuthRejected
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.HostKeyChanged
-import com.billmongan.herdrdroid.ssh.KeySource
 import com.billmongan.herdrdroid.ssh.LinkDown
 import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
-import com.billmongan.herdrdroid.ssh.authorizedKeysLine
-import com.billmongan.herdrdroid.ssh.readKeyFile
 import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.store.KEYS_SILENT
+import com.billmongan.herdrdroid.store.KeyWorker
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.store.ServerStore
@@ -1171,7 +1170,7 @@ class AppViewModel internal constructor(
         failureReports.forgetScreens()
         issues.draft = null
         store.delete(server.id)
-        SshKeyVault.delete(server.keystoreAlias)
+        KeyWorker.save { SshKeyVault.delete(server.keystoreAlias) }
         prefs.forgetQuotas(server.id)
         openCodeUsage.forget(server.id)
         TaskBudgets.forget(prefs, server.id)
@@ -1188,70 +1187,11 @@ class AppViewModel internal constructor(
     /** A test stands in for the Keystore, which a unit test has not. */
     internal var openPassword: (String) -> String = PasswordVault::decrypt
 
-    fun savedPassword(server: Server): String? =
-        server.passwordCipher?.let { c -> runCatching { openPassword(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
-
-    /** [server] with [password] encrypted. 2.3.5: a phone that can't do that still signs in and asks again next time; the password is written nowhere. */
-    internal fun withPassword(server: Server, password: String): Server = try { server.copy(passwordCipher = PasswordVault.encrypt(password)) } catch (e: Exception) {
-        DiagLog.log("connect", "the password was not saved: ${e.javaClass.simpleName}", server.id)
-        flash("This phone couldn't save the password, so it will be asked again.")
-        server
-    }
-
     /** Servers already told "unlock to keep watching" since the last unlock. */
-    private val lockedNoticeSent = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
-
-    /**
-     * A saved secret couldn't be read because the fingerprint window passed (1.3.1): in the
-     * background, one notification per server says to unlock, instead of watching failing silently.
-     */
-    private fun lockedFor(server: Server, e: Throwable) {
-        if (e !is com.billmongan.herdrdroid.store.VaultLocked) return
-        DiagLog.log("vault", "${LinkDiag.serverTag(server.id)}: saved secret locked (fingerprint window passed)")
-        if (!foreground && lockedNoticeSent.add(server.id)) Notify.locked(getApplication(), server.id, server.label)
-    }
+    internal val lockedNoticeSent = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     /** True when the server can be opened without typing anything: a key in use, or a saved password. */
     fun canSignInSilently(server: Server) = (server.useKey && server.hasKey) || server.passwordCipher != null
-
-    // ---- Keys -------------------------------------------------------------------------------
-
-    private fun keyComment() = "herdrdroid@" + (Build.MODEL ?: "android").replace(' ', '-').lowercase()
-
-    /** Makes a key for this server inside the phone's Keystore and returns its authorized_keys line. */
-    fun generateKey(serverId: String): String? {
-        val alias = "herdrdroid_ssh_$serverId"
-        SshKeyVault.delete(alias)
-        return runCatching {
-            SshKeyVault.generate(alias)
-            SshKeyVault.publicKey(alias)?.let { authorizedKeysLine(it, keyComment()) }
-        }.getOrElse {
-            error = "Couldn't make a key on this phone: ${it.message}"
-            null
-        }
-    }
-
-    fun publicKeyLine(serverId: String): String? =
-        SshKeyVault.publicKey("herdrdroid_ssh_$serverId")?.let { authorizedKeysLine(it, keyComment()) }
-
-    fun forgetGeneratedKey(serverId: String) = SshKeyVault.delete("herdrdroid_ssh_$serverId")
-
-    /** The authorized_keys line for a server's current key, if it has one. */
-    fun keyLineFor(server: Server): String? = when (server.keyKind) {
-        "keystore" -> publicKeyLine(server.id)
-        "imported" -> server.keyCipher?.let { c ->
-            runCatching {
-                val pass = server.keyPassCipher?.let { PasswordVault.decrypt(it) }
-                authorizedKeysLine(readKeyFile(PasswordVault.decrypt(c), pass), "imported")
-            }.getOrNull()
-        }
-        else -> null
-    }
-
-    /** Checks an imported key file opens (with its passphrase) and returns its authorized_keys line. */
-    fun checkKeyFile(pem: String, passphrase: String?): Result<String> = runCatching {
-        authorizedKeysLine(readKeyFile(pem, passphrase), "imported")
-    }.recoverCatching { throw IllegalArgumentException("That key couldn't be opened. Check the passphrase. (${it.message})") }
 
     // ---- Settings ---------------------------------------------------------------------------
 
@@ -1291,19 +1231,7 @@ class AppViewModel internal constructor(
 
     // ---- Connecting -------------------------------------------------------------------------
 
-    private fun credentialsFor(server: Server, password: String?): Credentials {
-        val key = if (!server.useKey) null else when (server.keyKind) {
-            "keystore" -> KeySource.Keystore(server.keystoreAlias)
-            "imported" -> server.keyCipher?.let { c ->
-                runCatching {
-                    KeySource.Imported(PasswordVault.decrypt(c), server.keyPassCipher?.let { PasswordVault.decrypt(it) })
-                }.onFailure { lockedFor(server, it) }.getOrNull()
-            }
-            else -> null
-        }
-        return Credentials(key, password)
-    }
-
+    /** [password] null: the saved one, if there is one. */
     fun connect(server: Server, password: String?, remember: Boolean, openAgent: Boolean = false, voice: Boolean = false) {
         chatSearch.target = null
         if (connecting) {
@@ -1321,9 +1249,9 @@ class AppViewModel internal constructor(
         connectJob = viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             var stage = LinkDiag.Stage.LOGIN
-            val creds = credentialsFor(server, password)
-            val s = HerdrSsh(server.host, server.port, server.user, creds, server.fingerprint, SshKeyVault::provider, server.wsUrl?.takeIf { server.overWebSocket }, diagServerId = server.id,
-                learnedMss = { net -> learnedMssFor(server.id, net) }).also { it.sessionFallback = { sessionMssFor(server.id) } }
+            val signIn = SignIn(this@AppViewModel, server, password)
+            val s = HerdrSsh(server.host, server.port, server.user, signIn.creds, server.fingerprint, signIn::key, server.wsUrl?.takeIf { server.overWebSocket }, diagServerId = server.id,
+                learnedMss = { net -> learnedMssFor(server.id, net) }, atSignIn = signIn::look).also { it.sessionFallback = { sessionMssFor(server.id) } }
             // 2.2.7: a read with no first byte for a while falls back early (see [onFirstByteStall]).
             s.firstByteStallListener = { viewModelScope.launch(Dispatchers.Main) { onFirstByteStall(s) } }
             connectingSsh = s
@@ -1478,13 +1406,13 @@ class AppViewModel internal constructor(
                 s.close()
                 if (server.overWebSocket) {
                     // Key only: there is no password to fall back to.
-                    error = authMessage(server, creds, e)
-                } else if (password == null && creds.key != null) {
-                    error = "The server didn't accept this phone's key. Enter the password to sign in, " +
+                    error = authMessage(server, signIn.creds, e)
+                } else if (signIn.creds.password == null) {
+                    error = if (signIn.creds.key == null) null else "The server didn't accept this phone's key. Enter the password to sign in, " +
                         "or add the key to authorized_keys (it's in the server's settings)."
                     needPasswordFor = server
                 } else {
-                    error = authMessage(server, creds, e)
+                    error = authMessage(server, signIn.creds, e)
                 }
             } catch (c: CancellationException) {
                 // Cancel on the connecting screen: drop the attempt quietly.
@@ -1495,7 +1423,9 @@ class AppViewModel internal constructor(
                 LinkDiag.stage(run.toLong(), server.id, stage, "failed", System.currentTimeMillis() - t0,
                     mapOf("error" to LinkDiag.errorClass(e), "cause" to e.cause?.let { LinkDiag.errorClass(it) }, "exit" to (e as? HerdrError)?.exit))
                 s.close()
-                error = friendly(e)
+                error = if (signIn.silent == null) friendly(e) else KEYS_SILENT
+                // The key store has the saved sign-in and does not answer: a typed password still signs in.
+                if (signIn.silent != null && password == null && !server.overWebSocket) needPasswordFor = server
             } finally {
                 // A cancelled attempt may finish late; it must not touch a newer one.
                 if (run == connectRun) {
@@ -1619,8 +1549,9 @@ class AppViewModel internal constructor(
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
         else runCatching {
-            val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
-                learnedMss = { net -> learnedMssFor(s.id, net) }).also { it.sessionFallback = { sessionMssFor(s.id) } }
+            val signIn = SignIn(this@AppViewModel, s, null)
+            val ssh = HerdrSsh(s.host, s.port, s.user, signIn.creds, s.fingerprint, signIn::key, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
+                learnedMss = { net -> learnedMssFor(s.id, net) }, atSignIn = signIn::look).also { it.sessionFallback = { sessionMssFor(s.id) } }
             try {
                 val d = if (s.backend == null) detectBackend(ssh, s.herdrPath) else null
                 val core = s.backend == "core" || (d != null && d.coreRunning && !d.tuiRunning)
@@ -1680,13 +1611,11 @@ class AppViewModel internal constructor(
      * secrets' 4-hour fingerprint window has passed or they still need re-sealing under the new
      * keys. Nothing is contacted while locked.
      */
-    var locked by mutableStateOf(appLock || vaultNeedsUnlock())
+    var locked by mutableStateOf(appLock || Vaults.needsUnlock(app) != false)
         private set
-
-    /** The saved passwords, keys and chats can't be read now, or still need their one-time re-seal. */
-    private fun vaultNeedsUnlock(): Boolean = runCatching {
-        Vaults.migrationPending(getApplication()) || Vaults.locked()
-    }.getOrDefault(false)
+    /** 2.3.5: the key store was asked about the lock and has not answered yet ([askAppLock]). Nothing shows meanwhile. */
+    internal var lockUnknown by mutableStateOf(false)
+    internal var lockAsk: Job? = null
 
     fun changeAppLock(on: Boolean) {
         appLock = on
@@ -1697,12 +1626,19 @@ class AppViewModel internal constructor(
         Vaults.justUnlocked()
         lockedNoticeSent.clear()
         // The first unlock after 1.3.0 re-seals the saved secrets and chats under the new keys.
-        if (Vaults.migrationPending(getApplication())) viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!runCatching { Vaults.migrationPending(getApplication()) }.getOrDefault(false)) return@launch
             val r = Vaults.migrate(getApplication(), store, java.io.File(getApplication<Application>().noBackupFilesDir, "chats"))
             DiagLog.log("vault", "migration: $r")
             withContext(Dispatchers.Main) { reloadServers() }
         }
+        opened()
+    }
+
+    /** The app is not locked: what waited for that begins. */
+    internal fun opened() {
         locked = false
+        readTyped()
         panesFreshFrom = android.os.SystemClock.elapsedRealtime()
         if (link == Link.CONNECTED) viewModelScope.launch { refreshPanes() }
         if (queue.isNotEmpty()) viewModelScope.launch { flushQueue() }
@@ -2046,8 +1982,10 @@ class AppViewModel internal constructor(
         if (foreground) refreshAppLock()
     }
 
-    internal fun refreshAppLock(needsUnlock: Boolean = vaultNeedsUnlock()) {
-        if (!locked && needsUnlock) {
+    /** Locks the app when the saved secrets need an unlock. False while that is not known: it is being asked ([askAppLock]). */
+    internal fun refreshAppLock(needsUnlock: Boolean? = Vaults.needsUnlock(getApplication())): Boolean {
+        if (needsUnlock == null || !needsUnlock && Vaults.old) askAppLock()
+        if (!locked && needsUnlock == true) {
             writeGate.revokeAll()
             locked = true
             waiting.code.locked()
@@ -2068,6 +2006,7 @@ class AppViewModel internal constructor(
             terminalHistoryState = null
             refreshWaitingSummaryAndTile()
         }
+        return needsUnlock != null
     }
 
     fun onBackground() {
@@ -3874,7 +3813,8 @@ class AppViewModel internal constructor(
         val sid = current?.id ?: return
         if (msgs.isEmpty()) return
         val held = screenSeen["$sid|$paneId"]
-        val before = held ?: keptChat(sid, screenPane(paneId))?.shown.orEmpty()
+        // 2.3.5: kept times that are not read yet are not written over with new ones.
+        val before = held ?: keptChat(sid, screenPane(paneId))?.shown ?: if (keptLate(sid, screenPane(paneId))) return else emptyMap()
         val next = com.billmongan.herdrdroid.herdr.ScreenTimes.stamp(before, msgs, System.currentTimeMillis())
         if (held == null || next !== before) screenSeen["$sid|$paneId"] = next
         if (next === before) return
@@ -4019,6 +3959,7 @@ class AppViewModel internal constructor(
         val ckKey = "$serverId|$paneId"
         persistedAt.remove(ckKey)
         val key = "chat|$serverId|$paneId"
+        keptReads.drop(key)
         val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
         chatDiskEvictEpoch[ckKey] = gen
         chatDiskEvicting[ckKey] = gen
@@ -4038,6 +3979,7 @@ class AppViewModel internal constructor(
     private fun forgetChat(serverId: String, paneId: String) {
         transcriptCache.remove("$serverId|$paneId")
         questionLogs.remove("$serverId|$paneId")
+        keptReads.drop("$serverId|$paneId")
         clearPersistedChat(serverId, paneId)
     }
 
@@ -5979,6 +5921,8 @@ class AppViewModel internal constructor(
         }
         val drop = dropped ?: retryOf?.let { { holdRow(LINK_HOLD) } }
         val job = act(pane.id, "Couldn't send", pendingId, ephemeral = ephemeral, dropped = drop) { h ->
+            // A queued message is kept as "may have been sent" before a letter of it is typed.
+            if (bound?.queuedId != null) keptTyped.queueSave?.join()
             if (pendingSends.none { it.id == pendingId }) return@act
             if (retryOf != null && h.backend != Backend.TUI) {
                 keepRetry("The original recipient cannot be verified on this backend.")
@@ -6683,6 +6627,7 @@ class AppViewModel internal constructor(
 
     private fun removeSavedDraft(key: String) {
         draftStore.edit().remove(key).apply()
+        keptTyped.stashes -= key
         savedDraftRevision++
     }
 
@@ -6691,19 +6636,15 @@ class AppViewModel internal constructor(
         if (savedPaneDraft(paneId) == copied) removeSavedDraft("stash|" + draftKey(server, paneId))
     }
 
-    internal fun savePaneDraft(server: String, paneId: String, text: String): String? = runCatching {
+    internal suspend fun savePaneDraft(server: String, paneId: String, text: String): String? {
         val key = "stash|" + draftKey(server, paneId)
-        val sealed = android.util.Base64.encodeToString(DraftSeal.seal(text.toByteArray()), android.util.Base64.NO_WRAP)
-        if (draftStore.contains(key) || !draftStore.edit().putString(key, sealed).commit()) return null
+        if (!KeyWorker.off { draftStore.stash(key, text) }) return null
+        keptTyped.stashes += key to text
         savedDraftRevision++
-        key
-    }.getOrNull()
-
-    internal fun savedPaneDraft(paneId: String): String? {
-        val server = current?.id ?: return null
-        val sealed = draftStore.getString("stash|" + draftKey(server, paneId), null) ?: return null
-        return runCatching { String(DraftSeal.open(android.util.Base64.decode(sealed, android.util.Base64.NO_WRAP))) }.getOrNull()
+        return key
     }
+
+    internal fun savedPaneDraft(paneId: String): String? = current?.id?.let { keptTyped.stashes["stash|" + draftKey(it, paneId)] }
 
     /** Recheck the target after each read, including the reads before clearing and restoring. */
     private suspend fun stashHeldDraft(
@@ -11229,8 +11170,9 @@ class AppViewModel internal constructor(
         if (!watchOthers) { fleet?.stop(); fleet = null; return }
         val f = fleet ?: Fleet(
             viewModelScope,
-            credentials = { s -> credentialsFor(s, savedPassword(s)) },
-            keystoreKey = SshKeyVault::provider,
+            credentials = { Credentials(null, null) },
+            keystoreKey = { null },
+            signIn = { s -> SignIn(this, s, null) },
             onSeen = { st ->
                 noteLastActivity(st.server.id, st.panes, emptyMap(), complete = st.complete)
                 trackDone(st.server.id, st.panes)
@@ -11696,6 +11638,8 @@ class AppViewModel internal constructor(
                         return@launch
                     }
                     notAsking -= key
+                    // What an alert may say goes by a look at the lock that is seconds old.
+                    KeyWorker.off { Vaults.locked() }
                     // 2.2.2: a question read before its dialog finished drawing could carry chat text. The
                     // alert comes at once, saying only that a question is asked, and is updated in place
                     // (no second sound) once two reads in a row give the same complete dialog.
@@ -12143,7 +12087,7 @@ class AppViewModel internal constructor(
             return
         }
         pendingOpen = PendingPane(serverId, paneId)
-        connect(s, savedPassword(s), remember = false)
+        connect(s, null, remember = false)
     }
 
     /**
@@ -12180,7 +12124,7 @@ class AppViewModel internal constructor(
         val back = screen
         pendingOpen = paneId?.let { PendingPane(serverId, it) }
         if (current != null) disconnectQuietly()
-        connect(s, savedPassword(s), remember = false, openAgent = true, voice = voice)
+        connect(s, null, remember = false, openAgent = true, voice = voice)
         val run = connectRun
         val job = connectJob
         viewModelScope.launch {
@@ -12188,7 +12132,7 @@ class AppViewModel internal constructor(
             if (run == connectRun && current == null && backServer != null && pendingHostKey == null && pendingBackendChoice == null) {
                 val why = error
                 pendingOpen = (back as? Screen.Agent)?.let { PendingPane(backServer.id, it.paneId) }
-                connect(backServer, savedPassword(backServer), remember = false)
+                connect(backServer, null, remember = false)
                 val fallbackRun = connectRun
                 connectJob?.join()
                 if (fallbackRun != connectRun) return@launch
@@ -12544,11 +12488,12 @@ class AppViewModel internal constructor(
                     startingOn = s.label
                     error = null
                     pendingOpen = pid?.takeIf { s.id == sid }?.let { PendingPane(s.id, it) }
-                    connect(s, savedPassword(s), remember = false, openAgent = true)
+                    connect(s, null, remember = false, openAgent = true)
                     connectJob?.join()
                     // A server waiting on a choice (which herdr to use, a new host key) stops here,
                     // as does the user's own stop: cancelling makes join return normally.
                     if (current != null || pendingBackendChoice != null || pendingHostKey != null || !starting) return@launch
+                    if (KeyWorker.silent.value) break // no other server's saved sign-in can be read either
                     DiagLog.log("start", "${LinkDiag.serverTag(s.id)} didn't answer at startup; trying the next server")
                 }
                 // No server answered: only now the server screen, with the last error on it; unless
@@ -12793,8 +12738,16 @@ class AppViewModel internal constructor(
     }
 
     private fun saveQueue() {
-        if (!queueStore.save(queued)) queued.lastOrNull()?.let {
-            paneFlash(it.serverId, it.paneId, "Could not save the queue on this phone. Check the chat before resending.")
+        // Not over what is kept from the last run before that was read: [readTyped] saves both.
+        if (keptTyped.read) {
+            val rows = queued; val back = queueStore.returned
+            val saved = KeyWorker.save { queueStore.save(rows, back) }
+            keptTyped.queueSave = saved
+            viewModelScope.launch {
+                if (!saved.await()) rows.lastOrNull()?.let {
+                    paneFlash(it.serverId, it.paneId, "Could not save the queue on this phone. Check the chat before resending.")
+                }
+            }
         }
         startQueue()
     }
@@ -15108,7 +15061,8 @@ class AppViewModel internal constructor(
     private val queueStore = QueuedPromptStore(draftStore)
     private var draftSave: Job? = null
     /** 2.3.2: answers typed before the app was last ended, waiting to see whether their question is still up. */
-    private val keptAnswers = KeptAnswer.load(draftStore).associateBy { it.server to it.paneId }.toMutableMap()
+    private val keptAnswers = mutableMapOf<Pair<String, String>, KeptAnswer>()
+    internal val keptTyped = KeptTyped()
 
     /** Every unsent typed answer whose pane occupant is known, plus those still waiting from the last run. */
     private fun answersToKeep(): List<KeptAnswer> = keptAnswers.values + chatAnswerDrafts.mapNotNull { (key, d) ->
@@ -15441,13 +15395,14 @@ class AppViewModel internal constructor(
         draftSave?.cancel()
         val changed = queueStore.followEdits(composerDrafts, draftsInFlight)
         if (changed) saveQueue()
+        if (!keptTyped.read) return
         val write = draftStore.snapshotDrafts(composerDrafts - queueStore.returned.keys, unsentTexts(), heldPaths())
         val answers = answersToKeep()
         fun writeAll() { write(); KeptAnswer.save(draftStore, answers) }
-        if (immediate || changed) synchronized(draftStore) { writeAll() }
+        if (immediate || changed) KeyWorker.save(::writeAll)
         else draftSave = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
-            synchronized(draftStore) { if (isActive) writeAll() }
+            KeyWorker.save(::writeAll)
         }
     }
 
@@ -15464,14 +15419,37 @@ class AppViewModel internal constructor(
     private val SECRET_PATH_LOST get() = "The app closed while the path of your secret waited to be sent, so it may not have been sent. Check the chat. The file is in ~/.herdrdroid/secrets on the computer."
 
     init {
-        val paths = draftStore.loadDrafts(composerDrafts)
-        sendNotices = sendNotices + paths.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }
-        queued = runCatching { queueStore.load() }.getOrElse {
-            flashNote("Could not open the saved queue on this phone.")
-            emptyList()
-        }
-        composerDrafts.putAll(queueStore.returned)
+        readTyped()
+        watchKeyStore()
+        if (locked && !appLock) askAppLock()
         viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() to heldPaths() }.collect { if (first) first = false else saveDrafts() } }
+    }
+
+    /**
+     * What was typed and queued before the app last ended comes from the phone, off the main thread. What the user typed in the
+     * meantime stays, below it. Until it is read nothing is saved over it; a key store that is locked or silent is asked again
+     * ([unlocked], [keysBack]).
+     */
+    internal fun readTyped() {
+        if (keptTyped.read || keptTyped.reading) return
+        keptTyped.reading = true
+        KeyWorker.fetch({ readKeptTyped(draftStore, queueStore) }) { got ->
+            keptTyped.reading = false
+            val kept = got.getOrNull() ?: return@fetch
+            keptTyped.read = true
+            keptTyped.stashes += kept.stashes; savedDraftRevision++
+            sendNotices = sendNotices + kept.lostPaths.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }
+            if (kept.rows == null) flashNote("Could not open the saved queue on this phone.")
+            kept.answers.forEach { keptAnswers.putIfAbsent(it.server to it.paneId, it) }
+            val since = queued.isNotEmpty() || composerDrafts.isNotEmpty() || queueStore.returned.isNotEmpty()
+            queued = kept.rows.orEmpty() + queued
+            val mine = queueStore.returned
+            (kept.drafts + kept.returned).forEach { (key, text) ->
+                composerDrafts[key] = composerDrafts[key]?.takeIf { it.isNotBlank() && it != text }?.let { text.trimEnd() + "\n" + it } ?: text
+            }
+            queueStore.returned = (kept.returned + mine).mapValues { (key, text) -> composerDrafts[key] ?: text }
+            if (since) { saveQueue(); saveDrafts(immediate = true) }
+        }
     }
 
     fun neighbor(paneId: String, step: Int): String? = neighborPaneId(panes, paneId, step)

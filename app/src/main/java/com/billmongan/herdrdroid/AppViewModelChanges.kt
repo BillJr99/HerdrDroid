@@ -42,10 +42,10 @@ internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> Strin
 }
 
 /** The comments on an agent's changes that are not sent yet. */
-internal fun openChangeComments(app: Application) = sealedPrefs(app, "change-comments").let { (read, write) -> ChangeComments(read, write) }
+internal fun openChangeComments(app: Application) = sealedPrefs(app, "change-comments").let { (read, write) -> ChangeComments(read, write, aside = true) }
 
 /** The criteria sent to agents, and what a second agent said of them. */
-internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let { (read, write) -> DoneWhenBook(read, write) }
+internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let { (read, write) -> DoneWhenBook(read, write, aside = true) }
 
 internal suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
     val p = pane(paneId) ?: throw IllegalStateException("That pane is gone.")

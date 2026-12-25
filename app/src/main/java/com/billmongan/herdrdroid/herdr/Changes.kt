@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
+import com.billmongan.herdrdroid.store.KeptLists
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -160,32 +159,23 @@ object Changes {
 }
 
 /** The comments not sent yet, by server, pane and folder. They stay on the phone until they are sent or deleted. */
-class ChangeComments(private val read: (String) -> String?, private val write: (String, String?) -> Unit) {
-    private val states = HashMap<String, MutableState<List<LineComment>>>()
+class ChangeComments(read: (String) -> String?, write: (String, String?) -> Unit, aside: Boolean = false) {
+    private val kept = KeptLists<LineComment>({ read(it)?.let(Changes::fromJson).orEmpty() },
+        { place, all -> write(place, if (all.isEmpty()) null else Changes.toJson(all)) }, aside)
 
-    private fun state(place: String) = states.getOrPut(place) {
-        mutableStateOf(runCatching { read(place)?.let(Changes::fromJson) }.getOrNull().orEmpty())
-    }
-
-    fun of(place: String): List<LineComment> = state(place).value
+    fun of(place: String): List<LineComment> = kept.of(place)
 
     /** Saves [c], in place of the one on the same line. An empty text deletes it. */
-    fun put(place: String, c: LineComment) {
-        val all = of(place)
-        set(place, when {
+    fun put(place: String, c: LineComment) = kept.change(place) { all ->
+        when {
             c.text.isBlank() -> all.filterNot { it.key == c.key }
             all.any { it.key == c.key } -> all.map { if (it.key == c.key) c else it }
             else -> all + c
-        })
+        }
     }
 
     /** Takes out just [sent]: one that was written or changed since stays. */
-    fun remove(place: String, sent: List<LineComment>) = set(place, of(place) - sent.toSet())
-
-    private fun set(place: String, list: List<LineComment>) {
-        state(place).value = list
-        write(place, if (list.isEmpty()) null else Changes.toJson(list))
-    }
+    fun remove(place: String, sent: List<LineComment>) = kept.change(place) { it - sent.toSet() }
 
     companion object {
         fun place(server: String, pane: String, root: String) = "$server|$pane|$root"

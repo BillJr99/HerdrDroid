@@ -73,11 +73,15 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
-import com.billmongan.herdrdroid.store.PasswordVault
+import com.billmongan.herdrdroid.forgetGeneratedKey
+import com.billmongan.herdrdroid.generateKey
+import com.billmongan.herdrdroid.keyLineFor
+import com.billmongan.herdrdroid.sealKeyFile
 import com.billmongan.herdrdroid.accountLink
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The saved herdr servers. Tap one to connect. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -304,9 +308,8 @@ internal fun AppViewModel.startServer(server: Server) {
             "\"Use an SSH key\" and make a key."
         return
     }
-    val pw = if (canSignInSilently(server)) savedPassword(server) else null
-    if (pw == null && !hasKey) needPasswordFor = server
-    else connect(server, pw, remember = pw != null)
+    if (server.passwordCipher == null && !hasKey) needPasswordFor = server
+    else connect(server, null, remember = false)
 }
 
 @Composable
@@ -453,7 +456,10 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
     var keyKind by remember { mutableStateOf(existing?.keyKind) }
     var keyCipher by remember { mutableStateOf(existing?.keyCipher) }
     var keyPassCipher by remember { mutableStateOf(existing?.keyPassCipher) }
-    var publicLine by remember { mutableStateOf(existing?.let { e -> vm.keyLineFor(e) }) }
+    var publicLine by remember { mutableStateOf<String?>(null) }
+    val keyWork = androidx.compose.runtime.rememberCoroutineScope()
+    var keyBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { existing?.let { e -> keyLineFor(e)?.let { if (publicLine == null && !keyBusy) publicLine = it } } }
     var importedPem by remember { mutableStateOf<String?>(null) }
     var replaceKeyConfirm by remember { mutableStateOf(false) }
     var forgetPassword by remember { mutableStateOf(false) }
@@ -473,8 +479,14 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
     }
 
     fun makeKey() {
-        vm.generateKey(draftId)?.let {
-            keyKind = "keystore"; keyCipher = null; keyPassCipher = null; publicLine = it; keyError = null
+        if (keyBusy) return
+        keyBusy = true
+        keyWork.launch {
+            try {
+                vm.generateKey(draftId)?.let {
+                    keyKind = "keystore"; keyCipher = null; keyPassCipher = null; publicLine = it; keyError = null
+                }
+            } finally { keyBusy = false }
         }
     }
 
@@ -687,7 +699,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
                     )
                 )
             },
-            enabled = valid,
+            enabled = valid && !keyBusy,
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) { Text("Save") }
         OutlinedButton(
@@ -720,18 +732,20 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             confirmButton = {
                 Button(onClick = {
                     val pass = passphrase.ifEmpty { null }
-                    val result = vm.checkKeyFile(pem, pass)
-                    if (result.isFailure) {
-                        keyError = result.exceptionOrNull()?.message ?: "That key couldn't be read."
-                    } else {
-                        if (keyKind == "keystore") vm.forgetGeneratedKey(draftId)
-                        keyKind = "imported"
-                        keyCipher = PasswordVault.encrypt(pem)
-                        keyPassCipher = pass?.let { PasswordVault.encrypt(it) }
-                        publicLine = result.getOrNull()
-                        keyError = null
-                    }
                     importedPem = null
+                    keyBusy = true
+                    keyWork.launch {
+                        try {
+                            sealKeyFile(pem, pass).onFailure { keyError = it.message ?: "That key couldn't be read." }.onSuccess { sealed ->
+                                if (keyKind == "keystore") vm.forgetGeneratedKey(draftId)
+                                keyKind = "imported"
+                                keyCipher = sealed.cipher
+                                keyPassCipher = sealed.passCipher
+                                publicLine = sealed.line
+                                keyError = null
+                            }
+                        } finally { keyBusy = false }
+                    }
                 }) { Text("Import") }
             },
             dismissButton = { TextButton(onClick = { importedPem = null }) { Text("Cancel") } },

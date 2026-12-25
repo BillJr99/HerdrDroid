@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.billmongan.herdrdroid.voice.HandsFreeService
@@ -191,10 +193,12 @@ class MainActivity : FragmentActivity() {
                 }
                 LaunchedEffect(vm.locked) { if (vm.locked) stopHandsFree() }
                 LaunchedEffect(HandsFreeService.active) { if (HandsFreeService.active) voice.announceReplies() }
+                // 2.3.5: the phone's key store is asked off the main thread. That takes a moment, in which nothing shows.
+                if (vm.lockUnknown) { LockWait(); return@HerdrTheme }
                 // The app lock: nothing shows and no server is contacted until it's unlocked.
                 if (vm.locked) {
                     LaunchedEffect(Unit) { unlock { ok -> if (ok) vm.unlocked() } }
-                    LockScreen(lockMessage) { unlock { ok -> if (ok) vm.unlocked() } }
+                    LockScreen(lockMessage ?: LOCK_SILENT.takeIf { com.billmongan.herdrdroid.store.KeyWorker.silent.collectAsState().value }) { unlock { ok -> if (ok) vm.unlocked() } }
                     return@HerdrTheme
                 }
                 // 2.1.4: check for updates at launch once unlocked, and its prompt over any screen.
@@ -470,6 +474,18 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
         else com.billmongan.herdrdroid.ui.HomeScreen(vm)
     }
 }
+
+@androidx.compose.runtime.Composable
+private fun LockWait() {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_000); slow = true }
+    Box(Modifier.fillMaxSize().background(Palette.Ground).padding(32.dp), contentAlignment = Alignment.Center) {
+        if (slow) Text("Waiting for this phone's key store…", color = Palette.Muted, fontSize = 15.sp)
+    }
+}
+
+internal const val LOCK_SILENT = "This phone's key store doesn't answer, so the app can't tell whether it is still unlocked. Unlock to go on. " +
+    "Saved passwords, kept chats and drafts come back when it answers."
 
 @androidx.compose.runtime.Composable
 private fun LockScreen(message: String?, onUnlock: () -> Unit) {

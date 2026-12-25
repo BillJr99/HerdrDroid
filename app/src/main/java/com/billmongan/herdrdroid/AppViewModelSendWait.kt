@@ -61,8 +61,9 @@ internal class SendsWait(val why: String) : Exception(why)
 /** Why held message [p] may not be read for or typed now, or null. An approved one ([AppViewModel.BoundSend.keepRow]) asks its own check about the lock. */
 internal fun AppViewModel.sendsWait(p: AppViewModel.PendingSend): String? {
     // Away from the app, the lock's time can run out with nothing else noticing.
-    if (!foreground) refreshAppLock()
-    return if (locked && p.bound?.keepRow != true) LOCK_HOLD else if (keptQuiet) AWAY_HOLD else null
+    // While that is being looked up the message waits, as behind the lock.
+    val known = foreground || refreshAppLock()
+    return if ((locked || !known) && p.bound?.keepRow != true) LOCK_HOLD else if (keptQuiet) AWAY_HOLD else null
 }
 
 /** 2.3.5: held [p] as it goes over [screen], which was just read ([AppViewModel.BoundSend.atScreen]), or null when nothing may go. */

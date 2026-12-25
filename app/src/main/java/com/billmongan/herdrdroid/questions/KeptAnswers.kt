@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
+import com.billmongan.herdrdroid.store.VaultLocked
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,7 +32,8 @@ internal data class KeptAnswer(
         fun occupantOf(p: Pane) = JSONArray(listOf(p.agent, p.sessionId, p.terminalId, p.tabId, p.workspaceId, p.cwd)).toString()
         fun questionOf(p: Prompt) = alertIdentity(p) + "\n" + alertOptionsSig(p.choices)
 
-        fun load(store: SharedPreferences): List<KeptAnswer> = runCatching {
+        /** Throws only [VaultLocked]: they are there, and can't be read now. */
+        fun load(store: SharedPreferences): List<KeptAnswer> = try {
             val sealed = store.getString(KEY, null) ?: return emptyList()
             val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
             if (System.currentTimeMillis() - json.optLong("at") > MAX_AGE_MS) return emptyList()
@@ -41,7 +43,7 @@ internal data class KeptAnswer(
                 KeptAnswer(r.getString("server"), r.getString("pane"), r.getString("occupant"), r.getString("question"),
                     r.optString("choice").takeIf { r.has("choice") }, r.getString("text"))
             }
-        }.getOrDefault(emptyList())
+        } catch (e: VaultLocked) { throw e } catch (_: Exception) { emptyList() }
 
         /** Writes [rows] sealed; a phone that can't seal keeps nothing new. */
         fun save(store: SharedPreferences, rows: List<KeptAnswer>) {
