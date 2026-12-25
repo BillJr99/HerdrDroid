@@ -44,6 +44,10 @@ object CrashReport {
     /** 2.3.2: the kinds of the last screens, the newest last. A kind is the app's own name for a page, never what is on it. */
     @Volatile private var screens: List<String> = emptyList()
 
+    /** 2.3.5 step 9: whether the app is on the screen, and when it last came to the front (uptime ms). */
+    @Volatile private var onScreen = false
+    @Volatile private var frontUptimeMs = -1L
+
     fun screen(kind: String) { screens = (screens + kind).takeLast(MAX_SCREENS) }
 
     /** 2.3.2: what a stack alone does not tell: Android's version, how long the app ran, its memory and the last screens. */
@@ -53,7 +57,9 @@ object CrashReport {
         return "android: ${android.os.Build.VERSION.SDK_INT}\n" +
             "running for: ${(android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000} s\n" +
             "memory: ${mb(rt.totalMemory() - rt.freeMemory())} of ${mb(rt.maxMemory())} MB\n" +
-            "screens: ${screens.joinToString(" > ").ifEmpty { "none" }}"
+            "screens: ${screens.joinToString(" > ").ifEmpty { "none" }}\n" +
+            "shown: ${if (onScreen) "yes" else "no"}" +
+            (if (frontUptimeMs < 0) "" else " (front ${(android.os.SystemClock.uptimeMillis() - frontUptimeMs) / 1000} s ago)")
     }
 
     /** Installs the uncaught-exception handler once per process. [agents] is read only when a crash happens. */
@@ -116,6 +122,13 @@ object CrashReport {
     /** M2: called when the app returns to the foreground, so a doze or background pause is not a freeze. */
     fun onWake() {
         watchdog?.onWake()
+        onScreen = true
+        frontUptimeMs = android.os.SystemClock.uptimeMillis()
+    }
+
+    /** 2.3.5 step 9: called when the app leaves the foreground (MainActivity.onStop). */
+    fun onSleep() {
+        onScreen = false
     }
 
     /** Writes a freeze report with the main thread's stack. */
@@ -195,6 +208,8 @@ object CrashReport {
             installedHandler = null
             watchdog = null
             screens = emptyList()
+            onScreen = false
+            frontUptimeMs = -1L
         }
     }
 

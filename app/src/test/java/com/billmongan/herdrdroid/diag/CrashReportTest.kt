@@ -54,6 +54,18 @@ class CrashReportTest {
         assertFalse(text, text.contains("secret-token"))
     }
 
+    @Test fun freezeReportSaysWhetherTheAppWasOnScreen() {
+        CrashReport.onSleep()
+        CrashReport.writeFreeze(app, "main stack line", "agents: pi")
+        var text = CrashReport.pending(app).single().text
+        assertTrue(text, text.contains("shown: no"))
+        CrashReport.onWake()
+        CrashReport.writeFreeze(app, "main stack line", "agents: pi")
+        text = CrashReport.pending(app).last().text
+        assertTrue(text, text.contains("shown: yes"))
+        assertTrue(text, text.contains("front ") && text.contains("s ago"))
+    }
+
     @Test fun aFreezeReportIsWrittenAndListed() {
         CrashReport.writeFreeze(app, "main stack line", "agents: pi")
         val pending = CrashReport.pending(app)
