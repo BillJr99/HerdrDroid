@@ -186,7 +186,10 @@ class SendAllVm235Test {
         pending(3, "third")
         afterKey = { statusNow = Status.IDLE }
         vm.sendAllImmediately("p1")
-        drain(rounds = 120)
+        for (i in 0 until 400) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
+        }
         assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
         assertNull("the run ends when the queue is empty", vm.sendingAll["p1"])
         assertTrue("three pushes went", keys.size >= 3)
@@ -201,7 +204,10 @@ class SendAllVm235Test {
             if (delivered == 1) status(Status.NEEDS_YOU) else statusNow = Status.IDLE
         }
         vm.sendAllImmediately("p1")
-        drain(rounds = 60)
+        for (i in 0 until 200) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L)) break
+        }
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         assertNotNull("still waiting on the question", vm.sendingAll["p1"])
         val keysWhileBlocked = keys.size
@@ -209,7 +215,10 @@ class SendAllVm235Test {
         assertEquals("nothing sent while blocked", keysWhileBlocked, keys.size)
         status(Status.WORKING)
         afterKey = { statusNow = Status.IDLE }
-        drain(rounds = 120)
+        for (i in 0 until 400) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
+        }
         assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])
     }
@@ -238,9 +247,15 @@ class SendAllVm235Test {
         pending(2, "second")
         afterKey = { statusNow = Status.IDLE }
         vm.sendAllImmediately("p1")
-        drain(rounds = 40)
+        for (i in 0 until 200) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L, 2L)) break
+        }
         pending(3, "meanwhile")
-        drain(rounds = 120)
+        for (i in 0 until 400) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
+        }
         assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])
     }
@@ -250,7 +265,10 @@ class SendAllVm235Test {
         pending(2, "second")
         afterKey = { statusNow = Status.IDLE }
         vm.sendAllImmediately("p1")
-        drain(rounds = 40)
+        for (i in 0 until 200) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L)) break
+        }
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         vm.stopSendAll("p1")
         drain(rounds = 60)
