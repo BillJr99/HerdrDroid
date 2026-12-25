@@ -93,6 +93,15 @@ class QuestionsFeed(
     /** Marks [key] immediately due and wakes the feed (e.g. after an explicit tall-Ask scan). */
     fun reread(key: String) { dropCached(key); aggregator.reread(key); poke() }
 
+    /** A final check at the tap found the question closed. Supersede older reads without retiring its successor. */
+    internal fun answered(key: String, generation: Long) {
+        val entry = aggregator.entry(key) ?: return
+        if (entry.generation != generation || entry.state != EntryState.READY) return
+        syncHolds()
+        aggregator.applyRead(entry.source, QuestionRead(null, null))
+        publish()
+    }
+
     /** Shows why an answer from the view wasn't sent on its entry; on the feed's own thread. */
     fun note(key: String, text: String) {
         scope.launch { aggregator.note(key, text); publish() }

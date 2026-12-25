@@ -72,6 +72,27 @@ class QuestionsFeedTest {
         assertEquals(EntryState.ANSWERED, feed.entries.single().state)
     }
 
+    @Test fun theTapThatFindsAnAnsweredQuestionRetiresOnlyThatGeneration() = runBlocking {
+        val source = src("open", "p1")
+        val first = prompt("Continue?", "Yes")
+        var live = first
+        val feed = QuestionsFeed(this, { listOf(source) }, { QuestionRead(live, Any()) }, { false }) { now }
+        feed.refreshNow()
+        val old = feed.entries.single()
+        val lateRead = feed.aggregator.beginRead(source.key)
+        feed.answered(old.key, old.generation)
+        assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+        feed.aggregator.applyRead(source, QuestionRead(first, Any()), lateRead)
+        assertEquals(EntryState.ANSWERED, feed.aggregator.entry(source.key)?.state)
+        now += QuestionsAggregator.ANSWERED_SHOW_MS
+        feed.refreshNow()
+        live = prompt("Which one?", "Red", "Blue")
+        feed.refreshNow()
+        feed.answered(old.key, old.generation)
+        assertEquals(live, feed.entries.single().prompt)
+        assertEquals(EntryState.READY, feed.entries.single().state)
+    }
+
     @Test fun reopeningWaitsForTheCancelledReadBeforeRefreshing() = runBlocking {
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
