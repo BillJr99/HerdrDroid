@@ -83,11 +83,13 @@ class NeedsInstall234UiTest {
     @Test fun whatItWorksWithIsPlainAndOnlyThereWhileAServerLacksIt() = screen({}) {
         rule.onNodeWithTag("plugin-more-${p.key}").performScrollTo().performClick()
         rule.onNodeWithTag("plugin-works-with-${p.key}").assertTextEquals("Works with: herdr and Python 3.")
-        rule.onNodeWithTag("plugin-state-${p.key}-fixture-b").assertTextEquals("Not installed.")
+        rule.onNodeWithTag("plugin-status-${p.key}-fixture-b").assertTextEquals("Not installed")
+        rule.onNodeWithTag("plugin-state-${p.key}-fixture-b").assertDoesNotExist()
         a.plugins.onNeeds()
         val job = rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } }; rule.waitForIdle()
         rule.onNodeWithTag("plugin-works-with-${p.key}").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-state-${p.key}-fixture-a").assertTextEquals("Not installed.")
+        rule.onNodeWithTag("plugin-status-${p.key}-fixture-a").assertTextEquals("Not installed")
+        rule.onNodeWithTag("plugin-state-${p.key}-fixture-a").assertDoesNotExist()
     }
 }

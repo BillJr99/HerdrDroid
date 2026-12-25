@@ -66,7 +66,7 @@ internal fun SearchAllScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.screen = vm.chatToolBack }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
-            Text("Search chats", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+            BarTitle("Search chats", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()

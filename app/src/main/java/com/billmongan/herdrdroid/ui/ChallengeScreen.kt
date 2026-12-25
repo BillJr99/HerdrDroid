@@ -114,7 +114,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.screen = Screen.Agent(s.paneId) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
             Column(Modifier.weight(1f)) {
-                Text(SECOND_OPINION, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+                BarTitle(SECOND_OPINION, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                 Text(pane?.let { "${it.agentName} in ${it.cwd.ifBlank { "~" }}" }.orEmpty(), fontSize = 12.sp, color = Palette.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }

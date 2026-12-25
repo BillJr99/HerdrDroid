@@ -251,14 +251,16 @@ private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         }
         val known = checks.known(server.id, plugin)
         val previous = checks.previous(server.id, plugin)
-        // Up to date says it all; anything else says why.
-        if (away || state !is PluginState.Installed || state.newer != null || !state.enabled || state.changed || state.own != null || state.theirs || state.less != null) Text(when {
-                away -> awayText(signIn, known)
-                setup != null && !setup.actionable -> setup.kind.label
-                previous != null -> "Checking. Last result: " + pluginStateText(plugin, previous)
-                else -> pluginStateText(plugin, state, known)
-            },
-            color = if (away || state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-$row"))
+        val says = pluginStatus(state, away, work)
+        // Up to date says it all; anything else says why, when there is more to say than the words beside the name.
+        if (away || state !is PluginState.Installed || state.newer != null || !state.enabled || state.changed || state.own != null || state.theirs || state.less != null) when {
+            away -> awayText(signIn, known)
+            setup != null && !setup.actionable -> setup.kind.label
+            previous != null -> "Checking. Last result: " + pluginStateText(plugin, previous)
+            else -> pluginStateText(plugin, state, known)
+        }.takeIf { it.trimEnd('.') != says }?.let {
+            Text(it, color = if (away || state is PluginState.Unknown) Palette.OrangeInk else Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-state-$row"))
+        }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-$row")) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },

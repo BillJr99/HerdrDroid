@@ -117,14 +117,23 @@ internal abstract class Glass(protected val rule: ComposeTestRule, private val p
     protected fun still(find: () -> SemanticsNodeInteraction) {
         var at: Offset? = null
         var same = 0
+        var gone = 0
+        val places = mutableListOf<Float?>()
+        val drawn = mutableListOf<Int>()
         repeat(150) {
             step()
-            val now = runCatching { find().fetchSemanticsNode().positionInRoot }.getOrNull()
+            val node = runCatching { find().fetchSemanticsNode() }.getOrNull()
+            val now = node?.positionInRoot
+            if (node == null) gone++ else if (drawn.lastOrNull() != node.id) drawn += node.id
+            if (places.isEmpty() || places.last() != now?.y) places += now?.y
             if (now != null && now == at) same++ else { at = now; same = 0 }
-            if (same == 10) return
+            if (same == 10) { if (drawn.size > 1 || gone > 0) noted("gone in $gone looks, drawn ${drawn.size} times, at ${places.takeLast(8)}"); return }
         }
-        throw AssertionError("the screen never stood still\n" + report())
+        throw AssertionError("the screen never stood still: gone in $gone of 150 looks, drawn ${drawn.size} times, at ${places.takeLast(8)}\n" + report())
     }
+
+    /** Something a walk writes down though nothing failed. */
+    protected open fun noted(what: String) {}
 
     /**
      * Drags the list until the button is in its upper half, clear of the floating "Latest" button. It is a real drag: the

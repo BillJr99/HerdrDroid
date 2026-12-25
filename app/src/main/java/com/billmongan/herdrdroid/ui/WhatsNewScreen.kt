@@ -41,7 +41,7 @@ fun WhatsNewScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.leavePage() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink)
             }
-            Text("What's new", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+            BarTitle("What's new", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()

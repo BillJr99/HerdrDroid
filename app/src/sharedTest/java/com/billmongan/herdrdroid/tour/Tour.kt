@@ -243,8 +243,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun goTag(tag: String) {
         reveal(tag, hasTestTag(tag))
         untilShown(tag) { check(on(hasTestTag(tag)).isNotEmpty()) { "not on the screen" } }
-        val id = on(hasTestTag(tag)).first().id
-        press { rule.onNode(SemanticsMatcher(tag) { it.id == id }) }
+        // Found again each time: a card that is drawn anew has another node.
+        press { on(hasTestTag(tag)).first().id.let { id -> rule.onNode(SemanticsMatcher(tag) { it.id == id }) } }
         settle(500)
     }
 
@@ -406,6 +406,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     private fun write(kind: String, text: String, more: JSONObject.() -> Unit = {}) = lines.appendText(
         JSONObject().put("scene", scene.name).put("part", part).put("kind", kind).put("text", text).put("size", phone.size).put("dark", phone.dark).put("font", phone.font.toDouble())
             .apply(more).toString() + "\n")
+
+    override fun noted(what: String) = write("note", what)
 
     override fun report(): String = "screen=${vm.screen} link=${vm.link} notice=${vm.notice} error=${vm.error}\ncan be tapped: ${taps()}\n" +
         "texts: " + on(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).flatMap { n -> n.config[SemanticsProperties.Text].map { it.text.take(60) } }.take(60)

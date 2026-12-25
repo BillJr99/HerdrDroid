@@ -100,7 +100,7 @@ private fun SettingsGroup(rows: @Composable () -> Unit) =
 internal fun PageBar(title: String, onBack: () -> Unit) = Surface(color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink) }
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+        BarTitle(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
     }
 }
 

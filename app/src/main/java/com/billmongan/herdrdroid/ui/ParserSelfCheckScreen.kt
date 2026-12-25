@@ -66,7 +66,7 @@ internal fun ParserSelfCheckScreen(vm: AppViewModel, back: Screen) {
                 IconButton(onClick = { vm.screen = back }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
                 }
-                Text("Parser self-check", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                BarTitle("Parser self-check", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
             }
         }
         ScreenToast()

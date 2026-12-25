@@ -121,7 +121,7 @@ fun ServersScreen(vm: AppViewModel) {
                 }
                 Column(Modifier.weight(1f).padding(top = 8.dp)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                        BarTitle("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                         Text(
                             com.billmongan.herdrdroid.BuildConfig.VERSION_NAME,
                             fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.padding(bottom = 5.dp),

@@ -105,6 +105,22 @@ class Pages235UiTest {
         }
     }
 
+    /** With the largest letters on a small phone a title may wrap between words, never inside one. */
+    @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp") fun noTitleBreaksInsideAWord() = rig {
+        screens(font = 2f)
+        val pages = SettingsPart.entries.associate { it.title to Screen.Part(it, Screen.Home) } + mapOf("Coordinator" to Screen.Cogload, "Waiting on you" to Screen.Questions,
+            "Usage" to Screen.Usage, "HerdrDroid" to Screen.Servers, "What's new" to Screen.WhatsNew, "Plugins" to Screen.Plugins(Screen.Home), "Settings" to Screen.Settings(Screen.Home))
+        for ((title, screen) in pages) {
+            show(screen)
+            val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val bar = rule.onAllNodes(androidx.compose.ui.test.hasText(title) and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), useUnmergedTree = true).fetchSemanticsNodes().first()
+            bar.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(got)
+            val r = got.single()
+            for (line in 0 until r.lineCount - 1) assertTrue("$title breaks at ${r.getLineEnd(line)}", title[r.getLineEnd(line) - 1] == ' ')
+            assertTrue("$title is cut", (0 until r.lineCount).none { r.getLineRight(it) > r.size.width })
+        }
+    }
+
     @Test fun eachEntryOfTheLeftMenuOpensItsScreenAndBackReturns() = rig {
         screens()
         val from = Screen.Agent(vm.panes.first().id)

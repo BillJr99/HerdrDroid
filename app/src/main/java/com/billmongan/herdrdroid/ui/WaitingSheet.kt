@@ -24,8 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,8 +77,8 @@ internal fun WaitingSheet(vm: AppViewModel, pane: Pane?, liveSession: String?) {
             .pointerInput(Unit) { detectTapGestures { } }.testTag("waiting-sheet"), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = Palette.Ground) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).semantics { heading() })
+                    BarTitle("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f))
                     TextButton(onClick = { close(); vm.screen = Screen.Questions }, modifier = Modifier.testTag("waiting-sheet-all")) { Text("See all") }
                     TextButton(onClick = close, modifier = Modifier.testTag("waiting-sheet-close")) { Text("Close") }
                 }

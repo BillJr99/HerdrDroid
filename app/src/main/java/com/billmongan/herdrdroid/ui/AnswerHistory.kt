@@ -29,8 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,8 +52,8 @@ internal fun AnswerHistoryPage(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().testTag("answer-history")) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("history-close")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
-            Text("Your answers", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() })
+            BarTitle("Your answers", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
             if (entries.isNotEmpty()) TextButton(onClick = { asking = true }, modifier = Modifier.testTag("history-clear")) { Text("Clear") }
         }
         Text("Kept on this phone for 30 days, at most 200. Password and code prompts are never kept.", color = Palette.Muted,
