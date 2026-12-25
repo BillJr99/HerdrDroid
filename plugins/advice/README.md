@@ -1,0 +1,66 @@
+# Coordinator recommendations
+
+Install **Coordinator recommendations** on the server from the Plugins page. Herdr starts
+the worker when it loads the plugin. The coordinator can then suggest answers while your
+phone is off. You decide whether to send an answer.
+
+The server needs Python 3.8 or later and Herdr. If the server also has an approval queue,
+the worker can ask for advice on open requests. It uses only the list operation. It never
+answers a request, submits a choice, or runs a command from a request.
+
+## What the coordinator sees
+
+The worker checks the queue folder at most once every five seconds and reads the list
+when the folder changes. It watches Herdr for blocked panes and completed turns.
+It reads the visible question once per change. It recognizes a question ending in a
+question mark and common numbered or bulleted choices. It can miss a question above
+the visible screen or in an unfamiliar dialog.
+
+The worker collects items for three seconds and sends up to 8192 characters at once.
+It sends the question, choices and up to 640 characters of context, or the request
+details the queue supplies. It skips questions and choices that look sensitive and
+omits sensitive context. The coordinator writes suggestions in
+`~/.local/share/user-suggestions/coordinator/`. The worker checks for a matching
+ID and digest before asking again. After five minutes without an answer it can ask
+once more. A delivery whose outcome is uncertain counts as an attempt.
+
+## Privacy and availability
+
+The phone supplies the recommendation mode and pane lists. The server also checks
+`~/.config/herdr/agent-startup.json`. Both lists must allow a pane. A private name
+matches the agent, pane label or tab, including a name followed by a hyphen and a
+suffix. Case does not matter. Unknown panes, Hermes, Copilot and probe tabs stay out.
+Without a usable setup file or a private list from the phone, the worker skips pane
+reads. Queue requests then require a guarded server sender.
+
+The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
+It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator
+can suggest an answer to its own request or prose question. If a dialog blocks it,
+the worker tries the next eligible advisor. Without a safe destination it waits.
+
+## Commands and removal
+
+Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last round
+in Unix seconds, error and counts. The other commands take one JSON object on standard
+input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
+a foreground worker. A lock limits the server to one worker.
+
+For example, this setting allows advice while the coordinator is idle.
+
+```json
+{"mode":"idle","agents":["lead","writer"],"private":["writer-private"]}
+```
+
+The other modes are `always` and `never`. Only a coordinator that accepts messages
+during a turn can receive them while working. The limit then is one notice per minute
+for questions and one for requests.
+
+Stop the worker before unlinking the plugin. Its settings, lock, process identity,
+status and retry hashes are in `~/.local/state/herdr-advice`. The worker keeps question
+and command text out of these files. Removing that folder clears the retry history.
+
+## Tests
+
+Run `python3 -I -B tests/test_advice.py` from this folder. On Linux,
+`python3 -I -B tests/measure.py` samples idle CPU use and peak resident memory.
+Both use a temporary home and fake programs.

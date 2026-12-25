@@ -1,0 +1,15 @@
+id = "herdrdroid.advice"
+name = "Coordinator recommendations"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Ask the coordinator for recommendations even while the phone is off."
+platforms = ["linux", "macos"]
+
+[[startup]]
+command = ["python3", "-I", "-B", "advice.py", "start"]
+
+[[actions]]
+id = "info"
+title = "Coordinator recommendations status"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "advice.py", "info"]

@@ -1,0 +1,35 @@
+id = "herdrdroid.advice"
+name = "Coordinator recommendations"
+version = "1.0.0"
+runs = "herdr"
+description = "Asks the coordinator for recommendations even while the phone is off."
+min_herdr_version = "0.9.5"
+needs = ["python3"]
+better = "queue"
+shows = "the Waiting on you list"
+answers = "advice.py"
+home = ".local/share/herdrdroid/plugins/advice"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "advice.py"
+sha256 = "b20136243fdb8d0465184ed19ab1f0a051e4f3e3ad1d6bc3930ed8bdb1b7f093"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "3c17ec4cb43ce718b11cb53c085dde9d5629a4aaf8ea6c1453d6cf443e398cfd"
+
+[[files]]
+path = "README.md"
+sha256 = "8154345bdc261c8f3a020aa4722bd7372401ea86c36ecfd2fedb2f16daa224cb"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/advice"
+
+[[leaves]]
+path = ".local/state/herdr-advice"
