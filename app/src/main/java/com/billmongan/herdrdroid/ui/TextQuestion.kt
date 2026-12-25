@@ -448,8 +448,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 val x = if (exact) evened(a) else key(a)
                 val y = if (exact) evened(b) else key(b)
                 // The same words, or the end of a long question whose start one of the two does not show.
-                // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen.
-                x == y || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
+                // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen, or its
+                // message has them right there too: a screen draws a heading and the line under it as one paragraph.
+                x == y || exact && x.endsWith(y) && plain(a, q) in plain(q.message, q) || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
             }
 
         /** 2.3.5: [now], from a fresh screen, still asks [q]. For a [tapped] answer it also has to be about the same thing. */
@@ -460,12 +461,12 @@ internal data class TextQuestion(val message: String, val question: String, val 
          * It may have more in front only when the card itself was read from such a cut screen.
          */
         private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
-            // The log has a link as [text](address), and Codex draws the address after the text.
-            val linked = LINK.containsMatchIn(q.message)
-            fun plain(text: String) = evened(LINE_START.replace(text, "")).filterNot { it in DRAWN }.let { if (linked) ADDRESS.replace(it, "") else it }
-            val fresh = plain(paragraphOf(now))
-            return fresh in plain(q.message) || q.clipped && fresh.endsWith(plain(paragraphOf(q)))
+            val fresh = plain(paragraphOf(now), q)
+            return fresh in plain(q.message, q) || q.clipped && fresh.endsWith(plain(paragraphOf(q), q))
         }
+        /** [text] of the message of [q], from the log or a screen, without what only one of the two draws. The log has a link as [text](address), and Codex draws the address after the text. */
+        private fun plain(text: String, q: TextQuestion): String = evened(LINE_START.replace(text, "")).filterNot { it in DRAWN }
+            .let { if (LINK.containsMatchIn(q.message)) ADDRESS.replace(it, "") else it }
         /** What a heading, a quote or an item of a list starts with, and the lines and brackets that only the log or only the screen has. */
         private val LINE_START = Regex("""(?m)^\s*(?:[-*+•●⏺]|#+|>+)\s+""")
         private const val DRAWN = "|│┃<>\\"
