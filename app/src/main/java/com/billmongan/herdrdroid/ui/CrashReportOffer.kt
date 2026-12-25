@@ -119,8 +119,10 @@ private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, clos
     Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
         else "Goes to ${target.agent} on ${target.label}", "crash-destination")
     if (status == null) targets.filter { it != target && it.problem == null }.forEach { other ->
-        TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
-            Text("Choose ${other.agent} on ${other.label}")
+        key(other.server) {
+            TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
+                Text("Choose ${other.agent} on ${other.label}")
+            }
         }
     }
 }
