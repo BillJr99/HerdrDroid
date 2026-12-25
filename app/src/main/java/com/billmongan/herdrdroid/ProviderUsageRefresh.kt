@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.providerusage.ProviderSection
