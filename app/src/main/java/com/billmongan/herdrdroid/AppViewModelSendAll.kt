@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.Backgrounder
+import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.Pane
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -64,11 +65,11 @@ internal fun AppViewModel.raiseOrPress(
     s: String,
     server: String?,
     connection: Any?,
-    offer: AppViewModel.ClaudeOffer,
+    offer: ClaudeOffer,
     say: (String) -> Unit,
     authorizedSendAll: Boolean,
 ) {
-    if (authorizedSendAll && offer is AppViewModel.ClaudeOffer.QueuedOnly) {
+    if (authorizedSendAll && offer is ClaudeOffer.QueuedOnly) {
         val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(s)
         if (queue == null) return say("Not sent: Claude's queued messages couldn't be read whole.")
         pressClaudeSendNow(AppViewModel.ClaudeSendNowAsk(paneId, server, connection, p, queue, offer.sendKey, offer.queued.size))
