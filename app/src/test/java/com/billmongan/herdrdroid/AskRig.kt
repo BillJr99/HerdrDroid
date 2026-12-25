@@ -206,6 +206,9 @@ internal class FakeCodeTool {
     var old = false
     /** 2.3.5: a tool of the user's own that ignores --json: what its status prints. It has no other command of these. */
     var plain: String? = null
+    /** An older tool of that kind that lies beside the plugin's own: what its status prints, and its commands. */
+    var beside: String? = null
+    val besideRan = mutableListOf<String>()
     var active: String? = null
     var pending: String? = null
     /** The connection breaks at the next command of this name, before or after it was done. */
@@ -236,11 +239,13 @@ internal class FakeCodeTool {
     fun find(command: String, queue: Boolean): ExecResult {
         finders += command
         val name = if ("user-ask-queue" in command || "ask-queue" in command) "user-ask-queue" else "user-totp"
+        if (beside != null && name == "user-totp") return ExecResult(0, "ours /home/dev/.local/share/herdrdroid/plugins/approval-code/user-totp\n$BESIDE\n", "")
         return if (if (name == "user-totp") there else queue) ExecResult(0, "/home/dev/bin/$name", "") else ExecResult(127, "", "")
     }
     fun answer(command: String, input: String): ExecResult {
-        commands += command
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" approval-code ")).map { it.groupValues[1] }.toList()
+        if (BESIDE in command) { besideRan += args[0]; return if (args[0] == "status") ExecResult(0, beside.orEmpty(), "") else ExecResult(2, "", "usage") }
+        commands += command
         if (breaksBefore == args[0]) { breaksBefore = null; throw java.io.IOException("broken pipe") }
         if (old) return ExecResult(2, "", "usage")
         plain?.let { return if (args[0] == "status") ExecResult(0, it, "") else ExecResult(2, "", "usage") }
@@ -265,6 +270,8 @@ internal class FakeCodeTool {
         return r
     }
 }
+
+private const val BESIDE = "/home/dev/bin/demo-totp"
 
 /** herdr's and Hermes's plugin commands on a made-up server. */
 internal class FakePlugins {
@@ -291,6 +298,9 @@ internal class FakePlugins {
     /** The app's own commands in ~/.local/bin, and the names that a program of the user's own has. */
     val links = mutableSetOf<String>()
     val theirs = mutableSetOf<String>()
+    /** Those of [theirs] that are older than the app's, and the app's programs that lie beside one. */
+    val older = mutableSetOf<String>()
+    val beside = mutableSetOf<String>()
     var linkMakeError: String? = null
     /** What stands in the plugins' folders and is not the app's: "KEY/NAME" to what a look says of it. */
     val edited = mutableMapOf<String, String>()
@@ -334,6 +344,7 @@ internal class FakePlugins {
             onNeeds(); needsEnd
         }
         "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
+        "# start-beside" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "").also { beside += "user-totp" } }
         "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, if (links.containsAll(linkNames(command))) "" else "link-made\n", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
         "# plugin-look" in command -> { val p = AppPlugin.entries.first { "/${it.home}\"" in command }
@@ -357,7 +368,7 @@ internal class FakePlugins {
             }))).toString(), "")
         }
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
-        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + older.map { "older-$it" } + beside.map { "beside-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
             val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)

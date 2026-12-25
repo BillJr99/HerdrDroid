@@ -53,6 +53,10 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.OLDER_BESIDE
+import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.CodeSetup
 import com.billmongan.herdrdroid.questions.CodeState
 import com.billmongan.herdrdroid.questions.CodeStep
@@ -134,6 +138,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
     val state = code.status[s.id]?.state ?: CodeState.ASKING
     val missing = state == CodeState.NO_TOOL || state == CodeState.NO_QUEUE
     val plain = code.status[s.id]?.plain == true
+    val waits = code.status[s.id]?.waits == true
     val on = s.id in vm.runAsMeServers
     val usable = on || !missing
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
@@ -148,11 +153,20 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
             }
             Switch(checked = on, enabled = usable, onCheckedChange = null)
         }
-        if (plain) Text("This server has a code tool of its own, and the app leaves it as it is. " + (if (state == CodeState.NONE) "Set up its code in a terminal on the server." else "A new code is made in a terminal on the server.") +
+        if (waits) {
+            Text("The new code tool is here and has no key yet. The server's older tool is used until then.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("code-waits"))
+            Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-set-up-new")) { Text("Set up the new tool") }
+        }
+        if (plain) Text((if (waits) "" else "This server has an older code tool of its own, and the app leaves it as it is. Update puts the app's tool beside it. " + (if (state == CodeState.NONE) "Or set up its code in a terminal on the server." else "A new code for the older tool is made in a terminal on the server.")) +
             " Run as me gives the code to that tool as an argument, so for a moment it is in the server's process list. It works only once.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-plain"))
+        // The queue plugin looks for the tool by its name in the usual folders, so it finds the older one.
+        val mine = vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_CODE) as? PluginState.Installed
+        val queue = vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_QUEUE) as? PluginState.Installed
+        if (queue != null && !queue.theirs && mine != null && (mine.theirs && mine.newer != null || mine.less == OLDER_BESIDE))
+            Text("The Approval queue plugin here finds the older code tool and can't read it, so it takes no answers. Nothing is approved by mistake.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("code-queue-limit"))
         if (on && state != CodeState.LOCKED && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
             Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
-        if (state == CodeState.SET && !plain) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
+        if (state == CodeState.SET && !plain && !waits) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
         if (state == CodeState.NONE && !plain) {
             val holders = code.holders(s)
             val here = holders.filter { code.answered(it.id) }
@@ -169,7 +183,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
         }
         if (state == CodeState.SET && vm.servers.size > 1)
             TextButton(onClick = { code.share(s) }, modifier = Modifier.testTag("code-share")) { Text("Copy this code to another server") }
-        if (state == CodeState.SET && !plain) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
+        if (state == CodeState.SET && !plain && !waits) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
     }
 }
 
@@ -186,6 +200,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
     KeepOffScreenshots()
     val ready = code.typed.length == 6
     val usable = code.sources.filter { it.note == null }
+    val sameServer = setup.from?.id == setup.server.id
     val copyFirst = setup.step == CodeStep.START && setup.from == null && !setup.replace && usable.isNotEmpty()
     fun start() = lock(context, { problem = it }) { ok -> if (ok) { if (setup.from != null) code.copy(code.typed) else code.create(code.typed) } }
     fun confirm() { if (ready) { val c = code.typed; code.typed = ""; code.confirm(c) } }
@@ -196,7 +211,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
         onDismissRequest = { if (setup.step != CodeStep.KEY) code.close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         modifier = Modifier.semantics { contentDescription = "Approval code" },
-        title = { Text(if (setup.step == CodeStep.CHOOSE) "Copy this code to another server" else if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { "Use the code from ${it.label}" } ?: "Set up a code") },
+        title = { Text(if (setup.step == CodeStep.CHOOSE) "Copy this code to another server" else if (setup.step == CodeStep.DONE) "Code set up" else if (setup.replace) "Replace the code" else setup.from?.let { if (it.id == setup.server.id) "Use the older tool's code" else "Use the code from ${it.label}" } ?: "Set up a code") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (setup.step) {
@@ -210,8 +225,9 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         }
                     }
                     CodeStep.START -> if (setup.from != null) {
-                        Text("${setup.server.label} gets the key of ${setup.from.label}, so the entry in your authenticator app works for both.")
-                        Text("If somebody steals the key from one of them, it opens both. A code that you used on one still works on the other until it runs out.")
+                        if (sameServer) Text("The new code tool on ${setup.server.label} gets the key of the older one, so the entry in your authenticator app stays as it is.")
+                        else Text("${setup.server.label} gets the key of ${setup.from.label}, so the entry in your authenticator app works for both.")
+                        if (!sameServer) Text("If somebody steals the key from one of them, it opens both. A code that you used on one still works on the other until it runs out.")
                         if (setup.file) {
                             Text("${setup.from.label} has a code tool of its own, so the app reads the key from its file there, once. The path is kept on this phone, and the key is not.")
                             OutlinedTextField(code.path, { code.path = it.filterNot(Char::isISOControl) }, label = { Text("Key file on ${setup.from.label}") },
@@ -223,7 +239,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         if (copyFirst) {
                             Text("Your authenticator app already has a code for ${usable.first().server.label}. ${setup.server.label} can use the same one.")
                             usable.forEachIndexed { i, s -> androidx.compose.runtime.key(s.server.id) {
-                                val from: @Composable () -> Unit = { Text("Use the code from ${s.server.label}" + if (i == 0) " (recommended)" else "") }
+                                val from: @Composable () -> Unit = { Text((if (s.server.id == setup.server.id) "Use the older tool's code" else "Use the code from ${s.server.label}") + if (i == 0) " (recommended)" else "") }
                                 val tag = Modifier.testTag("code-from-${s.server.id}")
                                 if (i == 0) Button(onClick = { code.use(s.server) }, modifier = tag) { from() } else TextButton(onClick = { code.use(s.server) }, modifier = tag) { from() }
                             } }
@@ -257,7 +273,7 @@ private fun ApprovalCodeDialog(vm: AppViewModel, setup: CodeSetup, lock: PhoneLo
                         field("6-digit code", ::confirm)
                     }
                     CodeStep.DONE -> Text("${setup.server.label} takes codes from your authenticator now. " +
-                        (setup.from?.let { "They are the same as for ${it.label}." } ?: "The key can't be shown again."), Modifier.polite())
+                        (setup.from?.let { "They are the same as ${if (sameServer) "before" else "for ${it.label}"}." } ?: "The key can't be shown again."), Modifier.polite())
                 }
                 problem?.let { Text(it, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.polite().testTag("code-problem")) }
             }

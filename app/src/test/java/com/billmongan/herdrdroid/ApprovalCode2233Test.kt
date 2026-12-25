@@ -59,6 +59,20 @@ class ApprovalCode2233Test {
         assertEquals(emptyList<String>(), tool.commands.filter { "'create'" in it || "'replace'" in it || "'check'" in it })
     }
 
+    /** The older tool goes on until the plugin's own has a key, and then the plugin's is used. */
+    @Test fun theOlderToolIsUsedUntilTheNewOneHasAKey() = rig {
+        tool.beside = "key: present\nlocked out: no\n"
+        assertEquals(CodeState.SET, state())
+        code.status.getValue(a.server.id).let { assertTrue(it.waits && it.plain && it.tool.endsWith("/bin/demo-totp")) }
+        start()
+        assertFalse("a new key, not a replaced one", checkNotNull(code.setup).replace)
+        make(); type(tool.codeOf("s1"))
+        assertEquals(CodeStep.DONE, code.setup?.step)
+        assertEquals(CodeState.SET, state())
+        code.status.getValue(a.server.id).let { assertTrue(!it.waits && !it.plain && "/plugins/approval-code/" in it.tool) }
+        assertEquals("the older tool is only asked how it is", setOf("status"), tool.besideRan.toSet())
+    }
+
     @Test fun onlyARightCodeTurnsItOn() = rig {
         start(); make()
         val s = checkNotNull(code.setup)

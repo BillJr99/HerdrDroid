@@ -82,7 +82,7 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
     PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
     is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
     is PluginState.Absent -> state.missing?.let { if (state.lacks.isEmpty()) it else "$it Tap Install to add it." } ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
-    is PluginState.Installed -> if (state.theirs) "Installed. This server has its own copy; the app leaves it as it is." else listOfNotNull(
+    is PluginState.Installed -> if (state.theirs && state.newer != null) "Update available: this server has an older code tool." else if (state.theirs) "Installed. This server has its own copy; the app leaves it as it is." else listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
         state.newer?.let { if (it == state.version && !state.changed) "This app has a newer copy of it." else "This app has version $it." },

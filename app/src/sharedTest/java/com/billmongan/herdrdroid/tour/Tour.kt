@@ -299,6 +299,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         try { block(); write("passed", "${System.currentTimeMillis() - t} ms") } catch (e: Throwable) {
             failed += "$name: ${e.message}"
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
+            if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
             if ("idle" in e.message.orEmpty()) write("windows", windows())
             began = System.currentTimeMillis()
             runCatching { picture("failed") }
@@ -309,7 +310,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun picture(state: String) {
         settle(500)
         val name = "%s-%02d-%s-%s-%s%s-%s.png".format(scene.name, ++shots, plain(part), plain(state), phone.size, if (phone.dark) "-dark" else "", phone.font)
-        phone.picture(File(phone.folder, name))
+        // The phone gives no picture of a screen that the app keeps out of screenshots: the key and the codes.
+        if (runCatching { phone.picture(File(phone.folder, name)) }.isFailure) { write("note", "no picture of $state: this screen is kept out of pictures"); return }
         val looks = runCatching(::looks).getOrElse { listOf("not read: " + it.stackTraceToString().take(3000)) }
         write("picture", state) { put("file", name).put("looks", org.json.JSONArray(looks)).put("taps", org.json.JSONArray(taps())) }
     }

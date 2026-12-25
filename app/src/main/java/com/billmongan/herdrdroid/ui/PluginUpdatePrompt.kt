@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.herdr.SendAnyway
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.plugins.OLDER_STAYS
 import com.billmongan.herdrdroid.plugins.updateLine
 
 /** Whether a question or an approval is on screen: nothing comes up over one. */
@@ -55,6 +56,7 @@ internal fun PluginUpdatePrompt(vm: AppViewModel) {
                     Text(updateLine(u.plugin, vm.servers.first { it.id == u.server }.label, state), modifier = Modifier.testTag("plugin-update-${u.plugin.key}-${u.server}"))
                 }
                 Text("An update replaces only the app's own files. If you changed one of them, the Plugins screen asks first.")
+                if (offer.any { (checks.state(it.server, it.plugin) as? PluginState.Installed)?.theirs == true }) Text(OLDER_STAYS, modifier = Modifier.testTag("plugin-updates-older"))
                 if (offer.any { it.plugin.host == PluginHost.HERMES }) Text("Hermes loads its plugin at its next restart.")
             }
         },

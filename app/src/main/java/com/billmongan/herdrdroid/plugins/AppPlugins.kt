@@ -267,19 +267,31 @@ private const val PROBE_END = "probe-done"
 private fun PluginLink.at() = "\"\$HOME/.local/bin/$name\""
 /** Whether the link is there and is the app's: it points to exactly the plugin's own file. */
 private fun PluginLink.ours(plugin: AppPlugin) = "{ [ -L ${at()} ] && [ \"\$(readlink ${at()})\" = \"\$HOME/${plugin.home}/$file\" ]; }"
+/** 2.3.5: the app uses the code tool by its full path, so it works beside an older tool of the user's own, which is never touched. */
+private val AppPlugin.standsBeside get() = this == AppPlugin.APPROVAL_CODE
 /** Finds the program that the app would use, as the app does when it uses it, and runs [then] when it is not the app's. */
 private fun PluginLink.ifTheirs(plugin: AppPlugin, then: String) =
     "for q in ${askToolFinder(name)}; do if [ -x \"\$q\" ]; then if [ \"\$q\" = ${at()} ] && ${ours(plugin)}; then :; else $then; fi; break; fi; done"
 
 /** Says of each link whether it is the app's, and whether the server has a program of its own in its place. It only looks. */
 internal fun linkProbe(plugin: AppPlugin): String = plugin.links.joinToString("") { l ->
-    "${l.ours(plugin)} && echo link-${l.name}; ${l.ifTheirs(plugin, "echo theirs-${l.name}")}; "
+    val more = if (!plugin.standsBeside) "" else "; [ -x \"\$HOME/${plugin.home}/${l.file}\" ] && echo beside-${l.name}; " +
+        "\"\$q\" info </dev/null 2>/dev/null | grep -q '\"copies\": *true' || echo older-${l.name}"
+    "${l.ours(plugin)} && echo link-${l.name}; ${l.ifTheirs(plugin, "echo theirs-${l.name}$more")}; "
 }
+
+internal const val OLDER_BESIDE = "This server also has an older code tool of its own, which stays as it is. The app uses this one by its full path as soon as it has a key."
+
+private const val LINK_TAKEN = 3
+/** Starts the program by its full path, where its link has no room. */
+private fun besideCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
+    "\"\$HOME/${plugin.home}/${l.file}\" info </dev/null >/dev/null || { echo 'The program does not start on this server. It needs Python 3 at /usr/bin/python3.' >&2; exit 1; }; "
+} + "exit 0") + " # start-beside"
 
 /** Fails, and changes nothing, when a link can't be made without touching something that is not the app's. */
 internal fun linkCheckCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.links.joinToString("") { l ->
     "${l.ifTheirs(plugin, "echo 'This server has its own copy. The app uses that one and leaves it as it is.' >&2; exit 1")}; " +
-        "if ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ]; }; then :; else echo 'Something else has the name of its command in ~/.local/bin. The app leaves it as it is.' >&2; exit 1; fi; "
+        "if ${l.ours(plugin)} || { [ ! -e ${l.at()} ] && [ ! -L ${l.at()} ]; }; then :; else echo 'Something else has the name of its command in ~/.local/bin. The app leaves it as it is.' >&2; exit $LINK_TAKEN; fi; "
 } + "exit 0") + " # link-check"
 
 /** Said for a link that was not there before. */
@@ -302,8 +314,10 @@ private fun withLinks(plugin: AppPlugin, state: PluginState, there: Set<String>?
     if (plugin.links.isEmpty() || there == null) return state
     val theirs = plugin.links.any { "theirs-${it.name}" in there }
     val linked = plugin.links.all { "link-${it.name}" in there }
+    val beside = plugin.standsBeside && plugin.links.all { "beside-${it.name}" in there }
     return when {
         state !is PluginState.Installed -> if (theirs) PluginState.Installed(null, true, theirs = true) else state
+        theirs && beside -> state.copy(less = OLDER_BESIDE)
         theirs -> state.copy(less = "This server also has its own copy, and the app uses that one.")
         linked -> state
         state.own != null -> state.copy(less = "Its command is not in ~/.local/bin, so the app can't use it.")
@@ -394,7 +408,8 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
     }.toMap()
     val hashes = if (roots.isEmpty() || bundled.isEmpty()) emptyMap() else part { parseHashes(now(pluginHashCommand(roots), connection).out) }.orEmpty()
     found.mapValues { (p, state) ->
-        if (state is PluginState.Installed) judged(state, compareFiles(hashes[p].orEmpty(), bundled[p]), bundled[p]) else state
+        if (state is PluginState.Installed && state.theirs) state.copy(newer = bundled[p]?.version?.takeIf { _ -> p.links.any { there != null && "older-${it.name}" in there } })
+        else if (state is PluginState.Installed) judged(state, compareFiles(hashes[p].orEmpty(), bundled[p]), bundled[p]) else state
     }
 }
 
@@ -501,8 +516,10 @@ private suspend fun install(
     plugin.files.firstOrNull { files[it]?.isNotEmpty() != true }?.let { return failed("Bundle", "Bundled plugin file $it is missing.") }
 
     if (!stillCurrent()) return disconnected()
+    var beside = false
     if (plugin.links.isNotEmpty()) herdr.now(linkCheckCommand(plugin), connection).let {
-        if (it.exit != 0) return failed("Looking at ~/.local/bin", it.said("Nothing was installed"))
+        beside = plugin.standsBeside && (it.exit == LINK_TAKEN || it.exit == 1 && had?.theirs == true)
+        if (it.exit != 0 && !beside) return failed("Looking at ~/.local/bin", it.said("Nothing was installed"))
     }
     onProgress("Looking at what is there...")
     val looked = herdr.now(lookCommand(plugin), connection).out
@@ -598,7 +615,7 @@ private suspend fun install(
     // Last, so that the app never finds a program that did not answer.
     if (plugin.links.isNotEmpty()) {
         if (!stillCurrent()) return disconnected()
-        val made = herdr.now(linkCommand(plugin), connection)
+        val made = herdr.now(if (beside) besideCommand(plugin) else linkCommand(plugin), connection)
         if (LINK_MADE in made.out) undo.addFirst(unlinkCommand(plugin))
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
     }
@@ -727,6 +744,9 @@ internal suspend fun removeLeftovers(
     return LeftoverResult(removed, kept, leftAlone)
 }
 
+/** Said before an update that puts the app's code tool beside an older one. */
+internal const val OLDER_STAYS = "The server's older code tool stays where it is. The app never changes, renames or deletes it, and goes on using it until the new one has a key. After the update, the app offers that key: the one of another server, the one in a key file that you name, or a new one."
+
 /** What an install of [plugin] turns on in the app, or null when it has no switch. */
 private fun turnsOn(plugin: AppPlugin, server: String): String? = plugin.switches.takeIf { it.isNotEmpty() }
     ?.joinToString("\n") { "This also turns on, for $server: ${it.label}. ${it.does}" }
@@ -743,7 +763,8 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             val had = state as? PluginState.Installed
             val own = had?.own
             listOfNotNull(
-                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty()) "" else ", and a link to its program in ~/.local/bin"}, and nothing else.",
+                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty() || had?.theirs == true) "" else ", and a link to its program in ~/.local/bin"}, and nothing else.",
+                OLDER_STAYS.takeIf { had?.theirs == true },
                 "Then it runs:\n" + if (hermes) "$command validate ${plugin.folder}\n$command enable --no-allow-tool-override ${plugin.id}"
                     else "$command link ${plugin.folder}" + if (plugin.answersInfo != null) "\npython3 ${plugin.folder}/${plugin.answersInfo} info" else "",
                 "This copy was changed on $server, and the app's copy does not have those changes.".takeIf { had?.changed == true },

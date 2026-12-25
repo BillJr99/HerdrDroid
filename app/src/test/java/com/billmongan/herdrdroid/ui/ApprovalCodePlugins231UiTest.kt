@@ -70,6 +70,22 @@ class ApprovalCodePlugins231UiTest {
         assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)
     }
 
+    @Test fun anOlderToolHasAnUpdateInItsRowAndNoSetupOfItsOwn() = screen({ a.codeTool.there = true; a.codeTool.plain = "key: present\nlocked out: no\n"
+        a.plugins.theirs += "user-totp"; a.plugins.older += "user-totp" }) {
+        rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Update available: this server has an older code tool.")
+        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertTextEquals("Update")
+        own("code-plain").assertExists(); own("code-replace").assertDoesNotExist(); own("code-create").assertDoesNotExist(); own("code-queue-limit").assertDoesNotExist()
+    }
+
+    @Test fun aNewToolWithoutAKeyOffersItsSetup() = screen({ plugin(); a.codeTool.beside = "key: present\nlocked out: no\n" }) {
+        own("code-waits").performScrollTo().assertExists()
+        own("code-set-up-new").performScrollTo().performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { !vm.waiting.code.looking } }; rule.waitForIdle()
+        rule.onNodeWithTag("code-from-fixture-a").performClick(); rule.waitForIdle()
+        rule.onNodeWithTag("code-key-file").assertExists()
+        rule.onNodeWithText("stays as it is", substring = true).assertExists()
+    }
+
     @Test fun anInstallOpensTheSetupForThatServer() = screen({ a.codeTool.there = true }) {
         rule.runOnUiThread { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVAL_CODE, PluginAct.INSTALL) }
         rule.waitUntil(10_000) { rule.runOnIdle { vm.waiting.code.setup != null } }

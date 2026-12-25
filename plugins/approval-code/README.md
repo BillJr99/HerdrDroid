@@ -14,7 +14,20 @@ authenticator app. If you close it, **Create** under the same row opens it again
 
 The app copies the files to `~/.local/share/herdrdroid/plugins/approval-code`, links the plugin in herdr, and makes one
 link, `~/.local/bin/user-totp`, that points to the program. It never puts that link over a file or a link that is
-already there. If the server has a code tool of its own, the app uses that one, leaves it as it is and installs nothing.
+already there.
+
+**A server with an older code tool of its own.** The app says that an update is available, at the start and in the server's
+row. **Update** puts this plugin's tool beside the older one, without a link, and uses it by its full path. The older file is
+never changed, renamed or deleted, and it stays in use until the new tool has a key. The app then offers a key: the one of
+another server, the one in a key file that you name, or a new one. A tool of your own that is as new as this one stays the
+one in use, and nothing is installed.
+
+If you say **Not now**, **Run as me** still works with an older tool that prints its status in two plain lines and takes the
+code only as an argument. The code is then in the server's process list for a moment. It works only once.
+
+**A known limit.** The [Approval queue plugin](../approval-queue/README.md) looks for the code tool by its name in the usual
+folders. If it finds an older tool there that has no JSON replies, it takes no answers. Nothing is approved by mistake. The app
+says so in that server's lines. It ends when the older tool is updated or removed by you.
 
 **Remove** takes the plugin out of herdr and deletes the link, if it is still the one that the app made. After that,
 **Remove leftovers** deletes the program folder. Your key stays, so a later install goes on with the same codes. To

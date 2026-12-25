@@ -340,7 +340,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                 // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
                     PluginAct.INSTALL -> "Installed and checked."
-                    PluginAct.UPDATE -> "Updated and checked."
+                    PluginAct.UPDATE -> if (had?.theirs == true) "Installed beside the older tool, which stays and is used until the new one has a key." else "Updated and checked."
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."
                 } + kept?.let { " Your old files are in $it." }.orEmpty() + (when (act) {
@@ -349,7 +349,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                 }) + if (plugin.host == PluginHost.HERMES) " Hermes loads this at its next restart." else "")
             }
             // Only your own Install opens the setup, and only on a server that has no code yet.
-            if (plugin == AppPlugin.APPROVAL_CODE && act == PluginAct.INSTALL && error == null && there)
+            if (plugin == AppPlugin.APPROVAL_CODE && (act == PluginAct.INSTALL || had?.theirs == true) && error == null && there)
                 vm.servers.firstOrNull { it.id == server }?.let { vm.waiting.code.offer(it) }
         }
     }

@@ -87,6 +87,9 @@ internal fun askToolFinder(default: String): String {
     return at(default) + " " + at(short) + """ "${'$'}HOME"/.local/bin/*-$short "${'$'}HOME"/bin/*-$short"""
 }
 
+/** The plugin's own code tool, by its full path: it works without its link in ~/.local/bin (2.3.5). */
+internal const val PLUGIN_CODE_TOOL = "\"${'$'}HOME\"/.local/share/herdrdroid/plugins/approval-code/$CODE_TOOL"
+
 private val TOOL_FOLDERS = listOf("\"${'$'}HOME\"/.local/bin", "\"${'$'}HOME\"/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")
 
 /** Runs [run], in which "$q" is the program, in sh, whatever the login shell is; [NO_ASK_QUEUE] when there is none. */
