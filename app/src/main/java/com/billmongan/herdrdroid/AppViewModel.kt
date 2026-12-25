@@ -5223,7 +5223,10 @@ class AppViewModel internal constructor(
      */
     internal var hermesGatewayPrompts by mutableStateOf<List<com.billmongan.herdrdroid.hermes.GatewayPrompt>>(emptyList())
         private set
-<longcat_arg_value>    internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
+    /**
+     * hd235: the gateway snapshot's prompts, minus any a Hermes card already covers, so one question is not counted twice.
+     */
+    internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
         get() = com.billmongan.herdrdroid.questions.gatewayPromptsNotInCards(
             hermesGatewayPrompts.filter { it.sessionId != hermes?.externalPromptSnapshotSession?.id },
             hermesPromptCards,
