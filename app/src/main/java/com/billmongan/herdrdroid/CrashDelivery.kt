@@ -84,7 +84,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val panes = if (id == vm.current?.id) vm.panes else vm.serverPanes[id].orEmpty()
         val file = vm.coordinatorSync.files[id]
         when {
-            file != null && panes.isNotEmpty() -> reportTarget(id, server.label, file, panes)
+            file != null && (panes.isNotEmpty() || vm.serverLive(id)) -> reportTarget(id, server.label, file, panes)
             known[id] != null -> known.getValue(id).copy(label = server.label)
             else -> saved(id, panes).copy(label = server.label)
         }
@@ -96,6 +96,12 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         if (known[id] != target) {
             known[id] = target
             prefs.edit().putString("target:$id", JSONObject().put("agent", target.agent).put("problem", target.problem).toString()).apply()
+        }
+        if (id != vm.current?.id && !vm.locked && !vm.lockUnknown && vm.serverLive(id) &&
+            tickets.values.any { it.getString("server") == id && !it.has("sent") && !it.has("error") } &&
+            vm.queued.none { it.report != null && it.serverId == id }) {
+            vm.switchTo(id, null)
+            return
         }
         resume()
     }

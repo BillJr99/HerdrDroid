@@ -13028,6 +13028,11 @@ class AppViewModel internal constructor(
     fun sendQueuedNow(q: QueuedPrompt) {
         val item = queuedById(q.id) ?: return
         if (item.inFlight() || item.serverId != current?.id) return
+        if (item.report != null) {
+            if (item.mayHaveSent) sayOnRow(item.id, "Check the chat. This report may already have arrived.")
+            else queuePass()
+            return
+        }
         // Pre-review L3: a message that may already have reached the agent is sent again only after a confirmation.
         if (item.mayHaveSent && resendConfirm?.id != item.id) { askQueuedResend(item); return }
         if (item.mayHaveSent) { resendConfirm = null; updateQueued(item.id) { it.copy(mayHaveSent = false) } }

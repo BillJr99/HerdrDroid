@@ -88,6 +88,7 @@ class CrashDeliveryTest {
         assertTrue(first.vm.queued.isEmpty())
         val next = fixture()
         val vm = next.vm
+        vm.foreground = false // Drive the pane list and queue passes here.
         val again = vm.crashDelivery
         again.checked("fixture", vm.panes, file, next.connection!!)
         next.drainUntil { vm.queued.isNotEmpty() }
@@ -111,9 +112,12 @@ class CrashDeliveryTest {
             .joinToString("\n") { if (it.trimStart().startsWith("❯")) "❯ half typed" else it }
         next.shown()
         vm.queuePass()
-        next.drain()
+        next.drainUntil { vm.queued.singleOrNull()?.tries == 1 }
+        next.drain(1000)
         assertTrue(next.writes.isEmpty())
         assertEquals(1, vm.queued.size)
+        // The next list has arrived after the draft was cleared.
+        vm.settledAt.clear()
         next.frame = idle
         next.shown()
         vm.queuePass()
