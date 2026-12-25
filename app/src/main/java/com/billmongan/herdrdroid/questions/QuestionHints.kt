@@ -168,9 +168,20 @@ internal class QuestionHints(private val vm: AppViewModel) {
         }
     }
 
+    /** Keep the requested author's name only while the same question is open, including across a handoff. */
+    private fun forgetClosed(server: String, open: Set<String>) {
+        val sent = prefs.getStringSet(server, null).orEmpty()
+        val closed = sent.filter { !it.startsWith("again ") && it !in open && prefs.contains("$server:$it") }
+        if (closed.isEmpty()) return
+        val edit = prefs.edit()
+        for (key in closed) edit.remove("$server:$key")
+        edit.putStringSet(server, sent - closed.toSet() - closed.map { "again $it" }.toSet()).apply()
+    }
+
     fun tend() {
         val live = vm.servers.map { it.id }.filter { enabled(it) && vm.hasAdviceQuestions(it) }.toSet()
         for (server in clocks.keys.toList() - live) {
+            if (enabled(server)) forgetClosed(server, emptySet())
             clocks.remove(server)
             lateClocks.remove(server)
             known.remove(server)
@@ -199,20 +210,21 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     fun open() = vm.adviceQuestions(server, lead, probe)
                     fun AdviceQuestion.dialogOfLead() = pane.id == lead.id && !isProse
                     val questions = open().filterNot { it.dialogOfLead() && it.alreadyMarked }
+                    if (vm.paneIsPrivate(server, lead, probe) == false) forgetClosed(server, questions.mapTo(mutableSetOf()) { it.key })
                     val alternate = backup(server, lead, probe)
                     val ready = clock.ready(questions, SystemClock.elapsedRealtime())
                     val sent = prefs.getStringSet(server, null).orEmpty()
                     val asked = questions.filter { it.key in sent }
                     val found = mutableMapOf<AdviceQuestion, QuestionAdvice>()
                     for ((author, rows) in asked.groupBy { q ->
-                        if (q.dialogOfLead()) prefs.getString("$server:${q.key}", null) else lead.coordinatorTab
+                        prefs.getString("$server:${q.key}", null) ?: lead.coordinatorTab.takeUnless { q.dialogOfLead() }
                     }) for (group in rows.chunked(50)) {
                         if (author == null) continue
                         val command = hintsCommand(group.map { it.id })
                         val r = client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
                         if (!current() || r.exit != 0) return@launch
                         for ((q, reply) in readQuestionHints(r.out, group, author)) {
-                            found[q] = if (q.dialogOfLead()) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
+                            found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
                     replies[server] = found
@@ -235,7 +247,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     if (fresh.target(panes())?.id != lead.id || target.id != lead.id && fresh != vm.coordinatorSync.files[server]) return@launch
                     if (allowed() && vm.sendAdvice(server, batch, ::allowed)) {
                         val edit = prefs.edit().putStringSet(server, sent.withAsked(batch.keys))
-                        if (target.id != lead.id) for (key in batch.keys) edit.putString("$server:$key", target.coordinatorTab)
+                        for (key in batch.keys) {
+                            if (target.id == lead.id) edit.remove("$server:$key")
+                            else edit.putString("$server:$key", target.coordinatorTab)
+                        }
                         edit.apply()
                         awaited[server] = questions.filter { it.key in sent + batch.keys && it !in found }
                     }
