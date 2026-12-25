@@ -1,6 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.diag.PendingCrashReport
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.HerdrSsh
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
@@ -130,5 +138,149 @@ class CrashDeliveryTest {
         again.resume()
         assertTrue(vm.queued.isEmpty())
         assertTrue(CrashDelivery(vm).status(report.name)!!.startsWith("Sent to lead "))
+    }
+
+    private fun report(): PendingCrashReport {
+        CrashReport.write(app, "freeze", "made up trace", "fixture")
+        return CrashReport.pending(app).single()
+    }
+
+    private fun SendNowVm227Test.Fixture.watchOther() {
+        val other = vm.current!!.copy(id = "other", name = "Other")
+        state("servers", listOf(vm.current!!, other))
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        val client = checkNotNull(vm.herdr)
+        @Suppress("UNCHECKED_CAST")
+        val clients = Fleet::class.java.getDeclaredField("clients").apply { isAccessible = true }.get(fleet)
+            as MutableMap<String, Pair<HerdrSsh, Herdr>>
+        clients[other.id] = client.ssh to client
+        @Suppress("UNCHECKED_CAST")
+        val states = Fleet::class.java.getDeclaredField("states\$delegate").apply { isAccessible = true }.get(fleet)
+            as MutableState<Map<String, FleetState>>
+        states.value = mapOf(other.id to FleetState(other, listOf(this@CrashDeliveryTest.pane), null, 0L, complete = true))
+        AppViewModel::class.java.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
+        assertTrue(vm.serverLive(other.id))
+    }
+
+    @Test fun aWatchedServerComingOnlineCannotTakeOverTheChat() {
+        val f = fixture()
+        val vm = f.vm
+        val delivery = vm.crashDelivery
+        val report = report()
+        f.state("servers", listOf(vm.current!!, vm.current!!.copy(id = "other", name = "Other")))
+        delivery.checked("other", listOf(pane), file, Any())
+        delivery.request(report, delivery.targets().single { it.server == "other" })
+        vm.setComposerDraft("p1", "still typing")
+        f.watchOther()
+        delivery.checked("other", listOf(pane), file, f.connection!!)
+        assertEquals(Screen.Agent("p1"), vm.screen)
+        assertEquals("fixture", vm.current?.id)
+        assertEquals("still typing", vm.composerDraft("p1"))
+        assertTrue(delivery.status(report.name)!!.startsWith("Waiting"))
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(f.writes.isEmpty())
+    }
+
+    @Test fun tappingSendForAnotherLiveServerCanOpenSignInAndKeepsTheDraft() {
+        val f = fixture()
+        val vm = f.vm
+        f.watchOther()
+        vm.setComposerDraft("p1", "still typing")
+        val delivery = vm.crashDelivery
+        delivery.checked("other", listOf(pane), file, f.connection!!)
+        assertEquals(Screen.Agent("p1"), vm.screen)
+        delivery.request(report(), delivery.targets().single { it.server == "other" })
+        // The watched server has no saved sign-in, so switchTo opens the server picker.
+        assertEquals(Screen.Servers, vm.screen)
+        assertEquals("still typing", vm.composerDrafts[vm.draftKey("fixture", "p1")])
+        assertTrue(f.writes.isEmpty())
+    }
+
+    @Test fun onlyAConfirmedFailureCanBeRetried() {
+        val f = fixture()
+        val delivery = f.vm.crashDelivery
+        val report = report()
+        val target = delivery.targets().single()
+        delivery.request(report, target)
+        delivery.finish(report.name, "Stopped before the write.")
+        assertTrue(delivery.status(report.name)!!.contains("Stopped before the write."))
+        delivery.request(report, target)
+        assertTrue(delivery.status(report.name)!!.startsWith("Waiting"))
+        delivery.finish(report.name)
+        delivery.request(report, target)
+        assertTrue(delivery.status(report.name)!!.startsWith("Sent to lead "))
+        assertTrue(f.vm.queued.isEmpty())
+    }
+
+    @Test fun deletedReportsLeaveNoTicketOnRestart() {
+        val f = fixture()
+        val delivery = f.vm.crashDelivery
+        val report = report()
+        delivery.request(report, delivery.targets().single())
+        CrashReport.discard(report)
+        assertNull(CrashDelivery(f.vm).status(report.name))
+        assertFalse(app.getSharedPreferences("crash-delivery", 0).contains(report.name))
+    }
+
+    @Test fun emptyPaneListWaitsThenTheNewCoordinatorGetsTheReport() {
+        val f = fixture()
+        val vm = f.vm
+        vm.foreground = false
+        val delivery = vm.crashDelivery
+        val report = report()
+        delivery.request(report, delivery.targets().single())
+        val next = pane.copy(id = "p2", tabLabel = "next", terminalId = "t2", status = Status.WORKING)
+        val changed = CoordinatorFile("next", "p2")
+        f.state("panes", emptyList<Pane>())
+        delivery.checked("fixture", vm.panes, file, f.connection!!)
+        assertTrue(delivery.status(report.name)!!.startsWith("Waiting"))
+        f.state("panes", listOf(next))
+        vm.coordinatorSync.files["fixture"] = changed
+        delivery.checked("fixture", vm.panes, changed, f.connection!!)
+        f.drainUntil { vm.queued.isNotEmpty() }
+        assertEquals("p2", vm.queued.single().paneId)
+        assertEquals(report.name, vm.queued.single().report)
+        assertTrue(f.writes.isEmpty())
+    }
+
+    @Test fun uncertainDeliveryNeverMovesToANewCoordinatorOrRetries() {
+        val f = fixture()
+        val vm = f.vm
+        vm.foreground = false
+        val delivery = vm.crashDelivery
+        val report = report()
+        delivery.request(report, delivery.targets().single())
+        val row = AppViewModel.QueuedPrompt(1, "fixture", "p1", "trace", report = report.name, mayHaveSent = true)
+        f.state("queued", listOf(row))
+        val changed = CoordinatorFile("next", "p2")
+        f.state("panes", listOf(pane.copy(id = "p2", tabLabel = "next")))
+        vm.coordinatorSync.files["fixture"] = changed
+        delivery.checked("fixture", vm.panes, changed, f.connection!!)
+        delivery.request(report, delivery.targets().single())
+        delivery.resume()
+        f.drain()
+        assertTrue(delivery.status(report.name)!!.contains("uncertain", ignoreCase = true))
+        assertFalse(delivery.permits(row, vm.panes.single()))
+        assertTrue(vm.queued.none { !it.mayHaveSent })
+        assertTrue(f.writes.isEmpty())
+    }
+
+    @Test fun savedNameWithoutAnEligibilityCheckCannotReceivePrivateReports() {
+        val f = fixture()
+        com.billmongan.herdrdroid.cogload.CogloadPrefs.setCoordinator(app, "fixture", "lead")
+        f.vm.coordinatorSync.files.remove("fixture")
+        val delivery = f.vm.crashDelivery
+        delivery.checked("fixture", f.vm.panes, null, f.connection!!)
+        assertNotNull(delivery.targets().single().problem)
+    }
+
+    @Test fun missingFileCannotEraseTheLastPublicOnlyRestriction() {
+        val f = fixture()
+        com.billmongan.herdrdroid.cogload.CogloadPrefs.setCoordinator(app, "fixture", "lead")
+        f.vm.crashDelivery.checked("fixture", f.vm.panes, file.copy(publicOnly = listOf("claude")), f.connection!!)
+        f.vm.coordinatorSync.files.remove("fixture")
+        val restored = CrashDelivery(f.vm)
+        restored.checked("fixture", f.vm.panes, null, f.connection!!)
+        assertNotNull(restored.targets().single().problem)
     }
 }
