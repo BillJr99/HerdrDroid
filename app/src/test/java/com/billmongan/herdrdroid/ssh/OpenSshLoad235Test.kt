@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.ssh
 
 import com.billmongan.herdrdroid.herdr.WritePermit
+import java.net.Socket
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,9 +34,12 @@ class OpenSshLoad235Test {
                 (runCatching { probe.openOnly() }.exceptionOrNull() as UnconfirmedHostKey).fingerprint
             } finally { probe.close() }
             val ssh = client(pin)
+            var forward: Forward? = null
             try {
                 withTimeout(720_000) {
                     val link = ssh.openOnly()
+                    val jitter = Random(235)
+                    val tunnel = ssh.forward("127.0.0.1", 9080).also { forward = it }
                     val payload = ByteArray(32768) { 65 }
                     val start = System.nanoTime()
                     suspend fun batch(size: Int) = coroutineScope {
@@ -42,6 +48,18 @@ class OpenSshLoad235Test {
                             ssh.execStream("cat >/dev/null; echo ready; exec sleep 5", payload, link) { ready.complete(Unit) }
                         }
                         withTimeout(10_000) { ready.await() }
+                        // Each socket opens a direct-tcpip channel during the upload and cancellation.
+                        val fetch = async(Dispatchers.IO) {
+                            Socket("127.0.0.1", tunnel.localPort).use { socket ->
+                                socket.soTimeout = 15_000
+                                socket.getOutputStream().write("GET / HTTP/1.0\r\n\r\n".toByteArray())
+                                val reply = socket.getInputStream().bufferedReader().readText()
+                                assertTrue(reply.startsWith("HTTP/1.0 200 "))
+                            }
+                        }
+                        val upload = launch {
+                            ssh.execInputNow("cat >/dev/null; exec sleep 1", ByteArray(512 * 1024), 5, link)
+                        }
                         val reads = List(size) { i ->
                             async {
                                 val r = if (i % 4 == 0) ssh.execNow("sleep 0.1; echo $i", 10, link, WritePermit())
@@ -49,8 +67,11 @@ class OpenSshLoad235Test {
                                 assertEquals(ExecResult(0, "$i\n", ""), r)
                             }
                         }
-                        delay(50)
+                        delay(jitter.nextLong(1, 80))
+                        upload.cancelAndJoin()
+                        delay(jitter.nextLong(1, 80))
                         stream.cancelAndJoin()
+                        fetch.await()
                         reads.awaitAll()
                         assertSame(link, ssh.socketIdentity)
                         assertTrue("limit was ${ssh.mostChannels}", ssh.mostChannels <= minOf(8, checkNotNull(limit)))
@@ -63,7 +84,7 @@ class OpenSshLoad235Test {
                     }
                     assertSame(link, ssh.socketIdentity)
                 }
-            } finally { ssh.close() }
+            } finally { forward?.close(); ssh.close() }
         }
     }
 }

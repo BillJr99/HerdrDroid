@@ -1,7 +1,7 @@
 name: SSH load
 on:
   push:
-    branches: [hd235-reconnect]
+    branches: [hd235-reconnect, hd235-link-health]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,7 @@ jobs:
         run: |
           docker build -q -t tour-host -f tools/tour/host/Dockerfile .
           docker run -d --name tour-host -p 127.0.0.1:2222:22 tour-host /usr/sbin/sshd -D -e -o MaxSessions=${{ matrix.sessions }} -o RekeyLimit=1M
+          docker exec -d tour-host python3 -m http.server 9080 --bind 127.0.0.1 --directory /screens
       - name: Exercise one client connection for ten minutes
         env:
           TOUR_SSH_LIMIT: ${{ matrix.sessions }}
