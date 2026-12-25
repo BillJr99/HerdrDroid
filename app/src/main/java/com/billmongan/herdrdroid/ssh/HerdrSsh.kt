@@ -1114,8 +1114,9 @@ class HerdrSsh(
         }
         // Another open may start after a reset. Close only the resources detached above.
         fun close() {
-            clientsToClose.forEach { c -> runCatching { c.disconnect() } }
-            bridgesToClose.forEach { runCatching { it.close() } }
+            fun closing(what: String, act: () -> Unit) = runCatching(act).onFailure { DiagLog.log("ssh", "$what did not close cleanly: ${DiagLog.describe(it)}", diagServerId) }
+            clientsToClose.forEach { c -> closing("a connection") { c.disconnect() } }
+            bridgesToClose.forEach { b -> closing("a WebSocket bridge") { b.close() } }
         }
         // Saying goodbye uses the network. Android refuses that on the main thread, and the connection then stayed open.
         if (clientsToClose.isEmpty() && bridgesToClose.isEmpty()) return

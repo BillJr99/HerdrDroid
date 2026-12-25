@@ -146,9 +146,10 @@ internal fun PluginCheckResult(vm: AppViewModel) {
     }, "plugins-checked")
     if (updates.working) Text("Working on your servers…", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.polite().testTag("plugins-working"))
     else if (!updates.checking && updates.checkedAt > 0 && ready.isEmpty() && updates.asked.isNotEmpty())
-        Text(if (updates.edited.isEmpty()) (if (updates.silent.isEmpty()) "Everything is up to date." else "Up to date on ${updates.asked.joinToString()}.") else "Changed on a server, so the app does not replace it by itself: ${updates.edited.joinToString()}.",
+        Text(if (updates.edited.isEmpty()) (if (updates.silent.isEmpty() && updates.partly.isEmpty()) "Everything is up to date." else "Up to date on ${updates.asked.joinToString()}.") else "Changed on a server, so the app does not replace it by itself: ${updates.edited.joinToString()}.",
             color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.polite().testTag("plugins-up-to-date"))
     if (updates.silent.isNotEmpty() && !updates.checking) Text("No answer, so not checked: ${updates.silent.joinToString()}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("plugins-silent"))
+    if (updates.partly.isNotEmpty() && !updates.checking) Text("Could not check: ${updates.partly.joinToString()}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("plugins-partly"))
     ready.forEach { u -> key(u.server, u.plugin) {
         val state = vm.pluginChecks.state(u.server, u.plugin) as? PluginState.Installed
         if (state != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

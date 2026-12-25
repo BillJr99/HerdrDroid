@@ -14,7 +14,7 @@ screen, state, size, theme and letter size, and what failed.
 - `tools/tour/host` is the image of the made-up computers: one SSH server with two users, each a server in the app. Its
   `herdr` answers as the real one does and writes down every key, message and command it gets. It runs no agent: a scene
   says which screen each pane shows, and what it shows after an answer. Screens come from the
-  [screen library](screen-fixtures.md). Its `gh` never reaches GitHub. The app's own programs and plugins run there as
+  [screen library](screen-fixtures.md); only an idle Claude is drawn from its own chat, as the real one shows it. Its `gh` never reaches GitHub. The app's own programs and plugins run there as
   they are.
 - `app/src/sharedTest/java/com/billmongan/herdrdroid/tour` holds the scenes and what they can do.
 - `TourTest` in `app/src/androidTest` runs the scenes on the emulator. The usual emulator tests skip it.
@@ -24,8 +24,13 @@ screen, state, size, theme and letter size, and what failed.
   (`SMALL` in the test) run at 320 dp only. On other sizes the emulator is the only check for them.
 
 - `SpeedTest` in `app/src/androidTest` takes the time from a tap until its screen shows, for the chat, a question, the left
-  menu, **Waiting on you**, **Settings**, **Plugins** and **Usage**. Its artifact is `tour-emulator-speed`. The emulator is
-  slower than a phone, so compare two versions with each other and never with a phone.
+  menu, **Waiting on you**, **Settings**, **Plugins** and **Usage**. The job `speed` runs it for this
+  version and an earlier one (the branch in `tour.yml`) in turn, twice each, on one emulator: two runners are not equally
+  fast. The table is `speed.txt` in the artifact `tour-emulator-speed`. The emulator is slower than a phone, so compare
+  two versions with each other and never with a phone.
+- `MemoryTest` opens the setup of an approval code at two widths and two letter sizes, leaves it open for a minute, opens
+  it 20 times, and fails when the memory in use grows. Its artifact is `tour-emulator-memory`.
+- A scene also fails when the app uses the network on the main thread.
 
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps
 screens with a code out of screenshots, so only the Robolectric pictures show those.

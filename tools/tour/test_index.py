@@ -26,6 +26,14 @@ class Index(unittest.TestCase):
             self.assertIn("| chat-01.png | chat | send | sent | 411dp | light | 1.0 | target 40x40 dp: a/b |", index)
             self.assertEqual(b"picture", Path(d, "out", "chat-01.png").read_bytes())
 
+    def test_the_times_of_two_versions_stand_side_by_side(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, ms in (("before-1", 90), ("now-1", 80), ("before-2", 95), ("now-2", 85)):
+                Path(d, "speed-%s.txt" % name).write_text(json.dumps({"way": "open Usage", "first": 99, "middle": ms, "longest": 120, "gap": 3}) + "\n")
+            out = subprocess.run([sys.executable, "-I", HERE / "speed.py", *Path(d).iterdir()], check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual("| ms: middle (longest) | before 1 | now 1 | before 2 | now 2 |", out[0])
+            self.assertEqual("| open Usage | 90 (120) | 80 (120) | 95 (120) | 85 (120) |", out[2])
+
 
 if __name__ == "__main__":
     unittest.main()

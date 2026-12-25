@@ -540,7 +540,7 @@ internal fun ServerAndAgentFields(
         DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
             reachable.forEach { s ->
                 androidx.compose.runtime.key(s.id) {
-                    DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; onServer(s) })
+                    DropdownMenuItem(text = { Text(s.label) }, onClick = { pickServer = false; if (s.id != server?.id) onServer(s) })
                 }
             }
         }

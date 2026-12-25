@@ -18,16 +18,25 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # "speed" times the ways to a screen; the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed]
+        # "speed" times the ways to a screen beside an earlier version, and "memory" measures a dialog that stays open;
+        # the others are the parts of the tour.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # The version to compare with: 2.3.4 with the same SpeedTest.
+      - uses: actions/checkout@v4
+        if: matrix.shard == 'speed'
+        with:
+          persist-credentials: false
+          ref: hd235-tour-before-234
+          path: before
 
       - uses: actions/setup-java@v4
         with:
@@ -60,6 +69,7 @@ jobs:
           build() { ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest 2>&1 | tee build.log; }
           # Many parts start at once, and the library server can refuse one of them.
           build || { grep -q "Too Many Requests" build.log && sleep 90 && build; }
+          if [ -d before ]; then cd before && build; fi
 
       # A phone of 411 by 891 dp, at a density that keeps the pictures small.
       - name: Tour
@@ -70,7 +80,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ matrix.shard == 'speed' && 'speed' || format('{0}/10', matrix.shard) }}
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ (matrix.shard == 'speed' || matrix.shard == 'memory') && matrix.shard || format('{0}/10', matrix.shard) }}
 
       - name: Made-up computers' log
         if: always()
@@ -171,7 +181,7 @@ jobs:
         run: |
           python3 -I tools/tour/index.py parts pictures
           grep -E '^(#|-)' pictures/INDEX.md >> "$GITHUB_STEP_SUMMARY"
-          find parts -name speed.txt -exec cat {} + >> "$GITHUB_STEP_SUMMARY"
+          find parts -name speed.txt -exec cat {} + -o -name memory.txt -exec cat {} + >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

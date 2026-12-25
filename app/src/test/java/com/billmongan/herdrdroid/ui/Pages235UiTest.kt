@@ -238,6 +238,37 @@ class Pages235UiTest {
         rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Up to date on ${a.server.label}.")
     }
 
+    @Test fun aServerThatWasCheckedInPartIsNotUpToDate() = rig {
+        a.plugins.hermes = null; b.plugins.hermes = null
+        screens(); show(Screen.Plugins(Screen.Home)); settled()
+        fun check() {
+            rule.onNodeWithTag("plugins-check").assertIsEnabled().performClick()
+            rule.waitUntil(10_000) { rule.runOnIdle { !vm.pluginChecks.updates.checking } }; rule.waitForIdle()
+        }
+        check()
+        val hermes = AppPlugin.entries.first { it.host == com.billmongan.herdrdroid.plugins.PluginHost.HERMES }.label
+        rule.onNodeWithTag("plugins-partly").assertTextContains("$hermes on ${a.server.label}", substring = true)
+        rule.onNodeWithTag("plugins-up-to-date").assertDoesNotExist()
+        a.plugins.hermes = "[]"
+        check()
+        rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Up to date on ${a.server.label}.")
+        b.plugins.hermes = "[]"
+        check()
+        rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Everything is up to date.")
+        rule.onNodeWithTag("plugins-partly").assertDoesNotExist()
+    }
+
+    @Test fun pickingTheSameServerKeepsTheAgent() {
+        val here = com.billmongan.herdrdroid.store.Server(id = "a", name = "Harbor", host = "harbor.example", port = 22, user = "dev", herdrPath = "herdr")
+        val picked = mutableListOf<String>()
+        rule.setContent { ServerAndAgentFields(listOf(here, here.copy(id = "b", name = "Meadow")), here, { picked += it.id }, listOf("claude"), "claude", "") {} }
+        fun pick(n: Int) { rule.onAllNodes(androidx.compose.ui.test.hasText("Change"))[0].performClick(); rule.onAllNodes(androidx.compose.ui.test.hasText(if (n == 0) "Harbor" else "Meadow") and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasSetTextAction().not())[0].performClick(); rule.waitForIdle() }
+        pick(0)
+        assertEquals(emptyList<String>(), picked)
+        pick(1)
+        assertEquals(listOf("b"), picked)
+    }
+
     @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp") fun theTwoButtonsOfServersDoNotTouch() = rig {
         screens(); show(Screen.Servers)
         val find = rule.onNodeWithText("Find on this network").assertIsDisplayed().fetchSemanticsNode().boundsInRoot

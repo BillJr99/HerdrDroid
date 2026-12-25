@@ -43,8 +43,11 @@ internal class PluginUpdates(private val vm: AppViewModel, private val checks: P
     /** The servers that the app can't look at now, by name. */
     val silent: List<String> get() = vm.servers.filterNot { answered(it.id) }.map { it.label }
 
-    /** The servers that the last look covers, by name. */
-    val asked: List<String> get() = vm.servers.filter { answered(it.id) }.map { it.label }
+    /** The servers whose every plugin was looked at, by name. */
+    val asked: List<String> get() = vm.servers.filter { answered(it.id) && missed(it.id).isEmpty() }.map { it.label }
+    /** A server answered, but not about these: "Board on Harbor". */
+    val partly: List<String> get() = vm.servers.filter { answered(it.id) }.flatMap { s -> missed(s.id).map { "${it.label} on ${s.label}" } }
+    private fun missed(server: String) = AppPlugin.entries.filter { checks.state(server, it) is PluginState.Unknown }
     /** An install, update or removal is under way on some server. */
     val working: Boolean get() = vm.servers.any { s -> AppPlugin.entries.any { checks.work(s.id, it)?.running == true } }
 

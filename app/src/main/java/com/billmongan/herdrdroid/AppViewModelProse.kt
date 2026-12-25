@@ -296,10 +296,18 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             // A dialog over it says nothing about it.
             if (detectPrompt(text, blocked = false, agent = p.agent) != null) return
             if (TextQuestion.answeredOnScreen(text, canonicalAgent(p.agent.orEmpty()), was.question)) return end(key)
-            held[key] = was.copy(moved = true)
+            // 2.3.5: a panel or a redrawn screen can hide a question that still waits, so the log decides where it can be read.
+            if (!inReadLog(serverId, p, was)) held[key]?.takeIf { it.mark == was.mark }?.let { held[key] = it.copy(moved = true) }
+            return
         }
         // The open server's logs are read after each change of status as it is ([AppViewModel.catchUp]), but for the chat left last.
-        if (left(serverId, p) || key in held && (serverId != vm.current?.id || items == null)) readLog(serverId, p)
+        if (left(serverId, p)) readLog(serverId, p)
+    }
+
+    /** Whether the log of [p], read now or already in this turn, has what [w] asks: [logged] then said what became of it. */
+    private suspend fun inReadLog(serverId: String, p: Pane, w: ProseWait): Boolean {
+        readLog(serverId, p)
+        return logs[Follows.key(serverId, p)]?.let { TextQuestion.has(it.items, w.question) } == true
     }
 
     /** The chat that was open last: nothing follows its log while another screen shows. */

@@ -20,7 +20,7 @@ private const val CODE = "approval-code"
 private fun plugin(key: String, tool: String) =
     "cp -r /plugins/$key ~/$key && chmod 755 ~/$key/$tool && herdr plugin link ~/$key && ln -s ~/$key/$tool ~/.local/bin/$tool"
 private val WITH_QUEUE = plugin(QUEUE, "user-ask-queue")
-private val WITH_CODE = plugin(CODE, "user-totp")
+internal val WITH_CODE = plugin(CODE, "user-totp")
 
 private fun request(command: String, reason: String, summary: String, undo: String) =
     "user-ask-queue request --reason '$reason' --summary '$summary' --undo $undo --agent website <<'END'\n$command\nEND"

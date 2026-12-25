@@ -139,12 +139,14 @@ internal fun CogloadScreen(vm: AppViewModel) {
     var confirmInstall by remember(serverId) { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
 
-    val bundledVersion = remember(context) {
-        runCatching {
-            context.assets.open("cogload-plugin/herdr-plugin.toml").bufferedReader().use {
-                parseBundledCogloadVersion(it.readText())
-            }
-        }.getOrNull()
+    val bundledVersion by androidx.compose.runtime.produceState<String?>(null, context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                context.assets.open("cogload-plugin/herdr-plugin.toml").bufferedReader().use {
+                    parseBundledCogloadVersion(it.readText())
+                }
+            }.getOrNull()
+        }
     }
 
     val herdr = vm.cogloadHerdr()

@@ -16,6 +16,7 @@ import signal
 import socketserver
 import subprocess
 import sys
+import textwrap
 import time
 import tomllib
 from datetime import datetime, timedelta, timezone
@@ -69,8 +70,22 @@ def pane_of(state, pane):
     raise Refused("pane not found: " + pane)
 
 
+def idle(last):
+    """Claude at its prompt under the end of its chat, as the app's own tests draw it: simulated, not a recording."""
+    rows = []
+    for who, text in last:
+        for i, line in enumerate(text.split("\n")):
+            mark = ("\u276f " if who == "user" else "\u25cf ") if i == 0 else "  "
+            rows += textwrap.wrap(line, 90, initial_indent=mark, subsequent_indent="  ", break_long_words=False) or [""]
+        rows.append("")
+    rule = "\u2500" * 90
+    return "\n".join(rows + ["\u273b Baked for 41s", "", rule, "\u276f ", rule, "  \u23f5\u23f5 auto mode on"])
+
+
 def screen_of(p):
     text = p.get("screen", "")
+    if text == "claude/idle.ansi":
+        return idle(p.get("last", []))
     if text.endswith((".ansi", ".txt")) and "\n" not in text:
         with open(SCREENS + text, encoding="utf-8") as f:
             text = f.read()
@@ -121,6 +136,8 @@ def say(p, items, at=None):
                                 "message": {"role": kind, "content": content, "model": "claude-sonnet-4-5", **more}}, ensure_ascii=False) + "\n")
         put.n = 0
         for i, item in enumerate(items):
+            if item[0] in ("user", "text"):
+                p["last"] = ([x for x in p.get("last", []) if x[0] == "user"] if item[0] == "text" else []) + [[item[0], item[1]]]
             if item[0] == "user":
                 put("user", item[1])
             elif item[0] == "text":

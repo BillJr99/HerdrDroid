@@ -131,7 +131,8 @@ internal val SCENES: List<Scene> = listOf(
         part("answer a question in a message") { at(Screen.Questions); settle(1_000); go("Yes, plant them"); picture("tapped"); arrived("the answer", test = message("w1:p1", "Yes")); settle(1_500); picture("answered") }
         part("answer on the other server") { at(Screen.Questions); go("Number them"); arrived("the answer", MEADOW, test = message("w1:p1", "Number them")); picture("answered") }
         part("your answers") { at(Screen.Questions); goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
-        part("run a command") { at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
+        // The app reads a command to run from the agent's log, once its chat was open or its turn ended.
+        part("run a command") { openPane("w1:p2"); at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
         part("in the chat") { openPane("w1:p1"); picture("garden"); openPane("w1:p2"); picture("kitchen") }
     },
     Scene("start-work", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
