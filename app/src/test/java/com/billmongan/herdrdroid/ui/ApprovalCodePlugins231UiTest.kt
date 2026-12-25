@@ -31,7 +31,8 @@ import org.robolectric.annotation.Config
 
 /** 2.3.1: the approval code and "Run as me" sit under the Approval code plugin, for the servers that they concern. */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "w360dp-h1600dp")
+// Robolectric never comes to rest with a text field in a wider dialog (robolectric#8460). ApprovalCodeRest235Test shows that the app does.
+@Config(qualifiers = "w320dp-h1600dp")
 class ApprovalCodePlugins231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
