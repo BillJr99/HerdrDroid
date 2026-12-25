@@ -18,6 +18,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -56,10 +57,16 @@ class SendNowVm227Test {
         /** The screen after Ctrl+B (null: unchanged). */
         var afterCtrlB: String? = null
         var failSends = false
+        var breakSocket = false
+        var afterCut: () -> Unit = {}
+        var cutUpload = false
+        var uploadAttempts = 0
         var cutBeforeWrite = false
         var cutAfterWrite = false
         private fun replaceLink(): Nothing {
             connection = Any()
+            afterCut()
+            if (breakSocket) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("interrupted"))
             throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
         }
         override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {
@@ -142,8 +149,14 @@ class SendNowVm227Test {
         """.trimMargin()).also { lists++ }
 
         /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
-            ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (cutUpload && com.billmongan.herdrdroid.herdr.UPLOAD_MARKER in command) {
+                if (++uploadAttempts == 1) replaceLink()
+                check(expectedConnection === connection)
+                return ok("${com.billmongan.herdrdroid.herdr.UPLOAD_MARKER}\n/inbox/checked.txt\n${input.size}\nnosum")
+            }
+            return ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+        }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val prompt = "'agent' 'prompt' 'p1'" in command
@@ -268,6 +281,63 @@ class SendNowVm227Test {
             assertNull(vm.error)
             assertEquals(listOf("prompt:Review"), writes)
         }
+    }
+
+    @Test fun aBreakBeforeSubmissionRechecksTheOriginalRecipient() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            breakSocket = true
+            cutBeforeWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { writes.isNotEmpty() }
+            drain()
+            assertNull(vm.error)
+            assertNull(vm.notice)
+            assertEquals(listOf("prompt:Review"), writes)
+        }
+    }
+
+    @Test fun aFreshLinkNeverSendsToAReplacementOccupant() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        shown()
+        cutBeforeWrite = true
+        afterCut = { remoteTerminal = "replacement" }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "Review")
+        drainUntil { vm.composerDraft("p1") == "Review" }
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun aBrokenSteerGoesOnlyOnceOnEitherSideOfSubmission() {
+        for (before in listOf(true, false)) fixture("codex", codexBusy) {
+            breakSocket = true
+            cutBeforeWrite = before
+            cutAfterWrite = !before
+            vm.sendQueuedNow(queue("Review"))
+            vm.confirmSendNow()
+            drainUntil { vm.queued.isEmpty() || vm.queued.single().mayHaveSent }
+            vm.queuePass()
+            drain()
+            assertNull(vm.error)
+            assertNull(vm.notice)
+            assertEquals(listOf("submit:Review"), writes)
+            if (!before) assertTrue(vm.queued.single().mayHaveSent)
+        }
+    }
+
+    @Test fun anInterruptedUploadGivesTheChatOnlyTheVerifiedFile() = fixture("claude", working) {
+        cutUpload = true
+        var path: String? = null
+        val client = checkNotNull(vm.herdr)
+        vm.viewModelScope.launch {
+            path = vm.uploadForSend(client, vm.current?.id, "sample.txt", byteArrayOf(1, 2, 3)).path
+        }
+        drainUntil { path != null }
+        assertEquals(2, uploadAttempts)
+        assertEquals("/inbox/checked.txt", path)
+        assertNull(vm.error)
     }
 
     @Test fun reconnectInBackgroundWaitsForForegroundOrWatching() = fixture("claude", working) {

@@ -2361,6 +2361,7 @@ class AppViewModel internal constructor(
         }
         // 2.2.6 (Grok's review): notes whether any command of this action reached the computer.
         val trace = SendTrace()
+        var connection = h.connectionIdentity
         // The whole action counts as a send in flight, from its guard reads through its write, so
         // the fallback's reconnect can't reset the connection in between (Grok's re-review).
         // 2.2.19: a replay's own job ended long ago, so its row is claimed again here, before it reads or waits for anything.
@@ -2370,6 +2371,7 @@ class AppViewModel internal constructor(
         suspend fun runOn(client: Herdr) {
             // A send waiting for its pane can run on the next connection to the same server.
             executing = client
+            connection = client.connectionIdentity
             q.run(client)
         }
         fun authenticationFailed(message: () -> String) {
@@ -2413,7 +2415,7 @@ class AppViewModel internal constructor(
                 }
                 error = "${q.label}: the link dropped while it was being sent. Check the agent before sending it again."
             } else dropEphemeralOrEnqueue(q)
-            if (herdr === h) linkLost(e)
+            sendInterrupted(e, executing ?: h, connection)
         } catch (e: AuthRejected) {
             authenticationFailed { authMessage(current, null, e) }
         } catch (e: HostKeyChanged) {
@@ -4452,6 +4454,7 @@ class AppViewModel internal constructor(
             // 2.2.15: a send reported as possibly sent that the agent's log now shows: the warning resolves
             // by itself, with a quiet line instead of leaving the user to check.
             seen.filter { it.undelivered }.forEach { c ->
+                if (c.held == MAY_HAVE_SENT) c.onDelivered()
                 val sid = c.serverId ?: return@forEach
                 sendNotices = sendNotices.filterNot { it.serverId == sid && it.paneId == c.paneId }
                 noteRecovery(sid, c.paneId, "Confirmed: the agent's log shows your message.", clearAfterMs = 10_000L)
@@ -4589,7 +4592,7 @@ class AppViewModel internal constructor(
     private val LOCKED_KEPT = waitingToSend(LOCK_HOLD)
 
     /** 2.2.32: a tap that can't send [p] just now, with nothing typed: its row waits and goes by itself, to the same agent. */
-    private fun waitOn(p: PendingSend, why: String, bound: BoundSend? = p.bound) {
+    internal fun waitOn(p: PendingSend, why: String, bound: BoundSend? = p.bound) {
         heldThen.putIfAbsent(p.id, p.onDelivered)
         pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = true, undelivered = false, awaitingLink = false, held = why, said = null, bound = bound) else it }
         if (!passingHold(why)) sayOnRow(p.id, waitingToSend(why))
@@ -4792,7 +4795,7 @@ class AppViewModel internal constructor(
     }
 
     var pendingSends by mutableStateOf<List<PendingSend>>(emptyList())
-        private set
+        internal set
 
     /**
      * Letters and digits only, lower case, first 60: so spacing or punctuation can't hide a match. A secret's path is
@@ -4838,7 +4841,7 @@ class AppViewModel internal constructor(
     fun heldNoteFor(paneId: String): String? {
         val held = pendingSends.filter { it.isFor(current?.id, paneId) && it.waiting && it.held != null }
             .minByOrNull { it.at }
-        return held?.let { shownHold(it.held, it.at) }?.let(::waitingToSend)
+        return held?.takeUnless { it.held == LINK_HOLD }?.let { shownHold(it.held, it.at) }?.let(::waitingToSend)
     }
 
 
@@ -4930,7 +4933,7 @@ class AppViewModel internal constructor(
                 }
                 name = n
                 // 2.2.7: the message points at the file only once the computer has all of it.
-                val receipt = h.uploadVerified(name, bytes)
+                val receipt = uploadForSend(h, current?.id, name, bytes)
                 notice = "Attached $name (${com.billmongan.herdrdroid.herdr.LongText.size(receipt.size)}), " +
                     (if (receipt.sha256.isEmpty()) "its size checked on the computer (it has no checksum tool)." else "checked on the computer.")
                 done(receipt.path)
@@ -5718,7 +5721,7 @@ class AppViewModel internal constructor(
     // their own Ctrl+U first ([Herdr.sendMessage]), so a blank box there is empty for it, as for a menu write.
     internal fun holdReasonForPaneRead(paneId: String, screen: String): String? = holdReason(paneId, screen)
 
-    private fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
+    internal fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
 
     /** [holdReason], for a menu write when [menuWrite] (2.2.2: a blank Oh My Pi or Copilot box counts as empty there). */
     internal fun holdReasonFor(paneId: String, screen: String, menuWrite: Boolean): String? {
@@ -5906,7 +5909,8 @@ class AppViewModel internal constructor(
             dropped = dropped ?: checked?.let { { refuseBound(it, server) } }) { h ->
             if (checked != null && boundMoved(checked, pane.id)) { refuseBound(checked, server); return@act }
             val receipt = try {
-                h.uploadVerified("pasted-text.txt", bytes, admission = checked?.admission)
+                if (ephemeral || bound?.connection != null) h.uploadVerified("pasted-text.txt", bytes, admission = checked?.admission)
+                else uploadForSend(h, server, "pasted-text.txt", bytes, checked?.admission)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -5986,13 +5990,15 @@ class AppViewModel internal constructor(
         // Nothing was typed: the row waits, and goes by itself. A resent row stays with the agent it was for.
         fun holdRow(why: String?) {
             pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = true, undelivered = false, awaitingLink = false,
-                bound = if (retryOf == null) it.bound else bound?.copy(connection = retryOf.bound?.connection)) else it }
+                bound = if (retryOf != null) bound?.copy(connection = retryOf.bound?.connection)
+                    else it.bound ?: if (why == LINK_HOLD) BoundSend(pane, text) else null) else it }
             heldThen[pendingId] = ::acknowledge
             onHeld?.invoke()
             startHeldRetry(pane.id)
         }
         val drop = dropped ?: retryOf?.let { { holdRow(LINK_HOLD) } }
         val job = act(pane.id, "Couldn't send", pendingId, ephemeral = ephemeral, dropped = drop) { h ->
+            val initialLink = h.connectionIdentity
             if (pendingSends.none { it.id == pendingId }) return@act
             if (retryOf != null && h.backend != Backend.TUI) {
                 keepRetry("The original recipient cannot be verified on this backend.")
@@ -6136,7 +6142,7 @@ class AppViewModel internal constructor(
             }
             try {
                 val checked = openCodeRead
-                val writeConnection = bound?.connection ?: checked?.connection
+                val writeConnection = bound?.connection ?: checked?.connection ?: initialLink
                 pendingSends.firstOrNull { it.id == pendingId }?.wrote?.set(System.currentTimeMillis())
                 if (bound != null && h.backend == Backend.TUI) {
                     // 2.2.8 (Codex's re-review 2): the occupant read again on the pinned connection, never
@@ -6170,7 +6176,18 @@ class AppViewModel internal constructor(
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, typed, h)
             } catch (e: Exception) {
                 DiagLog.log("send", "to ${pane.id}: failed: ${e.javaClass.simpleName}", serverId)
-                // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
+                if (e.linkInterrupted() && !ephemeral && bound?.connection == null && bound?.restoreDraft != false) {
+                    val started = kotlin.coroutines.coroutineContext[SendTrace]?.started == true
+                    sendInterrupted(e, h, initialLink)
+                    if (usageRecord != null) {
+                        if (started) followOpened(usageRecord) else saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
+                    }
+                    if (opensUsage && !started && serverId != null && failed == null) {
+                        pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = LINK_HOLD, awaitingLink = true) else it }
+                        retryUsageWhenIdle(serverId, pane, text, pendingId)
+                    } else pendingSends.firstOrNull { it.id == pendingId }?.let { recoverSend(it, started, failed) }
+                    return@act
+                }
                 val hold = notTypedHold(e)
                 val busy = hold != null && e !is com.billmongan.herdrdroid.ssh.ConnectionChanged
                 // 2.2.20: no free channel, so nothing was typed: the message waits like a held one, and the pane is read again before it goes.
@@ -6560,7 +6577,7 @@ class AppViewModel internal constructor(
                 // up again at once) and goes as soon as the blocker clears. 2.2.32: for as long as that takes.
                 log("still held after window $round; waiting on")
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(held = outcome.why, said = it.said.takeIf { _ -> it.held == outcome.why }) else it }
-                noteRecovery(server, p.paneId, HeldRearm.waitingNote(agentName, outcome.why))
+                if (outcome.why != LINK_HOLD) noteRecovery(server, p.paneId, HeldRearm.waitingNote(agentName, outcome.why))
             }
             is HeldOutcome.Failed -> if (outcome.error is HermesSessionUnconfirmed) {
                 pendingSends = pendingSends.filterNot { it.id == p.id }
@@ -6576,6 +6593,11 @@ class AppViewModel internal constructor(
                 delay(HeldRearm.everyMs(2))
             } else if (outcome.error is DeliveryUncertain) {
                 // 2.2.8 (Codex's re-review 3): the write began, then failed: maybe sent, never resent by itself.
+                if (outcome.error.cause?.linkInterrupted() == true) {
+                    heldThen.remove(p.id)
+                    recoverSend(typed, true, null)
+                    return
+                }
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = MAY_HAVE_SENT) else it }
                 noteSendProblem(server, p.paneId, "Not confirmed: the message to $agentName may have gone in (${outcome.error.message}). Check the agent before sending it again.")
                 if (p.bound?.restoreDraft == false) p.bound.onUncertain?.invoke()
@@ -6622,9 +6644,17 @@ class AppViewModel internal constructor(
      */
     internal suspend fun deliverHeld(p: PendingSend, clearBashMode: Boolean) {
         typingHeld += p.id
-        try { typeHeld(p, clearBashMode) } catch (e: Throwable) {
+        val trace = SendTrace()
+        val client = herdr
+        val connection = client?.connectionIdentity
+        try { withContext(trace) { typeHeld(p, clearBashMode) } } catch (e: Throwable) {
             typingHeld -= p.id
             pendingSends = pendingSends.map { if (it.id == p.id) it.copy(said = null) else it }
+            if (e.linkInterrupted() && client != null && p.bound?.connection == null && p.bound?.restoreDraft != false) {
+                sendInterrupted(e, client, connection)
+                if (trace.started) throw DeliveryUncertain(MAY_HAVE_SENT).apply { initCause(e) }
+                throw SendsWait(LINK_HOLD)
+            }
             throw e
         }
     }
@@ -6795,7 +6825,7 @@ class AppViewModel internal constructor(
      * same occupant, the box re-read inside the write permit, and the computer checks the exact screen in
      * the same command as the key). Never a second Enter, never retyped, never into other text.
      */
-    private fun watchLostEnter(server: String?, sent: Pane?, pendingId: Long, text: String, h: Herdr?) {
+    internal fun watchLostEnter(server: String?, sent: Pane?, pendingId: Long, text: String, h: Herdr?) {
         if (server == null || sent == null || h == null || h.backend != Backend.TUI || sent.agent == null) return
         if (!LostEnter.eligible(text)) return
         val connection = h.connectionIdentity ?: return
@@ -8614,7 +8644,7 @@ class AppViewModel internal constructor(
      * silently auto fail over to it with a notification toast"): the servers found this app session
      * to have no python3. Their card answers go straight to the shell check; each is told once.
      */
-    private val noPython3: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val noPython3: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     internal fun shellCheckFallback(server: String) {
         if (!noPython3.add(server)) return
@@ -8678,19 +8708,29 @@ class AppViewModel internal constructor(
         val attempt = answerAttempt.get()
         val before = attempt?.mark()
         attempt?.writing(input)
+        val outer = kotlin.coroutines.coroutineContext[SendTrace]
+        val trace = SendTrace()
         try {
-            h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
-                onShellFallback = { shellCheckFallback(server) })
+            withContext(trace) {
+                h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
+                    onShellFallback = { shellCheckFallback(server) })
+            }
             answeredElsewhere(server, paneId)
             (server to paneId).let { if (input is CardInput.Text && !input.enter) typedNoEnter.add(it) else typedNoEnter.remove(it) }
         } catch (e: Exception) {
-            // 2.2.20: only a refusal made before the keys leaves an answer that may be tried again.
-            if (e is CardChanged || e is CardCheckFailed ||
+            val interrupted = e.linkInterrupted() && !trace.started
+            if (e.linkInterrupted()) {
+                DiagLog.log("recover", "$paneId: answer interrupted, write started=${trace.started}", server)
+                sendInterrupted(e, h, connection)
+            }
+            if (interrupted || e is CardChanged || e is CardCheckFailed ||
                 e is OccupantChanged || e is WriteRevoked ||
                 e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) before?.let(attempt::back)
-            if (remembered && (e is CardChanged || e is CardCheckFailed) &&
+            if (remembered && (interrupted || e is CardChanged || e is CardCheckFailed) &&
                 answeredCards[server to paneId]?.first == fresh) answeredCards.remove(server to paneId)
             throw e
+        } finally {
+            if (trace.started) outer?.started = true
         }
     }
 
@@ -9197,6 +9237,10 @@ class AppViewModel internal constructor(
                 if (same()) readAfter(server, paneId)
             } catch (e: Exception) {
                 if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) attempt?.moved = true
+                if (e.linkInterrupted() && attempt != null) {
+                    attempt.said = if (attempt.wrote) CARD_MAY_HAVE_SENT else ANSWER_LINK_CHANGED
+                    return@launch
+                }
                 if (e is LinkDown && herdr === client && server == current?.id) linkLost(e)
                 say(if (e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) { if (attempt != null) ANSWER_NO_PLACE else "Not sent. ${e.message}" }
                     else "Could not confirm delivery. Refresh the question before trying again.")
@@ -12614,7 +12658,8 @@ class AppViewModel internal constructor(
                             /** The user asked to submit this row when a live Codex composer accepts steering. */
                             internal val steerWhenReady: Boolean = false,
                             /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
-                            internal val blockedAt: Long = 0L) {
+                            internal val blockedAt: Long = 0L,
+                            internal val recovering: Boolean = false) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12758,7 +12803,7 @@ class AppViewModel internal constructor(
      * queued for. When another agent or session holds the pane now, it leaves the queue and goes back
      * to the message box, with a note, and is never sent to the new occupant. True when it was moved.
      */
-    private fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
+    internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
         agentGone(q)
@@ -13017,8 +13062,8 @@ class AppViewModel internal constructor(
     var sendNowConfirm by mutableStateOf<QueuedPrompt?>(null)
         private set
 
-    private fun queuedById(id: Long) = queued.firstOrNull { it.id == id }
-    private fun updateQueued(id: Long, change: (QueuedPrompt) -> QueuedPrompt) {
+    internal fun queuedById(id: Long) = queued.firstOrNull { it.id == id }
+    internal fun updateQueued(id: Long, change: (QueuedPrompt) -> QueuedPrompt) {
         queued = queued.map { if (it.id == id) change(it) else it }
         saveQueue()
     }
@@ -13164,7 +13209,10 @@ class AppViewModel internal constructor(
                     confirmFromLog(q.id, p)
                 }
                 // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
-                why == Herdr.BangSend.BANG_LEFT -> back(null, tap = false)
+                why == Herdr.BangSend.BANG_LEFT -> {
+                    back(null, tap = false)
+                    updateQueued(q.id) { it.copy(recovering = true) }
+                }
                 why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
                 why == Herdr.BangSend.NOT_IDLE ->
                     back(if (force) "${p.agentName} is working. The command runs when it is ready." else null, tap = false)
@@ -13178,9 +13226,17 @@ class AppViewModel internal constructor(
             }
         }, queuedId = q.id) { t, allowed ->
             bangCards.beginRow(q.id)
-            why = t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
+            why = try { t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
                 typing = { started = true; updateQueued(q.id) { it.copy(sentAt = seenNow()) } }, allowed = allowed)
+            } catch (e: Exception) {
+                if (e.linkInterrupted()) {
+                    sendInterrupted(e, t.client, t.connection)
+                    DiagLog.log("recover", "${p.id}: command interrupted", q.serverId)
+                    updateQueued(q.id) { it.copy(recovering = true) }
+                }
+                throw e
+            }
             why == Herdr.BangSend.SENT || why == Herdr.BangSend.SUBMITTED || why == Herdr.BangSend.UNCONFIRMED
         }
     }
@@ -13245,67 +13301,6 @@ class AppViewModel internal constructor(
         } else dispatchQueued(item, target)
     }
 
-    private fun steerQueuedCodex(item: QueuedPrompt, target: Pane) {
-        val h = herdr ?: return
-        val connection = h.connectionIdentity ?: return
-        val server = current?.id ?: return
-        if (occupantChanged(item, target)) return
-        fun refused(why: String) = updateQueued(item.id) { it.waitsAgain(why) }
-        if (h.backend != Backend.TUI || !com.billmongan.herdrdroid.herdr.codexSteeringText(item.text)) {
-            refused("Codex takes a long message once it is idle")
-            return
-        }
-        val token = System.nanoTime()
-        updateQueued(item.id) {
-            it.copy(sending = true, leaving = true, sendToken = token, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = true, note = null)
-        }
-        fun ownsRow() = queuedById(item.id)?.sendToken == token
-        fun allowed() = ownsRow() && !locked && foreground && current?.id == server && herdr === h &&
-            h.connectionIdentity === connection && link == Link.CONNECTED && (item.steerWhenReady || screen == Screen.Agent(target.id))
-        viewModelScope.launch {
-            var verifiedViewport: String? = null
-            var occupant: String? = null
-            val port = object : LocalPromptSend.Port {
-                override suspend fun pane(id: String): Pane? {
-                    val read = h.cardPaneGuarded(id, connection) ?: return null
-                    if (occupant != null && occupant != read.second) return null
-                    occupant = read.second
-                    return read.first
-                }
-                override suspend fun viewport(id: String) = quietScreen(id, h.readStyledViewport(id, connection)) { h.readStyledViewport(id, connection) }
-                override fun blocked(fresh: Pane, viewport: String): Boolean {
-                    if (fresh.status != Status.WORKING || blocksNormalSend(fresh, viewport) ||
-                        holdReason(fresh.id, viewport.trimEnd()) != null ||
-                        !com.billmongan.herdrdroid.herdr.codexSteeringReady(viewport)) return true
-                    verifiedViewport = viewport
-                    return false
-                }
-                override suspend fun send(fresh: Pane, text: String, permit: WritePermit) {
-                    if (fresh.status != Status.WORKING || !allowed()) throw CardCheckFailed()
-                    val guard = CardGuard(
-                        checkNotNull(occupant), com.billmongan.herdrdroid.herdr.codexSteeringGuard(checkNotNull(verifiedViewport))
-                            ?: throw CardCheckFailed(),
-                    )
-                    h.sendCardInput(fresh.id, CardInput.Submit(text), guard,
-                        connection, permit, shellOnly = server in noPython3)
-                }
-            }
-            val checkpoint = undoHere.before(h, server, target, item.text)
-            val result = localPromptSend.send(server, Occupant.of(target),
-                item.text, ::allowed, port, allowWorking = true)
-            if (result.outcome == LocalPromptSend.Outcome.SENT) undoHere.sent(checkpoint)
-            (result.failure as? LinkDown)?.let { if (herdr === h) linkLost(it) }
-            if (!ownsRow()) return@launch
-            when (result.outcome) {
-                LocalPromptSend.Outcome.SENT -> leaveQueue(item.id)
-                LocalPromptSend.Outcome.UNCERTAIN -> updateQueued(item.id) {
-                    it.copy(sending = false, leaving = false, steerWhenReady = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")
-                }
-                else -> refused("Codex has a draft or a question open, or its screen couldn't be read")
-            }
-        }
-    }
-
     fun cancelSendNow() { sendNowConfirm = null }
 
     /** 2.2.7 (pre-review L3): the queued message that may already have reached the agent, waiting on "Send it again?". */
@@ -13348,10 +13343,13 @@ class AppViewModel internal constructor(
             failed = { why, started ->
                 updateQueued(item.id) {
                     // Pre-review L10: a refused write is said as it is, not as a dropped link.
-                    if (!started && !it.mayHaveSent) it.waitsAgain(why)
+                    if (!started && !it.mayHaveSent) it.waitsAgain(why).let { row ->
+                        if (why == LINK_HOLD) row.copy(occupant = target) else row
+                    }
                     else it.copy(sending = false, leaving = false, mayHaveSent = true, needsTap = true,
                         note = "It may have reached the agent ($why). Check the agent before sending it again.")
                 }
+                if (started && why == MAY_HAVE_SENT) confirmFromLog(item.id, target)
             })
     }
 
@@ -14028,7 +14026,6 @@ class AppViewModel internal constructor(
         if (shown) return say("Claude's screen already shows this text, so it was not sent again. The message stays here until Claude's log has it.")
         if (!logRead) return say("Not sent: Claude's log couldn't be read to check for this message. The message stays here.")
         DiagLog.log("send", "to ${p.id}: send immediately found no queued copy; sending it again")
-        paneFlash(greyed.serverId, paneId, "Claude showed no queued copy of this message, so it is being sent again.")
         pendingSends = pendingSends.filterNot { it.id == live.id }
         sendOne(p, live.text, bound = untilLocked(BoundSend(p, live.text)))
     }
