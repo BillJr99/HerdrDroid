@@ -1419,11 +1419,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     .fillMaxSize()
                     .cardView(cardPlace)
                     .then(pinchToZoom)
-                    .verticalScroll(scroll)
+                    .cardScroll(cardPlace, scroll)
                     .onGloballyPositioned { rowsAdded() }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Screen chat and the keypad use the same verified frame. While waiting for the first one, the rows
                 // kept for this same program show (2.2.20); nothing can be sent on them.
                 val text = (terminalFrame?.text ?: heldRows).orEmpty()
@@ -1489,8 +1489,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
                 chatQueue?.invoke()
-                HeldInPlace(cardPlace, promptCard)
-                if (cardPlace.room > 0) CardRoom(cardPlace)
+                }
+                CardAtEnd(cardPlace, 12.dp, promptCard)
             }
             // Over the view, so nothing moves when the live screen lands.
             if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
@@ -3120,10 +3120,12 @@ internal fun ChatView(
     }
     val seenCb by androidx.compose.runtime.rememberUpdatedState(onSeen)
     LaunchedEffect(msgs) { seenCb?.invoke(msgs) }
-    val timeAfter = remember(msgs, times, hostOffsetMs, hostTz) {
+    // 2.3.5: a message not seen before has its time in the frame it comes in. A frame later, its line moved what stands above and below it.
+    val seen = remember(msgs, times) { if (onSeen == null) times else com.billmongan.herdrdroid.herdr.ScreenTimes.stamp(times, msgs, System.currentTimeMillis()) }
+    val timeAfter = remember(msgs, seen, hostOffsetMs, hostTz) {
         val now = System.currentTimeMillis() - hostOffsetMs
         msgs.mapNotNull { m ->
-            val at = m.clock?.let { com.billmongan.herdrdroid.herdr.GrokClock.toEpoch(it, now, hostTz) } ?: times[m.key]
+            val at = m.clock?.let { com.billmongan.herdrdroid.herdr.GrokClock.toEpoch(it, now, hostTz) } ?: seen[m.key]
             at?.let { m.last to (it to (segs.getOrNull(m.first) is Seg.You)) }
         }.toMap()
     }

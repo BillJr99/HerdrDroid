@@ -503,15 +503,15 @@ fun TranscriptChat(
                 var carded by remember { mutableStateOf(false) }
                 var roomy by remember { mutableStateOf(working) }
                 LaunchedEffect(working, carded) { roomy = working || roomy && carded }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
                     AnimatedVisibility(working || roomy && carded,
                         enter = if (footerKey == null) fadeIn() else EnterTransition.None,
                         exit = if (footerKey == null) fadeOut() else ExitTransition.None,
                     ) {
                         if (working) WorkingLine(workingLabel, agentName) else Text("", fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 4.dp))
                     }
-                    footer?.let { Column(Modifier.onSizeChanged { size -> carded = size.height > 0 }, verticalArrangement = Arrangement.spacedBy(8.dp)) { HeldInPlace(place, it) } }
-                    if (place.room > 0) CardRoom(place)
+                    footer?.let { Column(Modifier.gapAbove(8.dp).onSizeChanged { size -> carded = size.height > 0 }, verticalArrangement = Arrangement.spacedBy(8.dp)) { HeldInPlace(place, it) } }
+                    if (place.room > 0) Column(Modifier.gapAbove(8.dp)) { CardRoom(place) }
                 }
             }
             if (grokQueue) item(key = "_pending") { pendingMessages() }

@@ -58,8 +58,9 @@ class StillCard235UiTest {
 
     private fun top() = rule.onNodeWithTag("the-card").getUnclippedBoundsInRoot().top.value
 
-    private fun staysStill() {
+    private fun staysStill(first: Int = 0) {
         rule.waitForIdle()
+        repeat(first) { n++; rule.waitForIdle(); rule.mainClock.advanceTimeBy(800); rule.waitForIdle() }
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
@@ -87,6 +88,29 @@ class StillCard235UiTest {
     @Test fun aShortCardWithoutAnswersWhileTheStatusFlips() { chat(flips, false, { null }, plain(150)); staysStill() }
     @Test fun aTallCardWithoutAnswersWhileTheStatusFlips() { chat(flips, false, { null }, plain(900)); staysStill() }
     @Test fun aTallCardWithoutAnswersWhileTheLastMessageGrows() { chat({ true }, true, { null }, plain(900)); staysStill() }
+
+    /** An agent without a log: its screen is the chat. A row over the question comes and goes, and so does one right above the card. */
+    private fun screen(lines: Int, card: @Composable () -> Unit) = rule.setContent {
+        val scroll = androidx.compose.foundation.rememberScrollState()
+        val place = rememberCardPlace(scroll)
+        Column(Modifier.size(360.dp, 600.dp).cardView(place).cardScroll(place, scroll)) {
+            Column {
+                Text("Working… (${n}s)")
+                if (n % 3 == 0) Text("Running the checks")
+                repeat(lines) { Text("Row $it of the screen") }
+                if (n % 4 == 1) Text("A time that comes\nand goes")
+            }
+            CardAtEnd(place, 12.dp) { Column(Modifier.testTag("the-card")) { card() } }
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) { scroll.scrollTo(scroll.maxValue - up) }
+    }
+    private var up = 0
+    @Test fun aShortQuestionUnderAScreen() { screen(40, menu(3)); staysStill() }
+    @Test fun aTallQuestionUnderAScreen() { screen(40, menu(12)); staysStill() }
+    @Test fun aQuestionUnderAScreenALittleUp() { up = 90; screen(40, menu(3)); staysStill() }
+    @Test fun aCardWithoutAnswersUnderAScreen() { screen(40, plain(150)); staysStill() }
+    /** Nothing to scroll at first: the chat has made its room after the first rows that came. */
+    @Test fun aQuestionUnderAScreenThatFits() { screen(3, menu(3)); staysStill(first = 6) }
 
     /** A question that is really another one still brings the chat to its end, once. */
     @Test fun anotherQuestionMovesTheChatOnceToItsEnd() {

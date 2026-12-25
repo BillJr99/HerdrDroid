@@ -3,9 +3,12 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -18,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
@@ -30,10 +34,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -56,18 +60,19 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.withoutVolatileRows
+import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.abs
 
 /*
  * A tap does nothing only when the card under the finger changed to a different question or command ([PressGuard]):
@@ -169,6 +174,19 @@ internal abstract class CardPlace {
     fun scrolledByHand() { byHand = true; handScrolls++; replaced.clear() }
     suspend fun watchHand() = snapshotFlow { handScrolls }.collectLatest { if (it > 0) { repeat(2) { withFrameNanos { } }; byHand = false } }
     val moving: Boolean get() = byHand || userScrolling
+
+    /** The heights [cardScroll] measures: all it scrolls, the card at its end, and what stood above that the last time. */
+    var content = 0
+    var tail = 0
+    private var above = -1
+
+    /** [scroll] was at [was] before this layout: the card stays where it was in the [view], when any of it was in view. */
+    fun keep(was: Int, view: Int, scroll: ScrollState) {
+        val before = above
+        above = if (tail > 0) content - tail else -1
+        if (above < 0 || before < 0 || above == before || before - was >= view || before + tail <= was) return
+        Snapshot.withoutReadObservation { scroll.dispatchRawDelta(((was + above - before).coerceIn(0, scroll.maxValue) - scroll.value).toFloat()) }
+    }
 
     /** The view this chat scrolls in; null: not known, and then every card counts as in view. */
     var view: LayoutCoordinates? = null
@@ -695,6 +713,33 @@ internal fun Modifier.cardView(place: CardPlace): Modifier = onGloballyPositione
             return Offset.Zero
         }
     })
+
+/**
+ * verticalScroll for what has the card of [place] at its end ([CardAtEnd]). When what stands above the card gets taller or
+ * shorter, the scroll follows in the same layout, so no frame shows the card somewhere else. 2.3.5 (reported: "the screen jerks
+ * back and forth ... about once a second"): it was put back a frame later, and at the end of the chat too far at first.
+ */
+internal fun Modifier.cardScroll(place: CardPlace, scroll: ScrollState): Modifier = layout { view, limits ->
+    val was = Snapshot.withoutReadObservation { scroll.value }
+    val shown = view.measure(limits)
+    place.keep(was, shown.height, scroll)
+    layout(shown.width, shown.height) { shown.place(0, 0) }
+}.verticalScroll(scroll).layout { content, limits ->
+    content.measure(limits).let { place.content = it.height; layout(it.width, it.height) { it.place(0, 0) } }
+}
+
+/** The question card at the end of what [cardScroll] scrolls, [gap] under what stands above it. */
+@Composable
+internal fun CardAtEnd(place: CardPlace, gap: Dp, content: @Composable () -> Unit) =
+    Column(Modifier.layout { m, limits -> m.measure(limits).let { place.tail = it.height; layout(it.width, it.height) { it.place(0, 0) } } }) {
+        Column(Modifier.gapAbove(gap), verticalArrangement = Arrangement.spacedBy(gap)) { HeldInPlace(place, content) }
+        if (place.room > 0) CardRoom(place)
+    }
+
+/** [gap] above it, and none when it is empty. */
+internal fun Modifier.gapAbove(gap: Dp): Modifier = layout { m, limits ->
+    m.measure(limits).let { val top = if (it.height > 0) gap.roundToPx() else 0; layout(it.width, it.height + top) { it.place(0, top) } }
+}
 
 /** At the end of what the chat of [place] scrolls, when its [CardPlace.room] is not 0. */
 @Composable
