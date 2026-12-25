@@ -53,6 +53,7 @@ class CoordinatorFileTest {
         }
         try {
             assertEquals(listOf("agent-b"), readCoordinator(run("""{"public_only":["agent-b"]}"""))?.publicOnly)
+            assertEquals(listOf("agent-b"), readCoordinator(run("""{"handoff_percent":90}"""))?.publicOnly)
             val saved = org.json.JSONObject(file.readText())
             assertEquals(1, saved.getJSONObject("mine").getInt("x"))
             assertTrue(saved.getJSONObject("settings").getBoolean("later"))

@@ -307,7 +307,7 @@ private fun AskTwoPicker(title: String, picks: List<AskTwoPick>, chosen: String?
             ) {
                 RadioButton(selected = key == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${sessionName(p.pane)} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
+                    Text("${p.pane.tabName} · ${p.serverLabel}", color = if (enabled) Palette.Ink else Palette.Muted,
                         fontSize = 15.sp, maxLines = 1)
                     if (p.note != null) Text(p.note, color = Palette.Muted, fontSize = 13.sp)
                     else if (!enabled) Text("picked above", color = Palette.Muted, fontSize = 13.sp)

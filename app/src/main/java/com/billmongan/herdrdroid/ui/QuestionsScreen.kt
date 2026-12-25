@@ -200,6 +200,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
         onReconnect = { vm.reconnectServer(it) },
         carriedAnswer = { vm.carriedAnswerFor(it) }, carriedChange = { vm.carriedChange },
+        cachedCard = { e -> vm.cardCache.get(e.source.serverId, e.source.pane.id, e.source.pane) },
         whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
         scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
         onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
@@ -287,13 +288,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             when (w) {
                 is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
                     val pane = e.source.pane
-                    RemindRow(e.source.serverId, pane.id, pane.agentName, e.source.serverLabel, e.prompt?.question.orEmpty(),
+                    RemindRow(e.source.serverId, pane.id, pane.tabName, e.source.serverLabel, e.prompt?.question.orEmpty(),
                         vm.paneOn(e.source.serverId, pane.id)?.status ?: pane.status,
                         com.billmongan.herdrdroid.herdr.RemindLater.closesByItself(
                             vm.cardCache.get(e.source.serverId, pane.id, pane)?.screen.orEmpty() + "\n" + e.prompt?.parts?.blocks.orEmpty().joinToString("\n") { it.text }))
                 }
                 is Waiting.Prose -> w.wait.let { p ->
-                    RemindRow(p.serverId, p.pane.id, p.pane.agentName, p.serverLabel, p.question.words,
+                    RemindRow(p.serverId, p.pane.id, p.pane.tabName, p.serverLabel, p.question.words,
                         vm.paneOn(p.serverId, p.pane.id)?.status ?: p.pane.status, closes = false)
                 }
                 else -> Unit
@@ -308,7 +309,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     AskTerminalHost(vm)
     vm.approveAllPending?.takeIf {
         front && it.inQuestions && it.serverId == (it.answer?.server ?: it.target?.server)
-    }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.agentName) }
+    }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.tabName) }
     val typingProbe = typing?.entry?.source?.let { vm.probePane(it.serverId, it.pane.id) } == true
     LaunchedEffect(typingProbe) { if (typingProbe) typing = null }
     typing?.takeUnless { typingProbe }?.let { t ->
@@ -349,7 +350,7 @@ private fun TypedAnswerDialog(t: TypedAnswer, sending: Boolean, problem: String?
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
     FieldDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Answer ${sessionName(t.entry.source.pane)}") },
+        title = { Text("Answer ${t.entry.source.pane.tabName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 t.choice?.let { Text("Through “${it.label}”", color = Palette.Muted, fontSize = 13.sp) }
@@ -395,6 +396,7 @@ internal fun QuestionsList(
     hermesCard: @Composable (HermesPromptCard) -> Unit = {},
     carriedAnswer: (QuestionEntry) -> String? = { null },
     carriedChange: () -> String? = { null },
+    cachedCard: (QuestionEntry) -> com.billmongan.herdrdroid.CachedCard? = { null },
     whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
     /** 2.2.15: the Reconnect action on the card of an entry whose own server dropped. */
     onReconnect: (String) -> Unit = {},
@@ -476,7 +478,9 @@ internal fun QuestionsList(
             }
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
-                    QuestionEntryCard(e, now, sending(e), whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
+                    QuestionEntryCard(e, now, sending(e),
+                        cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
+                        whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e), carriedChange = carriedChange(),
                         onScanTallAsk = if (onScanTallAsk != null) ({ onScanTallAsk(e) }) else null,
                         onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
@@ -627,6 +631,7 @@ private fun QuestionEntryCard(
     carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },
     policyCard: (String, String) -> String = { _, _ -> "" },
+    cardScreen: String? = null,
     whole: com.billmongan.herdrdroid.herdr.LoggedQuestion? = null,
     scanningTallAsk: Boolean = false,
     onScanTallAsk: (() -> Unit)? = null,
@@ -664,8 +669,8 @@ private fun QuestionEntryCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AgentTile(pane.initial, if (e.state == EntryState.ANSWERED) Status.IDLE else Status.NEEDS_YOU, size = 30)
-                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${sessionName(pane)} on ${e.source.serverLabel}" }) {
-                    Text(sessionName(pane), color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${pane.tabName} on ${e.source.serverLabel}" }) {
+                    Text(pane.tabName, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${e.source.serverLabel} · ${waitedText(e.since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -708,6 +713,7 @@ private fun QuestionEntryCard(
                     }
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending,
+                        optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,
                         held = held,

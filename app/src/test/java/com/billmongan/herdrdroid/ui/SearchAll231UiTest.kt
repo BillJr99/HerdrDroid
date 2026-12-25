@@ -79,12 +79,13 @@ class SearchAll231UiTest {
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
     /** Runs the app's search program in a real shell with [home] as the server's home; every other command does nothing. */
-    private class Shell(private val home: File) : Herdr.Commands {
+    private class Shell(private val home: File, private val holdSearch: Boolean) : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("__find__" !in command) return ExecResult(0, "", "")
+            if (holdSearch) kotlinx.coroutines.awaitCancellation()
             val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
             p.outputStream.use { it.write(input) }
             val out = p.inputStream.readBytes().decodeToString()
@@ -92,12 +93,12 @@ class SearchAll231UiTest {
         }
     }
 
-    private fun client(s: Server, message: String): Herdr {
+    private fun client(s: Server, message: String, holdSearch: Boolean = false): Herdr {
         val home = tmp.newFolder(s.id)
         val log = File(home, ".claude/projects/-w-a").apply { mkdirs() }
         File(log, "s.jsonl").writeText(JSONObject().put("type", "user").put("timestamp", "2026-01-02T03:04:05Z")
             .put("message", JSONObject().put("role", "user").put("content", message)).toString() + "\n")
-        return Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell(home))
+        return Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell(home, holdSearch))
     }
 
     private fun pane(id: String) = Pane(id, "tab", "w1", "claude", Status.IDLE, "", "/w/a", tabLabel = "agent-$id")
@@ -106,11 +107,11 @@ class SearchAll231UiTest {
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) { (field("$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
-    private fun vm(): AppViewModel {
+    private fun vm(holdSearch: Boolean = false): AppViewModel {
         val store = ChatStore(tmp.newFolder("kept"), { it }, { it })
         store.save(away.id, "p3", CachedChat(listOf(UserItem("c7", "the lantern, kept")), "", false, null, agent = "claude"))
-        val a = client(here, "a lantern here")
-        val b = client(there, "no match there but a Lantern")
+        val a = client(here, "a lantern here", holdSearch)
+        val b = client(there, "no match there but a Lantern", holdSearch)
         return rule.runOnUiThread {
             AppViewModel(app).also { v ->
                 made += v
@@ -155,7 +156,8 @@ class SearchAll231UiTest {
     }
 
     @Test fun loadedMessageIsFirstEvenWhenOtherServersHaveNoResultsYet() {
-        val v = vm()
+        val v = vm(holdSearch = true)
+        rule.setContent { SearchAllScreen(v) }
         rule.runOnIdle {
             v.screen = Screen.Agent("p1")
             v.transcriptPane = "p1"
@@ -164,26 +166,55 @@ class SearchAll231UiTest {
             v.chatSearch.query = "lantern"
             v.searchAllChats()
         }
-        rule.waitUntil(5_000) { v.chatSearch.local.isNotEmpty() }
-        rule.runOnIdle {
-            v.chatSearch.job?.cancel()
-            v.chatSearch.found = mapOf("there" to com.billmongan.herdrdroid.SearchedServer("there"))
-        }
-        rule.setContent { SearchAllScreen(v) }
         waitForText("This chat")
         waitForText("there: searching")
+        rule.runOnIdle { assertEquals("local", v.chatSearch.local.single().hit.key) }
         rule.onAllNodesWithTag("search-hit").onFirst().performClick()
         rule.runOnIdle {
             assertEquals(Screen.Agent("p1"), v.screen)
             assertEquals("local", v.chatSearch.target?.key)
+            val first = v.chatSearch.job
+            v.screen = Screen.SearchAll
+            assertEquals("local", v.chatSearch.local.single().hit.key)
+            org.junit.Assert.assertNotSame(first, v.chatSearch.job)
             v.screen = Screen.Home
+            v.chatSearch.query = "different"
             v.screen = Screen.SearchAll
             assertNull(v.chatSearch.openPane)
             assertNull(v.chatSearch.asked)
-            assertEquals("lantern", v.chatSearch.query)
+            assertEquals("different", v.chatSearch.query)
             assertEquals(0, v.chatSearch.local.size)
             assertEquals(0, v.chatSearch.found.size)
         }
+    }
+
+    @Test fun oldSearchExpiresAtTenMinutes() {
+        val v = vm()
+        rule.runOnIdle {
+            val state = v.chatSearch
+            state.query = "lantern"
+            state.asked = "lantern"
+            state.searchedAt = 200L
+            assertEquals(true, state.beginVisit(null, 600_199L))
+            assertEquals(false, state.beginVisit(null, 600_200L))
+            assertNull(state.asked)
+        }
+    }
+
+    @Test fun openHermesPaneIsSearchedWithoutWaitingForTheServer() {
+        val v = vm(holdSearch = true)
+        rule.setContent { SearchAllScreen(v) }
+        rule.runOnIdle {
+            state(v, "panes", listOf(pane("p1").copy(agent = "hermes")))
+            v.screen = Screen.Agent("p1")
+            v.transcriptPane = "p1"
+            state(v, "transcriptItems", listOf(UserItem("hermes-hit", "a lantern on screen")))
+            v.screen = Screen.SearchAll
+            v.chatSearch.query = "lantern"
+            v.searchAllChats()
+        }
+        waitForText("This chat")
+        rule.runOnIdle { assertEquals("hermes-hit", v.chatSearch.local.single().hit.key) }
     }
 
     @Test fun twoCharactersSearchNothing() {

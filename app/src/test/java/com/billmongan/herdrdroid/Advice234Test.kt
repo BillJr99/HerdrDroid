@@ -70,9 +70,11 @@ internal class AdviceSide(id: String) : AskSide(id) {
     class Row(val id: String, val tab: String, val label: String, var status: String, var frame: String, var title: String = "")
     val worker = Row("p1", "tab", "worker", "idle", "Done.\n❯ ")
     val lead = Row("p9", "t9", "lead", "working", "✳ Working… (12s)\n❯ ", "◑ A long turn")
-    private val rows = listOf(worker, lead)
+    var coordinator = lead
+    private val rows get() = listOf(worker, lead, coordinator).distinctBy { it.id }
     /** Whether the coordinator's file is there. */
     var named = true
+    var settings = JSONObject()
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
     /** So many times the computer has no free channel for an answer: it never runs. */
@@ -96,7 +98,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
         command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
-        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"lead","pane_id":"p9"}""" else "null")
+        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"${coordinator.label}","pane_id":"${coordinator.id}","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
         " 'answer' " in command -> refused() ?: super.input(command, input, expectedConnection)
         else -> super.input(command, input, expectedConnection)
@@ -132,11 +134,11 @@ internal class AdviceSide(id: String) : AskSide(id) {
     }
 
     /** What the coordinator does with a notice: it writes [answer] for every question or request in it whose text has [about]. */
-    fun leadAnswers(about: String, answer: String, reason: String = "It fits the plan."): Int {
+    fun leadAnswers(about: String, answer: String, reason: String = "It fits the plan.", by: String = "lead"): Int {
         val folder = java.io.File(hints, "coordinator").apply { mkdirs() }
         val asked = prompts.flatMap { it.lines() }.filter { it.startsWith("{\"") && about in it }.map(::JSONObject)
         for (o in asked) java.io.File(folder, "${o.getString("id")}.json").writeText(
-            JSONObject().put("v", 1).put("id", o.getString("id")).put("digest", o.getString("digest")).put("answer", answer).put("reason", reason).put("by", "lead").toString())
+            JSONObject().put("v", 1).put("id", o.getString("id")).put("digest", o.getString("digest")).put("answer", answer).put("reason", reason).put("by", by).toString())
         return asked.size
     }
 }
@@ -455,6 +457,63 @@ class Advice234Test {
         assertEquals("a late answer still counts", 2, a.leadAnswers("Which cleanup", "Keep everything"))
         later()
         assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
+    }
+
+    @Test fun reviewNamesTheCoordinatorAsTheAgentThatFiledTheRequest() = adviceRig {
+        a.ask("Q-1", tab = "t9")
+        look(); later()
+        assertEquals(1, a.leadAnswers("Q-1", "no"))
+        later()
+        bar()
+        rule.onNodeWithText("the agent that asks", substring = true).assertExists()
+        assertTrue(a.decided.isEmpty())
+    }
+
+    @Test fun aSingleMissingRoundDoesNotForgetTheBackupOrRepeatTheNotice() = adviceRig {
+        val server = a.server.id
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("question-advice", 0)
+        val key = "question:digest"
+        prefs.edit().putStringSet(server, setOf(key, "again $key")).putString("$server:$key", "worker").apply()
+        val hints = vm.waiting.batch.questionHints
+        hints.forgetClosed(server, emptySet())
+        hints.forgetClosed(server, setOf(key))
+        hints.forgetClosed(server, emptySet())
+        assertEquals("worker", prefs.getString("$server:$key", null))
+        assertEquals(setOf(key, "again $key"), prefs.getStringSet(server, null))
+        hints.forgetClosed(server, emptySet())
+        assertFalse(prefs.contains("$server:$key"))
+        assertTrue(prefs.getStringSet(server, null).orEmpty().isEmpty())
+    }
+
+    @Test fun backupReplySurvivesHandoffOnlyForTheOpenQuestion() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead","worker"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu.replace("(Recommended)", "")
+        look(); later()
+        val p = checkNotNull(vm.questionsFeed.entries.single { it.source.pane.id == "p9" }.prompt)
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("question-advice", 0)
+        val key = prefs.all.keys.single { it.startsWith("${a.server.id}:") }
+        assertEquals("worker", prefs.getString(key, null))
+        a.coordinator = AdviceSide.Row("p8", "t8", "next", "idle", "Done.\n❯ ")
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything", by = "worker"))
+        later()
+        val reply = checkNotNull(vm.questionAdvice(a.server.id, "p9", p))
+        assertEquals("Keep everything", reply.answer)
+        assertTrue(reply.reason.startsWith("worker recommends"))
+        a.lead.status = "idle"
+        a.lead.frame = "Done.\n❯ "
+        look(); later()
+        assertFalse(prefs.contains(key))
+    }
+
+    @Test fun aPublicOnlyWorkerNeverGetsTheCoordinatorsDialog() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead","worker"],"public_only":["worker"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu.replace("(Recommended)", "")
+        look(); later()
+        val p = checkNotNull(vm.questionsFeed.entries.single { it.source.pane.id == "p9" }.prompt)
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertTrue(a.prompts.isEmpty())
     }
 
     @Test fun eachReasonForNoAdviceHasItsWords() = adviceRig {

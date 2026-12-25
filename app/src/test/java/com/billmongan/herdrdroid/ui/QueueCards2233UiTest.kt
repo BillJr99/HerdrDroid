@@ -203,6 +203,23 @@ class QueueCards2233UiTest {
         gone("ask-read-first")
     }
 
+    @Test @Config(qualifiers = SHORT) fun longCommandKeepsTheFolderAndScrollHintInView() = chat {
+        a.ask("Q-1", command = long)
+        height = 640.dp
+        show()
+        tap("ask-show")
+        rule.onNodeWithTag("ask-summary").performScrollTo()
+        rest()
+        inside("ask-scroll", "ask-where", "ask-approve")
+        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll down for more details")
+        val folder = rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot()
+        rule.onNodeWithTag("ask-undo").performScrollTo()
+        rest()
+        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll up for earlier details")
+        assertEquals(folder, rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot())
+        assertTrue(a.decided.isEmpty())
+    }
+
     @Test @Config(qualifiers = SHORT) fun oneTapApprovesALongUnreadCommandOnASmallScreen() = chat {
         a.ask("Q-1", command = long, undo = "unknown"); height = 640.dp
         show()
@@ -279,7 +296,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
         tap("queue-terminal-send")
         assertEquals(listOf("yes"), a.typedLines)
-        rule.onNodeWithTag("queue-done").assertTextEquals("Approved. Claude runs it now.")
+        rule.onNodeWithTag("queue-done").assertTextEquals("Approved. worker runs it now.")
     }
 
     @Test fun textThatHidesOrTurnsAroundIsWrittenOut() = chat {
@@ -447,10 +464,14 @@ class QueueCards2233UiTest {
             rule.setContent { Box(Modifier.width(360.dp).height(640.dp).testTag("phone")) { QuestionsScreen(vm) } }
             rest()
         } else show()
-        inside("ask-question", "ask-recommend", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
+        if (suggestion != null) inside("ask-recommend") else gone("ask-recommend")
+        inside("ask-question", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
         gone("ask-answers-below")
-        // 2.3.4: the button for all of them comes after the one that waits alone.
-        if (inList) rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("answer-coordinator"))
+        if (inList) {
+            rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("recommended-advice"))
+            rule.onNodeWithTag("recommended-advice").assertTextEquals(com.billmongan.herdrdroid.questions.NONE_SET)
+            gone("answer-coordinator")
+        }
     }
 
     private fun short(inList: Boolean, command: String = "touch one.txt", masked: Boolean = false, suggestion: String? = null, by: String = "helper") =
@@ -469,14 +490,14 @@ class QueueCards2233UiTest {
     @Test fun theQuestionNamesTheAgentAndTheServerAndEachAnswerSaysWhatItDoes() = chat {
         a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
         show()
-        rule.onNodeWithTag("ask-question").assertTextEquals("May Claude run this once on fixture-a?")
+        rule.onNodeWithTag("ask-question").assertTextEquals("May worker run this once on fixture-a?")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation.")
+        gone("ask-recommend")
         rule.onNodeWithText("It may run this once").assertIsDisplayed()
         rule.onNodeWithText("It is not run").assertIsDisplayed()
         rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()
         for ((tag, spoken) in listOf("ask-approve" to "answer 1 of 3. Approve", "ask-deny" to "answer 2 of 3. Deny", "ask-later" to "answer 3 of 3. Not now"))
-            rule.onNodeWithTag(tag).assertContentDescriptionContains("$spoken for Claude on fixture-a", substring = true)
+            rule.onNodeWithTag(tag).assertContentDescriptionContains("$spoken for worker on fixture-a", substring = true)
     }
 
     @Test fun aSuggestionIsTheRecommendationAndThatAnswerSaysByWhom() = chat {

@@ -119,6 +119,13 @@ class AskTwoVm232Test {
         assertTrue(v.askTwoLive.isEmpty())
     }
 
+    @Test fun twoSessionsOfOneAgentUseTheirTabNames() {
+        val a = pane("p1", "claude").copy(tabLabel = "garden")
+        val b = pane("p2", "claude").copy(tabLabel = "website")
+        val session = checkNotNull(vm(a, b).askTwoSend("Which is better?", pick("asktwo232", a), pick("asktwo232", b)))
+        assertEquals(listOf("garden", "website"), session.sides.map { it.agentName })
+    }
+
     @Test fun aSessionStartsWithBothSidesWaiting() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         val s = v.askTwoSend("Which is better?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))

@@ -49,7 +49,7 @@ import java.text.DateFormat
 import java.util.Date
 
 internal const val SEARCH_ALL_SCOPE =
-    "Searches what you and your agents said in each agent's current chat, on every server. Tool output, thinking and " +
+    "Searches what you and your agents said in each agent's current chat, on every server. This includes the open Hermes pane chat. Tool output, thinking and " +
         "Hermes Telegram conversations are not searched. Open chat first, then newest first, at most 10 results for an agent and 100 for a server."
 
 /** 2.3.1, "Search chats": the current chat of every agent on every server. */
