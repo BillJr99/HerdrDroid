@@ -41,6 +41,7 @@ internal data class PluginWork(val text: String, val running: Boolean = false, v
 
 /** 2.2.33: which of the app's plugins each server has, from a look at that server, and the changes a person confirmed. */
 internal class PluginChecks(private val vm: AppViewModel) {
+    val recommendations = ServerAdvice(vm)
     /** By server, so that an answer from one server is never shown for another. */
     private val states = mutableStateMapOf<String, Map<AppPlugin, PluginState>>()
     private val work = mutableStateMapOf<Pair<String, AppPlugin>, PluginWork>()
@@ -352,6 +353,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             // A server without a queue is asked once on each connection, so it is asked anew.
             if (plugin == AppPlugin.APPROVAL_QUEUE) vm.waiting.forget(server)
             val there = now is PluginState.Installed && now.enabled && !now.theirs
+            if (plugin == AppPlugin.ADVICE) recommendations.refresh(server, true, if (there && error == null && act != PluginAct.REMOVE) "start" else "info")
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
             work[key] = when {
                 error != null -> PluginWork(error, failed = true)

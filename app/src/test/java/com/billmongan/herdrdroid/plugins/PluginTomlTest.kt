@@ -182,6 +182,7 @@ class PluginTomlTest {
         val expected = mapOf(
             "board" to Triple("herdrdroid.board", "Board", "1.2.0"),
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
+            "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.0.0"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.1"),
             "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.0"),
             "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.1.0"),
@@ -191,6 +192,7 @@ class PluginTomlTest {
         val expectedFiles = mapOf(
             "board" to listOf("board.py", "herdr-plugin.toml", "README.md"),
             "cogload" to listOf("cogload.py", "herdr-plugin.toml", "README.md"),
+            "advice" to listOf("advice.py", "herdr-plugin.toml", "README.md"),
             "hermes-telegram" to listOf("hermes_telegram.py", "wsclient.py", "herdr-plugin.toml", "README.md"),
             "approvals" to listOf("approvals.py", "herdr-plugin.toml", "README.md"),
             "approval-code" to listOf("user-totp", "herdr-plugin.toml", "README.md"),
@@ -210,7 +212,7 @@ class PluginTomlTest {
                 assertEquals(key, sha256Hex(bytes), f.sha256)
             }
         }
-        assertEquals(setOf("board", "cogload", "hermes-telegram", "approvals", "approval-code", "approval-queue", "herdr-bridge"), expected.keys)
+        assertEquals(setOf("board", "cogload", "advice", "hermes-telegram", "approvals", "approval-code", "approval-queue", "herdr-bridge"), expected.keys)
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

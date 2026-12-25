@@ -352,8 +352,15 @@ object QuestionLog {
             val opts = q.optJSONArray("options")
             val text = q.optString("question")
             // Each option's label with its description (2.2.13, codex rereview 1e499d33: kept, to match screen rows exactly).
-            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it) }
-                .mapNotNull { o -> o.optString("label").ifBlank { null }?.let { it to o.optString("description").ifBlank { null } } }
+            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { i ->
+                when (val option = opts?.opt(i)) {
+                    is String -> option.takeIf { it.isNotBlank() }?.let { it to null }
+                    is JSONObject -> option.optString("label").takeIf { it.isNotBlank() }?.let {
+                        it to option.optString("description").ifBlank { null }
+                    }
+                    else -> null
+                }
+            }
             QPart(
                 title = q.optString("header").ifBlank { null },
                 question = text,
@@ -614,6 +621,21 @@ object QuestionLog {
             left.remove(m)
             paired[key] = m
         }
+        // A repeated question has several exact matches. Pair only when every call has exactly
+        // one record after it and before the next identical call, on the computer's clock.
+        for ((hits, group) in calls.groupBy { exact.getValue(it.first) }) {
+            if (group.size < 2 || hits.size != group.size || hits.any { exactCounts[it] != group.size }) continue
+            if (group.any { (key, asked) -> key !in times || hits.any { !exactQuestion(asked, it, allowAliases = false) } }) continue
+            val starts = group.map { times.getValue(it.first) }
+            if (starts.zipWithNext().any { (a, b) -> a >= b }) continue
+            val byCall = hits.groupBy { record -> starts.indexOfLast { it <= record.at - hostOffsetMs } }
+            if (!group.indices.all { byCall[it]?.size == 1 }) continue
+            group.forEachIndexed { i, (key, _) ->
+                val record = byCall.getValue(i).single()
+                paired[key] = record
+                left.remove(record)
+            }
+        }
         // Unresolved calls with exact hits still count as competing partial claimants.
         val open = calls.filter { it.first !in paired }
         val partial = open.associate { (key, asked) ->
@@ -661,7 +683,13 @@ object QuestionLog {
         val out = ArrayList<Item>(items.size + questions.size)
         at[-1]?.let { out += it.sortedBy { q -> q.at } }
         items.forEachIndexed { i, it ->
-            out += asks[it.key] ?: it
+            val ask = asks[it.key]
+            // Step titles identify a single tabbed dialog. Independent questions have no step titles.
+            if (ask != null && ask.parts.size > 1 && ask.parts.all { part -> part.title == null }) {
+                ask.parts.forEachIndexed { n, part ->
+                    out += ask.copy(key = "${ask.key}:$n", parts = listOf(part))
+                }
+            } else out += ask ?: it
             at[i]?.let { out += it.sortedBy { q -> q.at } }
         }
         return out

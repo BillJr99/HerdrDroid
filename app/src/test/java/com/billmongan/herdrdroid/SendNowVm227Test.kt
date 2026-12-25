@@ -18,6 +18,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +57,25 @@ class SendNowVm227Test {
         /** The screen after Ctrl+B (null: unchanged). */
         var afterCtrlB: String? = null
         var failSends = false
+        var breakSocket = false
+        var afterCut: () -> Unit = {}
+        var cutUpload = false
+        var uploadAttempts = 0
+        var cutBeforeWrite = false
+        var cutAfterWrite = false
+        private fun replaceLink(): Nothing {
+            connection = Any()
+            afterCut()
+            if (breakSocket) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("interrupted"))
+            throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+        }
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {
+            if (cutBeforeWrite && "'pane' 'run' 'p1'" in command) {
+                cutBeforeWrite = false
+                replaceLink()
+            }
+        }
+
         var dropAtCtrlB = false
         var statusNow = Status.WORKING
         var terminal = "t1"
@@ -129,11 +149,28 @@ class SendNowVm227Test {
         """.trimMargin()).also { lists++ }
 
         /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) =
-            ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (cutUpload && com.billmongan.herdrdroid.herdr.UPLOAD_MARKER in command) {
+                if (++uploadAttempts == 1) replaceLink()
+                check(expectedConnection === connection)
+                return ok("${com.billmongan.herdrdroid.herdr.UPLOAD_MARKER}\n/inbox/checked.txt\n${input.size}\nnosum")
+            }
+            return ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
+        }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
+            val prompt = "'agent' 'prompt' 'p1'" in command
+            if (prompt && cutBeforeWrite) {
+                cutBeforeWrite = false
+                replaceLink()
+            }
+            if (cutAfterWrite && (prompt || "'pane' 'run' 'p1'" in command)) {
+                cutAfterWrite = false
+                kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started = true
+                immediate(command, timeoutSeconds, expectedConnection)
+                replaceLink()
+            }
+            if (prompt) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
             Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 occupantChecks++
@@ -202,6 +239,118 @@ class SendNowVm227Test {
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+    }
+
+    @Test fun replacedLinkRechecksTheMessageAndTheAnswer() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            var checks = 0
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> checks++; "Review" }) else null
+            cutBeforeWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { vm.error != null || writes.isNotEmpty() }
+            assertNull(vm.error)
+            drain()
+            assertEquals(listOf("prompt:Review"), writes)
+            assertTrue(occupantChecks > 0)
+            if (answer) assertEquals(2, checks)
+        }
+    }
+
+    @Test fun replacedLinkRechecksTheSteer() = fixture("codex", codexBusy) {
+        cutBeforeWrite = true
+        vm.sendQueuedNow(queue("Review"))
+        vm.confirmSendNow()
+        drainUntil { vm.queued.isEmpty() }
+        assertNull(vm.error)
+        assertEquals(listOf("submit:Review"), writes)
+    }
+
+    @Test fun lostReplyDoesNotRetypeAMessageOrAnswer() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            cutAfterWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { writes.isNotEmpty() }
+            drain(200)
+            assertNull(vm.error)
+            assertEquals(listOf("prompt:Review"), writes)
+        }
+    }
+
+    @Test fun aBreakReadingTheComposerNeverTypesIntoAReplacementPane() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        shown()
+        duringRead = {
+            remoteTerminal = "replacement"
+            connection = Any()
+            throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "Review")
+        drainUntil { vm.composerDraft("p1") == "Review" }
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun aBreakBeforeSubmissionRechecksTheOriginalRecipient() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            breakSocket = true
+            cutBeforeWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { writes.isNotEmpty() }
+            drain()
+            assertNull(vm.error)
+            assertNull(vm.notice)
+            assertEquals(listOf("prompt:Review"), writes)
+        }
+    }
+
+    @Test fun aFreshLinkNeverSendsToAReplacementOccupant() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        shown()
+        cutBeforeWrite = true
+        afterCut = { remoteTerminal = "replacement" }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "Review")
+        drainUntil { vm.composerDraft("p1") == "Review" }
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun aBrokenSteerGoesOnlyOnceOnEitherSideOfSubmission() {
+        for (before in listOf(true, false)) fixture("codex", codexBusy) {
+            breakSocket = true
+            cutBeforeWrite = before
+            cutAfterWrite = !before
+            vm.sendQueuedNow(queue("Review"))
+            vm.confirmSendNow()
+            drainUntil { vm.queued.isEmpty() || vm.queued.single().mayHaveSent }
+            vm.queuePass()
+            drain()
+            assertNull(vm.error)
+            assertNull(vm.notice)
+            assertEquals(listOf("submit:Review"), writes)
+            if (!before) assertTrue(vm.queued.single().mayHaveSent)
+        }
+    }
+
+    @Test fun anInterruptedUploadGivesTheChatOnlyTheVerifiedFile() = fixture("claude", working) {
+        cutUpload = true
+        var path: String? = null
+        val client = checkNotNull(vm.herdr)
+        vm.viewModelScope.launch {
+            path = vm.uploadForSend(client, vm.current?.id, "sample.txt", byteArrayOf(1, 2, 3)).path
+        }
+        drainUntil { path != null }
+        assertEquals(2, uploadAttempts)
+        assertEquals("/inbox/checked.txt", path)
+        assertNull(vm.error)
     }
 
     @Test fun reconnectInBackgroundWaitsForForegroundOrWatching() = fixture("claude", working) {

@@ -10,8 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
@@ -82,6 +85,16 @@ class WholeLabels235UiTest {
             }
         }
         each("Expand", "Copy", "Share", "Quote", "Read")
+    }
+
+    /** In the largest letters what stands above the checks filled the screen: "Share report" was broken in four, and no check could be reached. */
+    @Test fun theChecksOfBenchModeAreReachable() {
+        val rig = AskRig()
+        try {
+            rule.setContent { CompositionLocalProvider(LocalDensity provides Density(2f, letters)) { BenchScreen(rig.vm, com.billmongan.herdrdroid.Screen.Home) } }
+            each("Run bench tests", "Share report")
+            rule.onNodeWithTag("bench-A01-pass").performScrollTo().assertIsDisplayed()
+        } finally { rule.runOnUiThread { rig.close() } }
     }
 
     @Test fun theRecommendedAnswerIsReadableOnASmallPhone() {

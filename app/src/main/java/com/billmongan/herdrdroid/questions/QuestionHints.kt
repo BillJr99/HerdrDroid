@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import android.app.Application
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateMapOf
@@ -99,9 +100,15 @@ internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: Stri
     val expected = open.associateBy { "coordinator/" + it.id }
     return buildMap {
         for (line in out.lineSequence()) {
-            val q = expected[line.substringBefore(' ')] ?: continue
+            val file = line.substringBefore(' ')
             val o = runCatching { JSONObject(line.substringAfter(' ')) }.getOrNull() ?: continue
-            if (o.opt("v") != 1 || o.opt("id") != q.id || o.opt("digest") != q.digest || o.opt("by") != by) continue
+            if (o.opt("by") != by) continue
+            val q = when (o.opt("v")) {
+                1 -> expected[file]?.takeIf { o.opt("id") == it.id && o.opt("digest") == it.digest }
+                2 -> serverQuestion(o, file, open)
+                else -> null
+            } ?: continue
+            if (containsKey(q)) continue
             val reason = o.opt("reason") as? String ?: continue
             val answers = when (val a = o.opt("answer")) {
                 is String -> listOf(a)
@@ -109,9 +116,10 @@ internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: Stri
                 else -> continue
             }
             if (answers.isEmpty() || answers.size != answers.distinct().size || reason.length > 200 ||
-                answers.any { it.length > 500 || answers.size > 1 && it !in q.options }) continue
+                answers.any { it.length > 500 || o.opt("v") == 1 && answers.size > 1 && it !in q.options }) continue
             if ((answers + reason).any { it.isBlank() || it.any(Char::isISOControl) || BangCommands.hidden(it) }) continue
-            put(q, QuestionAdvice(answers, reason))
+            val choices = if (o.opt("v") == 2) answers.mapNotNull(q::serverOption) else answers
+            if (choices.distinct().size == answers.size) put(q, QuestionAdvice(choices, reason))
         }
     }
 }
@@ -138,6 +146,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
+            if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
+                return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
             return when {
                 awaited[server].orEmpty().none(matches) && vm.adviceWaitsForIdle(server, lead) -> ADVICE_BUSY
                 q.key in late[server].orEmpty() -> ADVICE_LATE
@@ -156,7 +166,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
         return replies[server]?.entries?.singleOrNull { matches(it.key) }?.value
     }
 
-    private fun enabled(server: String) = vm.agentMessagingForeground && !vm.locked &&
+    private fun enabled(server: String) = (vm.agentMessagingForeground || vm.watching) && !vm.locked &&
         vm.coordinatorAdviceEnabled(server) && vm.serverLive(server)
 
     private fun backup(server: String, lead: Pane, probe: TmpProbeResult?): Pane? {
@@ -217,10 +227,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     val questions = open().filterNot { it.dialogOfLead() && it.alreadyMarked }
                     if (vm.paneIsPrivate(server, lead, probe) == false) forgetClosed(server, questions.mapTo(mutableSetOf()) { it.key })
                     val alternate = backup(server, lead, probe)
-                    val ready = clock.ready(questions, SystemClock.elapsedRealtime())
+                    val priority = vm.coordinatorAdvice(server) == AdviceMode.ALWAYS
+                    val ready = if (priority) questions.sortedBy { it.isProse } else clock.ready(questions, SystemClock.elapsedRealtime())
                     val sent = prefs.getStringSet(server, null).orEmpty()
                     val asked = questions.filter { it.key in sent }
                     val found = mutableMapOf<AdviceQuestion, QuestionAdvice>()
+                    if (priority) for (q in questions) {
+                        val first = replies[server]?.get(q) ?: vm.waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
+                        if (first != null) found[q] = first
+                    }
                     for ((author, rows) in asked.groupBy { q ->
                         prefs.getString("$server:${q.key}", null) ?: lead.coordinatorTab.takeUnless { q.dialogOfLead() }
                     }) for (group in rows.chunked(50)) {
@@ -229,20 +244,41 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val r = client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
                         if (!current() || r.exit != 0) return@launch
                         for ((q, reply) in readQuestionHints(r.out, group, author)) {
-                            found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
+                            if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
+                        }
+                    }
+                    val service = vm.pluginChecks.recommendations
+                    if (questions.isNotEmpty() && service.installed(server)) {
+                        val r = client.commands?.immediate(serverHintsCommand, 5L, connection)
+                            ?: client.ssh.execNow(serverHintsCommand, 5L, connection)
+                        if (!current()) return@launch
+                        val order = vm.coordinatorSync.files[server]
+                        val authors = listOf(lead.coordinatorTab) + order?.order.orEmpty().filterNot { it in order?.publicOnly.orEmpty() }
+                        if (r.exit == 0) for (author in authors.distinct()) {
+                            val rows = questions.filter { q ->
+                                q !in found && (if (q.dialogOfLead()) author == alternate?.coordinatorTab || priority && service.asked(server, q.sourceKey, author) else author == lead.coordinatorTab ||
+                                    priority && service.asked(server, q.sourceKey, author))
+                            }
+                            if (rows.isEmpty()) continue
+                            for ((q, reply) in readQuestionHints(r.out, rows, author)) {
+                                found[q] = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
+                            }
                         }
                     }
                     replies[server] = found
+                    vm.waiting.keptAdvice.questions(lead.coordinatorTab, questions, found)
+                    if (!current()) return@launch
                     awaited[server] = asked.filter { it !in found }
                     known[server] = questions
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
-                    val skip = sent - sent.toAskAgain(overdue)
+                    if (service.handles(server)) return@launch
+                    val skip = (sent - sent.toAskAgain(overdue)) + found.keys.map { it.key }
                     val batch = alternate?.let { questionNotice(it, ready.filter { q -> q.dialogOfLead() }, skip) }
                         ?: questionNotice(lead, ready, skip) ?: return@launch
                     val target = batch.target
-                    fun allowed() = current() && !CogloadPrefs.quiet(vm.getApplication()) &&
+                    fun allowed() = current() && !service.handles(server) && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, target, probe) == false &&
                         (target.id == lead.id || backup(server, lead, probe)?.let { sameOccupant(it, target) } == true) &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
@@ -276,10 +312,20 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
         ownRecommendation(prompt)?.let { return it }
     }
     return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, prompt) }
+        ?: keptRecommendation(serverId, paneId) { pane -> adviceForPrompt(serverId, pane, prompt).singleOrNull { it.matches(serverId, paneId, prompt) } }
 }
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? =
     waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
+        ?: keptRecommendation(serverId, paneId) { pane -> adviceForProse(serverId, pane, question).singleOrNull() }
+
+private fun AppViewModel.keptRecommendation(server: String, paneId: String, card: (Pane) -> AdviceQuestion?): QuestionAdvice? {
+    if (locked || !coordinatorAdviceEnabled(server)) return null
+    val lead = adviceLead(server) ?: return null
+    val pane = paneOn(server, paneId) ?: return null
+    val q = card(pane) ?: return null
+    return waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
+}
 
 internal const val ADVICE_OFF = "Recommendations are switched off for a server here. Tap to change that."
 internal const val NO_COORDINATOR = "No coordinator can be reached."
@@ -291,8 +337,8 @@ internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordin
 internal const val ADVICE_QUOTA = "The coordinator is on a quota hold, so it isn't asked now."
 internal const val ADVICE_UNSURE = "The server doesn't say which panes are private, so the coordinator isn't asked. Tap to see what to do."
 internal const val ADVICE_LATE = "The coordinator has not answered yet."
-internal const val ADVICE_WAITING = "Waiting for the coordinator's advice."
-internal const val ADVICE_SOON = "The coordinator is asked as soon as it can take a message."
+internal const val ADVICE_WAITING = "Recommendation on its way"
+internal const val ADVICE_SOON = "Recommendation on its way"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
 internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."

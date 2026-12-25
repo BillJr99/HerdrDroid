@@ -166,7 +166,7 @@ class AutoRecoverVm2215Test {
             assertFalse(stopped.waiting)
             assertTrue(stopped.canResend)
             assertEquals(MAY_HAVE_SENT, stopped.held)
-            assertNotNull(vm.savePaneDraft("fixture", "p1", "saved text"))
+            assertNotNull(kotlinx.coroutines.runBlocking { vm.savePaneDraft("fixture", "p1", "saved text") })
             assertNull(vm.savedPaneDraft("p2"))
             vm.dismissSendNotice("p1")
             assertEquals("saved text", vm.savedPaneDraft("p1"))

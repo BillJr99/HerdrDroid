@@ -261,7 +261,7 @@ class SendNowMenu227Test {
             (pending.get(vm) as MutableState<List<AppViewModel.PendingSend>>).value = listOf(unconfirmed, waiting)
         }) { vm, commands, link ->
             rule.onNodeWithText("Delivery not confirmed").assertExists()
-            rule.onNodeWithText("Queued, waiting to connect").assertExists()
+            rule.onNodeWithText("Sending").assertExists()
             rule.onNodeWithText("Resend").assertExists()
             link(Link.CONNECTED)
             rule.onNodeWithText("Resend").performClick()

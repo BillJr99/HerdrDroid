@@ -268,6 +268,13 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
         Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
             SettingChoice(m.label, vm.coordinatorAdvice(s.id) == m, tag = "${setting.key}-${m.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, m) }
         } } }
+        val service = vm.pluginChecks.recommendations
+        LaunchedEffect(s.id) { service.refresh(s.id) }
+        SettingNote(when {
+            !vm.coordinatorAdviceEnabled(s.id) -> "Choose Always or Only when the coordinator isn’t busy to get recommendations."
+            service.active(s.id) -> "Recommendations are made on this server, also when the phone is off."
+            else -> "To get recommendations while the phone is off, install and start Coordinator recommendations in Plugins."
+        })
         if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
     } }
     SettingNote(setting.does)
