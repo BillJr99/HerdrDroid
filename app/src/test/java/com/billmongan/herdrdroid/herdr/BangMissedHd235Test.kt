@@ -10,13 +10,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * hd235: a card the log proves is there must appear. Two ways it was missed on Claude Code:
+ * hd235: a card the log proves is there must appear.
  *
- *  - herdr keeps the pane `working` while a background shell runs, so [BangCommands.requests] with finished=false
- *    dropped the newest turn. The assistant's own entry ends the turn ([TextItem.ends]); that, not herdr's status,
- *    says the request is answered.
- *  - a turn started by itself (a task's end note, `<task-notification>`) is kept in the log as the user's line. If it
- *    is not read as automatic, it becomes the turn's key and the request after it counts as the agent's own note.
+ * Two facts were needed, and neither moves what counts as the newest turn:
+ *  - herdr can still call the pane `working` while a Claude background shell runs, so a `finished=false` read hid the
+ *    newest turn's requests even though the assistant's own entry ends it ([TextItem.ends]). The ended agent text is its
+ *    own proof, used beside the newest-user-turn boundary.
+ *  - a turn started by itself (`<task-notification>`) is not the user's line, so it does not begin a turn.
  */
 class BangMissedHd235Test {
     /** The shape from the user's log: text, then a fenced block with no language holding the bare "! command". */
@@ -26,6 +26,30 @@ class BangMissedHd235Test {
     private fun tool(name: String = "bash") = ToolItem("t", "t", name, name, "execute",
         JSONObject().put("command", "echo fixture").toString(1), null, null, null,
         com.billmongan.herdrdroid.transcript.ToolState.RUNNING)
+
+    /** A user turn, an agent reply that ends its turn, then the next user turn asking for another command: both kept. */
+    @Test fun aRequestInTheTurnAfterAnEndedReplyIsKept() {
+        val items = listOf(
+            UserItem("u1", "first thing"),
+            TextItem("a1", reply, ends = true),
+            UserItem("u2", "second thing"),
+            TextItem("a2", "Try this:\n\n```\n! make test\n```"),
+        )
+        val found = BangCommands.requests(items, finished = false).map { it.command }
+        assertEquals(listOf(command, "make test"), found)
+    }
+
+    /** The reported case: the reply ended, herdr still says working, so a finished=false read must still open the card. */
+    @Test fun anEndedTurnIsItsOwnProofWhenHerdrStillSaysWorking() {
+        val items = listOf(UserItem("u", "go on"), TextItem("a", reply, ends = true))
+        assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
+    }
+
+    /** Without an ended reply, finished=false hides the newest turn exactly as before. */
+    @Test fun aTurnStillRunningHidesItsNewestRequest() {
+        val items = listOf(UserItem("u", "go on"), TextItem("a", reply, ends = false))
+        assertEquals(emptyList<String>(), BangCommands.requests(items, finished = false).map { it.command })
+    }
 
     /** The rule that stays: text before a tool call in the same turn is no request. */
     @Test fun textBeforeAToolCallInTheSameTurnIsNoRequest() {
