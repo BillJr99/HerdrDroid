@@ -19,20 +19,19 @@ if [ "$1" = speed ]; then
   on=/sdcard/Android/media/$app/additional_test_output
   mkdir -p "$out"
   status=0
-  for run in 1 2; do
-    for version in before now; do
+  for run in $(seq 1 6); do
+    for version in now; do
       apks=app/build/outputs/apk
       [ $version = before ] && apks=before/$apks
       adb uninstall $app >/dev/null; adb uninstall $app.test >/dev/null
       adb install -g $apks/debug/app-debug.apk && adb install -g $apks/androidTest/debug/app-debug-androidTest.apk || exit 1
       adb shell mkdir -p $on
-      timeout 9m adb shell am instrument -w -e class $app.tour.SpeedTest -e tour speed -e additionalTestOutputDir $on \
+      timeout 8m adb shell am instrument -w -e class $app.tour.SpeedTest -e tour speed -e additionalTestOutputDir $on \
         $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
-      grep -q '^OK' run.txt || { status=1; why "$version-$run"; }
+      grep -q '^OK' run.txt || { status=1; why "$version-$run"; echo "HUNG OR FAILED $run"; }
       adb pull $on/speed.txt speed-$version-$run.txt || status=1
     done
   done
-  python3 -I tools/tour/speed.py speed-*.txt | tee "$out/speed.txt"
   exit $status
 fi
 if [ "$1" = still ]; then
