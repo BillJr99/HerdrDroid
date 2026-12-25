@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -180,6 +181,18 @@ class PluginsSettings2233UiTest {
         status(AppPlugin.APPROVALS).assertTextEquals("Up to date")
         more(AppPlugin.APPROVALS)
         rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version $shipped in this app.")
+    }
+
+    /** 2.3.5: a second dialog waits until the first one is closed. */
+    @Test fun onlyOneDialogShowsAtATime() {
+        val shown = mutableStateOf(setOf("one", "two"))
+        val turns = androidx.compose.runtime.mutableStateListOf<Any>()
+        rule.setContent { for (name in listOf("one", "two", "three")) androidx.compose.runtime.key(name) { if (name in shown.value) InTurn(turns) { androidx.compose.material3.Text(name) } } }
+        rule.onNodeWithText("one").assertExists(); rule.onNodeWithText("two").assertDoesNotExist()
+        rule.runOnIdle { shown.value = setOf("one", "two", "three") }
+        rule.onNodeWithText("one").assertExists(); rule.onNodeWithText("three").assertDoesNotExist()
+        rule.runOnIdle { shown.value = setOf("two", "three") }
+        rule.onNodeWithText("two").assertExists(); rule.onNodeWithText("three").assertDoesNotExist()
     }
 
     @Test fun theCoordinatorsSettingsOpenOnItsScreenAndBackReturnsHere() = screen {

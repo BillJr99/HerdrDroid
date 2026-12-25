@@ -79,10 +79,28 @@ class ApprovalCodeShare234UiTest {
         own("code-use").performScrollTo().performClick(); rule.waitForIdle()
         rule.onNodeWithTag("code-stop").assertExists()
         rule.onNodeWithTag("code-setup-field").performScrollTo().performTextInput(b.codeTool.codeOf("s3")); press("code-make")
-        rule.onNodeWithText("Asking the server…").assertExists()
-        rule.onNodeWithTag("code-stop").assertDoesNotExist()
+        rule.onNodeWithText("Copying the code to ${a.server.label}…").assertExists()
+        rule.onNodeWithTag("code-stop").assertIsNotEnabled()
         rule.runOnUiThread { a.codeTool.gate!!.complete(Unit) }; rule.waitForIdle()
         assertEquals("c1", a.codeTool.active); press("code-done")
+    }
+
+    /** 2.3.5 (the user: "Two dialog boxes ... appeared and flickered rapidly over each other"): one wait, then the result in the same place. */
+    @Test fun aCopyIsOneWaitAndThenItsResultInPlace() = settings({
+        b.codeTool.active = "s3"; a.codeTool.alsoTakes = b.codeTool.codeOf("s3"); a.codeTool.gateAt = "confirm"; a.codeTool.gate = kotlinx.coroutines.CompletableDeferred()
+    }) {
+        val steps = mutableListOf<com.billmongan.herdrdroid.questions.CodeStep?>()
+        val seen = rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { _, _ -> steps += vm.waiting.code.setup?.step } }
+        own("code-use").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithTag("code-setup-field").performScrollTo().performTextInput(b.codeTool.codeOf("s3")); press("code-make")
+        rule.onNodeWithTag("code-setup-field").assertDoesNotExist()
+        fun dialog() = rule.onNode(androidx.compose.ui.test.hasContentDescription("Approval code")).fetchSemanticsNode().size
+        val waiting = dialog()
+        rule.runOnUiThread { a.codeTool.gate!!.complete(Unit) }; rule.waitForIdle()
+        rule.onNodeWithTag("code-done").assertExists()
+        assertEquals("the same size", waiting, dialog())
+        seen.dispose()
+        assertEquals("$steps", listOf("START", "WORKING", "DONE"), steps.mapNotNull { it?.name }.fold(emptyList<String>()) { all, s -> if (all.lastOrNull() == s) all else all + s })
     }
 
     @Test fun severalServersAreAListInTheDialog() = settings({

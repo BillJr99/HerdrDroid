@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -207,7 +208,7 @@ private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         checks.work(server.id, plugin)?.running != true && !(plugin.host == PluginHost.HERMES && !state.enabled))
         TextButton(onClick = { asking = true }, modifier = Modifier.testTag("plugin-remove-${plugin.key}-${server.id}")
             .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove from ${server.label}") }
-    if (asking) PluginConfirm("${PluginAct.REMOVE.label}: ${plugin.label}", PluginAct.REMOVE.label, pluginConfirmation(plugin, PluginAct.REMOVE, state, server.label, server.user, checks.bundled(plugin)),
+    if (asking) PluginConfirm(checks.turns, "${PluginAct.REMOVE.label}: ${plugin.label}", PluginAct.REMOVE.label, pluginConfirmation(plugin, PluginAct.REMOVE, state, server.label, server.user, checks.bundled(plugin)),
         onConfirm = { asking = false; checks.run(server.id, plugin, PluginAct.REMOVE) }, onDismiss = { asking = false })
 }
 
@@ -262,34 +263,34 @@ private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
     }
-    if (askingLeftovers) PluginConfirm("Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
+    if (askingLeftovers) PluginConfirm(checks.turns, "Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
         "This deletes only these files and folders on ${server.label}:\n" +
             plugin.leaves.joinToString("\n") { "~/${it}" } +
             "\nIf one of them is a link, the app leaves it alone and tells you. Afterwards it checks what is left.",
         onConfirm = { askingLeftovers = false; checks.leftovers(server.id, plugin) },
         onDismiss = { askingLeftovers = false })
     work?.asks?.takeIf { it.isNotEmpty() }?.let { asks ->
-        AlertDialog(
+        InTurn(checks.turns) { AlertDialog(
             onDismissRequest = { checks.keepMine(server.id, plugin) },
             title = { Text("Already on ${server.label}") },
             text = { Text(clashText(asks), modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("plugin-clash-text")) },
             confirmButton = { TextButton(onClick = { checks.run(server.id, plugin, work.act, agreed = asks.map { it.id }.toSet()) }, modifier = Modifier.testTag("plugin-clash-replace")) { Text("Replace") } },
             dismissButton = { Button(onClick = { checks.keepMine(server.id, plugin) }, modifier = Modifier.testTag("plugin-clash-keep")) { Text("Keep mine") } },
-        )
+        ) }
     }
     when (val step = checks.needsStep(server.id, plugin)) {
         null -> {}
         NeedsStep.Ready -> LaunchedEffect(Unit) { checks.closeNeeds(server.id, plugin); asking = PluginAct.INSTALL }
-        is NeedsStep.Ask -> PluginConfirm("Install on ${server.label}: ${step.plan.packages.joinToString(" and ")}", "Install",
+        is NeedsStep.Ask -> PluginConfirm(checks.turns, "Install on ${server.label}: ${step.plan.packages.joinToString(" and ")}", "Install",
             needsConfirmation(plugin.label, step.plan, server.label, if (step.board != null) boardSetupConfirmation(step.board, server.label, server.user)
                 else pluginConfirmation(plugin, PluginAct.INSTALL, state, server.label, server.user, checks.bundled(plugin))),
             onConfirm = { checks.installNeeds(server.id, plugin) }, onDismiss = { checks.closeNeeds(server.id, plugin) }, dismiss = "Not now")
-        is NeedsStep.ByHand -> NeedsByHand(plugin.label, step, onCheck = { checks.askNeeds(server.id, plugin) }, onDismiss = { checks.closeNeeds(server.id, plugin) })
+        is NeedsStep.ByHand -> InTurn(checks.turns) { NeedsByHand(plugin.label, step, onCheck = { checks.askNeeds(server.id, plugin) }, onDismiss = { checks.closeNeeds(server.id, plugin) }) }
     }
     asking?.let { act ->
-        if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
+        if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(checks.turns, setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
-        else PluginConfirm("${act.label}: ${plugin.label}", act.label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
+        else PluginConfirm(checks.turns, "${act.label}: ${plugin.label}", act.label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
             onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
     }
 }
@@ -324,12 +325,20 @@ internal fun clashText(asks: List<PluginClash>): String = "Nothing was changed y
     (if (asks.any { it.file != null }) "\n\nReplace first keeps your files in a folder beside them, named backup and the date, and tells you where." else "") +
     "\n\nKeep mine leaves all of it as it is."
 
+/** 2.3.5: one dialog at a time: the one that came first stays, and the others wait until it is closed. */
+@Composable
+internal fun InTurn(turns: MutableList<Any>, dialog: @Composable () -> Unit) {
+    val me = remember { Any() }
+    DisposableEffect(turns) { turns.add(me); onDispose { turns.remove(me) } }
+    if (turns.firstOrNull() === me) dialog()
+}
+
 /** The one question before a plugin is changed: all of what will run. */
 @Composable
-internal fun PluginConfirm(title: String, button: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String = "Cancel") = AlertDialog(
+internal fun PluginConfirm(turns: MutableList<Any>, title: String, button: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String = "Cancel") = InTurn(turns) { AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Text(text, modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("plugin-confirm-text")) },
     confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("plugin-confirm")) { Text(button) } },
     dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("plugin-cancel")) { Text(dismiss) } },
-)
+) }

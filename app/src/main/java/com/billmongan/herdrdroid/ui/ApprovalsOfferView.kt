@@ -50,7 +50,7 @@ internal fun ApprovalsOffer(vm: AppViewModel) {
             }
             if (work != null && (work.running || work.failed)) Text("Approvals plugin: ${work.text}", color = if (work.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-offer-work"))
         }
-        if (installing == s.id) PluginConfirm("Install: ${plugin.label}", "Install",
+        if (installing == s.id) PluginConfirm(vm.pluginChecks.turns, "Install: ${plugin.label}", "Install",
             pluginConfirmation(plugin, PluginAct.INSTALL, checks.state(s.id, plugin), s.label, s.user, checks.bundled(plugin)),
             onConfirm = { installing = null; checks.run(s.id, plugin, PluginAct.INSTALL) }, onDismiss = { installing = null })
     } }

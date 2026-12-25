@@ -50,6 +50,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
 
     val updates = PluginUpdates(vm, this)
 
+    /** 2.3.5: the dialogs of the Plugins screen, in the order they came. Only the first one shows ([com.billmongan.herdrdroid.ui.InTurn]). */
+    val turns = androidx.compose.runtime.mutableStateListOf<Any>()
+
     /** 2.3.5: what the user unfolded or folded on the Plugins screen, by plugin key, while the app runs. */
     var unfolded by mutableStateOf(emptySet<String>())
     private var folded by mutableStateOf(emptySet<String>())

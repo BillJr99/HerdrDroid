@@ -158,7 +158,7 @@ internal fun PluginCheckResult(vm: AppViewModel) {
     if (ready.size > 1) Button(onClick = { asking = ready }, modifier = Modifier.testTag("plugins-update-all")) { Text("Update all") }
     if (asking.isNotEmpty()) {
         val all = asking
-        PluginConfirm(if (all.size == 1) "Update a plugin" else "Update ${all.size} plugins", "Update",
+        PluginConfirm(vm.pluginChecks.turns, if (all.size == 1) "Update a plugin" else "Update ${all.size} plugins", "Update",
             all.mapNotNull { u -> (vm.pluginChecks.state(u.server, u.plugin) as? PluginState.Installed)?.let { updateLine(u.plugin, vm.servers.first { s -> s.id == u.server }.label, it) } }.joinToString("\n") +
                 "\n\n" + updateNotes(vm, all).joinToString("\n\n"),
             onConfirm = { asking = emptyList(); updates.updateAll(all) }, onDismiss = { asking = emptyList() })

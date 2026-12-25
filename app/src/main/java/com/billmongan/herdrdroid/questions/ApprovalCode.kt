@@ -237,6 +237,8 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         // The plugin's tool has no key, whatever the older one has.
         val state = if (now?.waits == true) CodeState.NONE else now?.state
         if (vm.locked || state != CodeState.SET && state != CodeState.NONE || now?.plain == true && !now.waits) return
+        // Its dialog belongs to the plugin's card.
+        vm.pluginChecks.fold(AppPlugin.APPROVAL_CODE, true)
         open = CodeSetup(server, replace = state == CodeState.SET)
         search?.cancel()
         sources = emptyList(); away = emptyList(); looking = state == CodeState.NONE
@@ -382,7 +384,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val working = open
         // The new server takes the same code once, so one is enough unless it ran out on the way.
         val copy = Copying(sent = copying?.sent == true).also { copying = it }
-        copy.job = run(s, then = { if (open?.step == CodeStep.KEY && !vm.locked) send(code, first = true) }) { client, connection ->
+        copy.job = run(s, onward = { send(code, it, first = true) }) { client, connection ->
             val other = vm.clientFor(from.id)
             val there = other?.connectionIdentity
             if (other == null || there == null) return@run s.at(CodeStep.START, "The app isn't connected to ${from.label}.")
@@ -468,12 +470,11 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         val s = open ?: return
         if (vm.locked || s.step != CodeStep.KEY || !sixDigits(code)) return
         if (s.from != null && code == spent) { open = s.at(CodeStep.KEY, CODE_USED_THERE); return }
-        send(code)
+        send(code, s)
     }
 
-    /** [first]: the code that the other server took, tried once. */
-    private fun send(code: String, first: Boolean = false) {
-        val s = open ?: return
+    /** [first]: the code that the other server took, tried once. The screen stays as it is meanwhile: nobody has to type for it. */
+    private fun send(code: String, s: CodeSetup, first: Boolean = false) {
         open = s.at(CodeStep.WORKING)
         run(s) { client, connection ->
             val r = try { client.code(connection, "", "$code\n", "confirm", s.id) }
@@ -496,15 +497,18 @@ internal class ApprovalCode(private val vm: AppViewModel) {
         else -> CodeState.OLD_TOOL.words + "."
     }
 
-    /** One call for [s]; what comes back counts only while the same setup is on screen. */
-    private fun run(s: CodeSetup, then: () -> Unit = {}, call: suspend (Herdr, Any) -> CodeSetup): Job {
+    /** One call for [s]; what comes back counts only while the same setup is on screen. [onward]: goes on by itself where a code would be asked for. */
+    private fun run(s: CodeSetup, onward: ((CodeSetup) -> Unit)? = null, call: suspend (Herdr, Any) -> CodeSetup): Job {
         val working = open
         return vm.viewModelScope.launch {
             val client = vm.clientFor(s.server.id)
             val connection = client?.connectionIdentity
             val next = try { if (client == null || connection == null) s.at(s.step, "The app isn't connected to this server.") else call(client, connection) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { s.at(CodeStep.START, CODE_BROKE, key = "", id = "") }
-            if (open === working) { open = next; if (next.step == CodeStep.DONE) refresh(s.server.id); then() }
+            if (open !== working) return@launch
+            if (onward != null && next.step == CodeStep.KEY && !vm.locked) return@launch onward(next)
+            open = next
+            if (next.step == CodeStep.DONE) refresh(s.server.id)
         }
     }
 
