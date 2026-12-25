@@ -31,6 +31,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("All settings of the coordinator are on its own screen.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("A tapped answer is found by its words, also when the list of answers changed.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Question cards stay still while the agent works, in the chat and in the list.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The app no longer freezes when the phone is slow to open saved passwords, chats and drafts."),
             WhatsNewItem("Public work only keeps the coordinator's own questions away from an agent you mark.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("Search chats finds words in all chats, the open one first. Pull request is gone from the menu."),
         ),

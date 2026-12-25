@@ -48,7 +48,7 @@ class PasteLabelDraft2220Test {
         override suspend fun type(text: String): Boolean { typed += text; this.text = text; return true }
         override suspend fun text(): String? = text
         override suspend fun pause(ms: Long) {}
-        override fun save(text: String): String? { saved = text; return "stash-key" }
+        override suspend fun save(text: String): String? { saved = text; return "stash-key" }
     }
 
     private fun capture(name: String) = checkNotNull(javaClass.getResource("/fixtures/hd2220-muse-paste-label/$name")).readText()

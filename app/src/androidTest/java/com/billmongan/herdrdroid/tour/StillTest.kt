@@ -124,6 +124,47 @@ class StillTest : RealTime() {
         })))
     }
 
+    /** Every frame of the app from [start] on, with a picture of about every tenth of a second; none may show the lock. */
+    private fun noLock(name: String, start: () -> Unit) {
+        val shots = mutableListOf<Pair<Long, Bitmap>>()
+        val from = SystemClock.uptimeMillis()
+        val camera = kotlin.concurrent.thread { while (SystemClock.uptimeMillis() - from < 4_000) tests.uiAutomation.takeScreenshot()?.let { shots += SystemClock.uptimeMillis() - from to it } }
+        val opens = kotlin.concurrent.thread { start() }
+        val frames = watch(4)
+        camera.join(); opens.join()
+        shots.take(16).forEach { (ms, shot) -> File(folder, "still-lock-$name-${"%04d".format(ms)}.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val lock = frames.filter { f -> f.tops.keys.any { "is locked" in it || "key store" in it } }
+        File(folder, "still.txt").appendText("LOCK $name: frames=${frames.size} first text at ${frames.firstOrNull { it.tops.isNotEmpty() }?.ms} ms, frames with the lock: ${lock.map { it.ms }}\n")
+        check(frames.any { it.tops.isNotEmpty() }) { "$name: the app showed nothing" }
+        check(lock.isEmpty()) { "$name: the lock showed" }
+    }
+
+    @Test fun anOpenWindowShowsNoLock() {
+        assumeTrue("it runs by itself, from tour.yml", InstrumentationRegistry.getArguments().getString("tour") == "still")
+        val guard = app.getSystemService(android.app.KeyguardManager::class.java)
+        shell("locksettings set-pin 1111")
+        try {
+            shell("input keyevent KEYCODE_SLEEP"); Thread.sleep(2_000)
+            shell("input keyevent KEYCODE_WAKEUP"); Thread.sleep(1_000)
+            shell("wm dismiss-keyguard"); Thread.sleep(2_000)
+            shell("input text 1111"); shell("input keyevent KEYCODE_ENTER")
+            until("the phone's own unlock") { guard.isDeviceSecure && !guard.isKeyguardLocked }
+            connected(scene(pane("w1:p1", "garden", chat = listOf(user("Is the bed dug?"), says("It is dug."))))) {
+                // The first unlock after a phone got its lock makes the keys that need it.
+                tests.runOnMainSync { vm.unlocked() }
+                until("the new keys") { com.billmongan.herdrdroid.store.Vaults.needsUnlock(app).also { if (it != false) vm.refreshAppLock() } == false }
+                shell("input keyevent KEYCODE_BACK")
+            }
+            val open = android.content.Intent(app, com.billmongan.herdrdroid.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            com.billmongan.herdrdroid.store.Vaults.away() // as in a new process
+            noLock("start") { app.startActivity(open) }
+            shell("input keyevent KEYCODE_HOME"); Thread.sleep(3_000)
+            noLock("return") { shell("am start -n ${app.packageName}/com.billmongan.herdrdroid.MainActivity") }
+        } finally {
+            shell("locksettings clear --old 1111")
+        }
+    }
+
     @Test fun cardsKeepTheirPlace() {
         assumeTrue("it runs by itself, from tour.yml", InstrumentationRegistry.getArguments().getString("tour") == "still")
         File(folder, "still.txt").delete()

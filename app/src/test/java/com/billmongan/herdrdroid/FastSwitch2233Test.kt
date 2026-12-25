@@ -96,6 +96,31 @@ class FastSwitch2233Test {
         assertTrue("in the log", "made-up-4711" !in DiagLog.text())
     }
 
+    /** 2.3.5: a save that waits for the phone's key store holds the kept files. The app stood still at the next chat, for good when it never answered. */
+    @Test fun aKeyStoreThatDoesNotAnswerDoesNotHoldTheApp() {
+        val asked = com.billmongan.herdrdroid.transcript.QuestionItem("q1", listOf(com.billmongan.herdrdroid.transcript.QPart(question = "Shall I plant the beans?")))
+        store().saveQuestions(far.server.id, "w1:p4", listOf(asked))
+        val waits = java.util.concurrent.CountDownLatch(1)
+        val answers = java.util.concurrent.CountDownLatch(1)
+        val slow = ChatStore(dir, { b: ByteArray -> waits.countDown(); answers.await(15, java.util.concurrent.TimeUnit.SECONDS); b.reversedArray() }, { b: ByteArray -> b.reversedArray() })
+        open()
+        vm.chatStoreForTest = slow
+        val save = kotlin.concurrent.thread { slow.saveScreens("another", "{}") }
+        assertTrue(waits.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val from = System.nanoTime()
+        vm.openPane("w1:p4")
+        vm.openPane("w1:p6")
+        vm.openPane("w1:p4")
+        idle()
+        val ms = (System.nanoTime() - from) / 1_000_000
+        assertTrue("three chats took $ms ms", ms < 8_000)
+        assertEquals("w1:p4", (vm.screen as Screen.Agent).paneId)
+        assertEquals("not read, so not empty either", null, vm.loadedQuestions(far.server.id, "w1:p4"))
+        answers.countDown()
+        until("the kept question") { vm.questionsFor("w1:p4").any { it.key == "q1" } }
+        save.join()
+    }
+
     @Test fun aStartShowsTheLastPaneBeforeTheServerAnswers() {
         open()
         restart()

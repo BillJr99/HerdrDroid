@@ -46,6 +46,8 @@ class Fleet(
     /** 2.2.7: a server whose session fell back to small packets is watched with them too. */
     private val sessionMss: (String) -> Int? = { null },
     private val learnedMss: (String, String) -> Int? = { _, _ -> null },
+    /** 2.3.5: looks up a server's sign-in when its connection is made, in place of [credentials] and [keystoreKey]. */
+    private val signIn: ((Server) -> com.billmongan.herdrdroid.SignIn)? = null,
 ) {
     var states by mutableStateOf<Map<String, FleetState>>(emptyMap())
         private set
@@ -105,8 +107,9 @@ class Fleet(
         states = states.filterKeys { it in next && it !in removed }
         servers.forEach { s ->
             if (s.id !in clients && s.fingerprint != null) {
-                val ssh = HerdrSsh(s.host, s.port, s.user, credentials(s), s.fingerprint, keystoreKey, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
-                    learnedMss = { net -> learnedMss(s.id, net) })
+                val saved = signIn?.invoke(s)
+                val ssh = HerdrSsh(s.host, s.port, s.user, saved?.creds ?: credentials(s), s.fingerprint, saved?.let { it::key } ?: keystoreKey, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
+                    learnedMss = { net -> learnedMss(s.id, net) }, atSignIn = saved?.let { it::look })
                     .also { c -> c.sessionFallback = { sessionMss(s.id) } }
                 // A server set to herdr-core is watched through hc; Automatic ones through herdr
                 // (a watcher never asks which one).

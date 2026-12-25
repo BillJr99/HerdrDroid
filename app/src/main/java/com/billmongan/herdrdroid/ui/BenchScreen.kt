@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +67,7 @@ internal data class BenchRunState(
  * automated diagnostics. No pane reads, no commands, no approvals, no network. Report is redacted and
  * leaves the phone only by explicit Share action.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BenchScreen(
     vm: AppViewModel,
@@ -161,15 +164,16 @@ internal fun BenchScreen(
             Text("Bench mode", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
         }
         ScreenToast()
-        Text("Pending release checks are preloaded. Safe diagnostics run only local checks. Manual checks need device interaction; the app never drives approvals/commands and never sends data by itself.", color = Palette.Muted, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = ::runBench, enabled = !running, modifier = Modifier.testTag("bench-run")) { Text(if (running) "Running..." else "Run bench tests") }
-            OutlinedButton(onClick = ::shareReport, modifier = Modifier.testTag("bench-share")) { Text("Share report") }
-        }
-        Text("Build: ${if (BuildConfig.DEBUG) "local safe build" else "release build"} ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
-        Text(note, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-note"))
-        Text("Pass $pass · Fail $fail · Unavailable $unavailable · Unrun $unrun · Time ${totalSeconds}s · Elapsed ${elapsed}s", color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bench-summary"))
+        // 2.3.5: all of it scrolls. In the largest letters what stands above the checks filled the screen, and no check could be reached.
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Pending release checks are preloaded. Safe diagnostics run only local checks. Manual checks need device interaction; the app never drives approvals/commands and never sends data by itself.", color = Palette.Muted, fontSize = 14.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = ::runBench, enabled = !running, modifier = Modifier.testTag("bench-run")) { Text(if (running) "Running..." else "Run bench tests") }
+                OutlinedButton(onClick = ::shareReport, modifier = Modifier.testTag("bench-share")) { Text("Share report") }
+            }
+            Text("Build: ${if (BuildConfig.DEBUG) "local safe build" else "release build"} ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
+            Text(note, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-note"))
+            Text("Pass $pass · Fail $fail · Unavailable $unavailable · Unrun $unrun · Time ${totalSeconds}s · Elapsed ${elapsed}s", color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bench-summary"))
             for (c in benchChecks) {
                 val s = state[c.id] ?: BenchRunState()
                 key(c.id) {
@@ -187,6 +191,7 @@ internal fun BenchScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BenchCaseRow(
     c: BenchCheck,
@@ -222,7 +227,7 @@ private fun BenchCaseRow(
                 }
             }
             if (evidence.isNotBlank()) Text("Evidence: $evidence", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.testTag("bench-${c.id}-evidence"))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (c.manual) {
                     OutlinedButton(onClick = onStart, modifier = Modifier.testTag("bench-${c.id}-start")) { Text(if (s.startedAt == null) "Start" else "Started") }
                 }

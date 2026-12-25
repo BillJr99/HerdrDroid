@@ -243,6 +243,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** One look at every connected server. A server that is offline, or has no such tool, simply has no rows. */
     suspend fun round(all: Boolean = true) {
         val servers = vm.servers
+        // Alerts go by what is known of the lock, which is 10 seconds old at most.
+        com.billmongan.herdrdroid.store.KeyWorker.off { com.billmongan.herdrdroid.store.Vaults.locked() }
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
         coroutineScope { servers.map { s -> async { read(s.id, s.label, all, withHints = true) } }.awaitAll() }
