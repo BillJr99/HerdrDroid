@@ -10,6 +10,7 @@ import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -191,14 +192,33 @@ class CrashReportTest {
         assertEquals("claude,pi; 2 servers", CrashReport.formatAgents(listOf("claude", "pi", "claude", ""), 2))
     }
 
-    /** Round 3 M2: startWatchdog sets the baseline synchronously so a startup stall before the first beat reports. */
+    /** Step 9: a startup stall is a worker that really runs while the main thread never beats.
+     * Small advances with no beats accumulate worker time; the arming look plus the confirming
+     * look then report. (The old single-jump version of this test asserted the false freeze
+     * step 9 removes: one look with a 5 s jump is a paused process, not a stuck main thread.) */
     @Test fun startWatchdogSetsBaselineSynchronouslySoAStartupStallIsReported() {
         val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
         looper.pause()
         val wd = CrashReport.startWatchdog(app) { "claude" }
-        // Do not drain the main looper: simulate a >5s stall before the posted first beat runs.
+        // Do not drain the main looper: the posted first beat never runs, the worker keeps checking.
+        var stack: String? = null
+        var now = SystemClock.uptimeMillis()
+        repeat(10) {
+            now += CrashReport.CHECK_MS
+            // Keep driving the worker after the first report: later looks return null
+            // (one report per freeze), which must not erase the stack already found.
+            if (stack == null) stack = wd.check(now = now)
+        }
+        assertNotNull("a startup stall with the worker running must produce a freeze stack", stack)
+    }
+
+    /** Step 9: one look with a >5 s jump is a paused process with no worker runtime: no report. */
+    @Test fun aSingleJumpWithoutWorkerTimeIsNotAStartupFreeze() {
+        val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        looper.pause()
+        val wd = CrashReport.startWatchdog(app) { "claude" }
         val stack = wd.check(now = SystemClock.uptimeMillis() + CrashReport.FREEZE_AFTER_MS + 1)
-        assertNotNull("startup stall before first queued beat must produce a freeze stack", stack)
+        assertNull("a single time jump with no worker time between must not report a freeze", stack)
     }
 
     @Test fun theNewestTenStayAndTheNewestCrashIsNeverDropped() {
