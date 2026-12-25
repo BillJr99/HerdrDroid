@@ -105,10 +105,10 @@ class KeptInput232UiTest {
         rule.onNodeWithText("Create").assertIsNotEnabled()
         ui { state("link", com.billmongan.herdrdroid.Link.RECONNECTING) }
         rule.onNodeWithText("Reconnecting to ${a.server.label}…").assertExists()
-        rule.onNodeWithTag("server-waits").assertExists()
+        rule.onNodeWithTag("server-waits", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Checking what's installed…").assertDoesNotExist()
         ui { state("link", com.billmongan.herdrdroid.Link.CONNECTED) }
-        rule.onNodeWithTag("server-waits").assertDoesNotExist()
+        rule.onNodeWithTag("server-waits", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Create").assertIsEnabled()
         turn(page)
         name.assertTextContains("herbs")

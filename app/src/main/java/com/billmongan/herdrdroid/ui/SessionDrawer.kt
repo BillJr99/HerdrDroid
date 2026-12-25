@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,19 +135,20 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         }
         // One row for both, so the list below keeps its height; with large letters one under the other.
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val words = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
             Button(
                 onClick = { creating = true },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(labelShare("＋ New session", words, 18.dp)).width(IntrinsicSize.Max),
             ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
             Button(
                 onClick = vm::openNewTask,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(labelShare("＋ New task", words, 18.dp)).width(IntrinsicSize.Max),
             ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
         }
         WaitingBar(vm.openQuestionCount()) { vm.drawerOpen = false; vm.screen = Screen.Questions }

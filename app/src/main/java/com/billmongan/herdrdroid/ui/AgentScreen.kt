@@ -1,5 +1,10 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.billmongan.herdrdroid.scanTallClaudeAskForPane
 import com.billmongan.herdrdroid.budgetBlocked
 import com.billmongan.herdrdroid.taskBudget
@@ -2221,16 +2226,24 @@ internal fun KeyPad(
         }
         // On a narrow phone or with large letters the last keys go to a second line. No label is cut.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(1f), tight = true) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(1f), tight = true) { onKey("tab") }
-            KeyButton("Space", Modifier.weight(1f).testTag("key-space"), tight = true) { onKey("space") }
-            KeyButton("⌫", Modifier.weight(1f), tight = true) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1f), tight = true) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1f), tight = true) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1f), tight = true, danger = true) { onCtrlC() }
+            // A key's share of the line goes by its label: with equal shares "Space" was cut at larger letters.
+            val key = LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+            @Composable fun wide(label: String) = Modifier.weight(labelShare(label, key, 8.dp, 40.dp)).width(IntrinsicSize.Max)
+            KeyButton("Esc", wide("Esc"), tight = true) { onKey("esc") }
+            KeyButton("Tab", wide("Tab"), tight = true) { onKey("tab") }
+            KeyButton("Space", wide("Space").testTag("key-space"), tight = true) { onKey("space") }
+            KeyButton("⌫", wide("⌫"), tight = true) { onKey("backspace") }
+            KeyButton("Enter", wide("Enter"), tight = true) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", wide("Ctrl+B"), tight = true) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", wide("Ctrl+C"), tight = true, danger = true) { onCtrlC() }
         }
     }
 }
+
+/** The width that [label] needs, as its weight in a row: when all of them fit, each gets at least that. */
+@Composable
+internal fun labelShare(label: String, style: TextStyle, edges: Dp, least: Dp = 0.dp): Float =
+    with(LocalDensity.current) { maxOf(least, rememberTextMeasurer().measure(label, style, softWrap = false).size.width.toDp() + edges).value }
 
 /** The four arrows side by side in one rounded strip, like a keyboard's arrow cluster. */
 @Composable

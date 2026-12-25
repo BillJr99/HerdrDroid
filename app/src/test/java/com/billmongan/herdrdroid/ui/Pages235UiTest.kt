@@ -239,6 +239,8 @@ class Pages235UiTest {
     }
 
     @Test fun aServerThatWasCheckedInPartIsNotUpToDate() = rig {
+        // The rig's own older plugin would be an update to install, and the result names that instead.
+        a.plugins.herdr.clear()
         a.plugins.hermes = null; b.plugins.hermes = null
         screens(); show(Screen.Plugins(Screen.Home)); settled()
         fun check() {
@@ -262,7 +264,7 @@ class Pages235UiTest {
         val here = com.billmongan.herdrdroid.store.Server(id = "a", name = "Harbor", host = "harbor.example", port = 22, user = "dev", herdrPath = "herdr")
         val picked = mutableListOf<String>()
         rule.setContent { ServerAndAgentFields(listOf(here, here.copy(id = "b", name = "Meadow")), here, { picked += it.id }, listOf("claude"), "claude", "") {} }
-        fun pick(n: Int) { rule.onAllNodes(androidx.compose.ui.test.hasText("Change"))[0].performClick(); rule.onAllNodes(androidx.compose.ui.test.hasText(if (n == 0) "Harbor" else "Meadow") and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasSetTextAction().not())[0].performClick(); rule.waitForIdle() }
+        fun pick(n: Int) { rule.onAllNodes(androidx.compose.ui.test.hasText("Change"))[0].performClick(); rule.onAllNodes(androidx.compose.ui.test.hasText(if (n == 0) "Harbor" else "Meadow") and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup()))[0].performClick(); rule.waitForIdle() }
         pick(0)
         assertEquals(emptyList<String>(), picked)
         pick(1)
