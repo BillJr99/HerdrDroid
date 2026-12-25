@@ -254,7 +254,7 @@ internal fun ReportsSetting(vm: AppViewModel) {
     val reports = remember(store.version) { store.kept() }
     var listed by rememberSaveable { mutableStateOf(false) }
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
-    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) { Text(if (store.ready) "Reports (${reports.size})" else "Reports (loading)") }
+    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) { Text(if (store.ready) "Reports (${reports.size})" else "Reports") }
     if (listed) ReportsList(
         reports, onView = { viewed = it.id },
         onShare = { shareBytes(context, it.text().toByteArray(), it.fileName, "text/plain", open = false) },
