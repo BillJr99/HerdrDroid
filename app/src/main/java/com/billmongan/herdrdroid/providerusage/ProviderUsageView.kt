@@ -119,8 +119,7 @@ internal val PROVIDER_IDS: Set<String> = PROVIDER_NAMES.keys
 
 /** An id the app does not know: cleaned from its own spelling, never dropped and never guessed. */
 internal fun providerName(id: String): String =
-    PROVIDER_NAMES[id] ?: id.filter { it.isLetterOrDigit() || it == '_' }
-        .joinToString("").replace('_', ' ')
+    PROVIDER_NAMES[id] ?: id.filter { it.isLetterOrDigit() || it == '_' }.replace('_', ' ')
         .trim()
         .replaceFirstChar { it.uppercaseChar() }
         .ifEmpty { id }

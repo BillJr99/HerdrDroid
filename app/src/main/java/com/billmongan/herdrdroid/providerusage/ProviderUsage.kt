@@ -87,7 +87,7 @@ internal fun parseProviderUsage(json: String, allowSynthetic: Boolean): Provider
     val observed = (root.opt("observed_at") as? Number)?.toLong()
     if (observed == null || observed < 0) return refusedFile("observed_at is missing or negative")
     val rows = root.opt("rows")
-    if (rows ! is JSONArray || rows.length() == 0) return refusedFile("rows is missing or empty")
+    if (!(rows is JSONArray) || rows.length() == 0) return refusedFile("rows is missing or empty")
 
     val accepted = mutableListOf<ProviderRow>()
     val refused = mutableListOf<String>()
