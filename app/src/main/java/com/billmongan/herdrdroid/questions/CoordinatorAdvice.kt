@@ -112,6 +112,8 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
 internal class CoordinatorAdvice(private val vm: AppViewModel) {
     private val jobs = mutableMapOf<String, Job>()
     private val clocks = mutableMapOf<String, AdviceClock>()
+    private class FirstList(val connection: Any, val at: Long, val keys: Set<String>)
+    private val firstLists = mutableMapOf<String, FirstList>()
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("coordinator-advice", Context.MODE_PRIVATE) }
     private val askedKeys = mutableStateMapOf<String, Set<String>>()
 
@@ -142,8 +144,16 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && !vm.pluginChecks.recommendations.handles(server) && vm.coordinatorAdviceEnabled(server) &&
             !CogloadPrefs.quiet(vm.getApplication()) && !TypingHold.held(System.currentTimeMillis()) &&
             vm.waiting.fresh(server)
-        if (!enabled() || jobs[server]?.isActive == true) return
+        if (!vm.waiting.fresh(server)) return
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
         fun open() = vm.waiting.open().filter { it.serverId == server && !vm.waiting.busy(it) }
+        // Allow time to choose Never after sign-in, even if the queue already has requests.
+        // New requests in Always mode still go on the first look.
+        val now = SystemClock.elapsedRealtime()
+        val first = firstLists[server]?.takeIf { it.connection === connection }
+            ?: FirstList(connection, now, open().mapTo(HashSet()) { it.key }).also { firstLists[server] = it }
+        if (!enabled() || jobs[server]?.isActive == true) return
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
         val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
@@ -152,10 +162,9 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val again = sent.toAskAgain(overdue)
         val priority = vm.coordinatorAdvice(server) == AdviceMode.ALWAYS
         val pending = clocks.getOrPut(server) { AdviceClock() }
-            .ready(unadvised.filter { it.key !in sent || it.key in again }, SystemClock.elapsedRealtime(), if (priority) 0L else 20_000L) { it.key }.take(50)
+            .ready(unadvised.filter { it.key !in sent || it.key in again }, now, if (priority) 0L else 20_000L) { it.key }
+            .filterNot { now - first.at < 20_000L && it.key in first.keys }.take(50)
         if (pending.isEmpty()) return
-        val client = vm.clientFor(server) ?: return
-        val connection = client.connectionIdentity ?: return
         jobs[server] = vm.viewModelScope.launch {
             try {
                 fun panes() = vm.sessions().filter { it.server.id == server }.map { it.pane }

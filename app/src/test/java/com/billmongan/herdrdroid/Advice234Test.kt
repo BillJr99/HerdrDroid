@@ -271,6 +271,14 @@ class Advice234Test {
         }
     }
 
+    @Test fun choosingNeverStopsAWriteWaitingForItsConnection() = adviceRig {
+        val pending = vm.advicePermit(a.server.id)
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.NEVER)
+        assertFalse(pending.claim())
+        assertFalse(pending.submitted)
+        assertTrue(vm.advicePermit(b.server.id).claim())
+    }
+
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
         question(a, menu); a.ask("Q-1")
         a.lead.frame = "✳ Working…\n❯ half a sentence"
@@ -282,6 +290,24 @@ class Advice234Test {
         a.lead.status = "idle"; a.lead.frame = "❯ "
         later(); later()
         assertEquals("both kinds, once it is free", 2, a.prompts.size)
+    }
+
+    @Test fun neverChosenAfterSignInStopsRequestsAlreadyOnTheServer() = adviceRig {
+        a.ask("Q-1"); b.ask("Q-2")
+        a.connection = Any(); b.connection = Any()
+        look()
+        assertTrue(a.prompts.isEmpty() && b.prompts.isEmpty())
+        later(2)
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.NEVER)
+        vm.changeCoordinatorAdvice(b.server.id, AdviceMode.ALWAYS)
+        b.ask("Q-3"); look()
+        assertEquals(1, b.prompts.size)
+        assertTrue("\"Q-3\"" in b.prompts.single() && "\"Q-2\"" !in b.prompts.single())
+        later(21)
+        assertEquals(2, b.prompts.size)
+        assertTrue("\"Q-2\"" in b.prompts.last())
+        later(60)
+        assertTrue(a.prompts.isEmpty())
     }
 
     @Test fun whatComesWhileTheCoordinatorWorksGoesInOneMessage() = adviceRig {
