@@ -162,6 +162,26 @@ class PluginChecks2233Test {
         assertTrue(state(AppPlugin.COGLOAD) is PluginState.Unknown)
     }
 
+    @Test fun recommendationsStartAfterConfigurationAndStopBeforeRemoval() = rig {
+        val calls = mutableListOf<String>()
+        var running = false
+        a.plugins.script = { command, _ ->
+            calls += command
+            if (command == "start") running = true
+            if (command == "stop") running = false
+            org.json.JSONObject().put("ok", true).put("running", running).put("id", "herdrdroid.advice")
+                .put("interface", 1).put("last_round", System.currentTimeMillis() / 1000)
+        }
+        val service = vm.pluginChecks.recommendations
+        val install = run(AppPlugin.ADVICE, PluginAct.INSTALL)
+        assertFalse(install.text, install.failed)
+        until("started") { service.active(a.server.id) }
+        assertTrue(calls.indexOf("config") in 0 until calls.indexOf("start"))
+        assertFalse(run(AppPlugin.ADVICE, PluginAct.REMOVE).failed)
+        assertTrue("stop" in calls && !running)
+        assertTrue(state(AppPlugin.ADVICE) is PluginState.Absent)
+    }
+
     @Test fun eachPluginIsInstalledFromTheAppAndCheckedAndRemoved() = rig {
         for (p in listOf(AppPlugin.COGLOAD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVALS, AppPlugin.HERDR_BRIDGE)) {
             a.plugins.uploaded.clear(); a.plugins.ran.clear()

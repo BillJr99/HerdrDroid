@@ -753,6 +753,7 @@ A plugin is a small program that runs on your server and adds something to the a
 |---|---|---|---|---|
 | **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | The Board page. No setting | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
 | **Coordinator** ([README](plugins/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | The Coordinator screen, with its settings: [**Ask the coordinator for a recommendation**](#ask-the-coordinator-for-a-recommendation) and [**Pause messages for 15 minutes**](#coordinator-pause) | `install_plugin cogload` |
+| **Coordinator recommendations** ([README](plugins/advice/README.md)) | Asks for suggestions while the phone is off | herdr, Python 3, optional approval queue | No setting changes on install. Choose when to ask on the Coordinator screen. | `install_plugin advice` |
 | **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | The Hermes Telegram tab. No setting | `install_plugin hermes-telegram` |
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | The Waiting on you list. Turns on [**Tell agents how you answer**](#telling-agents-how-you-answer) for that server | `install_plugin approvals` |
 | **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | [Approval code and Run as me](#approval-code), under the plugin. No setting that an install turns on | `install_plugin approval-code`, then [the link](plugins/approval-code/README.md#by-hand) |
@@ -855,6 +856,7 @@ The command for each plugin is in the last column of [the table above](#plugins)
 |---|---|---|
 | **Board** | `linked board` | `herdr plugin unlink herdrdroid.board` |
 | **Coordinator** | `echo '{}' \| python3 "$(linked cogload)/cogload.py" info` | `herdr plugin unlink herdrdroid.cogload` |
+| **Coordinator recommendations** | `python3 -I -B "$(linked advice)/advice.py" info` | Run `python3 -I -B "$(linked advice)/advice.py" stop </dev/null` before `herdr plugin unlink herdrdroid.advice` |
 | **Hermes Telegram** | `linked hermes-telegram` | `herdr plugin unlink herdrdroid.hermes-telegram` |
 | **Approvals** | `echo '{}' \| python3 "$(linked approvals)/approvals.py" info` | `herdr plugin unlink herdrdroid.approvals` |
 | **Approval code** | `~/.local/bin/user-totp info` | `herdr plugin unlink herdrdroid.approval-code`, then `rm ~/.local/bin/user-totp` if it is a link to the plugin |
@@ -916,6 +918,11 @@ The text is the app's own. Before 2.3.5 you could change it on the phone; such a
 
 ### Ask the coordinator for a recommendation
 
+**While the phone is off (2.3.5).** Install **Coordinator recommendations** on the Plugins screen. Start and Stop control the current server process. It starts again when herdr restarts. Choose **Never** to keep it from asking. The app fetches suggestions while the server handles requests. If the process stops or stops checking in, the phone can ask as described below. A suggestion for a pane must match the pane, the question and the exact options. The phone keeps suggestions encrypted for the next time you open the card. You still decide what to send.
+
+With **Always**, the server checks for new items every four seconds. If the coordinator cannot take a message or a minute passes without a suggestion, the worker can ask another eligible adviser. The first valid suggestion on a card stays there. Diagnostics records when the worker saw each item, asked and received an answer. A notice can include a short script from a work folder when the full command is visible.
+
+
 On the **Coordinator** screen, choose for each server when the coordinator is asked about questions, approval requests and permission dialogs. The choices are new in 2.3.4:
 
 - **Always**, the default. A Claude Code that is working is asked too.
@@ -957,6 +964,7 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 
 - **Board** reads and writes its own Git store in herdr's state folder.
 - **Coordinator** runs the server's own tools for pane health, the message queue, the board and decisions, and writes the short hold while you type. It does not return the text of queued messages.
+- **Coordinator recommendations** reads the open requests, checks public panes and asks the coordinator for suggestions. It skips unknown and private panes and never answers a request.
 - **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code. It can prepare a notice with the displayed request for the coordinator.
 - **Approval code** makes the key for your codes on the server when you set one up, keeps it in your home folder, and checks codes. It uses no network. A program that runs as your user can read the key. See [what it does not stop](plugins/approval-code/README.md#what-it-does-not-stop).
@@ -964,6 +972,8 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
 
 ## What HerdrDroid saves on your server
+
+In **Always** mode, Coordinator recommendations can include the text of a short script in a request for advice. The plugin reads scripts under `~/Documents/repos`, `~/Documents/workspace/active`, `~/Documents/workspace/agent-wt` and `~/oracle/agent-wt`. It leaves those files unchanged. The first valid recommendation stays with the request. If the command changes, the old recommendation no longer applies.
 
 The app needs nothing installed on the server, but it does save some files there, and so do its plugins. All of them belong to your own user, under your home folder, apart from one short-lived copy in the temporary folder. The app deletes none of them for you, except where the table says so.
 
@@ -997,6 +1007,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-board"></a>Board | `~/.local/state/herdr/plugins/herdrdroid.board/` | **The board itself, which is a Git repository**: every card and note and their whole history in `.git`, a readable copy in `cards`, and in `.receipts` which requests were already carried out. Beside them are `.board-id` (the board's identity), `.board.lock`, `.board-mirror`, `.rev-cache.json` (which commit changed each card) and, while the board is held still, `.board-freeze` | When the Board is set up, and at every change of a card | Grows with every change. Nothing is dropped | Yes, your tasks | **Not safe. All cards and their history are lost.** Only `.rev-cache.json` is safe, because it is built again. Folders named `.board-write-` or `.transaction-` and random letters are left by a write that was cut off |
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
+| <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
