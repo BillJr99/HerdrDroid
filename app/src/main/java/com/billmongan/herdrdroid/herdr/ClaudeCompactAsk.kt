@@ -45,9 +45,21 @@ internal object ClaudeCompactAsk {
         val rule = (footer - 1 downTo 0).firstOrNull { CLAUDE_DIALOG_TOP_RULE.matches(rows[it]) }
         val top = rule?.plus(1) ?: 0
         val under = (footer - 1 downTo top).firstOrNull { rows[it].isNotBlank() } ?: return null
-        val compact = CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[under].trim()) || any && CLAUDE_SCROLL_INDICATOR.matches(rows[under].trim())
+        val compact = longAskRows(rows, under) || CLAUDE_COMPACT_ASK_INDICATOR.matches(rows[under].trim()) || any && CLAUDE_SCROLL_INDICATOR.matches(rows[under].trim())
         if (!compact && (rule == null || !any && (top..under).none { MORE.matches(rows[it].trim()) })) return null
         return Frame(top, if (compact) under else footer, footer, last, rule != null)
+    }
+
+    // In 2.1.358 the clipped single-choice dialog can start at the empty gutter between paragraphs.
+    private fun longAskRows(rows: List<String>, under: Int): Boolean =
+        under > 0 && rows.first().trim() == "│" && CLAUDE_SINGLE_CLIP_COUNT.matches(rows[under].trim()) &&
+            rows.take(under).any { it.trimStart().startsWith("│ ") }
+
+    fun needsLog(screen: String): Boolean {
+        if (claudeAskRevealKey(screen) != null) return true
+        val rows = plainRows(screen)
+        val f = frame(rows) ?: return false
+        return longAskRows(rows, f.end)
     }
 
     private fun plainRows(screen: String): List<String> {
@@ -93,7 +105,12 @@ internal object ClaudeCompactAsk {
         val options = (first until (actionAt ?: f.end)).mapNotNull { i -> OPTION.matchEntire(rows[i])?.let { i to it } }
         val numbers = options.map { it.second.groupValues[2].toInt() }
         if (numbers != numbers.distinct().sorted()) return null
+        val long = longAskRows(rows, f.end)
         val found = ask.questions.withIndex().filter { (_, q) ->
+            if (long && (q.multi || lead.length < 12 || numbers != (1..q.labels.size + 1).toList() ||
+                    options.take(q.labels.size).any { (_, m) ->
+                        m.groupValues[4].trim() != q.labels[m.groupValues[2].toInt() - 1].trim()
+                    })) return@filter false
             val text = folded(q.question)
             val typedRow = q.labels.size + 1
             val named = options.count { it.second.groupValues[2].toInt() <= q.labels.size }
@@ -122,7 +139,16 @@ internal object ClaudeCompactAsk {
 
     /** The whole question as a card to answer, when [screen] hides options of it and shows its highlight; else null. */
     fun card(screen: String, ask: LoggedAsk?): Prompt? {
-        val v = view(screen, ask) ?: return null
+        val reveal = claudeAskRevealKey(screen)
+        val v = if (reveal == null) view(screen, ask) ?: return null else {
+            val logged = ask?.questions?.singleOrNull()?.takeUnless { it.multi } ?: return null
+            if (reveal == "ctrl+end") {
+                val lead = plainRows(screen).dropLastWhile(String::isBlank).takeLastWhile { it.trimStart().startsWith("│") }
+                    .dropLast(1).joinToString("") { folded(it) }
+                if (lead.length < 12 || !folded(logged.question).startsWith(lead)) return null
+            }
+            View(CompactAsk(0, logged), 0, emptyMap(), null, null, CardRegion(0, cardRows(screen).size))
+        }
         val q = v.ask.question
         fun tick(n: Int) = if (!q.multi) "" else when (v.ticks[n]) { true -> "[✔] "; false -> "[ ] "; null -> "" }
         val choices = q.labels.mapIndexed { i, label ->
@@ -133,14 +159,14 @@ internal object ClaudeCompactAsk {
             QTab(it.header?.take(25)?.trim()?.takeIf(String::isNotEmpty) ?: "Q${i + 1}", done = false, current = i == v.ask.index)
         } + QTab("Submit", done = false, current = false, submit = true) else emptyList()
         return Prompt(q.question, choices,
-            selected = if (v.focus == v.ask.actionRow) CLAUDE_CHECKBOX_ACTION else v.focus.toString(),
+            selected = if (v.focus == 0) null else if (v.focus == v.ask.actionRow) CLAUDE_CHECKBOX_ACTION else v.focus.toString(),
             multi = q.multi, claudeAsk = true, compactAsk = v.ask,
             claudeCheckboxAction = v.action?.let { Choice(it, CLAUDE_CHECKBOX_ACTION, false) },
             parts = QuestionParts(tabs, listOfNotNull(q.header).map { QBlock(QKind.HEADING, it) } + QBlock(QKind.TEXT, q.question)))
     }
 
     /** One fresh read: the dialog (null when it is not this view any more) and the check the next keys go under. */
-    class Look(val view: View?, val guard: CardGuard)
+    class Look(val view: View?, val guard: CardGuard, val revealKey: String?)
 
     /** What the answer needs: keys sent under a screen check, a fresh read (null when it failed or the pane changed), a wait. */
     class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Look?, val pause: suspend (Long) -> Unit)
@@ -186,7 +212,12 @@ internal object ClaudeCompactAsk {
         }
         val lost = Outcome(false, "Not sent. The screen did not show $name highlighted, so nothing was picked.")
 
-        var now = io.look()
+        val first = io.look() ?: return lost
+        var now: Look? = if (first.revealKey != null) {
+            // Esc on the question cancels it. Check the entire overlay, send once, then prove the exposed row.
+            io.send(CardInput.Keys(listOf(first.revealKey)), first.guard)
+            until { it.view != null }.first
+        } else first
         for (round in 1..ROUNDS) {
             val v = ours(now) ?: return lost
             val steps = goal - v.focus
@@ -275,3 +306,17 @@ internal fun Prompt.typedAsk(choice: Choice?, text: String): CompactAsk? {
 }
 
 private val TICK_BOX = Regex("""^\[[ xX✓✔]] ?""")
+
+/** An overlay must still cover the live screen when the guarded key is sent. */
+internal fun claudeAskRevealKey(screen: String): String? {
+    val rows = stripAnsi(stripUntrustedAnsi(screen)).lines().map { it.trim() }.dropLastWhile(String::isEmpty)
+    val last = rows.lastOrNull() ?: return null
+    if (last.startsWith("│") && "Waiting for your answer (ctrl+end) ↓" in last &&
+        rows.any { CLAUDE_ASK_SINGLE_HEADER.matches(it) }) return "ctrl+end"
+    if (last != "enter to open · esc to close") return null
+    val title = rows.indexOfLast { it == "Notifications" }
+    if (title < 1 || !rows[title - 1].matches(Regex("▔{8,}")) ||
+        rows.getOrNull(title + 1) != "A request is waiting for your answer. It shows once this list closes.") return null
+    val body = rows.subList(title + 2, rows.lastIndex)
+    return "esc".takeIf { body.count { it.startsWith("❯ • ") } == 1 && body.none { claudeAskFooter(it) } }
+}

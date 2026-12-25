@@ -27,6 +27,46 @@ class LongAsk235Test {
     @Test fun pageup() = checkScreen("pageup")
     @Test fun notifications() = checkScreen("notifications")
 
+    @Test fun waitingForTheLogKeepsTheVisibleQuestionAndOptions() {
+        for (name in listOf("first", "down1", "down3", "pageup", "notifications")) {
+            val screen = load("$name.txt")
+            val pending = checkNotNull(com.billmongan.herdrdroid.herdr.withLoggedAskReview(null, screen, null))
+            val text = pending.shownParts().blocks.joinToString(" ") { it.text }
+            assertTrue(name, pending.terminalReview && "Reading the whole question" in text)
+            if (name != "notifications") assertTrue(name, "garden shed door hinge" in text)
+            if (name != "notifications" && name != "pageup") {
+                assertTrue(name, question.labels.all { it in text } && "Type something else" in text)
+            }
+            val loaded = com.billmongan.herdrdroid.herdr.withLoggedAskReview(pending, screen, LoggedAsk.parse(input))
+            assertTrue(name, loaded?.question == question.question && loaded.choices.size == 5)
+        }
+    }
+
+    @Test fun aSlowTailRetriesWhileTheQuestionStaysOpen() {
+        val screen = load("first.txt").trimEnd()
+        val f = Add34FixR1Vm2216Test.Fixture("claude", screen)
+        val vm = f.vm
+        try {
+            f.recentResult = ExecResult(0, screen, "")
+            var reads = 0
+            f.askTail = {
+                if (++reads == 1) """{"ok":false}"""
+                else """{"ok":true,"items":[{"name":"AskUserQuestion","state":"run","input":${org.json.JSONObject.quote(input)}}]}"""
+            }
+            f.readSelectedPane()
+            f.drainWithTime { reads == 1 }
+            assertTrue(vm.cardParse("p1", vm.paneText)?.terminalReview == true)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+            f.readSelectedPane()
+            f.drainWithTime { vm.pendingClaudeAsk("fixture", "p1") != null }
+            assertTrue(vm.cardParse("p1", vm.paneText)?.question == question.question)
+            f.connection = Any()
+            assertTrue(vm.pendingClaudeAsk("fixture", "p1") == null)
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     private fun checkScreen(name: String) {
         val screen = load("$name.txt").trimEnd()
         val f = Add34FixR1Vm2216Test.Fixture("claude", screen)

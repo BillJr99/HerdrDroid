@@ -7937,13 +7937,15 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
-                val cachedTall = if (parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
+                val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
+                if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)
+                val cachedTall = if (longAsk || parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTall != null) {
                     plain = cachedTall.first
                     raw = cachedTall.first
                     parseText = cachedTall.second ?: cachedTall.first
                     parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
-                } else if (claude && (
+                } else if (claude && !longAsk && (
                         (parsed != null && parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) ||
                         com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(plain, parsed)
                     )) {
@@ -8224,7 +8226,10 @@ class AppViewModel internal constructor(
      * part of a tall dialog above the screen, after the screen itself proves it is the same question
      * ([com.billmongan.herdrdroid.herdr.claudeAskLogHistory]).
      */
+    internal val claudeAskTail = ClaudeAskTail()
+
     internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
+        cachedClaudeAskTail(serverId, paneId)?.let { return it }
         val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
             as? ToolItem ?: return null
@@ -10108,7 +10113,9 @@ class AppViewModel internal constructor(
                     val view = compact.view(raw, ask, any = typed != null)
                     val screen = view?.let { com.billmongan.herdrdroid.herdr.cardGuardScreen(raw, it.region, live.agent) }
                         ?: cardScreenDigest(raw, live.agent)
-                    com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Look(view, CardGuard(occupant, screen))
+                    val reveal = if (view == null && typed == null && ask?.questions?.singleOrNull() == want.question &&
+                        pendingClaudeAsk(t.server, id) == ask) com.billmongan.herdrdroid.herdr.claudeAskRevealKey(raw) else null
+                    com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.Look(view, CardGuard(occupant, screen), reveal)
                 },
                 pause = submitReceiptPause), replace = shown.claudeWriteIn)
             DiagLog.log("answer", "$id: question with hidden options, row $goal: ${if (outcome.sent) "taken" else "stopped"}")

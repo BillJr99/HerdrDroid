@@ -539,6 +539,20 @@ private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
 internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
     // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
     ClaudeCompactAsk.card(screen, ask)?.let { return it }
+    if (ClaudeCompactAsk.needsLog(screen)) {
+        // Keep the visible choices readable while the log is in flight. Never guess a hidden row.
+        val rows = stripAnsi(stripUntrustedAnsi(screen)).lines().map { it.trim() }
+        val visible = when (claudeAskRevealKey(screen)) {
+            "esc" -> listOf("A request is waiting for your answer.")
+            "ctrl+end" -> rows.dropWhile { !CLAUDE_ASK_SINGLE_HEADER.matches(it) }.drop(1)
+                .takeWhile { "Waiting for your answer (ctrl+end)" !in it }
+            else -> rows.takeWhile { !CLAUDE_SINGLE_CLIP_COUNT.matches(it) }
+        }
+        val body = visible.joinToString("\n") { it.removePrefix("│").trim() }.trim()
+        val blocks = listOf(QBlock(QKind.TEXT, "Reading the whole question…"), QBlock(QKind.TEXT, body))
+        return Prompt(body, emptyList(), region = rows, claudeAsk = true, terminalReview = true,
+            topOffScreen = true, parts = QuestionParts(emptyList(), blocks))
+    }
     val logReview = if (ask != null && (card == null || card.topOffScreen)) {
         claudeAskLogReview(screen, ask)
     } else {
