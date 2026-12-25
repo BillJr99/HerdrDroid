@@ -37,7 +37,8 @@ internal suspend fun AppViewModel.readAgentUse(serverId: String, h: Herdr, panes
     val seen = mutableSetOf<String>()
     for (pane in panes) {
         val agent = pane.agent.orEmpty()
-        if (agent.isEmpty()) continue
+        // OpenCode's own reader already reads its tokens; never read them twice.
+        if (agent.isEmpty() || agent == "opencode") continue
         val key = "$agent|${pane.cwd}"
         if (!seen.add(key)) continue
         if (!agentUse.due("$serverId|$key", AGENT_USE_EVERY_MS, now)) continue
