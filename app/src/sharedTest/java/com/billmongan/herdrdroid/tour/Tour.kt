@@ -304,6 +304,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             if ("idle" in e.message.orEmpty()) write("windows", windows())
             began = System.currentTimeMillis()
             runCatching { picture("failed") }
+            // A window that this part left open would fail every part after it.
+            runCatching { dismiss() }
         } finally { began = 0 }
     }
 
