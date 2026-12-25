@@ -318,15 +318,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
             items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { messageAt(it, it.lastIndex) }.takeIf(String::isNotBlank)?.let(::of)
                 ?.copy(forAgent = agentsOnly(items))
 
-        /**
-         * The whole message whose last text is at [end]: the texts right before it belong to it, up to one that ended a
-         * turn. hd235: a user line begins a new turn, so the message stops there too. Without this, a reply sent while
-         * the app was away and followed by the next turn left the older question showing as the newest one.
-         */
+        /** The whole message whose last text is at [end]: the texts right before it belong to it, up to one that ended a turn. */
         private fun messageAt(log: List<Item>, end: Int): String {
             var from = end + 1
-            while (from > 0 && (log[from - 1] as? TextItem)?.let { from - 1 == end || !it.ends } == true &&
-                log.getOrNull(from - 2) !is UserItem) from--
+            while (from > 0 && (log[from - 1] as? TextItem)?.let { from - 1 == end || !it.ends } == true) from--
             return log.subList(from, end + 1).joinToString("\n\n") { (it as TextItem).text }
         }
 

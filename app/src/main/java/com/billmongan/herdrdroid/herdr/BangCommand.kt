@@ -78,10 +78,7 @@ internal object BangCommands {
      */
     fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false },
                  finished: Boolean = true): List<BangRequest> {
-        // hd235: the newest turn's start. An assistant entry that ends its turn is one boundary even while herdr still
-        // calls the pane working (Claude Code keeps it working through a background shell); a user line is one too, but
-        // a task's end note or another agent's report begins no turn, so it must not hide what follows it.
-        val newestTurn = items.indexOfLast { it is UserItem || it is TextItem && it.ends }
+        val newestTurn = items.indexOfLast { it is UserItem }
         val note = BooleanArray(items.size)
         var tool = false
         for (i in items.indices.reversed()) when (items[i]) {
