@@ -2,7 +2,100 @@
 
 Menu names are those of that release; the README has today's.
 
-The history of 2.2.32 and older. Newer versions are in the [README](../README.md#version-history).
+The history of 2.3.0 and older. Newer versions are in the [README](../README.md#version-history).
+
+## 2.3.0
+
+- **A question in a message waits until you answer it.** It used to vanish when the agent got a notice or another agent's message and went on working. Now it stays in **Waiting on you**, the agent list, the widget and the notification, and you can answer it late: the answer says which question it is for. See [Answer a question asked in a message](../README.md#message-questions).
+- **The approval card asks a plain question first.** Which agent, which server, and may it run this once. The recommended answer, who recommends it and why, and the command are under it. Approve, Deny and Not now stay in place, and each says what it does.
+- **Everything that waits on you is on one page.** **Waiting on you** shows every open question of every agent on every connected server at once, each with its answers. There are no pages to turn. The sheet over a chat shows the same.
+- **One tap for each question.** A tap on an answer to a request in the approval queue sends it. A yes that can't be undone or looks risky takes a second tap, and one code still covers all your answers to a server. Answering the last of an agent's several questions sends them all.
+- **Nothing to confirm after an answer went through.** The result shows for a few seconds and goes by itself. If an answer did not go through, the card says why and stays until you answer again or the question is gone.
+- **Question cards open at their answers.** A card taller than the screen opens at its bottom, in chat and when it is the only question in **Waiting on you**. Scroll up to read the rest; the card then stays where you leave it. If a card asks to run a command, change a file or use a permission and its whole text has not been on the screen, the first tap on a yes sends nothing. It takes you to the start, and the next tap sends. A no always goes with one tap.
+- **Long messages start short.** In chat, a long message shows its first lines and about how many more there are. Tap that line, or long-press the message and choose **Expand message** or **Collapse message**. The newest reply stays whole until you write again. **Search chats**, question cards, Copy, Share, Save and exports always use the whole text. Tap a search result to open the message at the match.
+- **Answer all as recommended.** With two or more recommendations, **Waiting on you** shows each request with the answer it would get. One button under them sends those whose whole text has been on the screen.
+- **The coordinator recommends.** The app can ask your coordinator which answer it recommends for a request in the approval queue. You can turn this off for each server on the Plugins screen.
+- **Run as me.** A command card can run its command with your own login, for a tool that accepts only you. It asks for your 6-digit code. It is off until you turn it on for a server.
+- **Plugins.** Each plugin now has the same format, and its own settings appear when it is installed. You can install, update and remove a plugin on each server, see when only some servers have it, and remove the files it left. A guide in the repository says how to add one.
+- **What waits in other chats** is one line under the chat's title. Tap it to answer in a sheet over the chat, then go on where you were.
+- **While you were away** is a page you open from the menu, with a dot when there is something new.
+- **Grok can ask in a session that is not on screen.** The card says so, and **Show it** takes you to that session.
+- **A blocked agent is never silent.** When an agent waits and the app can't read its question, a card says so after about five seconds.
+- **Usage covers every server.** The screen is titled **Usage** and lists each account once, whichever servers use it.
+- **Quota figures stay current.** They are read more often. Between two readings the app shows an estimate in italics, marked "(estimated)". Holds use real readings only.
+- **Question cards appear sooner.** The app asks the server one time less before it shows a card.
+- "The question may be new" no longer asks you to start over. If the request is the same, your answer goes. If it did change, your choice stays marked and one tap sends it.
+- A Yes to one file change is never used for the next one.
+- pi: a command that pushed Yes and No off a small screen now gets its card.
+- Grok: its approval shows as a whole card with plain Yes and No first. A command that Grok cut short can't be approved until all of it was shown.
+- Notes with nothing left to do, such as "the question is gone", clear by themselves.
+- An automatic message between agents is no longer shown as your draft while it is on its way, and your own message waits for it, so the two are never sent as one.
+- OpenCode's own hints are no longer taken for something you typed.
+- A Codex update that worked is no longer shown as failed when its command is too long for one row. The app restarts Codex afterwards as before.
+- Attaching a file over 50 MB is refused at once. A very large one could close the app.
+- Two kinds of password are now hidden in command output like the others: a passcode or passkey, and a password under a name such as `MYSQL_PWD` that starts with a slash.
+- Oh My Pi's own suggestion in an empty box no longer holds your message. The app first makes sure that nothing is typed there, and a real draft still waits as before. It does that with one test letter that it deletes again. If it can't confirm that the letter is gone, your message waits and says so.
+- Menu: Servers has lost its dots, Notifications moved to Settings, Plugins has its own screen only, and Waiting on you no longer lists servers that are not connected.
+
+## 2.2.33
+
+- The home-screen widget covers every server: how many agents wait on you, work or are held by a usage limit, and which one has waited longest. Tap it to open **Waiting on you**. See [Home-screen widget](../README.md#widget).
+- An Oh My Pi question that is taller than its box has a card with every choice.
+- **Saved messages** replace snippets. Tap one to put it in the message box, or hold it to send it now. You can save a message from the box, from the chat or in Settings, put them in order, undo a delete, and keep one for a single agent or server. `{agent}`, `{folder}` and `{date}` fill themselves in. Your snippets are kept.
+- Fewer sounds. The app now makes a sound only when an agent needs you or stops with an error, when a message or answer fails while you are away, or when an agent you follow finishes. Everything else waits in one silent notification. Settings has **Quiet hours**, and an agent's long-press menu has **Tell me when it finishes**. See [What makes a sound](../README.md#quiet-alerts).
+- After 30 minutes away, a card at the top of the agent list says what finished, failed and needs you. See [While you were away](../README.md#while-away).
+- **Report this** opens a report from any note that says a message or an answer was not sent or not confirmed, from a question the app could not turn into a card, and from the menu of a card that looks wrong. It holds the screen and the reason from the moment of the failure, with names, addresses and paths masked. You review it before you save or share it.
+- **Reports** in Settings lists the reports you saved or shared.
+- Change the mode, the thinking level or the model while an agent works. Claude, Codex, Grok, Antigravity, Vibe, OpenCode, Muse, Pi and Oh My Pi take most of these at once, and their turn goes on. See [Changing an agent while it works](../README.md#changing-an-agent-while-it-works).
+- Where the agent can't take a change while it works, the change waits in a row and goes by itself. **Send now** on that row stops the turn after you confirm, makes the change and offers to tell the agent to go on.
+- Changing Claude's mode no longer fails with "the pane isn't idle at the bottom of its screen". A running turn, a list of helpers under the mode line, a scrolled terminal and a message in the app's queue no longer stop it.
+- While Claude works, the app never presses Shift+Tab past a mode that could be Bypass. Leaving Plan for another mode waits for the turn to end and says why.
+- If a mode isn't in the session's cycle, the app goes back to the mode it started from and names it. Every stop now gives its own reason.
+- Leaving the app's model list without a choice also closes the list in the agent's pane.
+- **Raise effort** and **Lower effort** on Claude's model card no longer end as "Not sent" after they went.
+- A second copy of a message that waits for the connection is dropped when the agent's log shows the first one arrived.
+- After you unlock the app, held messages, usage commands and `/btw` questions check the pane again first. They don't go to a session that replaced yours.
+- Background on a running command tries again by itself for two minutes when the screen moves or a question is open.
+- [**Waiting on you**](../README.md#waiting-on-you-2233) replaces the Questions view: one list, over all servers, of questions, approvals, messages that need a tap and commands to run. What stops an agent comes first, then the longest wait. Requests from the servers' approval queues are one form: choose **Approve**, **Deny** or **Not now** for each, review your answers and send them all with one tap. A server that wants a code asks for it once, after that. Back from a chat you opened in the list returns to your place.
+- Agents can suggest an answer to a request in the approval queue. The form says who suggests it and why. You can change a marked choice and send all answers with one tap and, where the server wants one, a code. See [Suggested answers](../README.md#suggested-answers-2233).
+- A Hermes question that is answered with its own **Answer** button starts with the choice that Hermes marks "(Recommended)". Nothing goes out until you tap the button.
+- [**Plugins**](../README.md#plugins) is a new screen in the menu, directly above Settings. Choose a server to see which of the app's plugins it has, and install, update or remove each with one tap. The app shows what it will run first. It tells an old copy from one that was changed on the server, and turns on the settings that belong to a plugin when you install it. Those settings are under the plugin, and show once one of your servers has it.
+- Agent messaging and the button that pauses the Coordinator's messages moved from Settings to the Plugins screen, with the choices you made. Settings has a line that leads there.
+- Both notices to agents have **How often**: once in a session, or again after 2, 8 or 24 hours to agents that worked since.
+- The Board plugin (1.2.0) lists large boards faster and accepts the old column name "todo" as "backlog".
+- Agents can get a short notice that asks them to use their question tool for every question to you, and says how you answer approvals. Installing the Approvals plugin turns it on for that server. The plugin can be installed on a server without an approval queue too. The Plugins screen has a switch for each such server and the text. See [Telling agents how you answer](../README.md#telling-agents-how-you-answer).
+- This README lists [every file that the app and its plugins save on a server](../README.md#what-herdrdroid-saves-on-your-server), and the Plugins screen links to it.
+- The new [Approvals plugin](../plugins/approvals/README.md) tells the app at once when a request comes to an approval queue.
+- The plugins look for server tools under generic names first: `user-ask-queue` for the approval queue, and `user-pane-health`, `user-pane-send.py` and `user-kanban.py` for the Coordinator. Tools that you installed under another prefix still work.
+- A proposal with several commands now runs as separate `!` commands, one after the other, each when the one before is done.
+- A waiting command has **Cancel**, and a `console` block runs its `$` lines only.
+- A command that went is no longer reported as unconfirmed for good when the screen missed it: the app finds it in the agent's log, and running it again asks first.
+- Command cards survive a restart without running anything twice, stay dismissed when the session gets its name, and also close for a command run in Codex.
+- A command card no longer keeps offering **Run again** after the agent took the command. It closes when the chat shows that the command ran or Claude Code's screen shows that it is queued, also after a restart of the app. The next command keeps its own card, and nothing is sent twice.
+- An Oh My Pi approval whose box hides part of its command now shows the whole command, question and options in one scrolling card: the pane's log names the call, and several calls that begin the same way no longer hide it. When the whole prompt is not found, one line says part of it is hidden.
+- **Run** on a command card works for every agent. For Pi, Oh My Pi and other agents whose commands open a new tab, the app often gave up while the tab's shell was still starting. It now waits for the shell. The card says **Running** at once, waits by itself when the command can't go yet, and closes when the command has started. **Dismiss** always closes it.
+- What an agent writes down before it runs a command itself no longer opens a card. A card needs a finished turn whose last message asks for the command.
+- When an agent asks again for a `! command` that you ran or dismissed before, a new card opens if the command stands on a line of its own. Until now it had to be in a code block.
+- A command that an agent only offers, such as how to undo a change, no longer opens a card. A long press on the message still runs it.
+- While Claude Code holds a `!` command until its turn ends, the chat says so. When it moves one to the background, the chat says that too, and says how the command ended.
+- An agent that reports itself blocked for a few seconds and then works on no longer raises an alert that its screen can't be read, and **Waiting on you** no longer calls such a pane unreadable. A question still alerts as soon as the app reads it.
+- A request in a server's approval queue shows as [a card in the chat](../README.md#queue-cards-2233) of the agent that filed it. Read the command, choose **Approve**, **Deny** or **Not now**, and send your answers after the review. Tapped without a connection, the answer waits and goes out later if the request is still the same. A new request raises the same alert as a question.
+- A request in an approval queue that has a hidden part can be approved only by typing yes in the terminal that the card opens. **Deny** works as usual.
+- Settings can [set up the 6-digit approval code](../README.md#approval-code) of a server: a QR code and a key for your authenticator app, behind the phone's lock. You can also set what the approval tool and the code tool are called on each server.
+- Right before it sends your answers, the app reads the approval queues again. If a marked request really changed, its answer does not go out and the app shows what changed. The other answers go.
+- If an agent has not gone on a minute after you approved its request, one button tells it so.
+- Terminal view shows only the terminal and its keys. Question, approval and command cards are in Chat and the Questions view, and **Back to chat** leads to a card that waits. See [Questions](../README.md#questions).
+- A long question says when there is more of it to scroll, inside its card.
+- More Claude Code questions get their card: a list to tick with no row for a typed answer, a typed answer still being edited, a question whose title rows are above the screen, the "Enter plan mode?" dialog, and questions whose tab bar wraps over several rows in a narrow pane.
+- A question the app cannot read leaves its layout, with the words masked, in the diagnostic log.
+- A sentence in an agent's message, such as "Do you want to allow ...", over an empty input box or your draft is no longer taken for a dialog. The message keeps its Reply card.
+- A finished agent whose message ends with a question now counts as waiting on you: in the agent list, **Waiting on you**, the widget and the notification. Its card in Chat has the question as its title and buttons for clear choices. **Dismiss** clears it for that message. See [Answer a question asked in a message](../README.md#message-questions).
+- A finished message that ends by asking always gets its answer card: also when the question is long or worded another way ("Is it fine to start?"), when Claude's own rows stand between it and the box, when an earlier message of yours is still being matched, when one screen read fails, and when the agent's log does not have the message yet. In that case the card shows the message as well.
+- An answer you type among a question's keys belongs to the menu you began it under. If another menu appears, the text stays with a note, and Send is off until you move or clear it.
+- Opening the app, or an agent on another server, shows that agent at once from an encrypted copy on the phone, while the app connects. Switching agents and new question cards are faster too. With **Keep connected in the background** on, the agents' screens stay up to date while the phone is idle or locked. Settings shows the size of the cache and can clear it. See [Agents show at once](../README.md#kept-on-the-phone).
+- Question and approval cards show every option whole in a narrow pane, and any open menu the app can't read shows the agent's keys instead of nothing.
+- An answer that could not go keeps your choice: **Send again** gives it to the question that is still open.
+- Claude Code's own hints in an empty input box no longer count as a draft while a `!` command runs or a message is queued, or when a narrow pane cuts them short. See [Talking to an agent](../README.md#talking-to-an-agent).
 
 ## 2.2.32
 
