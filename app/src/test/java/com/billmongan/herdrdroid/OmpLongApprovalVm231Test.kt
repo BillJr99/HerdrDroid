@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid
 import android.os.Looper
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.herdr.OMP_CUT_NOTE
+import com.billmongan.herdrdroid.herdr.OMP_PART_NOTE
 import com.billmongan.herdrdroid.herdr.OMP_STEER
 import com.billmongan.herdrdroid.herdr.OmpLongApproval
 import com.billmongan.herdrdroid.herdr.OmpLongApproval.COMMAND
@@ -100,7 +100,7 @@ class OmpLongApprovalVm231Test {
     @Test fun aCommandKnownOnlyInPartCanBeAnswered() {
         for ((label, keys) in answers) on(chatLog = false, log = noLog) {
             val p = chatCard()
-            assertEquals(OMP_CUT_NOTE, p.parts!!.blocks.last().text)
+            assertEquals(OMP_PART_NOTE, p.parts!!.blocks.last().text)
             assertEquals(label, emptyList<String>(), tap(p, label, vm.cardTarget("p1")))
             assertEquals(label, listOf(keys), sent)
         }
@@ -109,7 +109,7 @@ class OmpLongApprovalVm231Test {
     /** The log catches up between the card and the tap: the box is still the one on the card. */
     @Test fun aLogThatArrivesLaterDoesNotStopTheTap() = on(chatLog = false) {
         val p = chatCard()
-        assertEquals(OMP_CUT_NOTE, p.parts!!.blocks.last().text)
+        assertEquals(OMP_PART_NOTE, p.parts!!.blocks.last().text)
         assertEquals(emptyList<String>(), tap(p, "Approve", vm.cardTarget("p1")))
         assertEquals(listOf("enter"), sent)
     }
