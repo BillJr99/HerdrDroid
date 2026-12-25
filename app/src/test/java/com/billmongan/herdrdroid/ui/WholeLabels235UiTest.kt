@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -12,12 +13,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.transcript.OneRow
+import com.billmongan.herdrdroid.transcript.TextItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,6 +71,17 @@ class WholeLabels235UiTest {
             rule.setContent { CompositionLocalProvider(LocalDensity provides Density(2f, letters)) { SessionDrawer(rig.vm) } }
             each("＋ New session", "＋ New task")
         } finally { rule.runOnUiThread { rig.close() } }
+    }
+
+    /** "Quote" was broken in two in the largest letters, and "Read" was not on the screen at all. */
+    @Test fun theButtonsUnderAReplyAreWhole() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f, letters)) {
+                TranscriptChat(listOf(OneRow(TextItem("r1", "The build is running."))), working = false, workingLabel = "", agentName = "Claude", pending = emptyList(),
+                    more = false, size = 15f, family = FontFamily.Default, actions = ChatActions(onQuote = {}, onOpen = {}), state = rememberLazyListState())
+            }
+        }
+        each("Expand", "Copy", "Share", "Quote", "Read")
     }
 
     @Test fun theRecommendedAnswerIsReadableOnASmallPhone() {

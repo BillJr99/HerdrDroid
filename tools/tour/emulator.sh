@@ -7,6 +7,12 @@ adb shell wm size 640x1280
 adb shell wm density 249
 adb logcat -c
 out=app/build/outputs/connected_android_test_additional_output
+# A run that was cut off or failed: what each thread of the app was doing, and the log.
+why() {
+  adb root >/dev/null; adb wait-for-device
+  adb shell 'for p in $(pidof com.billmongan.herdrdroid); do debuggerd -j $p; done' > "$out/stacks-$1.txt" 2>&1
+  adb logcat -d -v time | tail -n 6000 > "$out/logcat-$1.txt"
+}
 if [ "$1" = speed ]; then
   # Two versions take turns on the same emulator, because two runners are not equally fast.
   app=com.billmongan.herdrdroid
@@ -22,7 +28,7 @@ if [ "$1" = speed ]; then
       adb shell mkdir -p $on
       timeout 9m adb shell am instrument -w -e class $app.tour.SpeedTest -e tour speed -e additionalTestOutputDir $on \
         $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
-      grep -q '^OK' run.txt || status=1
+      grep -q '^OK' run.txt || { status=1; why "$version-$run"; }
       adb pull $on/speed.txt speed-$version-$run.txt || status=1
     done
   done
@@ -41,8 +47,8 @@ if [ "$1" = still ]; then
   timeout 30m adb shell am instrument -w -e class $app.tour.StillTest -e tour still -e additionalTestOutputDir $on \
     $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
   adb pull $on "$out/"
-  grep -q '^OK' run.txt
-  exit $?
+  grep -q '^OK' run.txt || { why still; exit 1; }
+  exit 0
 fi
 class=TourTest
 [ "$1" = memory ] && class=MemoryTest

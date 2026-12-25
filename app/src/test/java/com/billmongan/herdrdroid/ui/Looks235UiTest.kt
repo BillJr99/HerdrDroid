@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -26,8 +25,6 @@ import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.transcript.OneRow
-import com.billmongan.herdrdroid.transcript.TextItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -158,19 +155,5 @@ class Looks235UiTest {
         rule.waitForIdle()
         rule.onNodeWithText("Export pane screen…").performScrollTo().assertExists()
         rule.onNodeWithText("Pane reads…").performScrollTo().assertExists()
-    }
-
-    /** In the largest letters "Quote" was broken in two and "Read" was not on the screen at all. */
-    @Test fun everyButtonUnderAReplyIsWholeInTheLargestLetters() {
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                TranscriptChat(listOf(OneRow(TextItem("r1", "The build is running."))), working = false, workingLabel = "", agentName = "Claude", pending = emptyList(),
-                    more = false, size = 15f, family = FontFamily.Default, actions = ChatActions(onQuote = {}, onOpen = {}), state = androidx.compose.foundation.lazy.rememberLazyListState())
-            }
-        }
-        for (label in listOf("Expand", "Copy", "Share", "Quote", "Read")) {
-            val at = rule.onNodeWithText(label).getUnclippedBoundsInRoot()
-            assertTrue("$label is not whole: $at", at.right <= 320.dp && at.width > 30.dp && at.height < 60.dp)
-        }
     }
 }
