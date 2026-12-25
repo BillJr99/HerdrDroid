@@ -213,7 +213,7 @@ internal class PromptRelay(
         target: Target, text: String, authorizedWrite: WritePermit = WritePermit(),
         refused: (RelayRefusal) -> Unit = {}, force: Boolean = false, from: String? = null,
         /** 2.3.5: given the screen read right before the write: what to type over it, or null for nothing. */
-        atScreen: ((String, Pane) -> String?)? = null,
+        atScreen: (suspend (String, Pane) -> String?)? = null,
         allowed: () -> Boolean,
     ): RelayResult {
         val key = target.server to target.pane.id
@@ -317,6 +317,8 @@ internal class PromptRelay(
             }
             // A long text went as a file, whose one line stays as it is.
             val typed = if (atScreen == null) outgoing else (atScreen(last, ready) ?: return refuse(RelayRefusal.STOPPED)).let { if (it == text) outgoing else it }
+            // [atScreen] may have read the agent's log.
+            if (atScreen != null) invalid()?.let { return refuse(it) }
             if (force) {
                 if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = true)
                 else port.sendForced(ready, typed, target.connection, permit)

@@ -64,6 +64,21 @@ internal fun AppViewModel.sendsWait(p: AppViewModel.PendingSend): String? {
     return if (locked && p.bound?.keepRow != true) LOCK_HOLD else if (keptQuiet) AWAY_HOLD else null
 }
 
+/** 2.3.5: held [p] as it goes over [screen], which was just read ([AppViewModel.BoundSend.atScreen]), or null when nothing may go. */
+internal suspend fun AppViewModel.overScreen(p: AppViewModel.PendingSend, screen: String, pane: Pane): AppViewModel.PendingSend? {
+    val text = if (p.bound == null) p.text else p.bound.over(p.text, screen, pane) ?: return null
+    return if (text == p.text) p else goesAs(p, text)
+}
+
+internal fun AppViewModel.stashAllowed(p: AppViewModel.PendingSend, server: String, screen: String): Boolean {
+    if (current?.id != server || boundMoved(p.bound, p.paneId)) return false
+    val agent = pane(p.paneId)?.agent ?: return false
+    // 2.2.20: a "!" command put aside leaves the box in "!" mode, where the message would run as a command.
+    return detectPrompt(screen, false, agent) == null && !usageDialogShown(agent, screen) &&
+        !(agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeComposer(screen)) &&
+        com.billmongan.herdrdroid.herdr.shellModeDraft(screen, agent) == null
+}
+
 /** Asked right before [p]'s write starts, on any thread. Once it has started, its later steps go too: half a message is worse. */
 internal fun AppViewModel.heldAdmission(p: AppViewModel.PendingSend): () -> Boolean {
     var began = false

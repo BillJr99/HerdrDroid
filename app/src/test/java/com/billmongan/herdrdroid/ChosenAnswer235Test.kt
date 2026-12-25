@@ -145,6 +145,16 @@ class ChosenAnswer235Test {
         assertEquals("the log does not have the question yet", "1. Review" to "", out(w, "Review", screen(message), log = listOf(you, other)))
     }
 
+    /** Whichever was read last knows better: the screen over an older log, and a log over an older screen. */
+    @Test fun ofTheScreenAndTheLogTheOneReadLastDecides() = adviceRig {
+        val message = asks("Review", "Publish")
+        val w = waits(a, message)
+        val log = listOf<Item>(UserItem("u", "dig the beds"), TextItem("t2", "The shed is painted. Should I hang the door now?"))
+        fun out(after: Boolean) = answerNow(w.question, w.pick("Review"), "1. Review", all = false, w.pane, screen(message), log, after)
+        assertEquals("the log was read first", "1. Review" to "", out(after = false))
+        assertEquals("the log was read after it", null to ProseQuestions.CHANGED, out(after = true))
+    }
+
     /** A long answer list pushed the question off the screen. It is open, so its risky answer goes too, in words. */
     @Test fun anOpenQuestionAboveTheScreenTakesItsAnswer() = adviceRig {
         val message = "Want me to push the branch?\n\n1. Yes\n2. No\n" + "  because the beds are not dug yet\n".repeat(60).trimEnd()
@@ -386,3 +396,11 @@ class ChosenAnswer235Test {
         }
     }
 }
+
+/** What an answer to [w] sends over [screen], with [log] as the agent's log, whenever it is read. */
+internal suspend fun ProseQuestions.outgoing(w: ProseWait, pane: Pane, screen: String, text: String, log: suspend () -> List<Item>?): Pair<String?, String> =
+    AnswerCheck(w.question, w.pick, text, w.mustShow) { log() }.over(pane, screen)
+
+/** Whether [screen] ends with the question of [w], with no dialog over it: then one's own words go as they are. */
+internal fun ProseQuestions.stillAsks(w: ProseWait, screen: String): Boolean =
+    answerNow(w.question, null, "yes", all = true, w.pane.copy(status = Status.IDLE), screen, null).first == "yes"

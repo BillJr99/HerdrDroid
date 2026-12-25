@@ -416,9 +416,12 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
     // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
     // 2.3.5: but not one that waited for the connection, when another agent has the pane: its line stays until you have seen it.
+    // Nor when the pane itself is gone: no card or list has room for it any more, so the toast says it as well.
+    val paneGone = a.promised && why == QUESTION_GONE_NOTE && paneOn(a.server, a.pane.id) == null
     val othersPane = a.promised && why == OCCUPANT_REFUSAL
-    if (othersPane) cardCache.drop(a.server, a.pane.id)
-    if (!othersPane && !a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed?.text)) {
+    if (paneGone) warn(if (typed == null) why else "$why Your words are in the message box.", a.server, a.pane)
+    if (othersPane || paneGone) cardCache.drop(a.server, a.pane.id)
+    if (!othersPane && !paneGone && !a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed?.text)) {
         noteFailure(a.server, a.pane.id, why, known = true)
         if (typed != null && draft == null) setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, typed.choice, typed.text))
         cardCache.drop(a.server, a.pane.id)
@@ -434,7 +437,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     // 2.3.1: not once their Enter went or may have gone, or the box would offer them for a second send.
-    (a.act as? AnswerAct.Typed)?.takeIf { !spent && !othersPane && (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
+    (a.act as? AnswerAct.Typed)?.takeIf { !spent && !othersPane && (a.fromQuestions && a.waited || why == ANSWER_MARKED || paneGone) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(withChange(why, a.changed))

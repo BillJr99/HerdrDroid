@@ -35,9 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.AnswerCheck
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.ProseQuestions
-import com.billmongan.herdrdroid.answerNow
 import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.BangCommands
@@ -76,7 +76,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
     /** Only other agents have written in this session, so it asks one of them. */
     val forAgent: Boolean = false,
     /** 2.2.33: the label of the answer the message says it recommends, or null. It is only marked, never sent by itself. */
-    val recommended: String? = null) {
+    val recommended: String? = null,
+    /** 2.3.5: read from a screen whose first row is in the middle of its paragraph, so there may be more in front of it. */
+    val clipped: Boolean = false) {
     /** [full]: the label with the rows that go on under it in the message. */
     data class Choice(val label: String, val send: String, val full: String = label)
 
@@ -372,7 +374,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 }
             }.trim().takeIf(String::isNotBlank)?.let(::of)?.let { q ->
                 val typed = stripAnsi(withoutInputBox(screen, agent)).lines().filter { SAID_BY_YOU.containsMatchIn(it) }
-                q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) })
+                val top = stripAnsi(withoutInputBox(screen, agent)).lineSequence().first().trim()
+                q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) },
+                    clipped = key(top).isNotEmpty() && top.take(1) !in MESSAGE_MARKS && key(paragraphOf(q)).startsWith(key(top)))
             }
         }
 
@@ -444,8 +448,28 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 val x = if (exact) evened(a) else key(a)
                 val y = if (exact) evened(b) else key(b)
                 // The same words, or the end of a long question whose start one of the two does not show.
-                x == y || minOf(x.length, y.length) >= 40 && (x.endsWith(y) || y.endsWith(x))
+                // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen.
+                x == y || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
             }
+
+        /** 2.3.5: [now], from a fresh screen, still asks [q]. For a [tapped] answer it also has to be about the same thing. */
+        internal fun asksStill(q: TextQuestion, now: TextQuestion, tapped: Boolean): Boolean = asks(q, now, exact = tapped) && (!tapped || sameParagraph(q, now))
+
+        /**
+         * The paragraph that asks on [now] stands in the message of [q], whole or without its start, which may be above the screen.
+         * It may have more in front only when the card itself was read from such a cut screen.
+         */
+        private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
+            // The log has a link as [text](address), and Codex draws the address after the text.
+            val linked = LINK.containsMatchIn(q.message)
+            fun plain(text: String) = evened(LINE_START.replace(text, "")).filterNot { it in DRAWN }.let { if (linked) ADDRESS.replace(it, "") else it }
+            val fresh = plain(paragraphOf(now))
+            return fresh in plain(q.message) || q.clipped && fresh.endsWith(plain(paragraphOf(q)))
+        }
+        /** What a heading, a quote or an item of a list starts with, and the lines and brackets that only the log or only the screen has. */
+        private val LINE_START = Regex("""(?m)^\s*(?:[-*+•●⏺]|#+|>+)\s+""")
+        private const val DRAWN = "|│┃<>\\"
+        private val ADDRESS = Regex("""\(https?://[^)]*\)""")
 
         /** 2.3.5: you wrote after the message that asks [q]. */
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
@@ -456,6 +480,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** 2.3.5: the paragraph that asks [q], whole: what "Should I proceed?" is about stands before it. */
         internal fun paragraphOf(q: TextQuestion): String = blocksOf(q.message).lastOrNull { it.options == null && asksIn(it.text, q) }?.text ?: q.question
+
+        /** What the paragraph of [q] says before it asks, or null: nothing, or several questions that say it themselves. */
+        internal fun aboutOf(q: TextQuestion): String? = if (q.questions.size > 1) null else
+            paragraphOf(q).substringBefore(q.question, "").replace("**", "").replace("`", "").trim().takeIf(String::isNotEmpty)
 
         internal fun sameChoices(a: TextQuestion, b: TextQuestion): Boolean = a.choices.map { evened(it.send) to evened(it.full) } == b.choices.map { evened(it.send) to evened(it.full) }
 
@@ -588,17 +616,22 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         viewModelScope.launch {
             val read = refresh() && here()
             var no = ""
-            fun now(screen: String, p: Pane): String? = answerNow(q, pick, text, all = false, p, screen, if (log) transcriptItems else null).let { no = it.second; it.first }
+            val check = AnswerCheck(q, pick, text, all = false) { again -> if (log && (!again || readTranscript(pane.id))) transcriptItems else null }
             // What the send read, what goes over it, and which read of the open pane was the newest then.
             var seen: Triple<String, String, Long>? = null
             var changed = false
             val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
-                atScreen = { screen, p -> now(screen, p).also { if (it == null) changed = true else seen = Triple(screen, it, lastAppliedPaneRead) } },
+                atScreen = { screen, p ->
+                    val read = lastAppliedPaneRead
+                    check.over(p, screen).also { no = it.second }.first.also { if (it == null) changed = true else seen = Triple(screen, it, read) }
+                },
                 admitted = {
                     // The log or a newer screen may say otherwise by the time it is written.
                     here() && seen?.let { (screen, out, at) ->
                         val newer = lastAppliedPaneRead > at && paneTextPane == pane.id && paneReadProblem == null
-                        (now(if (newer) paneText else screen, pane(pane.id) ?: pane) == out).also { changed = !it }
+                        val now = check.still(pane(pane.id) ?: pane, if (newer) paneText else screen, if (log) transcriptItems else null)
+                        no = now.second
+                        (now.first == out).also { changed = !it }
                     } != false
                 },
                 onDenied = {
@@ -743,6 +776,8 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
             w.movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
             val advice = LocalQuestionAdvice.current?.prose(w.question)
+            // 2.3.5: "Should I proceed?" says nothing without the words before it.
+            TextQuestion.aboutOf(w.question)?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("prose-about")) }
             androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, onPick, advice) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }

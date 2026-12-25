@@ -147,20 +147,6 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         vm.refreshWaitingSummaryAndTile()
     }
 
-    /** Whether [screen] still ends with [w]'s question, with no dialog over it. */
-    internal fun stillAsks(w: ProseWait, screen: String): Boolean {
-        val text = sanitizeLivePaneText(screen)
-        if (detectPrompt(text, blocked = false, agent = w.pane.agent) != null) return false
-        return TextQuestion.onScreen(text, canonicalAgent(w.pane.agent.orEmpty()))?.let { TextQuestion.asks(w.question, it, exact = false) } == true
-    }
-
-    /**
-     * What to send as [text] now that [pane] shows [screen], or null and why nothing may go: [answerNow], with the log as it is
-     * read now. Your own words under a question that is still there need no log.
-     */
-    internal suspend fun outgoing(w: ProseWait, pane: Pane, screen: String, text: String, log: suspend () -> List<Item>?): Pair<String?, String> =
-        answerNow(w.question, w.pick, text, w.mustShow, pane, screen, if (w.pick == null && pane.atPrompt && stillAsks(w, screen)) null else log())
-
     /** The newest screen of each pane that an answer is on its way to, since the send read it. */
     private val newest = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -185,29 +171,34 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private suspend fun send(w: ProseWait, text: String, later: (String) -> Unit): String? = send(w, text, later, again = true)
 
     private suspend fun send(w: ProseWait, text: String, later: (String) -> Unit, again: Boolean): String? {
-        var items: List<Item>? = null
         var refused: String? = null
         var last = ""
         newest.remove(w.key)
         typed.remove(w.key)
-        fun at(screen: String, pane: Pane): String? {
-            val (out, no) = answerNow(w.question, w.pick, text, w.mustShow, pane, screen, items)
+        var read: suspend () -> List<Item>? = { null }
+        // A tap reads the log before the screen, so what is on the screen is the newer of the two.
+        var before: List<Item>? = null
+        val check = AnswerCheck(w.question, w.pick, text, w.mustShow) { again -> if (again || w.pick == null) read() else before }
+        suspend fun at(screen: String, pane: Pane): String? {
             newest[w.key] = ""
             last = screen
+            val (out, no) = check.over(pane, screen)
             if (out == null) refused = no else typed[w.key] = out
             return out
         }
         /** A screen that the app has read since the send's own says otherwise. */
         fun overtaken(): Boolean {
             val screen = newest[w.key]?.takeIf(String::isNotEmpty) ?: return false
-            return w.pick != null && answerNow(w.question, w.pick, text, w.mustShow, vm.paneOn(w.serverId, w.pane.id) ?: w.pane, screen, items).first != typed[w.key]
+            return w.pick != null && check.still(vm.paneOn(w.serverId, w.pane.id) ?: w.pane, screen).first != typed[w.key]
         }
         if (w.serverId == vm.current?.id) {
             val h = vm.clientFor(w.serverId) ?: return "that server is not connected"
             val connection = h.connectionIdentity ?: return "that server is not connected"
             val pane = vm.paneOn(w.serverId, w.pane.id) ?: return "that agent is gone"
+            read = { log(w.serverId, pane, h)?.items }
+            if (w.pick != null) before = read()
             val screen = h.read(pane.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection)
-            val (out, no) = outgoing(w, pane, screen, text) { log(w.serverId, pane, h)?.items.also { items = it } }
+            val (out, no) = check.over(pane, screen)
             if (out == null) { if (w.pick != null && no == CHANGED) renew(w, pane, screen); return no }
             fun denied(): Boolean {
                 val no = refused
@@ -227,8 +218,10 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             return failed
         }
         val route = vm.promptRelay.bind(w.serverId, w.pane) ?: return "that agent is not reachable, or another session is in its pane"
+        read = { vm.clientFor(w.serverId)?.let { h -> log(w.serverId, route.pane, h)?.items } }
+        if (w.pick != null) before = read()
         val screen = route.port.viewport(route.pane.id, route.connection)
-        val (out, no) = outgoing(w, route.pane, screen, text) { vm.clientFor(w.serverId)?.let { h -> log(w.serverId, route.pane, h)?.items }.also { items = it } }
+        val (out, no) = check.over(route.pane, screen)
         if (out == null) { if (w.pick != null && no == CHANGED) renew(w, route.pane, screen); return no }
         var why: String? = null
         // Force only skips the "is it busy" checks, for an agent whose box takes text while its background work runs.
@@ -463,7 +456,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 // 2.3.5: only a look that worked counts ([read] notes it). After a broken connection the question was never found.
                 val who = Follows.key(serverId, p)
-                if (text != null) failedLooks.remove(who) else if (turns[who] == turn) {
+                // It worked and finished again meanwhile: this is the screen of the turn before, and the new one is still to be read.
+                if (turns[who] != turn) continue
+                if (text != null) failedLooks.remove(who) else {
                     val n = (failedLooks[who]?.takeIf { it.connection === connection }?.times ?: 0) + 1
                     failedLooks[who] = FailedLooks(connection, n, clock() + (RETRY_MS shl (n - 1).coerceAtMost(5)).coerceAtMost(AGAIN_MS))
                 }
