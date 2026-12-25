@@ -32,7 +32,7 @@ class HeldAnswerLastRead235Test {
             assertEquals(listOf("Review", "Publish"), q.choices.map { it.label })
             val bound = AppViewModel.BoundSend(pane, "1. Review", atScreen = { screen, p -> answerNow(q, q.choices[0], "1. Review", false, p, screen, null).first })
             f.vm.sendMessage(pane, "1. Review", bound = bound)
-            f.drainWithTime { f.vm.pendingSends.any { it.waiting } }
+            runCatching { f.drainWithTime { f.vm.pendingSends.any { it.waiting } } }.onFailure { throw AssertionError("PROBE pending=${f.vm.pendingSends.toList()} sent=${f.sent} notice=${f.vm.notice} error=${f.vm.error} status=${f.vm.shownStatus(checkNotNull(f.vm.pane("p1")))}", it) }
             f.test(bound)
         } finally { f.vm.clearForTest() }
     }
