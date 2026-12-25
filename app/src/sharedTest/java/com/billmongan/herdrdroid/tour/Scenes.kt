@@ -91,7 +91,7 @@ internal val SCENES: List<Scene> = listOf(
         part("terminal view") { openTerminal(); settle(1_500); picture("terminal"); more("Chat view"); picture("chat again") }
         part("a working agent") { openPane("w1:p2"); picture("working"); draft("And then the notes."); picture("typed while it works") }
         part("a shell") { openPane("w1:p5"); picture("shell") }
-        part("the other server") { drawer(); go("garden"); settle(4_000); picture("garden"); check(vm.current?.id == MEADOW) { "still on ${vm.current?.id}" } }
+        part("the other server") { fromDrawer("garden"); settle(3_000); picture("garden"); check(vm.current?.id == MEADOW) { "still on ${vm.current?.id}" } }
     },
     Scene("approval", mapOf(HARBOR to scene(
         pane("w1:p4", "approver", status = "blocked", screen = "claude/captured-2.1.332-bash-approval/screen.ansi", chat = listOf(user("Show the folder.")),
