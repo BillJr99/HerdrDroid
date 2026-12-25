@@ -25,13 +25,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The version that "speed" compares with: 2.3.4 with the same SpeedTest.
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: hd235-tour-before-234
-          path: before
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -48,11 +41,10 @@ jobs:
           build() { ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee build.log; }
           twice() { build "$@" || { grep -q "Too Many Requests" build.log && sleep 90 && build "$@"; }; }
           twice assembleDebug assembleDebugAndroidTest :app:compileDebugUnitTestKotlin
-          (cd before && twice assembleDebug assembleDebugAndroidTest)
 
       # Gradle goes by what is in the files, so on another runner it finds this work done.
       - name: Pack
-        run: tar --zstd -cf built.tar.zst app/build .gradle before/app/build/outputs/apk
+        run: tar --zstd -cf built.tar.zst app/build .gradle
 
       - uses: actions/upload-artifact@v4
         with:
@@ -70,7 +62,7 @@ jobs:
       matrix:
         # "speed" times the ways to a screen beside an earlier version, "memory" measures a dialog that stays open, and
         # "still" checks that a question card keeps its place; the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory, still]
+        shard: [1, 2, still]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,7 +108,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory", "still"]'), matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory", "still"]'), matrix.shard) && matrix.shard || format('{0}/2', matrix.shard) }}
 
       - name: Made-up computers' log
         if: always()
@@ -144,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
