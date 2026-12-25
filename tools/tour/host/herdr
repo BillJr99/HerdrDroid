@@ -185,21 +185,34 @@ def arrived(pane, kind, text):
             p["status"] = "working"
 
 
+def remove(path):
+    """The app that just closed can still write there: then the folder is not empty at its end, and it is cleared again."""
+    for again in range(20):
+        try:
+            return shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+        except FileNotFoundError:
+            if not os.path.lexists(path):
+                return
+        except OSError:
+            if again == 19:
+                raise
+        time.sleep(0.1)
+
+
 def reset():
     scene = json.load(sys.stdin)
     for d in os.listdir(HOME):
         if d not in (".ssh", ".profile", ".bashrc", ".config"):
-            path = HOME + "/" + d
-            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+            remove(HOME + "/" + d)
     # What an earlier scene left beside the socket: plugin settings and the pane setup file.
     for d in os.listdir(os.path.dirname(SOCKET)):
         path = os.path.dirname(SOCKET) + "/" + d
         if path != SOCKET:
-            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            remove(path)
     subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "tour-child"], check=False)
     # The app that just closed can still have asked something, which makes this folder again.
     os.makedirs(HERE, exist_ok=True)
-    os.makedirs(HOME + "/.local/bin")
+    os.makedirs(HOME + "/.local/bin", exist_ok=True)
     for name in scene.get("agents", []):
         with open("%s/.local/bin/%s" % (HOME, name), "w") as f:
             f.write("#!/bin/sh\necho 1.0.0\n")
