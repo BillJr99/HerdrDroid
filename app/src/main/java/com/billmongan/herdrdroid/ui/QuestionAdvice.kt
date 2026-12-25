@@ -3,10 +3,12 @@ package com.billmongan.herdrdroid.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -20,22 +22,20 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.ui.semantics.Role
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.addsUp
 import com.billmongan.herdrdroid.herdr.ApprovalScope
@@ -48,10 +48,11 @@ import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_OFF
+import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.inertLine
-import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.onCard
+import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendedOf
 
@@ -117,7 +118,7 @@ private fun DrawScope.coordinatorBadge() {
     drawContext.canvas.nativeCanvas.drawText(words, left + pad, -(paint.ascent() + paint.descent()) / 2, paint)
 }
 
-private val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY)
+private val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
 
 /** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
 @Composable

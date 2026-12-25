@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,9 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
@@ -55,10 +59,10 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.cogload.COGLOAD_INSTALL_DIR
 import com.billmongan.herdrdroid.cogload.CogloadAction
 import com.billmongan.herdrdroid.cogload.CogloadCommand
-import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.cogload.CogloadPluginInfo
 import com.billmongan.herdrdroid.cogload.CogloadPluginStatus
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.cardsForSummary
 import com.billmongan.herdrdroid.cogload.classifyCogloadPlugin
@@ -66,14 +70,13 @@ import com.billmongan.herdrdroid.cogload.cogloadAccepts
 import com.billmongan.herdrdroid.cogload.cogloadFailure
 import com.billmongan.herdrdroid.cogload.cogloadInstallConfirmation
 import com.billmongan.herdrdroid.cogload.cogloadSession
-import com.billmongan.herdrdroid.cogload.CoordinatorFile
-import com.billmongan.herdrdroid.cogload.coordinatorLabel
-import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.coordinatorCandidates
 import com.billmongan.herdrdroid.cogload.coordinatorChoiceValue
+import com.billmongan.herdrdroid.cogload.coordinatorLabel
 import com.billmongan.herdrdroid.cogload.coordinatorOptionLabel
 import com.billmongan.herdrdroid.cogload.coordinatorOutcome
 import com.billmongan.herdrdroid.cogload.coordinatorSend
+import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.cogload.coordinatorTarget
 import com.billmongan.herdrdroid.cogload.parseBundledCogloadVersion
 import com.billmongan.herdrdroid.cogload.parseCards
@@ -85,6 +88,7 @@ import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.store.Server
 import org.json.JSONObject
 
@@ -831,6 +835,8 @@ internal fun CoordinatorFallbackChain(
     order: List<String>,
     onMove: (Int, Int) -> Unit,
     onRemove: (String) -> Unit,
+    publicOnly: Collection<String> = emptyList(),
+    onPublicOnly: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         order.forEachIndexed { index, label ->
@@ -841,6 +847,13 @@ internal fun CoordinatorFallbackChain(
                         TextButton(enabled = index > 0, onClick = { onMove(index, index - 1) }) { Text("Up") }
                         TextButton(enabled = index < order.lastIndex, onClick = { onMove(index, index + 1) }) { Text("Down") }
                         TextButton(enabled = order.size > 1, onClick = { onRemove(label) }) { Text("Remove") }
+                    }
+                    val on = label in publicOnly
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch) { onPublicOnly(label, it) }
+                        .semantics { contentDescription = "Public work only: $label" }.testTag("public-only-$label"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Public work only", Modifier.weight(1f), color = Palette.Ink, fontSize = 14.sp)
+                        Switch(checked = on, onCheckedChange = null)
                     }
                 }
             }
@@ -890,7 +903,10 @@ private fun CoordinatorSettings(
                 edit("order", org.json.JSONArray(updated))
             },
             onRemove = { edit("order", org.json.JSONArray(order - it)) },
+            publicOnly = current.publicOnly,
+            onPublicOnly = { label, on -> edit("public_only", org.json.JSONArray(if (on) current.publicOnly + label else current.publicOnly - label)) },
         )
+        if (order.isNotEmpty()) Text("An agent with Public work only is never asked about the coordinator's own questions.", color = Palette.Muted, fontSize = 13.sp)
         picker("Add agent", "add", agents - order.toSet()) { if (it != null) edit("order", org.json.JSONArray(order + it)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(percent, { percent = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f),

@@ -3031,12 +3031,6 @@ internal fun PromptCard(
                 }
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
-            if (!p.hermesClarify && !awaitingOpenCodeAnswers) Text(
-                "Each button types its key into the tab, exactly as if you typed it there. For any other " +
-                    "combination, turn on Ctrl or Alt below and type the letter.",
-                color = Palette.Muted,
-                fontSize = 12.sp,
-            )
             val recommended = recommendedOption(p, advice)
             QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p),
                 onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)

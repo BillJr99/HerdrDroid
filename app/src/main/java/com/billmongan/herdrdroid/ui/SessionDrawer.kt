@@ -412,7 +412,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Capture screen as fixture") }, onClick = { menu = false; onCapture() })
+            DropdownMenuItem(text = { Text("Report how this screen is read") }, onClick = { menu = false; onCapture() })
             if (onRelay != null) DropdownMenuItem(text = { Text("Send prompt…") }, onClick = { menu = false; onRelay() })
             // herdr-core can't rename, so the item is only there where it works.
             if (onRename != null) DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })

@@ -295,7 +295,7 @@ fun ForwardPicker(vm: AppViewModel, exclude: String?, onPick: (Pane) -> Unit, on
                     ) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             AgentTile(p.initial, p.status, size = 30)
-                            Text(if (here) "  ${p.agentName} · ${p.folder}" else "  No longer open: ${p.agentName} · ${p.folder}",
+                            Text(if (here) "  ${sessionName(p)}" else "  No longer open: ${sessionName(p)}",
                                 color = if (here) Palette.Ink else Palette.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

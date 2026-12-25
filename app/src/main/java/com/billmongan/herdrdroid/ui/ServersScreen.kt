@@ -566,7 +566,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
         OutlinedTextField(
             paneQuotaCommand,
             { paneQuotaCommand = it.filterNot(Char::isISOControl).take(com.billmongan.herdrdroid.herdr.QUOTA_COMMAND_LIMIT) },
-            label = { Text("Pane quota command (optional)") }, singleLine = true,
+            label = { Text("Command that reads the quota (optional)") }, singleLine = true,
             supportingText = { Text("Runs over SSH. Use a trusted, read-only command that prints quota JSON keyed by pane ID.") },
             modifier = Modifier.fillMaxWidth(),
         )

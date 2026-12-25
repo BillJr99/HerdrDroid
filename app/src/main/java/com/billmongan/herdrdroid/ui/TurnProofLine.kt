@@ -70,7 +70,7 @@ internal fun TurnProofLine(vm: AppViewModel, paneId: String, turn: Turn) {
 internal fun TurnProofView(turn: Turn, reading: TurnProofs.Reading?, open: Boolean, onToggle: () -> Unit, onAgain: () -> Unit) {
     val git = reading?.git?.getOrNull()
     val line = listOfNotNull(TurnProof.testLine(turn.tests), git?.let(TurnProof::commitLine), git?.let(TurnProof::fileLine),
-        "Git not read".takeIf { reading != null && git == null }).joinToString(" · ")
+        "No answer from Git".takeIf { reading != null && git == null }).joinToString(" · ")
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (open) "Hide the proof" else "Show the proof", onClick = onToggle).testTag("turn-proof"),
             verticalAlignment = Alignment.CenterVertically) {

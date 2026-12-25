@@ -268,7 +268,7 @@ fun TabsScreen(vm: AppViewModel) {
                             val asks = vm.prose.of(server.id, p)?.line()
                             AgentTile(p.initial, p.status, size = 36, command = asks != null && p.atPrompt)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text("${p.agentName} · ${p.folder}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sessionName(p), color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 asks?.let { ProseLine(it) }
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val model = vm.modelFor(server.id, p.id)
@@ -382,7 +382,7 @@ fun TabsScreen(vm: AppViewModel) {
                     // One line each, whatever happens to the agent, so the buttons stay where they are.
                     Column {
                         listed.forEach { p ->
-                            Text(if (still.any { it.id == p.id }) "• ${p.agentName} · ${p.folder}" else "Left out: ${p.agentName} · ${p.folder}",
+                            Text(if (still.any { it.id == p.id }) "• ${sessionName(p)}" else "Left out: ${sessionName(p)}",
                                 color = if (still.any { it.id == p.id }) Palette.Ink else Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -446,7 +446,7 @@ internal fun PaneCard(
                 // 2.2.32: badges with no room beside the name go under it, so neither is cut at a large font size.
                 NameAndBadges({
                     Text(
-                        (if (p.folder.isNotBlank()) "${p.agentName} · ${p.folder}" else p.agentName) + (if (pinned) "  ★" else ""),
+                        sessionName(p) + (if (pinned) "  ★" else ""),
                         fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }) {
@@ -464,6 +464,7 @@ internal fun PaneCard(
                         Text("✕", color = Palette.Muted, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(start = 2.dp))
                     }
                 }
+                if (p.folder.isNotBlank()) Text(p.folder, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 asks?.let { ProseLine(it) }
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }

@@ -269,6 +269,7 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
         if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
     } }
     SettingNote(setting.does)
+    SettingMore("The app asks a coordinator only when the server says which agents are private. It reads that from ~/.config/herdr/agent-startup.json, on a server that starts its agents with agent-startup.py beside it. Put a never_open list in the file with the names of the private agents, or an empty list when there are none. The README has an example.", "servers that are not asked")
 }
 
 /** On the Coordinator screen, for every server at once: hold automatic messages for a while. */

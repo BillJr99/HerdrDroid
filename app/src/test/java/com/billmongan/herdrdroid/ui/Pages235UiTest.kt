@@ -1,5 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.Column
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -211,6 +217,28 @@ class Pages235UiTest {
         assertEquals(listOf(left("File"), left("File")), listOf(left("a-long-name.css"), left("b.js")))
         assertEquals(listOf(left("Lines"), left("Lines")), listOf(left("48"), left("1200")))
         assertTrue(left("Lines") > left("File") + 64)
+    }
+
+    @Test fun anAgentHasTheNameOfTheLeftMenuOnItsCardToo() {
+        val p = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "/fixture/demo", tabLabel = "website", terminalId = "t1")
+        rule.setContent { PaneCard(p, "", null, null, checking = false) {} }
+        assertEquals("Claude · website", sessionName(p))
+        rule.onNodeWithText("Claude · website").assertIsDisplayed()
+        rule.onNodeWithText("demo").assertIsDisplayed()
+    }
+
+    @Test fun aServerThatNamesNoPrivatePanesSaysWhatToDo() {
+        var opened = 0
+        rule.setContent { AdviceNote(ADVICE_UNSURE, "note") { opened++ } }
+        rule.onNodeWithTag("note").assertTextContains("Tap to see what to do", substring = true).performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun theKeysOfACardAreExplainedInTheReadmeAndNotOnEachCard() {
+        rule.setContent { Column { PromptCard(Prompt("Plant now?", listOf(Choice("Yes", "1", true), Choice("No", "2", false)), selected = "1"), "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) } }
+        rule.onNodeWithText("Yes").assertExists()
+        rule.onNodeWithText("types its key", substring = true).assertDoesNotExist()
+        assertTrue("Each button of a card types its key into the tab" in java.io.File("../README.md").readText())
     }
 
     @Test fun oneAgentNeedsYou() = assertEquals(listOf("1 needs you", "2 need you"), listOf(1, 2).map(com.billmongan.herdrdroid::needText))
