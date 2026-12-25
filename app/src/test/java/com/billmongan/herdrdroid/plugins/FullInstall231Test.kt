@@ -51,7 +51,17 @@ class FullInstall231Test {
         }
         override suspend fun bulk(command: String) = sh(command, ByteArray(0))
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = sh(command, ByteArray(0))
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = sh(command, input)
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            // The service uses the account directory even when HOME points to the fixture.
+            if (command.endsWith(" stop") && "advice.py" in command) {
+                val start = "import hashlib, json, sys"
+                check(start in command)
+                return sh(command.replaceFirst(start, """$start
+import os, pwd, types
+pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""), input)
+            }
+            return sh(command, input)
+        }
 
         fun files(p: AppPlugin) = p.files.associateWith { File(repo, "${p.source}/$it").readBytes() }
         suspend fun install(p: AppPlugin, agreed: Set<String> = emptySet(), had: PluginState.Installed? = null, files: Map<String, ByteArray> = files(p)) =
@@ -105,7 +115,11 @@ class FullInstall231Test {
             assertEquals(mine, File(kept, name).readText())
             assertEquals(sha256(files(p).getValue(name)), sha256(at(p, name).readBytes()))
             at(p, name).appendText("\n# again\n")
-            assertNull(switchPlugin(p, PluginAct.REMOVE, herdr, connection))
+            val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
+            if (p == AppPlugin.ADVICE) {
+                assertEquals(PLUGIN_CHANGED, removal)
+                assertTrue(state(p).let { it is PluginState.Installed && it.enabled })
+            } else assertNull(removal)
             assertTrue("${p.key}: a remove leaves an edited file and the backup", at(p, name).exists() && File(kept, name).exists())
         }
     }

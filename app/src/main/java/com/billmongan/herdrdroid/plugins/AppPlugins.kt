@@ -668,7 +668,9 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
     val info = if (act == PluginAct.REMOVE && plugin.host == PluginHost.HERDR) herdr.pluginInfo(plugin.id, connection) else null
     if (act == PluginAct.REMOVE && plugin == AppPlugin.ADVICE) {
         val root = info?.root ?: return "Could not find the recommendation service to stop it."
-        if (herdr.adviceCall(root, "stop", connection).opt("running") != false) return "The recommendation service is still running."
+        val reply = herdr.callPlugin(root, "advice.py", "stop", JSONObject(), connection, "recommendations", 150)
+        if (reply.optJSONObject("error")?.optString("code") == "changed") return PLUGIN_CHANGED
+        if (reply.opt("ok") != true || reply.opt("running") != false) return "Could not confirm that the recommendation service stopped."
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }

@@ -74,6 +74,10 @@ The worker discards entries for closed items after seven days. A damaged history
 starts over with a warning in the status. Starting an updated version asks the old
 worker to stop first.
 
+If you edit `advice.py`, the app cannot run it to stop the service. Removal
+leaves the plugin installed and keeps your edits. Save a copy of your changes,
+restore the app's version on the Plugins screen, then choose Remove again.
+
 ## Tests
 
 Run `python3 -I -B tests/test_advice.py` from this folder. On Linux,
