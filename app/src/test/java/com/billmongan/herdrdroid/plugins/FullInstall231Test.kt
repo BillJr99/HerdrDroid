@@ -94,7 +94,9 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             if (p == AppPlugin.HERMES_TELEGRAM) assertEquals("one tab", 1, state().getJSONArray("panes").length())
             val key = File(home, ".local/state/user-totp/state.json").apply { parentFile!!.mkdirs(); writeText("{}") }
             assertNull(p.key, switchPlugin(p, PluginAct.REMOVE, herdr, connection))
-            assertEquals("${p.key}: only data is left", setOf(".local/state/user-totp/state.json"), tree().keys)
+            val kept = setOf(key.relativeTo(home).path)
+            val expected = if (p == AppPlugin.ADVICE) kept + ".local/state/herdr-advice/lock" else kept
+            assertEquals("${p.key}: only data is left", expected, tree().keys)
             assertTrue(key.exists() && !at(p, "").exists())
             if (p == AppPlugin.HERMES_TELEGRAM) assertEquals("its tab is closed", 0, state().getJSONArray("panes").length())
             assertTrue(p.key, state(p) is PluginState.Absent || !(state(p) as PluginState.Installed).enabled)

@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.questions.AskPick.LATER
 import com.billmongan.herdrdroid.questions.AskPick.NO
 import com.billmongan.herdrdroid.questions.AskPick.YES
@@ -53,7 +54,12 @@ class SuggestedAnswers2233Test {
         assertEquals("a code without an answer goes nowhere", 0, a.stdin.size)
     }
 
-    @Test fun coordinatorAdviceWinsOnlyWhenValidAndCurrent() = rig {
+    @Test fun coordinatorAdviceWinsOnlyWhenValidAndCurrent() = checkAdvice(AdviceMode.IDLE)
+
+    @Test fun alwaysKeepsTheFirstValidAdviceOnlyForTheSameRequest() = checkAdvice(AdviceMode.ALWAYS)
+
+    private fun checkAdvice(mode: AdviceMode) = rig {
+        vm.changeCoordinatorAdvice(a.server.id, mode)
         coordinator()
         a.ask("Q-1")
         a.suggest("Q-1", "no", by = "lead", reason = "It is not needed.")
@@ -73,18 +79,28 @@ class SuggestedAnswers2233Test {
         for (invalid in listOf("{", valid.replace(advice.digest, AskSide.digestOf("old")), valid.replace("Q-1", "Q-2"))) {
             file.writeText(invalid)
             read()
-            val fallback = requireNotNull(hint())
-            assertEquals(false, fallback.coordinator)
-            assertTrue(fallback.approve)
-            assertEquals(YES, pick())
+            if (mode == AdviceMode.ALWAYS) {
+                assertEquals(advice, hint())
+                assertEquals(NO, pick())
+            } else {
+                val fallback = requireNotNull(hint())
+                assertEquals(false, fallback.coordinator)
+                assertTrue(fallback.approve)
+                assertEquals(YES, pick())
+            }
         }
         File(a.hints, "Q-1.json").delete()
         read()
-        assertNull(hint())
+        if (mode == AdviceMode.ALWAYS) assertEquals(advice, hint()) else assertNull(hint())
         file.writeText(valid)
         read()
         assertEquals(advice, hint())
         assertEquals(NO, pick())
+        a.ask("Q-1", command = "echo changed")
+        read()
+        assertNull(hint())
+        assertNull(pick())
+        assertTrue(a.decided.isEmpty() && a.answers.isEmpty() && form.pending.isEmpty())
     }
 
     @Test fun itCountsOnlyForTheRequestAsItIsNow() = rig {
