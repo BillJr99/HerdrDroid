@@ -160,6 +160,7 @@ import com.billmongan.herdrdroid.hermes.readOnly
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.waitingBangCard
+import com.billmongan.herdrdroid.questions.withdrawIfAlreadyRun
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
@@ -13129,6 +13130,11 @@ class AppViewModel internal constructor(
      */
     private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
         val h = herdr ?: return
+        // hd235: a row that waited may have been typed at the computer meanwhile; the log decides before anything is sent.
+        if (q.command && q.tries > 0 && !q.mayHaveSent) {
+            withdrawIfAlreadyRun(q.id, p)
+            return
+        }
         val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) {

@@ -400,13 +400,24 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
         })
     }
     if (now.state != BangState.QUEUED) return now
+    val row = now.rowId?.let { id -> queued.firstOrNull { it.id == id } }
     // A row that waits for a tap holds every later row of its pane.
     val before = now.rowId?.let { id -> queued.take(queued.indexOfFirst { it.id == id }.coerceAtLeast(0)) }.orEmpty()
         .firstOrNull { it.serverId == card.serverId && it.paneId == card.paneId && it.stuck }
     if (before != null) return now.copy(note = "Waits for your answer on the ${if (before.command) "command" else "message"} before it.")
-    if (!linkDown) return now
-    // Neither a tap that waits for a new tab nor a queued row runs on by itself after the app is closed.
-    return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    // hd235: a queued command never sits silent. Each thing that can hold it has its own line; what none of them names
+    // goes at once, and a card that has said nothing for two seconds says so.
+    if (linkDown) return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (row != null) {
+        pane(card.paneId)?.let { live ->
+            if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
+            if (waiting.open().any { it.serverId == card.serverId && it.paneId == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
+        }
+        if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
+        val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
+        if (held >= 2_000L) return now.copy(note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
+    }
+    return now
 }
 
 internal const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."
@@ -424,6 +435,40 @@ private val LOG_LOOKS = listOf(1_000L, 2_000, 4_000, 8_000, 15_000, 30_000, 60_0
  * at once, output that scrolled the line away). Reads [pane]'s log until row [rowId] is settled by it or the looks are
  * over. Nothing is ever sent from here.
  */
+/**
+ * hd235: whether [pane]'s log already holds [command], whoever typed it. A row that waited (a draft, a question, a lost
+ * link) must not be typed when the command is already there: one card is one run.
+ */
+internal suspend fun AppViewModel.logHasCommand(pane: Pane, command: String): Boolean {
+    val client = herdr ?: return false
+    val wanted = command.trim()
+    if (wanted.isEmpty()) return false
+    val read = try {
+        client.transcript(paneForLogRead(pane), "", transcriptScript)
+    } catch (c: kotlinx.coroutines.CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
+    } ?: return false
+    if (!read.ok) return false
+    return Transcript.merge(emptyList(), read.items, true).any { item ->
+        (item as? com.billmongan.herdrdroid.transcript.UserItem)?.text?.trim() == wanted ||
+            runCatching { org.json.JSONObject((item as? com.billmongan.herdrdroid.transcript.ToolItem)?.input.orEmpty()) }
+                .getOrNull()?.optString("command")?.trim() == wanted
+    }
+}
+
+/** Withdraws a waiting row whose command the log already has, so nothing is typed twice. Says what happened. */
+internal fun AppViewModel.withdrawIfAlreadyRun(rowId: Long, pane: Pane) {
+    viewModelScope.launch {
+        val row = queuedById(rowId) ?: return@launch
+        if (row.mayHaveSent || !logHasCommand(pane, row.text)) return@launch
+        bangCards.endRow(row.id, ran = true)
+        leaveQueue(row.id)
+        flashNote("Already in ${pane.agentName}'s chat, so nothing was sent again.")
+    }
+}
+
 internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
     val client = herdr ?: return
     val server = current?.id ?: return
