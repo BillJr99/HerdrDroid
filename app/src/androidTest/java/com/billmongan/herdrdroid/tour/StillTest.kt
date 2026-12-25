@@ -84,13 +84,16 @@ class StillTest : RealTime() {
         val back = HashMap<String, Int>()
         val again = HashMap<String, Int>()
         frames.zipWithNext().forEach { (a, b) ->
-            val moved = b.tops.filter { (t, y) -> a.tops[t]?.let { it != y } == true }
+            // Several cards have the same words, told apart by their order. When one of them says something else now, that order is another one.
+            val words = { f: Frame -> f.tops.keys.groupingBy { it.trimEnd('\'') }.eachCount() }
+            val (was, now) = words(a) to words(b)
+            val moved = b.tops.filter { (t, y) -> !t.startsWith("Asked ") && t.trimEnd('\'').let { was[it] == now[it] } && a.tops[t]?.let { it != y } == true }
             val gone = a.tops.keys - b.tops.keys
             val came = b.tops.keys - a.tops.keys
             moved.forEach { (t, y) ->
-                val was = wentFrom.getOrPut(t) { mutableListOf() }
-                if (was.any { b.ms - it.first < BACK_MS && abs(it.second - y) <= 1 }) { back.merge(t, 1, Int::plus); was.clear() }
-                was += b.ms to a.tops.getValue(t)
+                val before = wentFrom.getOrPut(t) { mutableListOf() }
+                if (before.any { b.ms - it.first < BACK_MS && abs(it.second - y) <= 1 }) { back.merge(t, 1, Int::plus); before.clear() }
+                before += b.ms to a.tops.getValue(t)
             }
             gone.filter(steady).forEach { left[it] = b.ms }
             came.filter(steady).forEach { if (b.ms - (left.remove(it) ?: -BACK_MS) < BACK_MS) again.merge(it, 1, Int::plus) }
