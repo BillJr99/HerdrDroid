@@ -1083,6 +1083,23 @@ class BangSend2215VmTest {
         assertTaken()
     }
 
+    @Test fun theNewClientChecksForTheCommandReceiptWithoutRunningItAgain() = fixture("claude", claudeScreen()) {
+        onRun = {
+            replaceClient()
+            throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("reply lost"))
+        }
+        assertFalse(runTyped("! make test"))
+        val row = vm.queued.single()
+        assertTrue(row.mayHaveSent && row.recovering)
+        replaceClient()
+        inputResult = {
+            ExecResult(0, """{"ok":true,"items":[{"t":"user","k":"new","text":"! make test","ts":${row.sentAt}}]}""", "")
+        }
+        connected(3) { vm.queued.isEmpty() }
+        assertNull(vm.notice)
+        assertTaken()
+    }
+
     /** Typed at the computer, so the app sent nothing: while Claude holds it, no card offers a second run of it. */
     @Test fun aRequestTheAgentAlreadyHoldsShowsNoCardMeanwhile() = fixture("claude", claudeScreen()) {
         read(askMake)
@@ -1376,6 +1393,10 @@ class BangSend2215VmTest {
             return 0
         }
 
+        fun replaceClient() {
+            field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+        }
+
         fun link(l: Link) = state("link", l)
 
         private val paneJson get() = """{"pane_id":"${pane.id}","workspace_id":"w1","tab_id":"tab","agent":"$paneAgent","agent_status":"$agentStatus",
@@ -1413,7 +1434,10 @@ class BangSend2215VmTest {
                 "'agent' 'prompt'" in command -> ""
                 "'pane' 'run'" in command || "'pane' 'send-keys'" in command || "'pane' 'send-text'" in command -> {
                     sim.write(command)
-                    if ("'pane' 'run'" in command) onRun()
+                    if ("'pane' 'run'" in command) {
+                        kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started = true
+                        onRun()
+                    }
                     if (bangBreaks && "'pane' 'send-text'" in command) throw java.io.IOException("broken pipe")
                     ""
                 }

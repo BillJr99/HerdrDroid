@@ -283,6 +283,19 @@ class SendNowVm227Test {
         }
     }
 
+    @Test fun aBreakReadingTheComposerNeverTypesIntoAReplacementPane() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        shown()
+        duringRead = {
+            remoteTerminal = "replacement"
+            connection = Any()
+            throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+        }
+        vm.sendMessage(checkNotNull(vm.pane("p1")), "Review")
+        drainUntil { vm.composerDraft("p1") == "Review" }
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun aBreakBeforeSubmissionRechecksTheOriginalRecipient() {
         for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
             status(Status.IDLE)

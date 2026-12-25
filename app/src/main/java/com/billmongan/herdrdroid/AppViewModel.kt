@@ -5859,29 +5859,6 @@ class AppViewModel internal constructor(
         paneFlash(server, paneId, bound.refusal(QUEUED_OCCUPANT_CHANGED), was = null)
     }
 
-    /**
-     * 2.2.8 (Codex's re-review 2): a bound message's write. Its pane's occupant is read on the pinned
-     * connection (the app's list can be behind), compared with [bound]'s, and the write goes behind
-     * the occupant check on the computer ([com.billmongan.herdrdroid.herdr.Herdr.occupantCheckCommand]).
-     * False when another occupant is there (read here, or found by the computer): nothing was typed.
-     */
-    private suspend fun sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
-        val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
-        val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
-        if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false
-        return try {
-            withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
-                h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
-                    shellOnly = current?.id?.let { it in noPython3 } == true, clearBashMode = clearBashMode, admission = bound.admission)
-            }
-            true
-        } catch (_: OccupantChanged) {
-            false
-        } catch (_: WriteRevoked) {
-            false
-        }
-    }
-
     internal fun boundMoved(bound: BoundSend?, paneId: String): Boolean {
         if (bound == null) return false
         bound.state.denied = false
@@ -6024,7 +6001,14 @@ class AppViewModel internal constructor(
             // 2.1.4: so does Claude's /btw, whose side answer is read into the chat and then closed.
             val btwAsked = com.billmongan.herdrdroid.herdr.btwQuestion(pane.agent, text)
             val opensUsage = com.billmongan.herdrdroid.herdr.opensUsageDialog(pane.agent, text) || btwAsked != null
-            run {
+            val recoverable = !ephemeral && bound?.connection == null && bound?.restoreDraft != false
+            fun recover(started: Boolean) {
+                if (opensUsage && !started && serverId != null && failed == null) {
+                    pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = LINK_HOLD, awaitingLink = true) else it }
+                    retryUsageWhenIdle(serverId, pane, text, pendingId)
+                } else pendingSends.firstOrNull { it.id == pendingId }?.let { recoverSend(it, started, failed) }
+            }
+            try {
                 // Behind an earlier held message unless the user explicitly chose Force send.
                 val earlier = !force && pendingSends.any { it.isFor(serverId, pane.id) && it.waiting && it.id != pendingId }
                 // A usage dialog the app left open is closed first (2.1.4); the send waits for that.
@@ -6033,13 +6017,18 @@ class AppViewModel internal constructor(
                 // 2.3.1: before the pane is read, so what the read says is not old when the message is typed.
                 if (!earlier && !leftOpen && !opensUsage) checkpoint = undoHere.before(h, serverId, pane(pane.id) ?: pane, text)
                 // Read with its styles (1.4.6), so an agent's dim placeholder isn't taken for typing.
-                suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) runCatching { h.readStyled(pane.id, sendReadLines(pane.agent)) }.getOrNull()
-                    else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
+                suspend fun readNow(): String? = if (!verifyOpenCode && !verifyHermes) try {
+                    h.readStyled(pane.id, sendReadLines(pane.agent))
+                } catch (e: Exception) {
+                    if (e is CancellationException || e.linkInterrupted()) throw e
+                    null
+                } else (try { readOpenCodeForSend(h, pane) } catch (_: HerdrError) { null }).also { openCodeRead = it }?.text
                 val screenNow = if (earlier) null else if (force && !opensUsage) readNow() else quietScreen(pane.id, readNow()) { readNow() }?.let {
                     withoutProvenSuggestion(h, pane(pane.id), it, bound?.connection ?: h.connectionIdentity) {
                         !locked && !boundMoved(bound, pane.id) && pendingSends.any { p -> p.id == pendingId }
                     }
                 }
+                if (recoverable && (herdr !== h || initialLink !== h.connectionIdentity)) return@act recover(false)
                 // A pane that can't be read first is not typed into blind (1.4.1, from a code review).
                 if (boundMoved(bound, pane.id) || bound != null && openCodeRead?.pane?.let { bound.occupant.sameCardOccupant(it) } == false) {
                     if (retryOf != null) { keepRetry(checkNotNull(bound).refusal("The original recipient changed.")); return@act }
@@ -6108,6 +6097,10 @@ class AppViewModel internal constructor(
                     markSent(serverId, pane.id, typed)
                     pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(text = typed) else it }
                 }
+            } catch (e: Exception) {
+                if (!recoverable || !e.linkInterrupted()) throw e
+                sendInterrupted(e, h, initialLink)
+                return@act recover(false)
             }
             // The screen read can suspend while the user removes a reconnect-queued send.
             val pending = pendingSends.firstOrNull { it.id == pendingId } ?: return@act
@@ -6176,17 +6169,13 @@ class AppViewModel internal constructor(
                 if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, typed, h)
             } catch (e: Exception) {
                 DiagLog.log("send", "to ${pane.id}: failed: ${e.javaClass.simpleName}", serverId)
-                if (e.linkInterrupted() && !ephemeral && bound?.connection == null && bound?.restoreDraft != false) {
+                if (e.linkInterrupted() && recoverable) {
                     val started = kotlin.coroutines.coroutineContext[SendTrace]?.started == true
                     sendInterrupted(e, h, initialLink)
                     if (usageRecord != null) {
                         if (started) followOpened(usageRecord) else saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
                     }
-                    if (opensUsage && !started && serverId != null && failed == null) {
-                        pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = LINK_HOLD, awaitingLink = true) else it }
-                        retryUsageWhenIdle(serverId, pane, text, pendingId)
-                    } else pendingSends.firstOrNull { it.id == pendingId }?.let { recoverSend(it, started, failed) }
-                    return@act
+                    return@act recover(started)
                 }
                 val hold = notTypedHold(e)
                 val busy = hold != null && e !is com.billmongan.herdrdroid.ssh.ConnectionChanged

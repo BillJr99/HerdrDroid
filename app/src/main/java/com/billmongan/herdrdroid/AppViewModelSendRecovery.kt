@@ -12,9 +12,11 @@ import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.LocalPromptSend
 import com.billmongan.herdrdroid.herdr.Occupant
+import com.billmongan.herdrdroid.herdr.OccupantChanged
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.WritePermit
+import com.billmongan.herdrdroid.herdr.WriteRevoked
 import com.billmongan.herdrdroid.questions.confirmFromLog
 import com.billmongan.herdrdroid.ssh.ConnectionChanged
 import com.billmongan.herdrdroid.ssh.LinkDown
@@ -24,6 +26,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun Throwable.linkInterrupted() = this is ConnectionChanged || this is LinkDown
+
+/**
+ * 2.2.8 (Codex's re-review 2): a bound message's write. Its pane's occupant is read on the pinned
+ * connection (the app's list can be behind), compared with [bound]'s, and the write goes behind
+ * the occupant check on the computer ([com.billmongan.herdrdroid.herdr.Herdr.occupantCheckCommand]).
+ * False when another occupant is there (read here, or found by the computer): nothing was typed.
+ */
+internal suspend fun AppViewModel.sendBound(h: Herdr, bound: BoundSend, pane: Pane, text: String, connection: Any?, clearBashMode: Boolean): Boolean {
+    val conn = connection ?: h.connectionIdentity ?: throw LinkDown(IllegalStateException("not connected"))
+    val (fresh, digest) = h.boundOccupant(pane.id, conn) ?: return false
+    if (!bound.occupant.sameCardOccupant(fresh) || !bound.admit()) return false
+    return try {
+        withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
+            h.sendMessage(pane, text, expectedConnection = conn, occupant = digest,
+                shellOnly = current?.id?.let { it in noPython3 } == true, clearBashMode = clearBashMode, admission = bound.admission)
+        }
+        true
+    } catch (_: OccupantChanged) {
+        false
+    } catch (_: WriteRevoked) {
+        false
+    }
+}
 
 internal fun AppViewModel.steerQueuedCodex(item: QueuedPrompt, target: Pane) {
     val h = herdr ?: return
