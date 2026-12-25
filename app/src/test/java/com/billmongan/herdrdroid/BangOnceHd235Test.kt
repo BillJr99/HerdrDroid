@@ -22,7 +22,6 @@ import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,8 +39,6 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 class BangOnceHd235Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-
-    private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
     /** The Android Keystore is not in Robolectric; the seals are inert here (as in the other command-card tests). */
     @org.junit.Before fun freshPhone() {
@@ -84,10 +81,20 @@ class BangOnceHd235Test {
     /** A row that waits for the link says what it waits for, and never sits silent. */
     @Test fun aQueuedRowThatWaitsSaysWhatItWaitsFor() = phone {
         val card = holdForLink()
-        idles()
-        passes()
         val note = vm.bangRun(card).note.orEmpty()
-        assertTrue("a queued card said \"$note\"", note.isNotBlank())
+        assertTrue(note, "connected" in note)
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test fun aFailedLogReadWaitsAndRetriesWithoutTypingTwice() = phone {
+        val card = holdForLink()
+        logAvailable = false
+        passes()
+        assertTrue(writes().isEmpty())
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("chat"))
+        logAvailable = true
+        passes()
+        assertEquals(1, writes().count { "'pane' 'run'" in it })
     }
 
     /** A row held by a working turn says so on the card. */
@@ -96,7 +103,8 @@ class BangOnceHd235Test {
         works()
         passes()
         val note = vm.bangRun(card).note.orEmpty()
-        assertTrue("said \"$note\"", note.isNotBlank())
+        assertTrue(note, "turn" in note)
+        assertTrue(writes().isEmpty())
     }
 
     /** A command already typed at the computer while its row waits never goes a second time. */
@@ -122,10 +130,11 @@ class BangOnceHd235Test {
         private val server = Server(id = "bang", name = "Bang", host = "example.invalid", port = 1, user = "u", herdrPath = "herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override val connection = Any()
-        private val screen = (1..10).joinToString("\n") { "earlier output $it" } + "\n\n─".repeat(30) + "\n❯ \n" + "─".repeat(30) + "\n  ? for shortcuts"
+        private val screen = (1..10).joinToString("\n") { "earlier output $it" } + "\n\n" + "─".repeat(60) + "\n❯ \n" + "─".repeat(60) + "\n  ? for shortcuts"
         private val sim = BangSim(screen)
         private var status = "idle"
         private val commands = mutableListOf<String>()
+        var logAvailable = true
         var log: List<Item> = emptyList()
         var pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
             private set
@@ -148,8 +157,11 @@ class BangOnceHd235Test {
         }
 
         fun pane(p: Pane) { pane = p; state("panes", listOf(p)) }
-        fun works() { status = "working"; pane(pane.copy(status = Status.WORKING)) }
-        fun idles() { status = "idle"; pane(pane.copy(status = Status.IDLE)) }
+        fun works() {
+            status = "working"
+            sim.screen = screen + " · esc to interrupt"
+            pane(pane.copy(status = Status.WORKING))
+        }
 
         fun cards(items: List<Item>): List<BangCard> {
             vm.readBangCards("bang", pane.copy(status = Status.IDLE), items)
@@ -183,7 +195,7 @@ class BangOnceHd235Test {
 
         /** The transcript read answers with the log this test set; every other input is a refusal. */
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-            if ("transcript" in command) return ExecResult(0, encode(log), "")
+            if (logAvailable && "transcript" in command) return ExecResult(0, encode(log), "")
             return ExecResult(3, "", "")
         }
 

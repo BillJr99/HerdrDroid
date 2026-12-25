@@ -90,6 +90,7 @@ import com.billmongan.herdrdroid.herdr.withKeyRebind
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.questions.confirmFromLog
+import com.billmongan.herdrdroid.questions.settleTakenBangs
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.SendTrace
 import com.billmongan.herdrdroid.store.Vaults
@@ -13131,7 +13132,9 @@ class AppViewModel internal constructor(
         }
         var why: Herdr.BangSend? = null
         var started = false
+        var checkingLog = false
         runGuardedPaneWrite(origin, { result ->
+            if (queuedById(q.id) == null) return@runGuardedPaneWrite
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
                 it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
             }
@@ -13157,6 +13160,7 @@ class AppViewModel internal constructor(
                     back(com.billmongan.herdrdroid.questions.bangChecking(p.agentName), tap = true, maybe = true)
                     confirmFromLog(q.id, p)
                 }
+                checkingLog -> back("Waiting to check the chat before sending this command.", tap = false)
                 // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
                 why == Herdr.BangSend.BANG_LEFT -> {
                     back(null, tap = false)
@@ -13177,12 +13181,14 @@ class AppViewModel internal constructor(
             // Someone may have pasted the command while the row waited for this pane.
             val card = bangCards.ofRow(q.id)
             if (card != null && !card.several && card.request.item != null) {
+                checkingLog = true
                 val read = t.client.transcript(paneForLogRead(t.pane), "", transcriptScript)
                 if (!allowed() || queuedById(q.id) == null || bangCards.ofRow(q.id) != card) return@runGuardedPaneWrite false
                 if (read?.ok != true) return@runGuardedPaneWrite false
-                if (com.billmongan.herdrdroid.herdr.BangCommands.ranSince(Transcript.merge(emptyList(), read.items, true), card.request)) {
-                    bangCards.endRow(q.id, ran = true)
-                    leaveQueue(q.id)
+                checkingLog = false
+                val items = Transcript.merge(emptyList(), read.items, true)
+                if (com.billmongan.herdrdroid.herdr.BangCommands.ranSince(items, card.request)) {
+                    settleTakenBangs(q.serverId, t.pane, items, Transcript.labelTimesOf(read.items), emptyList())
                     flashNote("Already in ${p.agentName}'s chat, so nothing was sent again.")
                     return@runGuardedPaneWrite false
                 }
