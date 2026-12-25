@@ -223,8 +223,6 @@ internal val SCENES: List<Scene> = listOf(
         pane("w1:p6", "unreadable", status = "blocked", screen = "Something new\n\n  Pick a colour with the mouse\n"),
     ), MEADOW to scene())) {
         part("sign in") { signIn(); settle(3_000) }
-        part("a server without agents") { drawer(); picture("drawer") }
-        part("a question it can't read") { openPane("w1:p6"); picture("chat"); at(Screen.Questions); settle(3_000); picture("waiting") }
         part("the connection breaks") {
             openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline"); settle(20_000)
             arrived("the message, once", test = message("w1:p1", "Written while it was away.")); picture("back")

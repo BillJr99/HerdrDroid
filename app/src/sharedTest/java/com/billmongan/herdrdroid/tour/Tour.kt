@@ -76,7 +76,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     lateinit var vm: AppViewModel
         private set
     private val app: Context = ApplicationProvider.getApplicationContext()
-    private val lines = File(phone.folder.apply { mkdirs() }, "${scene.name}-${phone.size}${if (phone.dark) "-dark" else ""}-${phone.font}.jsonl").apply { delete() }
+    private val lines = File(phone.folder.apply { mkdirs() }, "${scene.name}-${phone.size}${if (phone.dark) "-dark" else ""}-${phone.font}-${System.currentTimeMillis()}.jsonl").apply { delete() }
     private var shots = 0
     private var part = "start"
     private val failed = mutableListOf<String>()
@@ -311,7 +311,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         part = name
         val t = System.currentTimeMillis()
         began = t
-        try { block(); write("passed", "${System.currentTimeMillis() - t} ms") } catch (e: Throwable) {
+        try { block(); write("passed", "${System.currentTimeMillis() - t} ms"); write("log", com.billmongan.herdrdroid.diag.DiagLog.text().lines().filter { "[link]" in it }.takeLast(40).joinToString("\n")) } catch (e: Throwable) {
             failed += "$name: ${e.message}"
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
