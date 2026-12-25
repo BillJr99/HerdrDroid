@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.ChatMenuItem
 import com.billmongan.herdrdroid.ui.ChatMenuKeys
+import com.billmongan.herdrdroid.ui.openChatTool
 import com.billmongan.herdrdroid.ui.ChatMenuState
 import com.billmongan.herdrdroid.ui.ChatOverflowMenu
 import com.billmongan.herdrdroid.ui.SessionDrawer
@@ -71,12 +72,12 @@ class ChatMenu2215UiTest {
         modeMenus = listOf("Permissions" to "Permissions: auto…"), warningDetails = true,
     )
 
-    @Test fun itemsComeInThreeGroupsMostUsedFirst() {
+    @Test fun itemsComeInFourGroupsMostUsedFirst() {
         val items = chatMenuItems(full)
-        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files", "Changes", "Pull request", "Second opinion (say done when)",
+        assertEquals(listOf("Terminal view", "Search chats", "History", "Files", "Changes", "Second opinion (say done when)", "Ask two agents",
             "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
-            "Export as Markdown", "Warning details", "Usage"), items.map { it.label })
-        assertEquals(listOf(1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
+            "Export as Markdown", "Warning details", "Usage", "Summary"), items.map { it.label })
+        assertEquals(listOf(1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
     }
@@ -98,16 +99,42 @@ class ChatMenu2215UiTest {
         assertEquals("Change model: not available for mystery", item.label)
     }
 
-    /** Always there for a pane: a line that came in later would move the others under a finger. The page says when there is none. */
-    @Test fun pullRequestNeedsOnlyAPane() {
-        assertFalse(chatMenuItems(full.copy(hasPane = false)).any { it.key == ChatMenuKeys.PULL })
-        assertEquals("Pull request", chatMenuItems(full).single { it.key == ChatMenuKeys.PULL }.label)
+    @Test fun terminalAndEmptyChatStillOfferSharedTools() {
+        val items = chatMenuItems(full.copy(fullTerminal = true, canFind = false, hasPane = false, hasAgent = false))
+        assertTrue(items.map { it.key }.containsAll(listOf(ChatMenuKeys.FIND, ChatMenuKeys.ASK_TWO, ChatMenuKeys.SUMMARY)))
+        assertFalse(items.any { it.key == ChatMenuKeys.CHANGES })
+    }
+
+    @Test fun unreadSummaryMarksButtonAndMenu() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.ChatMoreButton(true) {}
+            ChatOverflowMenu(true, chatMenuItems(full), onDismiss = {}, unread = true) {}
+        }
+        rule.onNodeWithContentDescription("More, unread summary").assertExists()
+        rule.onNodeWithText("Unread").assertExists()
+    }
+
+    @Test fun toolsReturnToTheScreenThatOpenedThem() {
+        val v = claudeVm()
+        rule.runOnIdle {
+            for (back in listOf(Screen.Home, Screen.Tabs, Screen.Agent("p1"))) {
+                for ((key, page) in listOf(ChatMenuKeys.FIND to Screen.SearchAll, ChatMenuKeys.ASK_TWO to Screen.AskTwo)) {
+                    v.screen = back
+                    v.openChatTool(key)
+                    assertEquals(page, v.screen)
+                    assertEquals(back, v.chatToolBack)
+                }
+                v.screen = back
+                v.openChatTool(ChatMenuKeys.SUMMARY)
+                assertEquals(Screen.Away(back), v.screen)
+            }
+        }
     }
 
     @Test fun liveChatKeepsOnlyWhatAppliesToIt() {
         val items = chatMenuItems(full.copy(live = true))
-        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES, ChatMenuKeys.PULL,
-            ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
+        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES, ChatMenuKeys.ASK_TWO,
+            ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE, ChatMenuKeys.SUMMARY), items.map { it.key })
     }
 
     @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
@@ -116,9 +143,9 @@ class ChatMenu2215UiTest {
         val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1")
         val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
         val items = chatMenuItems(full.copy(registeredTmp = offer))
-        assertEquals("Close temporary pane…", items.last().label)
-        assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
-        assertEquals(3, items.last().group)
+        assertEquals("Close temporary pane…", items[items.lastIndex - 1].label)
+        assertEquals(ChatMenuKeys.TMP_CLOSE, items[items.lastIndex - 1].key)
+        assertEquals(3, items[items.lastIndex - 1].group)
         assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
         assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = offer)).any { it.key == ChatMenuKeys.TMP_CLOSE })
     }
@@ -154,7 +181,7 @@ class ChatMenu2215UiTest {
         rule.setContent { ChatOverflowMenu(true, items, onDismiss = {}) { picked += it } }
         val tops = items.map { rule.onNodeWithTag("chat-menu-" + it.key).assertIsDisplayed().getUnclippedBoundsInRoot().top }
         assertEquals(tops.sorted(), tops)
-        assertEquals(2, rule.onAllNodesWithTag("chat-menu-divider").fetchSemanticsNodes().size)
+        assertEquals(3, rule.onAllNodesWithTag("chat-menu-divider").fetchSemanticsNodes().size)
         rule.onNodeWithText("Sessions…").performClick()
         rule.runOnIdle { assertEquals(listOf(ChatMenuKeys.SESSIONS), picked.map { it.key }) }
     }

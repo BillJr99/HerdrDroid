@@ -473,10 +473,22 @@ class AppViewModel internal constructor(
         }
     /** The waiting list is what you look at, as a page or as that sheet. */
     internal val listOnScreen: Boolean get() = screen == Screen.Questions || waitingSheet
+    internal var chatToolBack: Screen = Screen.Home
+        private set
+    internal val readOpinions = mutableStateMapOf<String, Unit>()
+
     var screen: Screen
         get() = currentScreen
         set(value) {
             if (currentScreen != value) {
+                if (value == Screen.SearchAll || value == Screen.AskTwo) {
+                    chatToolBack = currentScreen
+                    if (value == Screen.SearchAll) {
+                        chatSearch.beginVisit((currentScreen as? Screen.Agent)?.let { agent ->
+                            current?.id?.let { it to agent.paneId }
+                        })
+                    }
+                }
                 // 2.1.5: a card stays with its pane's chat; a send in flight stops at the next check.
                 crossServerPermit?.revoke()
                 openingPanePreview = null
@@ -4069,7 +4081,7 @@ class AppViewModel internal constructor(
     }
 
     /** The open chat as it is now. */
-    private fun openChatNow(paneId: String) = CachedChat(transcriptItems, transcriptCursor, transcriptMore, transcriptTitle,
+    internal fun openChatNow(paneId: String) = CachedChat(transcriptItems, transcriptCursor, transcriptMore, transcriptTitle,
         transcriptStart, transcriptFile, pane(paneId)?.agent?.lowercase(), transcriptTimes, transcriptSeen, transcriptLogTimes, transcriptShown,
         itemsFrom.session, itemsFrom.terminal, itemsFrom.host)
 
@@ -7768,7 +7780,6 @@ class AppViewModel internal constructor(
 
     /** 2.3.2: the page before a report is posted on GitHub, and how each post went. */
     internal val issues = Issues()
-    internal val prMerges = PrMerges()
 
     /** Tries of a pane read's attachment send to a busy pane, 2.5 s apart. */
 

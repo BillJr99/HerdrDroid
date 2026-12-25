@@ -1,6 +1,20 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.Status
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -13,10 +27,11 @@ import androidx.compose.ui.unit.sp
 
 /**
  * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat and
- * Terminal views' top-right menu, short and in three groups with a divider between them, most used first:
+ * Terminal views' top-right menu, short and in four groups with a divider between them, most used first:
  *  1. this chat: switch view, find, history, files, changes, challenge;
  *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
  *  3. the rest: export as Markdown, warning details, usage history.
+ *  4. Summary.
  * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Settings, Diagnostics;
  * Background and Ctrl+Enter are in the running pill's view (sh / sub); Close session is on the session's
  * long-press menu in the left drawer. The temporary-pane close (S2, PLAN 3.2) is here in group 3 as well
@@ -50,7 +65,8 @@ internal object ChatMenuKeys {
     const val FIND = "find"
     const val HISTORY = "history"
     const val FILES = "files"
-    const val PULL = "pull-request"
+    const val ASK_TWO = "ask-two"
+    const val SUMMARY = "summary"
     const val CHANGES = "changes"
     const val CHALLENGE = "challenge"
     const val MODEL = "model"
@@ -90,15 +106,75 @@ internal data class ChatMenuState(
     val quotaLimitBlocked: String? = null,
 )
 
+private val searchChats = ChatMenuItem(ChatMenuKeys.FIND, "Search chats", 1)
+private val askTwo = ChatMenuItem(ChatMenuKeys.ASK_TWO, "Ask two agents", 1)
+private val summary = ChatMenuItem(ChatMenuKeys.SUMMARY, "Summary", 4)
+
+internal fun AppViewModel.summaryUnread(): Boolean {
+    if (!away.unread) return false
+    val all = sessions(includeShells = true)
+    return away.card.showing { e ->
+        all.any { it.server.id == e.serverId && it.pane.id == e.paneId && it.status == Status.NEEDS_YOU }
+    } != null
+}
+
+internal fun AppViewModel.openChatTool(key: String) {
+    when (key) {
+        ChatMenuKeys.FIND -> screen = Screen.SearchAll
+        ChatMenuKeys.ASK_TWO -> screen = Screen.AskTwo
+        ChatMenuKeys.SUMMARY -> {
+            away.opened()
+            screen = Screen.Away(screen)
+        }
+    }
+}
+
+@Composable
+internal fun ChatMoreButton(unread: Boolean, open: () -> Unit) {
+    IconButton(onClick = open) {
+        BadgedBox(badge = { if (unread) Badge(Modifier.testTag("summary-unread")) }) {
+            Icon(Icons.Filled.MoreVert, if (unread) "More, unread summary" else "More", tint = Palette.Ink)
+        }
+    }
+}
+
+@Composable
+internal fun ChatTools(vm: AppViewModel, close: () -> Unit) {
+    for (item in listOf(searchChats, askTwo, summary)) key(item.key) {
+        if (item == summary) HorizontalDivider(color = Palette.Line)
+        DropdownMenuItem(text = { MenuLabel(item, item == summary && vm.summaryUnread()) },
+            modifier = Modifier.testTag("chat-menu-" + item.key),
+            onClick = { close(); vm.openChatTool(item.key) })
+    }
+}
+
+@Composable
+internal fun HomeChatTools(vm: AppViewModel) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ChatMoreButton(vm.summaryUnread()) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { ChatTools(vm) { open = false } }
+    }
+}
+
+@Composable
+private fun MenuLabel(item: ChatMenuItem, unread: Boolean) {
+    Column {
+        Text(item.label)
+        if (unread) Text("Unread", color = Palette.Blue, fontSize = 12.sp)
+        item.note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+    }
+}
+
 internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     // 1. This chat.
     if (!s.live) add(ChatMenuItem(ChatMenuKeys.VIEW, if (s.fullTerminal) "Chat view" else "Terminal view", 1))
-    if (s.canFind) add(ChatMenuItem(ChatMenuKeys.FIND, "Find in chat", 1))
+    add(searchChats)
     if (s.hasHistory) add(ChatMenuItem(ChatMenuKeys.HISTORY, "History", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.FILES, "Files", 1))
     if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.CHANGES, "Changes", 1))
-    if (s.hasPane) add(ChatMenuItem(ChatMenuKeys.PULL, "Pull request", 1))
     if (!s.live && s.hasAgent) add(ChatMenuItem(ChatMenuKeys.CHALLENGE, SECOND_OPINION, 1, note = "Another agent checks this work"))
+    add(askTwo)
     // 2. The agent's settings. Model… only where the header has no model line to tap (the same dialog).
     // 2.2.17 (the user: "model picker isn't in the three dot menu", "for all agents"): always there for an agent pane, also
     // when the header shows the model; where the agent has no model change it says so, greyed, never nothing.
@@ -119,6 +195,7 @@ internal fun chatMenuItems(s: ChatMenuState): List<ChatMenuItem> = buildList {
     // The guarded route re-checks the registry before any write; this item is only an offer.
     // A Hermes live session has no tab to close, so it stays out of the live menu's short list.
     if (!s.live && s.registeredTmp != null) add(ChatMenuItem(ChatMenuKeys.TMP_CLOSE, "Close temporary pane…", 3))
+    add(summary)
 }
 
 /** The read-only mode line (agents with no mode menu) as the menu shows it, or null. */
@@ -144,7 +221,7 @@ internal fun chatMenuModeMenus(agent: String?, screen: String): List<Pair<String
 
 /** The menu itself: one item per entry, a divider wherever the group changes. */
 @Composable
-internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDismiss: () -> Unit, onPick: (ChatMenuItem) -> Unit) {
+internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDismiss: () -> Unit, unread: Boolean = false, onPick: (ChatMenuItem) -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         // 2.2.20: an open menu keeps its items in place: one that no longer applies is grey, and one that comes later
         // (the checked "Close temporary pane…") goes at the end.
@@ -152,12 +229,7 @@ internal fun ChatOverflowMenu(expanded: Boolean, items: List<ChatMenuItem>, onDi
         rows.forEachIndexed { k, (item, here) -> key(item.key) {
             if (k > 0 && rows[k - 1].item.group != item.group) HorizontalDivider(color = Palette.Line, modifier = Modifier.testTag("chat-menu-divider"))
             DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(item.label)
-                        item.note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
-                    }
-                },
+                text = { MenuLabel(item, unread && item == summary) },
                 enabled = here && item.enabled,
                 modifier = Modifier.testTag("chat-menu-" + item.key),
                 onClick = { if (here && item.enabled) onPick(item) },

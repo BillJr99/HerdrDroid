@@ -41,7 +41,6 @@ import com.billmongan.herdrdroid.herdr.openCodeBackgroundDrawer
 import com.billmongan.herdrdroid.herdr.backgroundSupport
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -998,7 +997,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                ChatMoreButton(vm.summaryUnread()) { menu = true }
                 // S2: a fresh pinned status match decides whether the temporary close is offered
                 // here; the guarded route re-checks the registry again before its write.
                 var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
@@ -1045,14 +1044,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // With a limit set the dialog stays reachable, to take it off.
                     quotaLimitBlocked = pane?.takeIf { it.agent != null && vm.taskBudget(it.id) == null }?.let { vm.budgetBlocked(it) },
                 ))
-                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
+                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }, unread = vm.summaryUnread()) { item ->
                     menu = false
                     when (item.key) {
                         ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; vm.pickTerminal(paneId, fullTerminal); if (fullTerminal) follow.reopen() }
-                        ChatMenuKeys.FIND -> finding = true
+                        ChatMenuKeys.FIND, ChatMenuKeys.ASK_TWO, ChatMenuKeys.SUMMARY -> vm.openChatTool(item.key)
                         ChatMenuKeys.HISTORY -> vm.screen = Screen.History(paneId)
                         ChatMenuKeys.FILES -> pane?.let { vm.openFiles(it.cwd.ifBlank { "~" }) }
-                        ChatMenuKeys.PULL -> vm.screen = Screen.Pull(paneId, Screen.Agent(paneId))
                         ChatMenuKeys.CHANGES -> vm.screen = Screen.Changes(paneId)
                         ChatMenuKeys.CHALLENGE -> vm.screen = Screen.Challenge(paneId, ask = true)
                         ChatMenuKeys.MODEL -> choosingModel = true
@@ -1213,7 +1211,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.3.1: the message a search result opened stays the one shown when the matches change, until the words do.
         var foundKey by rememberSaveable(paneId, findText, finding) { mutableStateOf<String?>(null) }
         LaunchedEffect(matches, foundKey) { findAt = matches.indexOfFirst { it.second == foundKey }.takeIf { it >= 0 } ?: (matches.size - 1).coerceAtLeast(0) }
-        GoToFound(vm, paneId, matches, structured, find = { findText = it; finding = true }) { foundKey = it }
+        GoToFound(vm, paneId, matches, structured, find = { fullTerminal = false; hermesLive = false; findText = it; finding = true }) { foundKey = it }
         LaunchedEffect(findAt, matches) { matches.getOrNull(findAt)?.let { (i, _) -> listState.showMatch(i + 1, rowsNow.getOrNull(i)?.findable().orEmpty(), findText.trim()) } }
         if (finding && structured) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1386,6 +1384,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     pendingNote = { t, at -> vm.greyedNote(paneId, t, at) },
                     onOpen = { t -> kept.opened = t },
                     focusKey = matches.getOrNull(findAt)?.second,
+                    focusText = findText.trim(),
                     // 2.2.8: long-press a greyed message for Send immediately (Ctrl+B until it goes).
                     // 2.2.18: hidden for agents with no key that sends a queued message sooner.
                     onSendPendingNow = if (com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(pane?.agent) && !vm.sendImmediatelyHidden(paneId)) ({ t, at -> vm.sendPendingImmediately(t, at) }) else null,

@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -167,7 +166,7 @@ fun TabsScreen(vm: AppViewModel) {
                 }
                 Box {
                     var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Palette.Ink) }
+                    ChatMoreButton(vm.summaryUnread()) { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })
@@ -196,6 +195,7 @@ fun TabsScreen(vm: AppViewModel) {
                         DropdownMenuItem(text = { Text("Waiting on you") }, onClick = { menu = false; vm.screen = Screen.Questions })
                         DropdownMenuItem(text = { Text("Plugins") }, onClick = { menu = false; vm.screen = Screen.Plugins(Screen.Tabs) })
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.screen = Screen.Settings(Screen.Tabs) })
+                        ChatTools(vm) { menu = false }
                     }
                 }
 

@@ -239,7 +239,28 @@ class Challenge231UiTest {
         rule.runOnIdle { assertTrue(v.queued.isEmpty()) }
     }
 
-    @Test fun theNewestTurnOffersACheckAndShowsOnlyItsOwn() {
+    @Test fun noOfferAppearsBeforeARequestOrAfterAllResultsAreRead() {
+        val agent = pane("p1", "claude")
+        val v = vm(agent, pane("p2", "codex"))
+        rule.setContent { Column { UnderTurn(v, "p1", Turn("a", 1_000, null, true, emptyList()), newest = true) } }
+        rule.onNodeWithTag("challenge-line").assertDoesNotExist()
+        rule.runOnIdle {
+            for ((index, id) in listOf("abc", "def").withIndex()) {
+                val work = DoneWhen.sent(message, agent, 500L + index, during = false)!!
+                v.keepDoneWhen("p1", work.copy(challenge = Challenge(id, "p2", "codex", "Codex", "t-p2", 2_000, work.live, "Done")))
+            }
+            v.readOpinions["def"] = Unit
+        }
+        rule.onNodeWithTag("challenge-line").performClick()
+        rule.runOnIdle {
+            assertEquals(Screen.Challenge("p1", workId = v.doneWhenOf("p1").first().id), v.screen)
+            v.readOpinions["abc"] = Unit
+            v.screen = Screen.Agent("p1")
+        }
+        rule.onNodeWithTag("challenge-line").assertDoesNotExist()
+    }
+
+    @Test fun aRequestedCheckStaysOnTheNewestTurnWithoutAnOffer() {
         val claude = pane("p1", "claude")
         val v = vm(claude, pane("p2", "codex"))
         val turn = Turn("a", 1_000, null, true, emptyList())
@@ -249,14 +270,17 @@ class Challenge231UiTest {
             v.keepDoneWhen("p1", d.copy(challenge = Challenge("abc", "p2", "codex", "Codex", "t-p2", 2_000, d.live, "CHECK abc\n1. met: x\n2. not met: y")))
         }
         rule.setContent { Column {
-            UnderTurn(v, "p1", turn, newest = true)
             UnderTurn(v, "p1", turn.copy(started = 3_000), newest = true)
             UnderTurn(v, "p1", turn, newest = false)
         } }
-        rule.onAllNodesWithTag("challenge-line").assertCountEquals(2)
+        rule.onAllNodesWithTag("challenge-line").assertCountEquals(1)
         rule.onNodeWithText("Checked by Codex: 1 met, 1 not met").assertIsDisplayed()
-        rule.onNodeWithText("Second opinion (say done when)").performClick()
-        rule.runOnIdle { assertEquals(Screen.Challenge("p1", ask = true), v.screen); v.turnProofs.on = true }
+        rule.onNodeWithText("Second opinion (say done when)").assertDoesNotExist()
+        rule.onNodeWithTag("challenge-line").performClick()
+        rule.runOnIdle {
+            assertEquals(Screen.Challenge("p1", workId = v.doneWhenOf("p1").last().id), v.screen)
+            v.turnProofs.on = true
+        }
     }
 
     @Test fun theMessageBoxDialogPutsTheCriteriaInTheMessage() {

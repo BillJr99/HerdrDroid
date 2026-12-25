@@ -66,7 +66,17 @@ internal class ChatSearchState(app: Application) {
     var asked by mutableStateOf<String?>(null)
     var found by mutableStateOf<Map<String, SearchedServer>>(emptyMap())
     var target by mutableStateOf<ChatTarget?>(null)
+    var openPane: Pair<String, String>? = null
+    var local by mutableStateOf<List<SearchRow>>(emptyList())
     var job: Job? = null
+
+    fun beginVisit(pane: Pair<String, String>?) {
+        job?.cancel()
+        openPane = pane
+        asked = null
+        local = emptyList()
+        found = emptyMap()
+    }
 }
 
 /** How long one server has to answer. */
@@ -80,7 +90,17 @@ internal fun AppViewModel.searchAllChats() {
     chatSearch.asked = q
     val list = servers
     chatSearch.found = list.associate { it.id to SearchedServer(it.label) }
+    chatSearch.local = emptyList()
+    val server = current
+    val pane = chatSearch.openPane?.takeIf { it.first == server?.id && it.second == transcriptPaneId }?.let { pane(it.second) }
     chatSearch.job = viewModelScope.launch {
+        if (server != null && pane != null) {
+            val chat = openChatNow(pane.id)
+            launch {
+                val hits = withContext(Dispatchers.Default) { ChatSearch.inKept(q, pane.id, chat).first }
+                chatSearch.local = hits.map { SearchRow(server.id, server.label, pane.id, sessionName(pane), it, false) }
+            }
+        }
         for (s in list) launch {
             val r = searchServer(s, q)
             chatSearch.found = chatSearch.found + (s.id to r)
@@ -148,7 +168,10 @@ internal fun AppViewModel.openFound(row: SearchRow) {
     val q = chatSearch.asked ?: return
     // Set after the opening is asked for: every other opening or connection drops it.
     val target = ChatTarget(row.serverId, row.paneId, row.hit.key, q)
-    if (row.serverId == current?.id && herdr != null) {
+    if (row.serverId == current?.id && row.paneId == transcriptPaneId && row in chatSearch.local && pane(row.paneId) != null) {
+        screen = Screen.Agent(row.paneId)
+        chatSearch.target = target
+    } else if (row.serverId == current?.id && herdr != null) {
         if (pane(row.paneId) == null) { flashNote("That agent is gone."); return }
         openPane(row.paneId, "search")
         chatSearch.target = target

@@ -154,6 +154,38 @@ class SearchAll231UiTest {
         assertEquals("lantern", rule.runOnIdle { AppViewModel(app).also { made += it }.chatSearch.query })
     }
 
+    @Test fun loadedMessageIsFirstEvenWhenOtherServersHaveNoResultsYet() {
+        val v = vm()
+        rule.runOnIdle {
+            v.screen = Screen.Agent("p1")
+            v.transcriptPane = "p1"
+            state(v, "transcriptItems", listOf(UserItem("local", "a lantern on screen")))
+            v.screen = Screen.SearchAll
+            v.chatSearch.query = "lantern"
+            v.searchAllChats()
+        }
+        rule.waitUntil(5_000) { v.chatSearch.local.isNotEmpty() }
+        rule.runOnIdle {
+            v.chatSearch.job?.cancel()
+            v.chatSearch.found = mapOf("there" to com.billmongan.herdrdroid.SearchedServer("there"))
+        }
+        rule.setContent { SearchAllScreen(v) }
+        waitForText("This chat")
+        waitForText("there: searching")
+        rule.onAllNodesWithTag("search-hit").onFirst().performClick()
+        rule.runOnIdle {
+            assertEquals(Screen.Agent("p1"), v.screen)
+            assertEquals("local", v.chatSearch.target?.key)
+            v.screen = Screen.Home
+            v.screen = Screen.SearchAll
+            assertNull(v.chatSearch.openPane)
+            assertNull(v.chatSearch.asked)
+            assertEquals("lantern", v.chatSearch.query)
+            assertEquals(0, v.chatSearch.local.size)
+            assertEquals(0, v.chatSearch.found.size)
+        }
+    }
+
     @Test fun twoCharactersSearchNothing() {
         val v = vm()
         rule.setContent { SearchAllScreen(v) }

@@ -59,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -123,8 +124,9 @@ class ChatActions(
     val pendingNote: ((String, Long) -> String?)? = null,
     /** Opens a message full screen, to read, copy, quote or share. */
     val onOpen: ((String) -> Unit)? = null,
-    /** The row "Find in chat" is on: drawn with an outline. */
+    /** Search outlines the selected row and marks the matching words. */
     val focusKey: String? = null,
+    val focusText: String = "",
     /**
      * 2.2.8: Send immediately on a greyed message (one in the agent's own queue), by its text and
      * time; null when the agent can't be helped along. [sendPendingNowOff] says why a tap may not send now.
@@ -426,7 +428,9 @@ fun TranscriptChat(
                     when (row) {
                         is OneRow -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val item = row.item
-                            ItemView(item, rows, index, size, family, actions, itemTimes)
+                            CompositionLocalProvider(LocalChatFind provides if (focused) actions.focusText else "") {
+                                ItemView(item, rows, index, size, family, actions, itemTimes)
+                            }
                             if (item !is QuestionItem) ChatTimestamp(itemTimes[item.key], end = item is UserItem || (item is ImageItem && item.user))
                         }
                         is ActivityRow -> ActivityView(row, live = working && row.key == lastKey, size, itemTimes)
@@ -724,7 +728,7 @@ fun UserBubble(
             ) {
                 Text("sent as a file (${file.first})", color = Palette.Muted, fontSize = (size * 0.85f).sp)
                 Text(
-                    shown, color = Palette.Ink, fontFamily = Fonts.Sans, fontSize = (size * 1.12f).sp,
+                    AnnotatedString(shown).markChatMatches(), color = Palette.Ink, fontFamily = Fonts.Sans, fontSize = (size * 1.12f).sp,
                     lineHeight = (size * 1.12f * 1.45f).sp,
                     maxLines = if (expanded) Int.MAX_VALUE else 4,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -739,7 +743,7 @@ fun UserBubble(
                     })
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) { Text(
-                if (expanded || cut == null) text else cut.text,
+                AnnotatedString(if (expanded || cut == null) text else cut.text).markChatMatches(),
                 color = Palette.Ink,
                 fontFamily = Fonts.Sans,
                 fontSize = (size * 1.12f).sp,
