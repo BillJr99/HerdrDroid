@@ -34,6 +34,7 @@ class HeldAnswerLastRead235Test {
             val q = checkNotNull(TextQuestion.onScreen(f.frame, "opencode"))
             assertEquals(listOf("Review", "Publish"), q.choices.map { it.label })
             val bound = AppViewModel.BoundSend(pane, "1. Review", atScreen = { screen, p -> answerNow(q, q.choices[0], "1. Review", false, p, screen, null).first })
+            f.recordPrompts = true
             f.readFails = true
             f.vm.sendMessage(pane, "1. Review", bound = bound)
             f.drainWithTime { f.vm.pendingSends.any { it.waiting } }
@@ -46,7 +47,7 @@ class HeldAnswerLastRead235Test {
         afterGuardedVisibleRead = { afterGuardedVisibleRead = { frame = screen("Publish", "Review") } }
         readFails = false
         drainWithTime { sent.isNotEmpty() }
-        assertEquals(listOf("text:2. Review", "enter"), sent)
+        assertEquals(listOf("prompt:2. Review"), sent)
         drainWithTime { vm.pendingSends.none { it.waiting } }
         assertEquals("the chat says what went", listOf("2. Review"), vm.pendingSends.map { it.text })
     }
@@ -68,6 +69,6 @@ class HeldAnswerLastRead235Test {
         frame = screen("Publish", "Review")
         readFails = false
         drainWithTime { sent.isNotEmpty() }
-        assertEquals(listOf("text:2. Review", "enter"), sent)
+        assertEquals(listOf("prompt:2. Review"), sent)
     }
 }

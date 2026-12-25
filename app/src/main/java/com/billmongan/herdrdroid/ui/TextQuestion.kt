@@ -445,12 +445,12 @@ internal data class TextQuestion(val message: String, val question: String, val 
          */
         internal fun asks(q: TextQuestion, now: TextQuestion, exact: Boolean): Boolean = now.questions.size <= q.questions.size &&
             (now.questions zip q.questions.takeLast(now.questions.size)).plus(now.question to q.question).all { (a, b) ->
-                val x = if (exact) evened(a) else key(a)
-                val y = if (exact) evened(b) else key(b)
+                // A heading and the line under it are one paragraph, and only the log has the marks of the heading.
+                val x = if (exact) evened(LINE_START.replace(a, "")) else key(a)
+                val y = if (exact) evened(LINE_START.replace(b, "")) else key(b)
                 // The same words, or the end of a long question whose start one of the two does not show.
-                // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen, or its
-                // message has them right there too: a screen draws a heading and the line under it as one paragraph.
-                x == y || exact && x.endsWith(y) && plain(a, q) in plain(q.message, q) || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
+                // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen.
+                x == y || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
             }
 
         /** 2.3.5: [now], from a fresh screen, still asks [q]. For a [tapped] answer it also has to be about the same thing. */
