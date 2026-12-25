@@ -4,6 +4,8 @@ import com.billmongan.herdrdroid.sameCardOccupant
 
 import com.billmongan.herdrdroid.plugins.pluginCommand
 import com.billmongan.herdrdroid.board.BoardCommand
+import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_MAX_BYTES
+import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_READ_COMMAND
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardInventory
 import com.billmongan.herdrdroid.board.parseBoardInventory
@@ -1801,6 +1803,7 @@ class Herdr internal constructor(
     }
 
     private val reportLock = kotlinx.coroutines.sync.Mutex()
+    private val providerUsageLock = kotlinx.coroutines.sync.Mutex()
     private var lastReport: Pair<Long, String?>? = null
 
     /** The server's saved quota report, read at most once a minute for every agent and the drawer together; null without one. */
@@ -1810,6 +1813,16 @@ class Herdr internal constructor(
         val json = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
         if (r.exit != NO_CHANNEL) lastReport = System.nanoTime() to json
         json
+    }
+
+    /**
+     * 2.3.5 (hd235-provider-usage): the server's provider-usage file, over the connection the app already has.
+     * Null when there is no file, it is a link, or it is over [PROVIDER_USAGE_MAX_BYTES]; a bad file never raises.
+     */
+    internal suspend fun readProviderUsageFile(): String? = providerUsageLock.withLock {
+        val r = pollExec(PROVIDER_USAGE_READ_COMMAND, timeoutSeconds = 30)
+        if (r.exit != 0) return@withLock null
+        r.out.takeIf { it.length <= PROVIDER_USAGE_MAX_BYTES }
     }
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */

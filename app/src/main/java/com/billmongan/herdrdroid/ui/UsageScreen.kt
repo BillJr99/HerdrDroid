@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
+import com.billmongan.herdrdroid.providerUsageSections
+import com.billmongan.herdrdroid.refreshProviderUsage
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
@@ -46,7 +48,7 @@ import com.billmongan.herdrdroid.herdr.windowStart
 @Composable
 fun UsageScreen(vm: AppViewModel) {
     val all = vm.usageAccounts()
-    LaunchedEffect(Unit) { vm.refreshUsageServers() }
+    LaunchedEffect(Unit) { vm.refreshUsageServers(); vm.refreshProviderUsage() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.goHome() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
@@ -56,7 +58,8 @@ fun UsageScreen(vm: AppViewModel) {
         ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
-        if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty()) {
+        val providers = vm.providerUsageSections()
+        if (all.isEmpty() && openCode.isEmpty() && unread.isEmpty() && providers.isEmpty()) {
             Text("No usage read yet. Readings appear here as the app checks each agent.",
                 color = Palette.Muted, modifier = Modifier.padding(16.dp))
             return
@@ -115,6 +118,16 @@ fun UsageScreen(vm: AppViewModel) {
             }
             items(openCode, key = { "opencode-${it.id}" }) { OpenCodeUsageCard(vm, it) }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
+            if (providers.isNotEmpty()) {
+                item { Spacer(Modifier.height(12.dp)) }
+                item { Text("Providers", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
+            }
+            for (section in providers) {
+                item(key = "provider-group-${section.group.name}") {
+                    Text(section.group.title, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+                items(section.cards, key = { "provider-${section.group.name}-${it.providerId}" }) { ProviderCardView(it) }
+            }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
