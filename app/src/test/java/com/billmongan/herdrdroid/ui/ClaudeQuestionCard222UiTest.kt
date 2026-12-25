@@ -94,7 +94,8 @@ class ClaudeQuestionCard222UiTest {
         val picked = mutableListOf<Choice>()
         show(p, screen, picked)
 
-        rule.onAllNodesWithTag("claude-choice-checkbox", useUnmergedTree = true).assertCountEquals(4)
+        // 2.3.5: the row for your own words has its box too.
+        rule.onAllNodesWithTag("claude-choice-checkbox", useUnmergedTree = true).assertCountEquals(5)
         rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked"))
             .assertCountEquals(1)
         rule.onNodeWithText("Option 4.2").performScrollTo().performClick()

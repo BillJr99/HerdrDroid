@@ -205,7 +205,7 @@ class ProviderUsageViewTest {
         val billing = sections.first { it.group == ProviderGroup.BILLING }
         assertEquals(listOf("zai"), billing.cards.map { it.providerId })
         assertEquals(listOf("xiaomi_mimo"), billing.unavailable.map { it.providerId })
-        assertEquals("needs a scope", billing.unavailable.single().lines.single().unavailableReason)
+        assertEquals("the key may not read usage", billing.unavailable.single().lines.single().unavailableReason)
     }
 
     @Test
@@ -218,7 +218,7 @@ class ProviderUsageViewTest {
     fun nullShowsTheReasonAndMeasuredZeroIsNotUnavailable() {
         val nulls = cards(sample).first { it.providerId == "xiaomi_mimo" }
         assertNull(nulls.lines.single().valueText)
-        assertEquals("needs a scope", nulls.lines.single().unavailableReason)
+        assertEquals("the key may not read usage", nulls.lines.single().unavailableReason)
 
         val zero = cards(file(nowSec, row("zai", metric = "requests", value = 0.0, unit = "requests")))
             .first { it.providerId == "zai" }

@@ -219,7 +219,13 @@ class ProseQuestions2233Test {
         val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult { inputs++; return ExecResult(if (log == null) 1 else 0, log.orEmpty(), "") }
+        /** Runs while a read waits for its slot, as [HerdrSsh.execInput] has it. */
+        var queued: () -> Unit = {}
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            queued()
+            if (kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.StillWanted]?.ok?.invoke() == false) throw com.billmongan.herdrdroid.ssh.StillWanted.No()
+            inputs++; return ExecResult(if (log == null) 1 else 0, log.orEmpty(), "")
+        }
         private fun answer(command: String): ExecResult { run += command; return ExecResult(0, screen, "") }
     }
 
@@ -296,8 +302,9 @@ class ProseQuestions2233Test {
     /** 2.3.5: "Run ! ..." was listed only once the chat had been open. The log is read for it once a turn, and only then. */
     @Test fun aCommandToRunIsListedWithoutItsChatHavingBeenOpen() {
         fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
-        fun set(vm: AppViewModel, far: Far) {
+        fun set(vm: AppViewModel, far: Far, panes: List<Pane> = listOf(pane())) {
             vm.herdr = far.client
+            vm.panes = panes
             (AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = server
         }
         val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
@@ -318,6 +325,40 @@ class ProseQuestions2233Test {
             set(vm, far); far.log = log
             runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The pump is mended.", 80)) }
             assertEquals("nothing on the screen looks like a command", 0, far.inputs)
+        }
+        // At work, with only its background shell running: its turn may not be over.
+        away(listOf(pane())) { vm, far, _ ->
+            val busy = pane(status = Status.WORKING).copy(backgroundBusy = true)
+            set(vm, far, listOf(busy)); far.log = log
+            runBlocking { vm.prose.read(server.id, busy, screen("claude", said, 80)) }
+            assertEquals("only a finished turn", 0, vm.bangCards.cards.size)
+            assertEquals(0, far.inputs)
+        }
+        // No client during a reconnect: the turn is not used up.
+        away(listOf(pane())) { vm, far, _ ->
+            set(vm, far); far.log = log
+            vm.herdr = null
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            vm.herdr = far.client
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals(listOf("touch pump.txt"), vm.bangCards.cards.map { it.request.command })
+        }
+        // What changes while the read waits behind others: nothing is read, and the next look may.
+        for ((why, change) in listOf<Pair<String, (AppViewModel, Far) -> Unit>>(
+            "it works again" to { vm, _ -> vm.panes = listOf(pane(status = Status.WORKING)) },
+            "another agent" to { vm, _ -> vm.panes = listOf(pane().copy(terminalId = "t9", sessionId = "other")) },
+            "the pane is gone" to { vm, _ -> vm.panes = emptyList() },
+            "another connection" to { vm, _ -> vm.herdr = Far(server).client },
+        )) away(listOf(pane())) { vm, far, _ ->
+            set(vm, far); far.log = log
+            far.queued = { change(vm, far) }
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals(why, 0, far.inputs)
+            assertTrue(why, vm.bangCards.cards.isEmpty())
+            far.queued = {}
+            set(vm, far)
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals("$why: read at the next look", 1, vm.bangCards.cards.size)
         }
     }
 

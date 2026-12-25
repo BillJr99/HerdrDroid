@@ -102,6 +102,7 @@ class SettingsDiagnostics2215UiTest {
     @Test fun exportPaneScreenAndPaneReadsOpenTheirDialogs() {
         val v = twoPanes()
         rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p1"))) }
+        rule.onNodeWithText("More tools").performScrollTo().performClick()
         rule.onNodeWithText("Pane reads…").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Pane reads").assertIsDisplayed()
         rule.onNodeWithText("Close").performClick()
@@ -113,6 +114,7 @@ class SettingsDiagnostics2215UiTest {
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
         rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Tabs)) }
         rule.onNodeWithText("No agent to report on", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("More tools").performScrollTo().performClick()
         rule.onNodeWithText("Pane reads…").performScrollTo().assertIsDisplayed()
     }
 }

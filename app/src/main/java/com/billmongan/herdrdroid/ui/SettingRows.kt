@@ -69,7 +69,7 @@ internal fun SettingSwitch(label: String, on: Boolean, note: String? = null, mor
 /** The (i) at the end of a row's own text: 48 dp of touch target, and the explanation only when it is open. */
 @Composable
 private fun AboutInfoIcon(open: Boolean, about: String, onToggle: () -> Unit) {
-    IconButton(onClick = onToggle, modifier = Modifier.semantics { contentDescription = about }) {
+    IconButton(onClick = onToggle, modifier = Modifier.size(48.dp).semantics { contentDescription = about }) {
         Icon(
             Icons.Filled.Info,
             contentDescription = null,

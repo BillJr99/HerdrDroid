@@ -159,6 +159,16 @@ class ApprovalForm2233Test {
         vm.onForeground()
         choose(YES); form.type(a.server.id, "123456")
         assertEquals("sent", "", form.digits(a.server.id))
+        // 2.3.5: also while another answer is on its way, which held the clearing back.
+        a.ask("Q-2"); a.decideExit = 5; read(); choose(YES); form.type(a.server.id, "123")
+        assertEquals("123", form.digits(a.server.id))
+        a.listFailsFor = 2
+        form.enter(place); form.choose(place, row("Q-2"), YES)
+        assertTrue("on its way", form.busy)
+        form.leave(place)
+        assertEquals("left during another answer", "", form.digits(a.server.id))
+        later(10_000)
+        assertEquals("nor does anything wait for a code then", 0, form.pending.size)
         assertFalse("in no message", form.results.any { "123456" in it.text } || "123456" in form.codeNote.orEmpty())
     }
 

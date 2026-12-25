@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
@@ -323,6 +324,9 @@ class InstantCards2220UiTest {
     @Test fun ticksThenNextWithNoLinkKeepTheFirstTickOnly() = run(multi) {
         show(); offline()
         for (tap in listOf("Option A", "Option B")) { option(tap).performClick(); rule.waitForIdle() }
+        // 2.3.5: the keys show only when asked for, in the card's menu.
+        rule.onNodeWithTag("card-menu").performScrollTo().performClick()
+        rule.onNodeWithTag("card-keys").performClick(); rule.waitForIdle()
         option("Enter -> Next").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Will send when connected").assertExists()
         val held = checkNotNull(vm.heldAnswer("fixture", "p1"))

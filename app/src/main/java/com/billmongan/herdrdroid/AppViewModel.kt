@@ -5837,6 +5837,8 @@ class AppViewModel internal constructor(
         internal val admitted: (() -> Boolean)? = null,
         internal val refusedNote: String? = null,
         internal val keepRow: Boolean = false,
+        /** 2.3.5: asked when [admitted] refused it. True: it was dealt with, so nothing goes back to the message box and no note is shown. */
+        internal val onDenied: (() -> Boolean)? = null,
         internal val state: com.billmongan.herdrdroid.herdr.BoundState = com.billmongan.herdrdroid.herdr.BoundState(),
     ) {
         internal fun admit(): Boolean = (admitted?.invoke() != false).also { state.denied = !it }
@@ -5862,6 +5864,7 @@ class AppViewModel internal constructor(
         pendingSends = pendingSends.filterNot { it.id == pendingId }
         pendingId?.let(heldThen::remove)
         val paneId = bound.occupant.id
+        if (bound.state.denied && bound.onDenied?.invoke() == true) return
         val queuedRow = bound.queuedId?.let(::queuedById)
         if (!bound.restoreDraft || SecretDrop.isSecretPath(bound.text)) {
             // Nothing was sent, so it does not leave the queue as a message on its way.

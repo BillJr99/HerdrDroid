@@ -438,7 +438,7 @@ class QueueCards2233Test {
     @Test fun anAnswerThatMayHaveArrivedIsNeverRepeated() = rig {
         a.ask("Q-1"); read(); locked()
         a.answerBreaks = true
-        assertTrue(checkNotNull(answer(card() to true)).values.single().startsWith("The app couldn't tell whether"))
+        assertTrue(checkNotNull(answer(card() to true)).values.single().startsWith("The code was sent, but no answer to it came back."))
         a.answerBreaks = false
         read(); read(); idle()
         assertEquals(1, a.answers.size)

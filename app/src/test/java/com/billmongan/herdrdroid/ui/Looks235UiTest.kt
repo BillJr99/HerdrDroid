@@ -55,7 +55,8 @@ class Looks235UiTest {
 
     private fun AskRig.screens(font: Float = 2f) {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font),
+                com.billmongan.herdrdroid.voice.LocalVoiceUi provides com.billmongan.herdrdroid.voice.VoiceUi(false, {}, {}, {}, {}, com.billmongan.herdrdroid.voice.VoiceRoute.PHONE, {})) {
                 when (val s = vm.screen) {
                     is Screen.Settings -> SettingsScreen(vm, s.back)
                     is Screen.Part -> SettingsPartScreen(vm, s)

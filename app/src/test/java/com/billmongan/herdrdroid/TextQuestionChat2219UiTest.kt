@@ -411,6 +411,29 @@ class TextQuestionChat2219UiTest {
         staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Delete", "Tests"), "p1") }
     }
 
+    /** 2.3.5: a tap on an answer over the list that [now] shows: what goes out, and that the message box is left alone. */
+    private fun tappedOver(now: String): List<String> {
+        val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
+        var sent = emptyList<String>()
+        chat("● $ask\n\n$box", Status.IDLE, listOf(TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            var took: Boolean? = null
+            rule.runOnUiThread {
+                f.vm.setComposerDraft("p1", "half typed")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, q.choices[0].send, log = false, pick = q.choices[0], refresh = { f.vm.recordPaneRead(now, "p1"); true }) { took = it }
+            }
+            f.drainWithTime { took == false || f.sent.isNotEmpty() }
+            assertEquals("half typed", f.vm.composerDrafts["fixture|p1"])
+            if (took == false) assertEquals(com.billmongan.herdrdroid.ui.TEXT_QUESTION_NEW, f.vm.notice)
+            sent = f.sent.toList()
+        }
+        return sent
+    }
+
+    @Test fun aTappedAnswerGoesWithTheNumberItHasNow() = assertTrue(tappedOver(picks("Tests", "Docs")).single().endsWith("2. Docs"))
+
+    @Test fun aTappedAnswerThatIsGoneSendsNothing() = assertEquals(emptyList<String>(), tappedOver(picks("Delete", "Tests")))
+
     @Test fun aScreenThatCouldNotBeReadTakesNoReply() {
         val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
         staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Docs", "Tests"), "p1"); f.vm.set("paneReadProblem", "lost") }

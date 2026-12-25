@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -99,6 +100,9 @@ class ClaudeMultiAskReal2219UiTest {
     }
 
     @Test fun chatViewNextMovesToTheReview() = chat(capture("q3-t3-all-60.visible.ansi"), capture("q3-submit-60.visible.ansi")) { f ->
+        // 2.3.5: the keys show only when asked for, in the card's menu.
+        rule.onNodeWithTag("card-menu").performScrollTo().performClick()
+        rule.onNodeWithTag("card-keys").performClick(); rule.waitForIdle()
         tap(f, "Enter -> Next")
         assertEquals("notice=${f.vm.notice}", listOf("down down down enter"), f.sent)
     }

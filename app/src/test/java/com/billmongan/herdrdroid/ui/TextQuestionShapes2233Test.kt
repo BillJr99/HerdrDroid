@@ -59,6 +59,23 @@ class TextQuestionShapes2233Test {
         assertNull(of("Done.", "What changed?", "1. The gate\n2. The path"))
     }
 
+    /** 2.3.5: steps to follow and things that are done are no answers. */
+    @Test fun `instructions and finished lists are no buttons, before or after the question`() {
+        for (ask in listOf("How do you install the app?", "What should you do next?", "Where do we keep the seeds?", "When should we water?")) {
+            assertNull(ask, of("The shed is open.", ask, "1. Download the package\n2. Open the installer"))
+            assertEquals(ask, emptyList<String>(), labels(of("1. Download the package\n2. Open the installer", ask)).orEmpty())
+        }
+        for (ask in listOf("What next?", "What should we do next?", "So, what now?"))
+            assertEquals(ask, emptyList<String>(), labels(of("1. Dug the bed\n2. Watered it", ask)).orEmpty())
+        assertEquals("one that points at the list still has them", listOf("The bed", "The path"), labels(of("1. The bed\n2. The path", "Which one first?")))
+    }
+
+    @Test fun `an option keeps the rows under it`() {
+        val q = of("Which one next?", "1. Review\n   the open plan\n2. Publish")
+        assertEquals(listOf("Review", "Publish"), labels(q))
+        assertEquals("Review the open plan", q?.choices?.first()?.full)
+    }
+
     @Test fun `ways forward are buttons`() {
         val q = of("The gate was locked.", "**Ways forward:**\n- **A:** you leave the key by the door.\n- **B:** the neighbour opens it.\n- **Either way:** please tell the driver.")
         assertEquals(listOf("A: you leave the key by the door.", "B: the neighbour opens it."), labels(q))

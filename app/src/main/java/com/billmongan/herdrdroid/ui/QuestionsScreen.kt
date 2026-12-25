@@ -283,7 +283,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         onMessageOpen = { m -> vm.openFromWaiting(m.serverId, m.paneId) },
         prose = vm.prose.open().filterNot { mine(it.serverId, it.pane.id) },
         onProseOpen = { w -> vm.openFromWaiting(w.serverId, w.pane.id) }, onProseDismiss = vm.prose::dismiss,
-        onProseSend = vm.prose::answer, proseFailed = { vm.prose.failed(it) },
+        onProseSend = { w, text -> vm.prose.answer(w, text) }, onProsePick = { w, c -> vm.prose.answer(w, c.send, c) }, proseFailed = { vm.prose.failed(it) },
         remind = { w ->
             when (w) {
                 is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
@@ -430,6 +430,7 @@ internal fun QuestionsList(
     onProseOpen: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
     onProseDismiss: (com.billmongan.herdrdroid.ProseWait) -> Unit = {},
     onProseSend: (com.billmongan.herdrdroid.ProseWait, String) -> Unit = { _, _ -> },
+    onProsePick: (com.billmongan.herdrdroid.ProseWait, TextQuestion.Choice) -> Unit = { w, c -> onProseSend(w, c.send) },
     proseFailed: (com.billmongan.herdrdroid.ProseWait) -> String? = { null },
     place: WaitingPlace = remember { WaitingPlace() },
     /** 2.3.0: over the list, or under a request that waits alone, what one tap answers ([RecommendedBar]). */
@@ -497,7 +498,7 @@ internal fun QuestionsList(
                 is Waiting.Hermes -> hermesCard(w.card)
                 is Waiting.Prose -> entryScope(w.wait.serverId, w.wait.pane.id) {
                     ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
-                        onSend = { onProseSend(w.wait, it) }, failed = proseFailed(w.wait))
+                        onSend = { onProseSend(w.wait, it) }, onPick = { onProsePick(w.wait, it) }, failed = proseFailed(w.wait))
                 }
                 is Waiting.Approval -> askCard(w.row)
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,

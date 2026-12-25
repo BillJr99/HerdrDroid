@@ -264,6 +264,13 @@ fun readKeyFile(pem: String, passphrase: String?): PublicKey {
     return provider.public
 }
 
+/** 2.3.5: a read that others may hold up asks again, once it has its slot, whether it is still wanted; else it stops there. */
+internal class StillWanted(val ok: () -> Boolean) : kotlin.coroutines.AbstractCoroutineContextElement(StillWanted) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<StillWanted>
+    /** Nothing was run. */
+    class No : java.io.IOException("the read is not wanted any more")
+}
+
 /** 2.2.33: marks what the pane on screen is waiting for: its commands take their own lane ([HerdrSsh]). */
 internal object OpenPane : kotlin.coroutines.AbstractCoroutineContextElement(OpenPaneKey)
 internal object OpenPaneKey : kotlin.coroutines.CoroutineContext.Key<OpenPane>
@@ -1050,7 +1057,10 @@ class HerdrSsh(
                                    permit: com.billmongan.herdrdroid.herdr.WritePermit? = null): ExecResult = withContext(Dispatchers.IO) {
         asSend(expectedConnection != null) {
             capped {
-                val (exit, out, err) = lane().withLock { runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit) }
+                val (exit, out, err) = lane().withLock {
+                    if (currentCoroutineContext()[StillWanted]?.ok?.invoke() == false) throw StillWanted.No()
+                    runRetrying(command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit)
+                }
                 ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
             }
         }

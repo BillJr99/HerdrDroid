@@ -75,7 +75,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
     val forAgent: Boolean = false,
     /** 2.2.33: the label of the answer the message says it recommends, or null. It is only marked, never sent by itself. */
     val recommended: String? = null) {
-    data class Choice(val label: String, val send: String)
+    /** [full]: the label with the rows that go on under it in the message. */
+    data class Choice(val label: String, val send: String, val full: String = label)
 
     /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more. */
     val waits: Boolean get() = !forAgent && questions.any { !COURTESY.containsMatchIn(it) }
@@ -91,8 +92,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val ASIDE = Regex("""(?<=\?)\s*\([^()]*\)$""")
         /** Asks to pick, so a list next to it holds the answers. */
         private val PICKS = Regex("""\b(?:which|pick|choose|option|options|prefer|would you like|do you want|want me to|should i|shall i|how should)\b""", RegexOption.IGNORE_CASE)
-        /** 2.3.5: "What next?" over a list. "What's next:" is a plan and stays out. */
-        private val NEXT = Regex("""^\**(?:so,? |and |ok(?:ay)?,? )?(?:(?:what|where) (?:next|now)|(?:what|where|when|how) (?:should|shall|do|would) (?:we|you)\b[^?]*)\?\**$""", RegexOption.IGNORE_CASE)
+        /** 2.3.5: "What next?" right over a list. "What's next:" is a plan and "How do you install it?" an instruction: both stay out. */
+        private val NEXT = Regex("""^\**(?:so,? |and |ok(?:ay)?,? )?(?:(?:what|where) (?:next|now)|what (?:should|shall|do) (?:we|i)\b[^?]*\b(?:next|now|first))\?\**$""", RegexOption.IGNORE_CASE)
         private fun picks(ask: String) = PICKS.containsMatchIn(ask) || NEXT.matches(ask)
         private val YES_NO = Regex("""^(?:so|then|and|also|or|ok|okay)?,?\s*(?:do you )?(?:want me to|want to|want|should (?:i|we)|shall (?:i|we)|would you like (?:me )?to|ok(?:ay)? (?:to|if)|is (?:that|this|it) ok|can i|may i|ready (?:to|for)|does (?:that|this) (?:look|sound|work)|sounds? good|go ahead|proceed)\b""", RegexOption.IGNORE_CASE)
         /** 2.2.33: any other question that opens with its verb ("Is it fine to ..."), also after a clause ("Once it is dry, should ..."). */
@@ -157,7 +158,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val yesNo = (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
             val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
             // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
-            val listed = above != null && picks(ask.said) &&
+            // What was done stands above "What next?", so [NEXT] does not count here.
+            val listed = above != null && PICKS.containsMatchIn(ask.said) &&
                 (REFERS.containsMatchIn(ask.said) || above.first().send != above.first().label && !EITHER_OR.containsMatchIn(ask.said))
             val choices = when {
                 // One tap can't answer two questions.
@@ -294,7 +296,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
                         if (mark == "1" || mark.equals("a", true)) endOptions()
                         options += Choice(label, if (mark == null) label else "$mark. $label")
                     }
-                    options.isNotEmpty() && line.startsWith("  ") -> Unit // the rest of an option
+                    // The rest of an option.
+                    options.isNotEmpty() && line.startsWith("  ") -> options[options.lastIndex] = options.last().let { it.copy(full = it.full + " " + line.trim()) }
                     else -> { endOptions(); prose += line }
                 }
             }
@@ -418,6 +421,25 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return (rows.take(end) + rows.drop(box)).joinToString("\n")
         }
 
+        /** [text] as the screen and the log both have it: no spaces, marks or link addresses. What is left has to be the same, punctuation too. */
+        private fun evened(text: String): String = LINK.replace(text, "$1").filterNot { it.isWhitespace() || it in "*_~`\\" }
+        private val LINK = Regex("""\[([^\]]+)]\([^)\s]+\)""")
+
+        /** 2.3.5: the answer [pick] of [q] as [now] has it, whatever its number is there. Null: another question, or not exactly one such answer. */
+        internal fun same(q: TextQuestion, pick: Choice, now: TextQuestion?): Choice? =
+            now?.takeIf { it.questions.size == 1 && evened(it.question) == evened(q.question) }?.choices?.singleOrNull { evened(it.full) == evened(pick.full) }
+
+        /**
+         * 2.3.5: [pick] as [drawn], the question at the end of the screen, has it. Where the top of a long message is off the
+         * screen, [logged], the question the log ends with, has the list, as long as what is drawn is the end of it.
+         */
+        internal fun offered(q: TextQuestion, pick: Choice, drawn: TextQuestion, logged: TextQuestion?): Choice? = same(q, pick, drawn) ?: same(q, pick, logged)?.takeIf {
+            evened(logged!!.question).endsWith(evened(drawn.question)) && drawn.choices.size < logged.choices.size &&
+                sameChoices(logged.copy(choices = logged.choices.takeLast(drawn.choices.size)), drawn)
+        }
+
+        internal fun sameChoices(a: TextQuestion, b: TextQuestion): Boolean = a.choices.map { evened(it.send) to evened(it.full) } == b.choices.map { evened(it.send) to evened(it.full) }
+
         /** Letters and digits only: the log's text has marks and line ends that the screen draws otherwise. */
         internal fun key(text: String): String = text.filter { it.isLetterOrDigit() }
 
@@ -485,29 +507,35 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     if (q == null) vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { it.moved }?.let { w ->
         androidx.compose.runtime.key(w.mark) {
             TextQuestionCard(w.question, said = listOfNotNull(vm.prose.failed(w), w.movedOn(System.currentTimeMillis())).joinToString("\n"),
-                onDismiss = { vm.prose.dismiss(w) }, onSend = { vm.prose.answer(w, it) })
+                onDismiss = { vm.prose.dismiss(w) }, onPick = { vm.prose.answer(w, it.send, it) }, onSend = { vm.prose.answer(w, it) })
         }
     }
     if (q == null || q.message != settled || q.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog })) return
     val asked = TextQuestion.key(q.question) // the same from the screen and then from its log, so a half-typed reply stays
     var sending by remember(paneId, asked) { mutableStateOf(false) }
     // 2.2.33: keyed, so that a reply kept while Terminal showed never comes back under another question.
-    androidx.compose.runtime.key(asked) { TextQuestionCard(q, sending, said = q.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, q) }, onDismiss = { vm.prose.dismiss(server, paneId, q, item) }, onSend = { text ->
+    fun reply(text: String, pick: TextQuestion.Choice?) {
         val pane = vm.pane(paneId)
         if (pane != null && !sending) {
             sending = true
             // Twice: a stream that applied a newer entry meanwhile fails the first read, and the second sees it.
-            vm.replyToTextQuestion(pane, q, text, log = fromLog, refresh = {
-                if (fromLog) vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId))
-                else vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
+            suspend fun anew() = vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
+            vm.replyToTextQuestion(pane, q, text, log = fromLog, pick = pick, refresh = {
+                if (fromLog) (vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId)))
+                    // The log may be behind the screen. Where the screen can't be read, the log decides alone.
+                    .also { if (it && pick != null) vm.readScreenAnew(readScreen) }
+                else anew()
             }) {
                 sending = false
-                repliedTo = q.message
+                // 2.3.5: a tap that sent nothing leaves the card, which has what is asked now.
+                if (it || pick == null) repliedTo = q.message
                 // The list's row and the waiting mark go with the card.
                 if (it) vm.prose.answered(server, paneId)
             }
         }
-    }) }
+    }
+    androidx.compose.runtime.key(asked) { TextQuestionCard(q, sending, said = q.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, q) }, onDismiss = { vm.prose.dismiss(server, paneId, q, item) },
+        onPick = { reply(it.send, it) }, onSend = { reply(it, null) }) }
 }
 
 /**
@@ -525,14 +553,38 @@ private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Bool
  * unanswered on the open pane, and checks that and the app lock again up to the write. When the app can't tell, nothing
  * is sent and the reply waits in the message box it was typed beside. Text already in that box stays there either way.
  * [done] says whether the reply went to the send path.
+ *
+ * 2.3.5, [pick], for one tap on an answer: it goes with the number it has now. When the question or that answer is gone,
+ * nothing goes, not to the message box either: the card shows what is asked now, and one short line says so.
  */
-internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
+internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, pick: TextQuestion.Choice? = null, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
     val server = current?.id
     val agent = canonicalAgent(pane.agent.orEmpty())
-    fun open(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id && when {
-        log -> transcriptPane == pane.id && TextQuestion.inLog(transcriptItems)?.message == q.message
-        else -> paneTextPane == pane.id && paneReadProblem == null &&
-            TextQuestion.onScreen(paneText, agent)?.let { it.questions == q.questions && it.choices == q.choices } == true
+    fun here(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id &&
+        if (log) transcriptPane == pane.id else paneTextPane == pane.id && paneReadProblem == null
+    /** [pick] as the newest screen and log have it. A screen that shows no question leaves it to the log. */
+    fun offered(): TextQuestion.Choice? {
+        val drawn = if (paneTextPane == pane.id && paneReadProblem == null) TextQuestion.onScreen(paneText, agent) else null
+        val logged = if (log) TextQuestion.inLog(transcriptItems) else null
+        return if (drawn != null) TextQuestion.offered(q, pick!!, drawn, logged) else TextQuestion.same(q, pick!!, logged)
+    }
+    if (pick != null) {
+        viewModelScope.launch {
+            val read = refresh() && here()
+            val now = if (read) offered() else null
+            if (read && now == null) { flashNote(TEXT_QUESTION_NEW); return@launch done(false) }
+            val out = now?.send ?: text
+            var changed = false
+            val bound = AppViewModel.BoundSend(pane, out, admitted = { here() && (offered()?.send == out).also { changed = !it } },
+                refusedNote = TEXT_QUESTION_CHANGED, onDenied = { if (changed) flashNote(TEXT_QUESTION_NEW); changed })
+            if (read) sendMessage(pane, out, bound = bound) else { bound.state.denied = true; refuseBound(bound, server) }
+            done(read)
+        }
+        return
+    }
+    fun open(): Boolean = here() && when {
+        log -> TextQuestion.inLog(transcriptItems)?.message == q.message
+        else -> TextQuestion.onScreen(paneText, agent)?.let { it.questions == q.questions && it.choices == q.choices } == true
     }
     viewModelScope.launch {
         val bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED)
@@ -553,11 +605,13 @@ private suspend fun AppViewModel.readScreenAnew(read: suspend () -> Unit): Boole
     return lastAppliedPaneRead > before && paneReadProblem == null
 }
 
+internal const val TEXT_QUESTION_NEW = "That question changed, so nothing was sent. The card shows what is asked now."
 internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm that question is still open. Your reply is in the message box."
 
 /** 2.2.33: the question card under the message, looking like the other question cards. [said]: the message, when the chat lacks it. */
 @Composable
-internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, onSend: (String) -> Unit, onDismiss: () -> Unit,
+    onPick: (TextQuestion.Choice) -> Unit = { onSend(it.send) }) {
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.pressGuarded(TextQuestion.key(q.question), held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -567,16 +621,16 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
             }
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
             val advice = LocalQuestionAdvice.current?.prose(q)
-            ProseAnswer(q, sending, onSend, advice)
+            ProseAnswer(q, sending, onSend, onPick, advice)
             QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, LocalQuestionAdvice.current?.note(q),
-                onSend = recommendedReply(q, advice)?.let { r -> { onSend(r) } }, sending = sending)
+                onSend = recommendedReply(q, advice, onSend, onPick), sending = sending)
         }
     }
 }
 
 /** What one tap sends for [advice] to a question in a message: what its button sends, or the words themselves. */
-private fun recommendedReply(q: TextQuestion, advice: QuestionAdvice?): String? =
-    advice?.answers?.singleOrNull()?.takeIf { q.questions.size == 1 }?.let { a -> q.choices.singleOrNull { it.label == a }?.send ?: a }
+private fun recommendedReply(q: TextQuestion, advice: QuestionAdvice?, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit): (() -> Unit)? =
+    advice?.answers?.singleOrNull()?.takeIf { q.questions.size == 1 }?.let { a -> q.choices.singleOrNull { it.label == a }?.let { c -> { onPick(c) } } ?: { onSend(a) } }
 
 /** The title of an ordinary question card. */
 @Composable
@@ -587,9 +641,9 @@ private fun AnswerTitle() {
     }
 }
 
-/** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. */
+/** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. [onPick]: a tap on one of its answers; [onSend]: words typed here. */
 @Composable
-private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, advice: QuestionAdvice?) {
+private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit, advice: QuestionAdvice?) {
     var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
     // Several questions have an answer each, sent as one reply.
     val several = q.questions.size > 1
@@ -620,7 +674,7 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
         } else {
             Box(Modifier.testTag("text-question-title")) { asked(q.question) }
             q.choices.forEachIndexed { i, c ->
-                OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")
+                OutlinedButton(enabled = !sending, onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")
                     .adviceMark(advice, c.label, RoundedCornerShape(50))) {
                     Column(Modifier.fillMaxWidth()) {
                         val source = LocalQuestionAdvice.current != null
@@ -650,7 +704,7 @@ internal fun ProseLine(line: String) {
 /** The question in "Waiting on you", answered in place. [failed]: why the last answer did not go. */
 @Composable
 internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen: () -> Unit, onDismiss: () -> Unit,
-    onSend: (String) -> Unit, failed: String? = null) {
+    onSend: (String) -> Unit, failed: String? = null, onPick: (TextQuestion.Choice) -> Unit = { onSend(it.send) }) {
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).sameCardTaps(w.key).testTag("prose-card")) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -659,13 +713,13 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
             w.movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
             val advice = LocalQuestionAdvice.current?.prose(w.question)
-            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, advice) }
+            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, onPick, advice) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
             QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended, LocalQuestionAdvice.current?.note(w.question),
-                onSend = recommendedReply(w.question, advice)?.let { r -> { onSend(r) } })
+                onSend = recommendedReply(w.question, advice, onSend, onPick))
         }
     }
 }

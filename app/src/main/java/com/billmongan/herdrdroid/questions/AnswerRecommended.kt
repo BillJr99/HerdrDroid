@@ -42,8 +42,8 @@ internal class Recommended(
     /** What the choice says it does, when it says so. */
     val effect: String? = null,
     val hint: AskHint? = null,
-    /** 2.3.5: a question in the agent's own words, and the message that its recommended button sends. */
-    val words: ProseWait? = null, val send: String? = null,
+    /** 2.3.5: a question in the agent's own words, and its recommended button. */
+    val words: ProseWait? = null, val pick: com.billmongan.herdrdroid.ui.TextQuestion.Choice? = null,
     /** 2.3.2: the coordinator recommends it, not the agent that asks or another one. */
     val coordinator: Boolean = false,
 )
@@ -141,7 +141,7 @@ private fun AppViewModel.recommendedWords(w: ProseWait, why: (OwnWhy) -> Unit): 
     val c = w.question.choices.singleOrNull { it.label == label }?.takeIf { w.question.questions.size == 1 } ?: return own(OwnWhy.TICKS)
     if (highRisk((listOf(w.question.question) + w.question.choices.map { it.label }).joinToString("\n"))) return own(OwnWhy.RISKY)
     return Recommended("words:" + w.key, w.serverId, w.serverLabel, w.pane.tabName, w.question.words, c.label, "the coordinator",
-        listOf(w.mark, c, w.pane.terminalId, w.pane.sessionId, advice), effect = advice.reason.ifBlank { null }, coordinator = true, words = w, send = c.send)
+        listOf(w.mark, c, w.pane.terminalId, w.pane.sessionId, advice), effect = advice.reason.ifBlank { null }, coordinator = true, words = w, pick = c)
 }
 
 private fun AppViewModel.recommendedRequest(row: AskRow, why: (OwnWhy) -> Unit): Recommended? {
@@ -200,7 +200,7 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: Str
         val e = live?.entry
         when {
             live == null -> ended(false)
-            live.words != null -> prose.answer(live.words, checkNotNull(live.send), mustShow = true, ::ended)
+            live.words != null -> checkNotNull(live.pick).let { prose.answer(live.words, it.send, it, mustShow = true, ::ended) }
             live.row != null -> { requests += AskAnswer(live.row, live.answer == "Approve"); ends[live.row.noteKey] = ::ended }
             e != null -> {
                 val target = e.target as? AppViewModel.CardTarget

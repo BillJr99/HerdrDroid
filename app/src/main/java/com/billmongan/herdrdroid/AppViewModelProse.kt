@@ -30,9 +30,10 @@ import kotlinx.coroutines.withContext
 /** At its prompt: finished, or with only background work still running under it. */
 internal val Pane.atPrompt: Boolean get() = status.over || backgroundBusy
 
-/** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). [moved]: the agent went on since. [mustShow]: its answer goes only while the screen ends with it. */
+/** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). [moved]: the agent went on since. [mustShow]: its answer goes only while the screen ends with it.
+ *  [pick]: the answer that was tapped, which goes with the number it has now; null for words that you typed. */
 internal data class ProseWait(val serverId: String, val serverLabel: String, val pane: Pane, val question: TextQuestion, val mark: String, val since: Long,
-    val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false) {
+    val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false, val pick: TextQuestion.Choice? = null) {
     val key: String get() = "$serverId|${pane.id}"
     /** 2.3.0: on its card, once the agent has moved on: "Asked 12 min ago; working again". */
     fun movedOn(now: Long): String? = if (!moved) null else
@@ -106,13 +107,21 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /**
      * One answer from the Waiting on you list: the card goes at once, and comes back with the reason if nothing went.
      * 2.3.5, [mustShow], for one tap that answers several: it goes only while the screen still ends with the question.
+     * [pick], for a tap on one of its answers: when the question or that answer is gone, nothing goes, and the card is the new one.
      */
-    fun answer(w: ProseWait, text: String, mustShow: Boolean = false, ended: (Boolean) -> Unit = {}) {
+    fun answer(w: ProseWait, text: String, pick: TextQuestion.Choice? = null, mustShow: Boolean = false, ended: (Boolean) -> Unit = {}) {
         if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return ended(false)
         sending[w.key] = true
         failures.remove(w.key)
         fun back(why: String) {
             record(w, text, if (why == UNSURE) com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED else com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
+            if (pick != null && why == CHANGED) {
+                // [renew] has put what is asked now in its place.
+                looked.remove(Follows.key(w.serverId, w.pane))
+                vm.flashNote(if (held[w.key] != null) com.billmongan.herdrdroid.ui.TEXT_QUESTION_NEW else GONE)
+                vm.refreshWaitingSummaryAndTile()
+                return
+            }
             answeredMarks.remove(w.key)
             held[w.key] = w
             failures[w.key] = (if (why == UNSURE) "Not sure it arrived. Check the chat before you send it again." else "Not sent: $why.") + " Your answer: $text"
@@ -120,7 +129,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             vm.refreshWaitingSummaryAndTile()
         }
         vm.viewModelScope.launch {
-            val why = try { deliver(if (mustShow) w.copy(mustShow = true) else w, text, ::back) }
+            val why = try { deliver(w.copy(mustShow = mustShow, pick = pick), text, ::back) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.key)
             if (why == null) answered(w.serverId, w.pane.id) else back(why)
@@ -154,6 +163,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val shown = sanitizeLivePaneText(screen)
         val agent = canonicalAgent(pane.agent.orEmpty())
         if (pane.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = pane.agent) != null) return null to DIALOG
+        if (w.pick != null) return picked(w, w.pick, pane, shown, log)
         if (pane.atPrompt && stillAsks(w, screen)) return text to ""
         if (w.mustShow) return null to HIDDEN
         if (pane.atPrompt && TextQuestion.onScreen(shown, agent)?.waits == true || TextQuestion.answeredOnScreen(shown, agent, w.question)) return null to CHANGED
@@ -163,6 +173,52 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (open == null || !sameQuestion(open.question.question, w.question.question)) return null to CHANGED
         }
         return TextQuestion.named(w.question, text) to ""
+    }
+
+    /**
+     * 2.3.5, [outgoing] for a tap on [pick]: found by its words among the answers that are there now, and sent with the number it
+     * has there. Under a question that the agent has moved on from, the message names the question and the answer, and no number.
+     */
+    private suspend fun picked(w: ProseWait, pick: TextQuestion.Choice, pane: Pane, shown: String, log: suspend () -> List<Item>?): Pair<String?, String> {
+        val agent = canonicalAgent(pane.agent.orEmpty())
+        val drawn = if (pane.atPrompt) TextQuestion.onScreen(shown, agent) else null
+        if (drawn == null && w.mustShow) return null to HIDDEN
+        TextQuestion.same(w.question, pick, drawn)?.let { return it.send to "" }
+        val items = log()
+        val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt) }
+        if (drawn != null) {
+            TextQuestion.offered(w.question, pick, drawn, open?.takeIf { !it.moved }?.question)?.let { return it.send to "" }
+            if (drawn.waits || sameQuestion(drawn.question, w.question.question)) return null to CHANGED
+        }
+        if (w.mustShow) return null to HIDDEN
+        if (TextQuestion.answeredOnScreen(shown, agent, w.question)) return null to CHANGED
+        val known = items != null && TextQuestion.has(items, w.question)
+        // Nothing shows it any more: only a card that said so, or an agent at work, takes an answer that the log can't confirm.
+        if (if (known) TextQuestion.same(w.question, pick, open?.question) == null else pane.atPrompt && !w.moved) return null to CHANGED
+        return TextQuestion.named(w.question, pick.label) to ""
+    }
+
+    /** The newest screen of each pane that an answer is on its way to, since the look before that answer. */
+    private val newest = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Whether a screen the app has read since shows another question, or [w]'s answer under another number than in [out]. */
+    private fun overtaken(w: ProseWait, out: String): Boolean {
+        val screen = newest[w.key]?.takeIf(String::isNotEmpty) ?: return false
+        if (w.pick == null) return false
+        val text = sanitizeLivePaneText(screen)
+        if (detectPrompt(text, blocked = false, agent = w.pane.agent) != null) return true
+        val drawn = TextQuestion.onScreen(text, canonicalAgent(w.pane.agent.orEmpty())) ?: return false
+        val now = TextQuestion.offered(w.question, w.pick, drawn, w.question) ?: return drawn.waits
+        return now.send != out && out != TextQuestion.named(w.question, w.pick.label)
+    }
+
+    /** The question of [w], or the answer tapped, is gone: what [screen] or its log asks now takes its card's place. */
+    private suspend fun renew(w: ProseWait, pane: Pane, screen: String) {
+        held.remove(w.key)
+        answeredMarks.remove(w.key)
+        val now = if (pane.atPrompt) TextQuestion.onScreen(sanitizeLivePaneText(screen), canonicalAgent(pane.agent.orEmpty())) else null
+        if (now?.waits == true) note(w.serverId, pane, now, null)
+        else logs[Follows.key(w.serverId, pane)]?.let { logged(w.serverId, pane, it.items, it.times, it.offset) }
     }
 
     /**
@@ -176,22 +232,27 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val connection = h.connectionIdentity ?: return "that server is not connected"
             val pane = vm.paneOn(w.serverId, w.pane.id) ?: return "that agent is gone"
             val screen = h.read(pane.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection)
+            newest[w.key] = ""
             val (out, no) = outgoing(w, pane, screen, text) { log(w.serverId, pane, h)?.items }
-            if (out == null) return no
+            if (out == null) { if (w.pick != null && no == CHANGED) renew(w, pane, screen); return no }
+            fun denied(): Boolean = overtaken(w, out).also { if (it) vm.viewModelScope.launch { renew(w, pane, newest[w.key].orEmpty()); later(CHANGED) } }
             var refused: String? = null
             vm.sendMessage(pane, out, delivered = { record(w, text, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }, failed = { why, mayHaveArrived -> (if (mayHaveArrived) UNSURE else why).let { refused = it; later(it) } },
-                bound = AppViewModel.BoundSend(w.pane, out, admitted = { !vm.locked && vm.current?.id == w.serverId }, refusedNote = CHANGED))
+                bound = AppViewModel.BoundSend(w.pane, out, onDenied = ::denied,
+                    admitted = { !vm.locked && vm.current?.id == w.serverId && !overtaken(w, out) }, refusedNote = CHANGED))
             return refused
         }
         val route = vm.promptRelay.bind(w.serverId, w.pane) ?: return "that agent is not reachable, or another session is in its pane"
-        val (out, no) = outgoing(w, route.pane, route.port.viewport(route.pane.id, route.connection), text) { vm.clientFor(w.serverId)?.let { log(w.serverId, route.pane, it)?.items } }
-        if (out == null) return no
+        newest[w.key] = ""
+        val screen = route.port.viewport(route.pane.id, route.connection)
+        val (out, no) = outgoing(w, route.pane, screen, text) { vm.clientFor(w.serverId)?.let { log(w.serverId, route.pane, it)?.items } }
+        if (out == null) { if (w.pick != null && no == CHANGED) renew(w, route.pane, screen); return no }
         var why: String? = null
         // Force only skips the "is it busy" checks, for an agent whose box takes text while its background work runs.
-        return when (vm.promptRelay.send(route, out, refused = { why = it.why }, force = w.pane.backgroundBusy || route.pane.status == Status.WORKING) { !vm.locked }) {
+        return when (vm.promptRelay.send(route, out, refused = { why = it.why }, force = w.pane.backgroundBusy || route.pane.status == Status.WORKING) { !vm.locked && !overtaken(w, out) }) {
             com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null.also { record(w, text, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }
             com.billmongan.herdrdroid.herdr.RelayResult.UNCERTAIN -> UNSURE
-            else -> why ?: "it was refused"
+            else -> if (overtaken(w, out)) CHANGED.also { renew(w, route.pane, newest[w.key].orEmpty()) } else why ?: "it was refused"
         }
     }
 
@@ -254,7 +315,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val mark = if (item == null && same != null) same.mark else read
         if (repliedTo(key, mark, askedAt)) return
         val since = askedAt ?: same?.since ?: System.currentTimeMillis()
-        if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since) return
+        if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && TextQuestion.sameChoices(same.question, q)) return
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         if (same == null) failures.remove(key)
         held[key] = ProseWait(serverId, label, p, q, mark, since, moved)
@@ -291,6 +352,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /** A screen of a pane that is over. Its log decides instead when the app has read as far as this message. */
     suspend fun read(serverId: String, p: Pane, screen: String) {
+        newest.replace(key(serverId, p.id), screen)
         if (!p.atPrompt || p.agent == null) return
         looked[Follows.key(serverId, p)] = clock()
         readCommands(serverId, p, screen)
@@ -320,12 +382,16 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
-        if (serverId != vm.current?.id || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen)) || !commandsRead.add(who)) return
+        if (serverId != vm.current?.id || !p.status.over || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
         val h = vm.clientFor(serverId) ?: return
-        val log = log(serverId, p, h)
+        val connection = h.connectionIdentity
+        if (!commandsRead.add(who)) return
+        /** The same finished turn on the same connection, and its chat not open. It may have waited for its slot behind other reads. */
+        fun still() = vm.clientFor(serverId) === h && h.connectionIdentity === connection && !vm.paneOnScreen(serverId, p.id) &&
+            vm.paneOn(serverId, p.id)?.let { it.status.over && same(serverId, it, p) } == true
+        val log = try { if (still()) withContext(com.billmongan.herdrdroid.ssh.StillWanted(::still)) { log(serverId, p, h) } else null } catch (e: CancellationException) { commandsRead.remove(who); throw e }
         // Asked again at the next look.
-        if (log == null) { commandsRead.remove(who); return }
-        if (vm.clientFor(serverId) !== h || vm.paneOnScreen(serverId, p.id)) return
+        if (log == null || !still()) { commandsRead.remove(who); return }
         val dayAgo = System.currentTimeMillis() - 86_400_000L
         vm.readBangCards(serverId, p, log.items.thisSession(), log.times) { r -> (log.times[r.item] ?: 0L) + log.offset > dayAgo }
     }
@@ -416,6 +482,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     fun forget(serverId: String) {
         held.keys.filter { it.startsWith("$serverId|") }.forEach(held::remove)
+        newest.keys.removeAll { it.startsWith("$serverId|") }
         prefs.dismissedQuestions = prefs.dismissedQuestions.filterNot { it.startsWith("$serverId|") }.toSet()
         dismissedMarks = prefs.dismissedQuestions
         logs.keys.removeAll { it.startsWith("$serverId|") }
@@ -428,6 +495,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val UNSURE = "unsure"
         const val HIDDEN = "its screen does not show the question now, so answer it here or in its chat"
         const val CHANGED = "that question changed or was answered"
+        const val GONE = "That question is no longer open, so nothing was sent."
         const val AGAIN_MS = 120_000L
         private val ASKS_TO_RUN = Regex("""(?im)^\W*! |\brun\b""")
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L

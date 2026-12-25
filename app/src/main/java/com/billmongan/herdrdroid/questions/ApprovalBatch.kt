@@ -131,15 +131,23 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         out.forEach { ends.remove(it.row.noteKey)?.invoke(false) }
     }
 
-    /** [place] was left: the choices stay, but not the wait for a code, and what was put off is asked again. */
+    /** [place] was left: the choices stay, but not a code or the wait for one, and what was put off is asked again. */
     fun leave(place: String) {
         unfold(folded.keys.toList())
-        if (from == place && !busy) { stopCode(); results.removeAll { over(it) } }
+        // 2.3.5: also while another answer is on its way.
+        forgetDigits()
+        if (from != place) return
+        if (busy) { gone = place; return }
+        stopCode()
+        results.removeAll { over(it) }
     }
+    /** Left while an answer was on its way: the rest of [leave] follows when that is over. */
+    private var gone: String? = null
     /** The place that was just left, until it is sure that it stays so. */
     private var leaving: Pair<String, Job>? = null
     /** [place] is on the screen. */
     fun enter(place: String) {
+        if (gone == place) gone = null
         val (old, job) = leaving ?: return
         leaving = null
         job.cancel()
@@ -247,6 +255,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         vm.viewModelScope.launch {
             try { send() } finally { busy = false; answers.forEach { sending.remove(it.row.noteKey) } }
             scheduleClear()
+            if (next.isEmpty()) gone?.let { gone = null; leave(it) }
             sendNext()
         }
     }

@@ -82,6 +82,8 @@ internal class AdviceSide(id: String) : AskSide(id) {
     var askedForAPlace = 0
     /** Runs right after such a refusal. */
     var afterNoPlace: (() -> Unit)? = null
+    /** Runs before the pane is looked up, the last thing before an answer is written. */
+    var onGet: (() -> Unit)? = null
     private fun refused(): ExecResult? = if (noPlace <= 0) null else {
         noPlace--; askedForAPlace++; afterNoPlace?.invoke()
         ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
@@ -122,7 +124,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
         }
         return when {
             "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'"); ok("") }
-            "'pane' 'get'" in command -> ok("""{"result":{"pane":${json(r)}}}""")
+            "'pane' 'get'" in command -> { onGet?.invoke(); ok("""{"result":{"pane":${json(r)}}}""") }
             "'pane' 'read'" in command -> ok(r.frame)
             "'pane' 'send-keys'" in command -> {
                 keys += command.substringAfter("'${r.id}' ").replace("'", "")
