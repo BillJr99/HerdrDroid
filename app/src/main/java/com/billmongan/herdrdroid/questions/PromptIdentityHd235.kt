@@ -57,3 +57,19 @@ internal fun gatewayPromptsNotInCards(prompts: List<GatewayPrompt>, cards: List<
     }
     return prompts.filterNot(::covered)
 }
+
+/** The Hermes prompts a phone is waiting on, one entry per question: the pane's cards and the gateway snapshot's,
+ * compared by server and prompt id (hd235). */
+internal fun hermesWaits(serverId: String?, cards: List<HermesPromptCard>, prompts: List<GatewayPrompt>): List<PromptWait> =
+    distinctWaits(
+        (cards.map { PromptWait(it.serverId, it.key.sessionId, it.key.promptId,
+            if (it.approval) "approval" else "clarify", answerable = it.native != null) } +
+            prompts.map { PromptWait(serverId.orEmpty(), it.sessionId, it.promptId, it.kind, answerable = true) }),
+    )
+
+/** The gateway snapshot's prompts, minus any a Hermes card already covers, and minus the pane's own snapshot. */
+internal fun additionalGatewayPrompts(vm: com.billmongan.herdrdroid.AppViewModel): List<GatewayPrompt> =
+    com.billmongan.herdrdroid.questions.gatewayPromptsNotInCards(
+        vm.hermesGatewayPrompts.filter { it.sessionId != vm.hermes?.externalPromptSnapshotSession?.id },
+        vm.hermesPromptCards,
+    )
