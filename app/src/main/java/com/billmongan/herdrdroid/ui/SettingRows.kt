@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,18 +48,46 @@ private fun Label(label: String, note: String?, enabled: Boolean, modifier: Modi
         note?.let { Text(it, color = Palette.Muted, fontSize = 13.sp, fontFamily = noteFont) }
     }
 
-/** One switch that reads as one item: the whole row can be tapped. [more]: the long explanation, folded. */
+/** One switch that reads as one item: the whole row can be tapped. [more]: the long explanation, folded. [info]: the long
+ * explanation behind the row's own (i) (2.3.5, the tour): no lone "More" line, and no 40 dp of air around it. */
 @Composable
-internal fun SettingSwitch(label: String, on: Boolean, note: String? = null, more: String? = null, tag: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SettingSwitch(label: String, on: Boolean, note: String? = null, more: String? = null, tag: String? = null, enabled: Boolean = true, info: String? = null, onChange: (Boolean) -> Unit) {
+    var infoOpen by rememberSaveable(label) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).tagged(tag)
             .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Label(label, note, enabled, Modifier.weight(1f))
+        if (info != null) AboutInfoIcon(open = infoOpen, about = "About $label") { infoOpen = !infoOpen }
         Switch(checked = on, enabled = enabled, onCheckedChange = null)
     }
+    if (info != null && infoOpen) SettingNote(info)
     more?.let { SettingMore(it, label) }
+}
+
+/** The (i) at the end of a row's own text: 48 dp of touch target, and the explanation only when it is open. */
+@Composable
+private fun AboutInfoIcon(open: Boolean, about: String, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle, modifier = Modifier.semantics { contentDescription = about }) {
+        Icon(
+            Icons.Filled.Info,
+            contentDescription = null,
+            tint = if (open) Palette.Blue else Palette.Muted,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** A note whose long explanation opens from an (i) at the end of the note's own text (2.3.5, the tour). */
+@Composable
+internal fun SettingNoteInfo(text: String, info: String, about: String, tag: String? = null) {
+    var open by rememberSaveable(about) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.Top) {
+        SettingNote(text, tag, Modifier.weight(1f))
+        AboutInfoIcon(open = open, about = "About $about") { open = !open }
+    }
+    if (open) SettingNote(info)
 }
 
 /** One of several choices; the caller puts them in a `selectableGroup`. */
@@ -84,7 +115,7 @@ internal fun SettingLink(label: String, note: String?, tag: String? = null, onOp
 }
 
 @Composable
-internal fun SettingNote(text: String, tag: String? = null) = Text(text, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.tagged(tag))
+internal fun SettingNote(text: String, tag: String? = null, modifier: Modifier = Modifier) = Text(text, color = Palette.Muted, fontSize = 13.sp, modifier = modifier.tagged(tag))
 
 /** "More", which unfolds [text] in place. [about] tells several of them apart for a screen reader. */
 @Composable

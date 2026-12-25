@@ -73,7 +73,7 @@ class SettingsDiagnostics2215UiTest {
         val v = twoPanes()
         rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p2"))) }
         rule.onNodeWithText("Diagnostics").assertIsDisplayed()
-        rule.onNodeWithText("Copy debug bundle").performScrollTo().performClick()
+        rule.onNodeWithText("Copy bundle").performScrollTo().performClick()
         val (label, text) = rule.runOnIdle { clip() }
         assertEquals("HerdrDroid debug bundle", label)
         assertTrue(text, text.lines().first().endsWith("debug bundle, pane p2"))
@@ -88,7 +88,7 @@ class SettingsDiagnostics2215UiTest {
         val first = rule.runOnIdle { com.billmongan.herdrdroid.ui.sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(first, substring = true).performClick()
         rule.onNodeWithContentDescription("Agent for debug tools: $first", substring = true).assertExists()
-        rule.onNodeWithText("Share debug bundle").performScrollTo().performClick()
+        rule.onNodeWithText("Share bundle").performScrollTo().performClick()
         val started = rule.runOnIdle { shadowOf(app).nextStartedActivity }
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         assertEquals("Share debug bundle", started.getCharSequenceExtra(Intent.EXTRA_TITLE).toString())

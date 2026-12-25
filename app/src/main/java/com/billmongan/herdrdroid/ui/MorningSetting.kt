@@ -40,8 +40,8 @@ internal fun MorningSetting(changed: () -> Unit) {
         if (next && Build.VERSION.SDK_INT >= 33 && !Notify.allowed(context)) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else turn(next)
 
     SettingSwitch("Morning summary", on, "One silent notification a day",
-        "It says how many wait on you, are stuck and finished. If the app is closed, the counts are from the last connection. After the phone restarts, open the app once.",
-        "morning-on", onChange = ::toggle)
+        info = "It says how many wait on you, are stuck and finished. If the app is closed, the counts are from the last connection. After the phone restarts, open the app once.",
+        tag = "morning-on", onChange = ::toggle)
     if (!on) return
     val clock = DateFormat.getTimeFormat(context).format(
         Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, at / 60); set(Calendar.MINUTE, at % 60) }.time)

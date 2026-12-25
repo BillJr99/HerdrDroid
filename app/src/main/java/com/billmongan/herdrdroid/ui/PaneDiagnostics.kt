@@ -2,7 +2,9 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -11,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,8 +50,8 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
     val paneId = chosen?.takeIf { it in ids } ?: ids.firstOrNull()
     fun label(id: String) = vm.pane(id)?.let { p -> listOf(sessionName(p), p.folder).filter { it.isNotBlank() }.joinToString(" · ") } ?: id
 
-    SettingNote("One agent's state for a bug report, with secrets taken out.")
-    SettingMore("The debug bundle has the parser's decision, the chat's cursor, this agent's " +
+    SettingNoteInfo("One agent's state for a bug report, with secrets taken out.",
+        "The debug bundle has the parser's decision, the chat's cursor, this agent's " +
         "log lines and its last screen, with secrets taken out. It goes only to this phone's clipboard or share sheet.", "agent debug tools")
     if (paneId == null) {
         Text("No agent to report on. Open an agent, then come back here.", color = Palette.Muted, fontSize = 13.sp)
@@ -64,8 +67,9 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
             } }
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = {
+    // 2.3.5 (the tour): Copy and Share side by side; the rest opens under one More tools line.
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = paneId != null, modifier = Modifier.weight(1f), onClick = {
             val id = paneId ?: return@OutlinedButton
             val text = vm.debugBundle(id)
             runCatching {
@@ -73,13 +77,20 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("HerdrDroid debug bundle", text))
             }
             note = "Debug bundle copied (${text.length} characters, secrets redacted)"
-        }) { Text("Copy debug bundle") }
-        OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = {
+        }) { Text("Copy bundle") }
+        OutlinedButton(enabled = paneId != null, modifier = Modifier.weight(1f), onClick = {
             val id = paneId ?: return@OutlinedButton
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(android.content.Intent.EXTRA_TEXT, vm.debugBundle(id))
             runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share debug bundle")) }
-        }) { Text("Share debug bundle") }
+        }) { Text("Share bundle") }
+    }
+    var tools by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.material3.TextButton(
+        onClick = { tools = !tools },
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (tools) "Hide more tools" else "More tools" },
+    ) { Text(if (tools) "Hide tools" else "More tools", color = Palette.Blue, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+    if (tools) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = { exporting = true }) { Text("Export pane screen…") }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { reads = true }) { Text("Pane reads…") }
     }

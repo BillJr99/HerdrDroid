@@ -179,7 +179,7 @@ private fun NotificationSettings(vm: AppViewModel) {
     ) { granted -> vm.changeWatching(granted) }
     Section("Alerts") {
         SettingSwitch("Tell me when an agent needs me", vm.watching, "Also when one stops with an error",
-            "While connected, the app keeps watching in the background (a quiet \"Watching\" notification shows) and alerts you when an agent starts waiting on you " +
+            info = "While connected, the app keeps watching in the background (a quiet \"Watching\" notification shows) and alerts you when an agent starts waiting on you " +
                 "or stops with an error, with its first two choices, Esc and Reply as buttons. A button answers only if the same question is still on screen. " +
                 "Agents are checked every 3 seconds. Alerts are made on the phone from what it reads over SSH; nothing is set up or left running on the computer. Watching uses some battery.\n\n" +
                 "A message or answer that failed sounds too. Finished agents and other news wait in one silent notification. " +
@@ -187,16 +187,17 @@ private fun NotificationSettings(vm: AppViewModel) {
             if (on && android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.changeWatching(on)
         }
         SettingSwitch("Watch my other servers too", vm.watchOthers, "Those that sign in without asking",
-            "Servers that sign in without asking (a key or a saved password; fingerprint-locked ones once unlocked) are checked every 5 seconds with alerts on (15 without), " +
+            info = "Servers that sign in without asking (a key or a saved password; fingerprint-locked ones once unlocked) are checked every 5 seconds with alerts on (15 without), " +
                 "and their agents are listed under the ones on this server. A server reached over a WebSocket is watched only while the app is open, so it can sleep when you're away.") { vm.changeWatchOthers(it) }
+        // 2.3.5 (the tour): the sounds note belongs with the alerts it explains.
+        SettingNoteInfo("The app makes a sound only when an agent needs you or something failed.",
+            "The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, or when an agent you follow finishes. " +
+                "The rest waits in one silent notification. Notification settings you changed in Android stay as they are.", "sounds")
     }
-    Section("Notifications") {
-        SettingNote("The app makes a sound only when an agent needs you or something failed.")
-        SettingMore("The app makes a sound only when an agent needs you or stops with an error, when a message or answer fails, or when an agent you follow finishes. " +
-            "The rest waits in one silent notification. Notification settings you changed in Android stay as they are.", "sounds")
-        MorningSetting(vm.away::saveCounts)
-    }
-    Section("Quiet hours") { QuietHoursSetting() }
+    // 2.3.5 (the tour): the card opens without a title, because its first row is the Morning summary switch itself.
+    Section(null) { MorningSetting(vm.away::saveCounts) }
+    // 2.3.5 (the tour): the card repeats its own first row, so it opens without a title.
+    Section(null) { QuietHoursSetting() }
 }
 
 @Composable
@@ -262,7 +263,7 @@ private fun UpdatesSettings(vm: AppViewModel, page: Screen.Part) {
 
 @Composable
 internal fun VoiceSettings(voice: VoiceUi, active: Boolean, appLock: Boolean) {
-    Section("Voice") {
+    Section("Hands-free") {
         SettingSwitch("Voice Control", voice.enabled, "Speak to your agents, by the chat's microphone or hands-free", onChange = voice.setEnabled)
         TextButton(enabled = active || voice.enabled, onClick = if (active) voice.stopHandsFree else voice.startHandsFree) {
             Text(if (active) "Stop hands-free" else "Start hands-free")
@@ -274,26 +275,27 @@ internal fun VoiceSettings(voice: VoiceUi, active: Boolean, appLock: Boolean) {
             else -> "Hands-free listens only after you start it. It can continue when Android locks the screen."
         })
     }
-    Section("Voice audio route") {
-        val routes = if (android.os.Build.VERSION.SDK_INT >= 31) VoiceRoute.entries else listOf(VoiceRoute.PHONE)
+    // 2.3.5 (the tour): one choice is no setting; the section waits until there are two.
+    val routes = if (android.os.Build.VERSION.SDK_INT >= 31) VoiceRoute.entries else listOf(VoiceRoute.PHONE)
+    if (routes.size > 1) Section("Voice audio route") {
         Column(Modifier.selectableGroup()) { routes.forEach { route -> key(route) { SettingChoice(route.label, route == voice.route) { voice.chooseRoute(route) } } } }
         SettingNote("For hands-free and Read aloud. Bluetooth needs Android 12 or later and Phone calls enabled on the Bluetooth device.")
     }
     Section("Voice commands") {
-        SettingNote("Hold the chat mic for a command, or say “Hey Herdr” in hands-free and wait for the tone.")
-        voiceCommandHelp.forEach { Text(it, color = Palette.Ink, fontSize = 14.sp) }
-        SettingMore("Give one command after each “Hey Herdr.” New completed replies in the open chat are read aloud during a hands-free session.\n\n" +
+        SettingNoteInfo("Hold the chat mic for a command, or say “Hey Herdr” in hands-free and wait for the tone.",
+            "Give one command after each “Hey Herdr.” New completed replies in the open chat are read aloud during a hands-free session.\n\n" +
             "“List questions” checks connected panes. In the open chat, say “Read question” or go straight to “Answer option one.” After the full readback, say “Confirm answer” or “Cancel answer.” " +
             "One-time approvals and denials are supported where the card can be verified. Use the phone for standing permission, typed answers, or complex cards.\n\n" +
             "Use a unique pane name from the drawer. Sending a message directly to another server needs a live Fleet connection and an idle pane.", "voice commands")
+        voiceCommandHelp.forEach { Text(it, color = Palette.Ink, fontSize = 14.sp) }
     }
 }
 
 @Composable
-internal fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String?, content: @Composable () -> Unit) {
     Surface(shape = RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink, modifier = Modifier.semantics { heading() })
+            title?.let { Text(it, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink, modifier = Modifier.semantics { heading() }) }
             content()
         }
     }
