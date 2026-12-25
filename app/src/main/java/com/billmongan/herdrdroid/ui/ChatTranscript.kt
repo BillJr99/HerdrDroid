@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -185,6 +186,16 @@ internal fun chatFooterKey(prompt: com.billmongan.herdrdroid.herdr.Prompt?): Str
  * jump to the last item, the end of that item and not its start; a list stops at its end. The question card is in it.
  */
 internal const val TO_ITS_END = 1_000_000
+
+/**
+ * Brings the end of the last item, [index], into view. Straight there when some of that item is in view already: 2.3.5 (reported:
+ * "the screen jerks back and forth ... while a question card is visible"), by way of its start, a card taller than the screen
+ * went up to its top and down again each time the agent wrote something.
+ */
+private suspend fun LazyListState.toTheEnd(index: Int) {
+    if (layoutInfo.visibleItemsInfo.lastOrNull()?.index != layoutInfo.totalItemsCount - 1) animateScrollToItem(index)
+    scrollToItem(index, TO_ITS_END)
+}
 
 @Composable
 fun TranscriptChat(
@@ -323,8 +334,7 @@ fun TranscriptChat(
             state.scrollToItem(total - 1, TO_ITS_END)
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
-            state.animateScrollToItem(total - 1)
-            state.scrollToItem(total - 1, TO_ITS_END)
+            state.toTheEnd(total - 1)
             unseen = 0
         } else if (rows.size > lastCount) {
             unseen += rows.size - lastCount
@@ -349,15 +359,10 @@ fun TranscriptChat(
             // If its row is gone when Back is tapped, the chip stays off.
             if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
             stick = true
-            state.animateScrollToItem(total - 1)
-            // The new card can be taller than the view: its end (the answers) must come into view too.
+            state.toTheEnd(total - 1)
+            // What is laid out only now, too: the end of the card, with its answers, must come into view.
             androidx.compose.runtime.withFrameNanos { }
-            val info = state.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            if (last != null && last.index == total - 1) {
-                val over = last.offset + last.size - info.viewportEndOffset + info.afterContentPadding
-                if (over > 0) state.dispatchRawDelta(over.toFloat())
-            }
+            if (state.canScrollForward) state.scrollToItem(total - 1, TO_ITS_END)
             unseen = 0
         }
     }
@@ -494,14 +499,18 @@ fun TranscriptChat(
             }
             if (!grokQueue) item(key = "_pending") { pendingMessages() }
             item(key = "_tail") {
+                // 2.3.5: over a card the line keeps its room once it was there. An agent whose status goes back and forth moved the card each time.
+                var carded by remember { mutableStateOf(false) }
+                var roomy by remember { mutableStateOf(working) }
+                LaunchedEffect(working, carded) { roomy = working || roomy && carded }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AnimatedVisibility(working,
+                    AnimatedVisibility(working || roomy && carded,
                         enter = if (footerKey == null) fadeIn() else EnterTransition.None,
                         exit = if (footerKey == null) fadeOut() else ExitTransition.None,
                     ) {
-                        WorkingLine(workingLabel, agentName)
+                        if (working) WorkingLine(workingLabel, agentName) else Text("", fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 4.dp))
                     }
-                    footer?.let { HeldInPlace(place, it) }
+                    footer?.let { Column(Modifier.onSizeChanged { size -> carded = size.height > 0 }, verticalArrangement = Arrangement.spacedBy(8.dp)) { HeldInPlace(place, it) } }
                     if (place.room > 0) CardRoom(place)
                 }
             }
@@ -533,7 +542,7 @@ fun TranscriptChat(
                     } else {
                         backKey = null
                         stick = true
-                        scope.launch { state.animateScrollToItem(total - 1); state.scrollToItem(total - 1, TO_ITS_END) }
+                        scope.launch { state.toTheEnd(total - 1) }
                     }
                 },
             ) {
