@@ -1,0 +1,76 @@
+package com.billmongan.herdrdroid.fleet
+
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The main thread owns this table. Each use acquires before the old owner releases. */
+internal class ServerLinks(private val scope: CoroutineScope) {
+    private val entries = mutableMapOf<String, Entry>()
+
+    internal class Entry(var server: Server, val ssh: HerdrSsh) {
+        var client: Herdr? = null
+        var users = 0
+        var parked: Job? = null
+        fun matches(s: Server) = with(server) {
+            id == s.id && host == s.host && port == s.port && user == s.user && fingerprint == s.fingerprint &&
+                useKey == s.useKey && keyKind == s.keyKind && keyCipher == s.keyCipher && keyPassCipher == s.keyPassCipher &&
+                passwordCipher == s.passwordCipher && wsUrl == s.wsUrl && biometric == s.biometric &&
+                backend == s.backend && herdrPath == s.herdrPath
+        }
+    }
+
+    internal inner class Lease(private val entry: Entry) {
+        val ssh get() = entry.ssh
+        val current get() = entries[entry.server.id] === entry && !ssh.isClosed
+        var client: Herdr?
+            get() = entry.client
+            set(value) { entry.client = value }
+        private var released = false
+
+        fun remembered(saved: Server) {
+            if (current) entry.server = saved
+        }
+
+        fun release(park: Boolean = true) {
+            if (released) return
+            released = true
+            if (--entry.users != 0 || !current) return
+            if (!park) retire(entry)
+            else entry.parked = scope.launch {
+                delay(5 * 60_000L)
+                if (entry.users == 0 && current) retire(entry)
+            }
+        }
+    }
+
+    fun acquire(server: Server, create: () -> HerdrSsh): Lease {
+        val old = entries[server.id]
+        if (old != null && (!old.matches(server) || old.ssh.isClosed)) retire(old)
+        val entry = entries.getOrPut(server.id) { Entry(server, create()) }
+        entry.parked?.cancel()
+        entry.parked = null
+        entry.users++
+        return Lease(entry)
+    }
+
+    fun reload(servers: List<Server>, previous: List<Server>? = null) {
+        for (entry in entries.values.toList()) {
+            val id = entry.server.id
+            if (servers.none(entry::matches) && (previous == null || previous.any { it.id == id } || servers.any { it.id == id }))
+                retire(entry)
+        }
+    }
+
+    fun clearSmallPackets() = entries.values.forEach { it.ssh.clearSmallPackets() }
+
+    private fun retire(entry: Entry) {
+        entries.remove(entry.server.id, entry)
+        entry.parked?.cancel()
+        entry.ssh.closeAfterSends()
+    }
+}

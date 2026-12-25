@@ -41,7 +41,9 @@ internal object QuietSummary {
 
     fun title(count: Int) = if (count == 1) "1 quiet update" else "$count quiet updates"
 
-    fun add(ctx: Context, key: String, text: String, at: Long = System.currentTimeMillis()) {
+    fun add(ctx: Context, key: String, text: String, at: Long = System.currentTimeMillis()) = Vaults.whenKnown { addNow(ctx, key, text, at) }
+
+    private fun addNow(ctx: Context, key: String, text: String, at: Long) {
         val prefs = AppPrefs(ctx)
         val lines = with(read(prefs.quietLines), Line(key, text, at))
         prefs.quietLines = JSONArray(lines.map { JSONObject().put("k", it.key).put("t", it.text).put("at", it.at) }).toString()

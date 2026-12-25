@@ -211,6 +211,9 @@ class QuestionsAggregator internal constructor(
                     if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
                     QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
                 }
+                // A working agent can still have a question. Verify the change without hiding the buttons.
+                old.source.candidate != src.candidate || old.source.pane.status != src.pane.status ->
+                    old.copy(source = src, readAt = 0L)
                 // A target bound to a dead connection sends nothing: forget it with the link, a fresh read binds again.
                 // Only on a genuine death (it had one): without a link on either side the target stays, so an
                 // unchanged refresh still publishes nothing.

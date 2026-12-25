@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import android.view.accessibility.AccessibilityManager
 import androidx.test.core.app.ApplicationProvider
+import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.questions.AskPick
 import java.time.Duration
 import org.robolectric.Shadows.shadowOf
@@ -554,7 +555,12 @@ class QueueCards2233UiTest {
         assertEquals(0, a.decided.size)
     }
 
-    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutSending() = chat {
+    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutSending() = checkReplacement(AdviceMode.ALWAYS)
+
+    @Test fun idleModeFallsBackToTheAskingAgentWhenCoordinatorAdviceDisappears() = checkReplacement(AdviceMode.IDLE)
+
+    private fun checkReplacement(mode: AdviceMode) = chat {
+        vm.changeCoordinatorAdvice(a.server.id, mode)
         coordinator("codex")
         a.ask("Q-1"); a.suggest("Q-1", by = "worker")
         show()
@@ -571,7 +577,11 @@ class QueueCards2233UiTest {
         a.suggest("Q-1", by = "worker")
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)
         look(); rest()
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
+        val expected = if (mode == AdviceMode.ALWAYS) "“It deletes a file.” (coordinator)"
+            else "Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”"
+        rule.onNodeWithTag("ask-recommend").assertTextEquals(expected)
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
+        rule.onNodeWithTag("ask-deny").assertIsNotSelected()
         assertEquals(0, a.decided.size)
     }
 

@@ -25,6 +25,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.5",
         listOf(
+            WhatsNewItem("Install Coordinator recommendations to get suggestions while your phone is off.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Usage shows more providers: subscriptions, money spent and traffic.", WhatsNewTarget.USAGE),
             WhatsNewItem("Usage prices each model from one table with its date, beside the tokens.", WhatsNewTarget.USAGE),
             WhatsNewItem("The limit line says on pace, above pace or at the limit, from the part of the window gone.", WhatsNewTarget.USAGE),
@@ -33,6 +34,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("All settings of the coordinator are on its own screen.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("A tapped answer is found by its words, also when the list of answers changed.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Question cards stay still while the agent works, in the chat and in the list.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The app no longer freezes when the phone is slow to open saved passwords, chats and drafts."),
             WhatsNewItem("Public work only keeps the coordinator's own questions away from an agent you mark.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("Search chats finds words in all chats, the open one first. Pull request is gone from the menu."),
         ),

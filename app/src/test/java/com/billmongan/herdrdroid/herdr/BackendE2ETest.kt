@@ -150,8 +150,8 @@ class BackendE2ETest {
         }
     }
 
-    /** The same server with every place taken by programs nothing ends: the app takes a new connection, and a send in flight arrives. */
-    @Test fun programsThatKeepEveryPlaceCostOneReconnect() = runBlocking {
+    /** Six background jobs leave two places for a message and the open chat, even on the same socket. */
+    @Test fun backgroundJobsLeaveRoomForAnOpenChatAndAnInFlightSend() = runBlocking {
         assumeTrue("no herdr test server", !host.isNullOrBlank())
         val ssh = connect()
         val control = connect()
@@ -161,13 +161,13 @@ class BackendE2ETest {
             val link = checkNotNull(ssh.connectionIdentity)
             val socket = checkNotNull(ssh.socketIdentity)
             // Out of the session's process group, as a program that a signal to it does not reach.
-            val held = List(9) { launch { runCatching { ssh.execNow("exec setsid -w sleep 40", 45) } } }
-            val send = async { ssh.execNow("sleep 8; echo sent >> $mark", 30, link) }
+            val held = List(6) { launch { runCatching { ssh.execNow("exec setsid -w sleep 40", 45) } } }
+            val send = async { ssh.execNow("sleep 8; echo sent >> $mark", 30, link, WritePermit()) }
             delay(1_500)
             val start = System.nanoTime()
-            assertEquals("a read", "here", ssh.exec("echo here").out.trim())
-            println("All places taken: a read answered after ${(System.nanoTime() - start) / 1_000_000} ms")
-            assertTrue("on a new connection", ssh.socketIdentity !== socket)
+            assertEquals("a read", "here", kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.OpenPane) { ssh.exec("echo here").out.trim() })
+            println("Six background jobs: a read answered after ${(System.nanoTime() - start) / 1_000_000} ms")
+            assertTrue("without another sign-in", ssh.socketIdentity === socket)
             assertTrue("of the same link, so what was bound to it goes on", ssh.connectionIdentity === link)
             assertTrue("with the send still running", send.isActive)
             assertEquals(0, send.await().exit)

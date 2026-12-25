@@ -185,7 +185,7 @@ private fun PluginBlock(vm: AppViewModel, plugin: AppPlugin, having: List<Server
         if (plugin == AppPlugin.APPROVAL_CODE) ApprovalCodeSettings(vm, having)
         // A plugin with a screen of its own in the left menu has its settings there.
         when (plugin) {
-            AppPlugin.COGLOAD -> androidx.compose.material3.OutlinedButton(onClick = { vm.seek = SEEK_ADVICE; vm.openFrom(Screen.Cogload) }, modifier = Modifier.testTag("plugin-settings-${plugin.key}")) { Text("Settings") }
+            AppPlugin.ADVICE, AppPlugin.COGLOAD -> androidx.compose.material3.OutlinedButton(onClick = { vm.seek = SEEK_ADVICE; vm.openFrom(Screen.Cogload) }, modifier = Modifier.testTag("plugin-settings-${plugin.key}")) { Text("Settings") }
             AppPlugin.BOARD -> if (vm.boardPageAvailable) androidx.compose.material3.OutlinedButton(onClick = vm::openBoard, modifier = Modifier.testTag("plugin-settings-${plugin.key}")) { Text("Open Board") }
             else -> {}
         }
@@ -248,6 +248,15 @@ private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
             Text(pluginStatus(state, away, work), color = if (away || checks.needsYou(server.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("plugin-status-$row"))
+        }
+        if (plugin == AppPlugin.ADVICE && !away && state is PluginState.Installed && state.enabled) {
+            val service = checks.recommendations
+            LaunchedEffect(server.id) { service.refresh(server.id) }
+            Text(service.line(server.id), color = Palette.Muted, fontSize = 13.sp)
+            val running = service.running(server.id)
+            TextButton(enabled = !service.busy(server.id) && work?.running != true, onClick = {
+                service.refresh(server.id, true, if (running) "stop" else "start")
+            }) { Text(if (running) "Stop" else "Start") }
         }
         val known = checks.known(server.id, plugin)
         val previous = checks.previous(server.id, plugin)

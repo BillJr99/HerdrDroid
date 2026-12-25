@@ -67,6 +67,18 @@ class QuestionOrderTest {
             keys(QuestionLog.withQuestions(chat, listOf(q("qa", 5, after = "t1"), q("qz", 9)))))
     }
 
+    @Test fun repeatedCallsTakeOnlyTheAnswersFromTheirOwnTimeWindows() {
+        val input = """{"questions":[{"question":"Continue?","options":["Yes","No"]}]}"""
+        fun call(key: String) = ToolItem(key, key, "AskUserQuestion", "AskUserQuestion", "other", input, null, null, null, ToolState.RUNNING)
+        fun answer(key: String, at: Long, value: String) = QuestionItem(key, listOf(QPart(question = "Continue?",
+            options = listOf("Yes", "No"), answer = value)), state = QState.ANSWERED, at = at)
+        val items = listOf(call("a"), call("b"))
+        val records = listOf(answer("second", T + 32_000, "Yes"), answer("first", T + 2_000, "No"))
+        val shown = QuestionLog.withQuestions(items, records, mapOf("a" to T, "b" to T + 30_000), 1_000)
+        assertEquals(listOf("No", "Yes"), shown.filterIsInstance<QuestionItem>().map { it.parts.single().answer })
+        assertEquals(4, QuestionLog.withQuestions(items, records, mapOf("a" to T, "b" to T)).size)
+    }
+
     @Test fun claudesAskUserQuestionStaysOnItsToolCall() {
         val input = """{"questions":[{"question":"Which database?","header":"DB","options":[{"label":"SQLite"},{"label":"Postgres"}]}]}"""
         val tool = ToolItem("tool9", "c9", "AskUserQuestion", "AskUserQuestion", "other", input, null, null, "User has answered your questions: \"Which database?\"=\"SQLite\".", ToolState.OK)

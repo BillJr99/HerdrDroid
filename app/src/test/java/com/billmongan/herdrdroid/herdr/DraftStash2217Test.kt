@@ -73,7 +73,7 @@ class DraftStash2217Test {
 
         override suspend fun text(): String? = text
         override suspend fun pause(ms: Long) {}
-        override fun save(text: String): String? {
+        override suspend fun save(text: String): String? {
             saved = text
             return "stash-key"
         }

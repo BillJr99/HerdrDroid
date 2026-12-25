@@ -237,7 +237,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
     if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     // 2.3.5: grey and not empty, and only while advice is on its way.
-    else if (hint == null && (advice == ADVICE_SOON || advice == ADVICE_WAITING)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
+    else if (hint == null && (advice?.startsWith(ADVICE_SOON) == true || advice == ADVICE_WAITING)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 

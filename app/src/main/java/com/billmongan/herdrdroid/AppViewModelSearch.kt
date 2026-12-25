@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.FoundMessage
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.findChats
 import com.billmongan.herdrdroid.herdr.redactSecrets
+import com.billmongan.herdrdroid.store.KeyWorker
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.CancellationException
@@ -53,15 +54,23 @@ internal const val TARGET_LIFE_MS = 120_000L
 /** The search's words, kept sealed so they outlive the app's process, and what it found, which does not. */
 internal class ChatSearchState(app: Application) {
     private val prefs = app.getSharedPreferences("chat-search", Context.MODE_PRIVATE)
-    private var typed by mutableStateOf(
-        prefs.getString("q", null)?.let { runCatching { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) }.getOrNull() }.orEmpty())
+    private var typed by mutableStateOf("")
+    private var edited = false
+    init {
+        KeyWorker.fetch({ prefs.getString("q", null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } }) { kept ->
+            if (!edited) kept.getOrNull()?.let { typed = it }
+        }
+    }
     var query: String
         get() = typed
         set(v) {
             typed = v
-            runCatching {
-                prefs.edit().apply { if (v.isBlank()) remove("q") else putString("q", Base64.encodeToString(DraftSeal.seal(v.toByteArray()), Base64.NO_WRAP)) }.apply()
-            }.onFailure { DiagLog.log("search", "the words could not be saved: ${it.javaClass.simpleName}") }
+            edited = true
+            KeyWorker.save {
+                runCatching {
+                    prefs.edit().apply { if (v.isBlank()) remove("q") else putString("q", Base64.encodeToString(DraftSeal.seal(v.toByteArray()), Base64.NO_WRAP)) }.apply()
+                }.onFailure { DiagLog.log("search", "the words could not be saved: ${it.javaClass.simpleName}") }
+            }
         }
     var asked by mutableStateOf<String?>(null)
     var found by mutableStateOf<Map<String, SearchedServer>>(emptyMap())
