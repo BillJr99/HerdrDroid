@@ -33,6 +33,7 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
         }
         if (!live()) return
         if (file == null) files.remove(id) else files[id] = file
+        vm.crashDelivery.checked(id, panes, file, connection)
     }
 
     private fun savedPane(panes: List<Pane>, name: String): Pane? {
@@ -106,9 +107,11 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
                 }
                 if (file == null) {
                     if (patch.length() == 0) files.remove(id)
+                    vm.crashDelivery.checked(id, vm.panes, null, connection)
                     return@launch
                 }
                 val before = files.put(id, file)
+                vm.crashDelivery.checked(id, vm.panes, file, connection)
                 if (before != null && (before.name != file.name || before.paused != file.paused))
                     vm.flashNote(if (file.paused || file.name == null) "No coordinator right now" else "${file.name} coordinates now")
                 val text = queue[id] ?: return@launch

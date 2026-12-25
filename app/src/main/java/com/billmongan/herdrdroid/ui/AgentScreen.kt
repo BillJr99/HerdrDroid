@@ -137,6 +137,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.sendAllImmediately
+import com.billmongan.herdrdroid.sendAllMenuEntry
+import com.billmongan.herdrdroid.sendAllProgressText
+import com.billmongan.herdrdroid.stopSendAll
 import com.billmongan.herdrdroid.PaneKept
 import com.billmongan.herdrdroid.grokOtherSession
 import com.billmongan.herdrdroid.showGrokQuestion
@@ -1613,6 +1617,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // Send when ready on the button and Steer in the menu.
             val waits = pane?.agent != null && !vm.linkDown && vm.sendWaits(pane) && !typingAnswer && prompt == null && !usageBlocksInput && !backgroundDrawer
             val steers = waits && !fullTerminal && pane != null && vm.steersNow(pane, message)
+            // 2.3.5: the send-all run shows "Sending all, 2 of 5" with Stop above the box.
+            vm.sendAllProgressText(paneId)?.let { SendAllProgressRow(text = it, onStop = { vm.stopSendAll(paneId) }) }
             ChatComposer(
                 value = message,
                 onValueChange = { new ->
@@ -1655,6 +1661,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 compact = true,
                 sendLabel = composerBangSendLabel(fullTerminal, typingAnswer, questionCard, pane?.agent, normalMessage),
                 menuItems = buildList {
+                    // 2.3.5: "Send all immediately (N)" while this chat has greyed messages and send
+                    // immediately can run now; the ⋯ menu opens with only this entry in it.
+                    vm.sendAllMenuEntry(paneId)?.let { add(it to { vm.sendAllImmediately(paneId) }) }
                     if (typingAnswer && !vm.answerInFlight(paneId)) add("Discard answer draft" to { setAnswerDraft(null) })
                     add((if (keysVisible) "Hide keys" else "Show keys") to {
                         if (keysVisible) {
@@ -2211,6 +2220,21 @@ internal fun PendingMessageRow(
             }
             TextButton(onClick = onRemove) { Text("Remove", fontSize = 12.sp, softWrap = false, maxLines = 1) }
         }
+    }
+}
+
+/**
+ * 2.3.5: a send-all run's progress above the message box ("Sending all, 2 of 5"), with Stop.
+ */
+@Composable
+internal fun SendAllProgressRow(text: String, onStop: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = onStop) { Text("Stop", fontSize = 12.sp) }
     }
 }
 

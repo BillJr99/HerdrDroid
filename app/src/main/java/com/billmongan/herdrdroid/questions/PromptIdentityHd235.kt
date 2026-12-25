@@ -28,10 +28,13 @@ internal fun distinctWaits(copies: List<PromptWait>): List<PromptWait> {
     val best = named.groupBy { Triple(it.serverId, it.sessionId, it.promptId) }.values.map { group ->
         group.maxBy { if (!it.answerable) 0 else if (it.attached) 2 else 1 }
     }
-    val summaries = unnamed.distinctBy { Triple(it.serverId, it.kind, fold(it.words)) }
+    val summaries = unnamed.distinctBy { Triple(it.serverId to it.sessionId, it.kind, fold(it.words)) }
     return best + summaries.filterNot { summary ->
-        named.any { it.serverId == summary.serverId && (summary.kind.isEmpty() || it.kind == summary.kind) &&
-            fold(it.words) == fold(summary.words) }
+        named.any {
+            it.serverId == summary.serverId && (summary.kind.isEmpty() || it.kind == summary.kind) &&
+                if (summary.sessionId.isNullOrBlank()) fold(it.words) == fold(summary.words)
+                else it.sessionId == summary.sessionId
+        }
     }
 }
 
@@ -41,7 +44,7 @@ internal fun distinctWaitingRows(rows: List<Waiting>, gatewayServer: String?): L
     val copies = rows.mapIndexedNotNull { index, row ->
         when (row) {
             is Waiting.Hermes -> with(row.card) {
-                if (key.sessionId.isBlank() || key.promptId.isBlank()) null else
+                if (key.sessionId.isBlank() || (key.promptId.isBlank() && native != null)) null else
                     PromptWait(serverId, key.sessionId, key.promptId, if (approval) "approval" else "clarify",
                         native?.command ?: native?.title ?: summary, native != null, attached = native != null, index = index)
             }

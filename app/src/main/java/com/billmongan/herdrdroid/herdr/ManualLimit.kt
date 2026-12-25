@@ -66,6 +66,14 @@ data class ManualLimit(
     /** The next reset after [nowMs]; null for a rolling limit, which frees up bit by bit. */
     fun resetsAt(nowMs: Long): Long? = window(nowMs).second?.toInstant()?.toEpochMilli()
 
+    /** The window's length in seconds, for pace (2.3.5): [every] [period]s, a month counted as 30 days. */
+    internal fun durationSeconds(): Long = every * when (period) {
+        LimitPeriod.HOURS -> 3_600L
+        LimitPeriod.DAYS -> 86_400L
+        LimitPeriod.WEEKS -> 604_800L
+        LimitPeriod.MONTHS -> 2_592_000L
+    }
+
     /** The latest a limit that was hit at [hitMs] can last. */
     fun freeAfter(hitMs: Long): Long = resetsAt(hitMs) ?: at(hitMs).plus(every.toLong(), period.unit).toInstant().toEpochMilli()
 
@@ -83,12 +91,17 @@ data class ModelPrice(
 ) {
     val ref: ModelRef get() = ModelRef(store, provider, model)
 
-    /** OpenCode counts reasoning beside the output, and it costs the same. */
-    fun cost(row: UseRow): Double {
+    /** The four rates for one [UseRow], with its above-threshold prices when its tier is high. */
+    internal fun rates(row: UseRow): Rates {
         val high = above != null && row.tier >= above
         fun rate(usual: Double, long: Double?) = if (high) long ?: usual else usual
-        return (row.input * rate(input, inputAbove) + (row.output + row.reasoning) * rate(output, outputAbove) +
-            row.cacheRead * rate(cacheRead, cacheReadAbove) + row.cacheWrite * rate(cacheWrite, cacheWriteAbove)) / 1_000_000
+        return Rates(rate(input, inputAbove), rate(cacheRead, cacheReadAbove), rate(cacheWrite, cacheWriteAbove), rate(output, outputAbove))
+    }
+
+    /** OpenCode counts reasoning beside the output, and it costs the same. */
+    fun cost(row: UseRow): Double = rates(row).let {
+        (row.input * (it.input ?: 0.0) + row.cacheRead * (it.cachedInput ?: 0.0) + row.cacheWrite * (it.cacheWrite ?: 0.0) +
+            (row.output + row.reasoning) * (it.output ?: 0.0)) / 1_000_000.0
     }
 }
 
@@ -141,15 +154,13 @@ data class UseAmount(val value: Double, val estimated: Boolean = false, val unpr
     val unknown: Boolean get() = value == 0.0 && unpriced.isNotEmpty()
 }
 
-/** The user's price wins over the cost OpenCode noted, which is 0 for a provider it has no price for. */
+/** The user's price, then the cost OpenCode noted, then the price table; the Usage line uses the same order. */
 internal fun useAmount(rows: List<UseRow>, unit: LimitUnit, settings: UseSettings): UseAmount = when (unit) {
     LimitUnit.TOKENS -> UseAmount(rows.sumOf { it.tokens }.toDouble())
     LimitUnit.REQUESTS -> UseAmount(rows.sumOf { it.requests }.toDouble())
     LimitUnit.DOLLARS -> {
-        // Pairs, not a map: two hours of the same use are equal rows and both count.
-        val priced = rows.map { it to settings.priceOf(it) }
-        UseAmount(priced.sumOf { (row, p) -> p?.cost(row) ?: row.cost }, priced.any { (_, p) -> p != null },
-            priced.filter { (row, p) -> p == null && row.uncosted > 0 }.map { (row, _) -> redactSecrets(row.model) }.distinct())
+        val d = useDollars(rows, settings)
+        UseAmount(d.total, d.estimated, d.unpriced)
     }
 }
 
@@ -175,7 +186,8 @@ data class LimitUse(val limit: ManualLimit, val used: UseAmount?, val percent: D
      */
     fun item(nowMs: Long): QuotaItem? = percent?.let { p ->
         QuotaItem(limit.label, p, limit.resetsAt(nowMs)?.let { Instant.ofEpochMilli(it).toString() },
-            estimated = used?.estimated == true, realPercent = if (limit.hold) p else 0.0, manual = true)
+            estimated = used?.estimated == true, realPercent = if (limit.hold) p else 0.0, manual = true,
+            durationSeconds = limit.durationSeconds())
     }
 }
 

@@ -16,11 +16,14 @@ from pathlib import Path
 SCRIPT = Path(os.environ.get("TMP_PANE_SCRIPT") or Path(__file__).resolve().parents[2] / "app/src/main/assets/tmp_pane.py")
 
 FAKE_HERDR = r'''#!/usr/bin/env python3
-import json, os, sys
+import fcntl, json, os, sys
 S = os.path.join(os.environ["FAKE_DIR"], "state.json")
 LOG = os.path.join(os.environ["FAKE_DIR"], "herdr.log")
 a = sys.argv[1:]
 open(LOG, "a").write(json.dumps(a) + "\n")
+# Each fake command reads and may rewrite the same file, even process-info.
+lock = open(S + ".lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
 st = json.load(open(S))
 def save(): json.dump(st, open(S, "w"))
 def out(r): print(json.dumps({"id": "x", "result": r}))

@@ -10,6 +10,22 @@ HERE = Path(__file__).resolve().parent
 
 
 class Index(unittest.TestCase):
+    def test_crash_offer_in_the_split_tour_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            parts = Path(d, "parts")
+            for n, (size, font) in enumerate([("320dp", 1.0), ("411dp", 2.0)]):
+                part = parts / f"tour-{n}" / "device"
+                part.mkdir(parents=True)
+                name = f"crash-offer-{n}.png"
+                (part / name).write_bytes(b"picture")
+                row = dict(scene="crash-offer", part="report", size=size, dark=False, font=font,
+                           kind="picture", text="crash report 1", file=name, looks=[])
+                (part / "crash-offer.jsonl").write_text(json.dumps(row) + "\n")
+            subprocess.run([sys.executable, "-I", HERE / "index.py", parts, Path(d, "out")], check=True)
+            index = Path(d, "out", "INDEX.md").read_text()
+            for detail in ("320dp | light | 1.0", "411dp | light | 2.0"):
+                self.assertIn("crash-offer | report | crash report 1 | " + detail, index)
+
     def test_every_picture_and_failure_is_listed(self):
         with tempfile.TemporaryDirectory() as d:
             part = Path(d, "parts", "tour-1", "device")

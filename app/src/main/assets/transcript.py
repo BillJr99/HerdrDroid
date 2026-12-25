@@ -550,7 +550,49 @@ def is_subagent_log(path):
             and parts[-5] == "projects" and parts[-6] == ".claude")
 
 
+def pending_claude_ask(path):
+    """Read backwards on the host. Only the latest unanswered question crosses the link."""
+    answered = set()
+    with open(path, "rb") as f:
+        size = end = f.seek(0, 2)
+        limit = max(0, end - FIND_PAGES * TAIL_BYTES)
+        partial = b""
+        while end > limit:
+            start = max(limit, end - 256 * 1024)
+            f.seek(start)
+            lines = (f.read(end - start) + partial).split(b"\n")
+            if end == size and lines[-1]:
+                return []  # The last write is incomplete. Retry on the next screen read.
+            partial = lines.pop(0) if start else b""
+            end = start
+            for line in reversed(lines):
+                if b'"AskUserQuestion"' not in line and b'"tool_result"' not in line:
+                    continue
+                r = json.loads(line)
+                if r.get("isSidechain") or r.get("isMeta"):
+                    continue
+                content = (r.get("message") or {}).get("content")
+                if not isinstance(content, list):
+                    continue
+                for block in reversed(content):
+                    if not isinstance(block, dict):
+                        continue
+                    if r.get("type") == "user" and block.get("type") == "tool_result":
+                        answered.add(block.get("tool_use_id"))
+                    if (r.get("type") == "assistant" and block.get("type") == "tool_use"
+                            and block.get("name") == "AskUserQuestion"):
+                        key = block.get("id")
+                        if not key or key in answered:
+                            return []
+                        return [tool_item(key, key, "AskUserQuestion", block.get("input"))]
+    return []
+
+
 def claude(cwd, cur):
+    if cur.get("askOnly"):
+        # An overlay may hide every option. Never guess from the newest file in the folder.
+        path = LIVE.get("ref")
+        return {"items": pending_claude_ask(path)} if path and not is_subagent_log(path) else None
     slug = re.sub(r"[^A-Za-z0-9]", "-", cwd)
     path = pinned(newest(glob.glob(os.path.join(HOME, ".claude", "projects", slug, "*.jsonl"))))
     if not path:

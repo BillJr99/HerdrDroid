@@ -134,7 +134,11 @@ class ChangesScreen231UiTest {
         val v = vm(repo())
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val oldInline = KeyWorker.inline
+        val oldLimit = KeyWorker.limitMs
         KeyWorker.inline = false
+        // Keep the worker blocked until the test releases it, past the 20 s UI deadline.
+        KeyWorker.limitMs = 60_000L
         val held = KeyWorker.save { KeyWorker.call { entered.countDown(); release.await() } }
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
@@ -144,7 +148,12 @@ class ChangesScreen231UiTest {
             assertEquals(false, held.isCompleted)
         } finally {
             release.countDown()
-            awaitReply { held.isCompleted }
+            try {
+                awaitReply { held.isCompleted }
+            } finally {
+                KeyWorker.limitMs = oldLimit
+                KeyWorker.inline = oldInline
+            }
         }
     }
 

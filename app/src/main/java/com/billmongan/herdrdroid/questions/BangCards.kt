@@ -328,7 +328,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         if (at < 0 && !(row.command && held(row.text))) continue
         DiagLog.log("command", "taken ${pane.id} row")
         // 2.3.2: a message whose delivery was not confirmed: the log shows it sent, so its row goes and nothing offers it again.
-        if (!row.command) { askTwoRowLeft(row.copy(leaving = true)); leaveQueue(row.id); continue }
+        if (!row.command) { askTwoRowLeft(row.copy(leaving = true)); leaveQueue(row.id, delivered = true); continue }
         bangCards.endRow(row.id, ran = true)
         leaveQueue(row.id)
         if (at >= 0 && !row.recovering) tell(at)

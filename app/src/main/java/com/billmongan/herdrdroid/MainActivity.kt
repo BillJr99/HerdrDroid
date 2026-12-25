@@ -218,7 +218,7 @@ class MainActivity : FragmentActivity() {
                 // 2.3.2: plugins that are older on a server than in this app.
                 com.billmongan.herdrdroid.ui.PluginUpdatePrompt(vm)
                 // The next start after a crash or freeze offers the report once.
-                com.billmongan.herdrdroid.ui.CrashReportOffer(vm::openIssue, vm::saveCrash)
+                com.billmongan.herdrdroid.ui.CrashReportOffer(vm::openIssue, vm::saveCrash, vm)
                 // 2.2.15: keep the coordinator typing hold fresh while the app is open.
                 LaunchedEffect(Unit) {
                     while (true) {
