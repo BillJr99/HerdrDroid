@@ -1523,7 +1523,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(inPane(), inPane().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
@@ -1535,7 +1536,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(inPane(), inPane().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
