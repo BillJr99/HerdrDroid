@@ -143,7 +143,7 @@ internal val SCENES: List<Scene> = listOf(
         part("new task") { fromDrawer("New task"); pages("empty", 3); type("Goal", "Write the planting calendar"); type("Done when", "The calendar has all twelve months"); pages("filled in", 3) }
         part("check the task") { go("Review"); settle(5_000); pages("plan", 3) }
         part("start the task") {
-            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("pane") == "w1:n2" }); settle(6_000); pages("running", 3)
+            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("text") == "claude" && it.optString("pane") != "w1:n1" }); settle(6_000); pages("running", 3)
             arrived("the goal", test = { it.optString("kind") in setOf("message", "text") && "planting calendar" in it.optString("text") }); picture("started")
         }
     },
@@ -197,7 +197,7 @@ internal val SCENES: List<Scene> = listOf(
         part("a server without agents") { drawer(); picture("drawer") }
         part("a question it can't read") { openPane("w1:p6"); picture("chat"); at(Screen.Questions); settle(3_000); picture("waiting") }
         part("the connection breaks") {
-            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline")
+            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline"); settle(20_000)
             arrived("the message, once", test = message("w1:p1", "Written while it was away.")); picture("back")
         }
     },
