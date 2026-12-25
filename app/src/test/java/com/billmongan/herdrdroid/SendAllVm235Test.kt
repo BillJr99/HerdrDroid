@@ -223,10 +223,13 @@ class SendAllVm235Test {
             if (pushes == 1) statusNow = Status.IDLE else uncertainWrites = true
         }
         vm.sendAllImmediately("p1")
-        drain(rounds = 120)
+        for (i in 0 until 100) {
+            drain(10, 2)
+            if (vm.sendingAll["p1"] == null) break
+        }
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         assertNull("stopped, not waiting", vm.sendingAll["p1"])
-        assertTrue("says the result is unknown", vm.flashNote.orEmpty().contains("unknown", ignoreCase = true))
+        assertTrue("says the result is unknown", vm.notice.orEmpty().contains("unknown", ignoreCase = true))
     }
 
     @Test fun messageAddedMeanwhileIsSentToo() = fixture("grok", grokRunning) {
