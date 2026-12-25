@@ -47,6 +47,13 @@ class ApprovalCodeRest235Test {
     /** What the app's own composables, and all others, were drawn again for, and the layouts of the window in front. */
     private class Drawn(val app: Map<String, Int>, val others: Int, val layouts: Int)
 
+    /** The tracer can't be taken away again, only replaced by one that does nothing. */
+    private object Quiet : CompositionTracer {
+        override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {}
+        override fun traceEventEnd() {}
+        override fun isTraceInProgress() = false
+    }
+
     private fun frames(n: Int) = repeat(n) { rule.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
 
     private fun watch(frames: Int): Drawn {
@@ -61,7 +68,7 @@ class ApprovalCodeRest235Test {
             override fun traceEventEnd() {}
             override fun isTraceInProgress() = true
         })
-        try { frames(frames) } finally { Composer.setTracer(null); if (tree.isAlive) tree.removeOnGlobalLayoutListener(seen) }
+        try { frames(frames) } finally { Composer.setTracer(Quiet); if (tree.isAlive) tree.removeOnGlobalLayoutListener(seen) }
         return Drawn(app, others, layouts)
     }
 
