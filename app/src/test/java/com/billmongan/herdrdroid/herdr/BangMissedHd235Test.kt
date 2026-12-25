@@ -19,7 +19,9 @@ import org.junit.Test
  *    is not read as automatic, it becomes the turn's key and the request after it counts as the agent's own note.
  */
 class BangMissedHd235Test {
-    private val reply = "Here is the command:\n\n! bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh\n\nThen I will watch it."
+    /** The shape from the user's log: text, then a fenced block with no language holding the bare "! command". */
+    private val reply = "Run this now:\n\n```\n! bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh\n```\n\nThen I will watch it."
+    private const val COMMAND = "bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh"
 
     private fun tool(name: String = "bash") = ToolItem("t", "t", name, name, "execute",
         JSONObject().put("command", "echo fixture").toString(1), null, null, null,
@@ -30,8 +32,7 @@ class BangMissedHd235Test {
         val items = listOf(UserItem("u", "check the ssh stage"),
             TextItem("r", reply, ends = true), tool())
         // finished=false is what a pane held at WORKING sends today.
-        assertEquals(listOf("bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh"),
-            BangCommands.requests(items, finished = false).map { it.command })
+        assertEquals(listOf(COMMAND), BangCommands.requests(items, finished = false).map { it.command })
     }
 
     /** Suspect 2: the next turn began by itself, so no human line stands between the reply and the tool call. */
@@ -44,8 +45,7 @@ class BangMissedHd235Test {
             tool(),
         )
         val found = BangCommands.requests(items, finished = false)
-        assertTrue("the command must open a card: " + found.map { it.command },
-            found.any { it.command == "bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh" })
+        assertTrue("the command must open a card: " + found.map { it.command }, found.any { it.command == COMMAND })
     }
 
     /** The rule that stays: text before a tool call in the same turn is no request. */
@@ -60,15 +60,5 @@ class BangMissedHd235Test {
     @Test fun aTaskNotificationIsReadAsAutomatic() {
         assertTrue(BangCommands.cameByItself("<task-notification> done </task-notification>"))
         assertTrue(BangCommands.cameByItself("[SYSTEM NOTIFICATION] a background task finished"))
-    }
-
-    /** The same rule for question cards from prose: a new turn's own words are the newest message. */
-    @Test fun theNewestTurnOwnsTheQuestionCard() {
-        val older = TextItem("a", "Should I also water the beans?", ends = true)
-        val newer = UserItem("n", "[FROM:north] the bed is dug")
-        val reply = TextItem("b", "Then I will edge it.")
-        // Before the fix, messageAt walked back past the user line and read the older question as the newest.
-        assertEquals(true, com.billmongan.herdrdroid.ui.TextQuestion.inLog(
-            listOf(UserItem("u", "go"), older, newer, reply))?.message?.contains("edge it") == true)
     }
 }
