@@ -177,10 +177,36 @@ class KeyStoreLock235Test {
         val v = AppViewModel(app).also { vm = it }
         until("open") { !v.locked }
         assertFalse(v.lockUnknown)
+        KeyWorker.limitMs = 5_000
+        silent()
         v.onBackground(); v.onForeground()
         assertTrue("covered until the new answer", v.lockUnknown || v.locked)
+        answers.countDown()
         until("the answer") { !v.lockUnknown }
         assertFalse(v.locked)
+    }
+
+    @Test fun anOpenAnswerWaitingForTheMainThreadCannotUncoverAfterScreenOff() {
+        val v = AppViewModel(app).also { vm = it }
+        until("open") { !v.locked && v.lockAsk?.isActive != true }
+        KeyWorker.limitMs = 5_000
+        Vaults.away()
+        v.refreshAppLock()
+        val prior = checkNotNull(v.lockAsk)
+        assertTrue(v.lockUnknown)
+        // Keep the main looper paused until the worker has recorded its open answer.
+        val end = System.nanoTime() + 5_000_000_000L
+        while (Vaults.needsUnlock(app) != false) {
+            assertTrue("the worker never answered", System.nanoTime() < end)
+            Thread.sleep(5)
+        }
+        silent()
+        Vaults.away() // The screen-off receiver invalidates the answer without asking again.
+        until("the old answer reached the main thread") { prior.isCompleted }
+        assertTrue("still covered", v.lockUnknown || v.locked)
+        assertNull(Vaults.needsUnlock(app))
+        answers.countDown()
+        until("a fresh answer opens the app") { !v.lockUnknown && !v.locked }
     }
 
     @Test fun connectAsksForThePasswordWhenTheSavedOneCannotBeRead() {

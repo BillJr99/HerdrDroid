@@ -141,9 +141,14 @@ internal fun AppViewModel.askAppLock() {
     if (lockAsk?.isActive == true) { lockAskAgain = true; return }
     lockAskAgain = false
     lockAsk = viewModelScope.launch {
-        val needs = KeyWorker.off { Vaults.checkNeedsUnlock(app) }
-        // The app went behind or came back meanwhile: only an answer from now on counts.
-        if (lockAskAgain) { lockAsk = null; askAppLock(); return@launch }
+        val answer = KeyWorker.off { Vaults.checkNeedsUnlock(app) }
+        // Screen-off can invalidate an open answer after the worker returns but before this runs.
+        val needs = if (answer == false) Vaults.needsUnlock(app) else answer
+        if (lockAskAgain || (answer == false && needs == null)) {
+            lockAsk = null
+            askAppLock()
+            return@launch
+        }
         lockUnknown = false
         if (start && locked && needs == false) opened()
         else refreshAppLock(needs ?: (Vaults.needsUnlock(app) != false))
