@@ -279,13 +279,14 @@ internal abstract class CardPlace {
         scrolling = true
         stale = true
         val done = scroll(by)
+        println("PLACE put back by $by done $done at $at target $target jumping $jumping")
         if (done == 0f) stale = false
         scrolling = false
         if (by - done >= 1f) makeRoom(by - done)
         after?.let { after = null; it() }
     }
 
-    private fun makeRoom(by: Float) { owed = by; room += by + empty() }
+    private fun makeRoom(by: Float) { println("PLACE room $by at $at target $target"); owed = by; room += by + empty() }
 
     /** True inside [scroll]. A lazy list can lay itself out there, before the scroll is over. */
     var scrolling = false

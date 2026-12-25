@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -121,7 +122,7 @@ internal fun CardMenu(p: Prompt, keys: Boolean, onKeys: () -> Unit) {
     val report = LocalReportThis.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag("card-menu")) {
+        IconButton(onClick = { open = true }, modifier = Modifier.onFocusEvent { println("PLACE menu focus $it") }.testTag("card-menu")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Card options", tint = Palette.Muted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

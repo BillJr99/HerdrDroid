@@ -257,10 +257,12 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun reveal(text: String, want: SemanticsMatcher = hasText(text, substring = true) or SemanticsMatcher("says $text") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { text in it } }) {
         fun there() = on(want).isNotEmpty()
         settle(300)
-        while (!there() && scrollDown()) Unit
-        if (there()) return
-        front()?.let { scrollBy(it, -100_000f) }
-        while (!there() && scrollDown()) Unit
+        println("PLACE walk looks for $text")
+        while (!there() && scrollDown()) println("PLACE walk down")
+        if (there()) return println("PLACE walk has it")
+        front()?.let { println("PLACE walk to the top"); scrollBy(it, -100_000f) }
+        while (!there() && scrollDown()) println("PLACE walk down again")
+        println("PLACE walk ends ${there()}")
     }
 
     fun type(field: String, text: String, replace: Boolean = false) {
