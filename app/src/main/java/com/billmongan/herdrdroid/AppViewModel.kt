@@ -2168,7 +2168,7 @@ class AppViewModel internal constructor(
                     if (!keptQuiet) flushQueue()
                     refreshPanes()
                     // 2.3.5: broken again by now, and [linkLost] left that to this job.
-                    if (link != Link.RECONNECTING || herdr !== h) return@launch
+                    return@launch
                     wait = 1_000L; attempt = 0
                 } catch (c: CancellationException) {
                     throw c

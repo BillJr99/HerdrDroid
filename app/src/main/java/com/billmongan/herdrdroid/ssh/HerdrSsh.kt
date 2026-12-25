@@ -1128,7 +1128,6 @@ class HerdrSsh(
         fun close() {
             // 2.3.5: a disconnect does not wake a key exchange. It then waited out its 30 s, and every new connection behind it.
             // Only one that was never signed in and published is half open, so no command runs on it.
-            halfOpen?.runCatching { if (transport.isRunning) transport.die(net.schmizz.sshj.transport.TransportException("The connection was reset")) }
             fun closing(what: String, act: () -> Unit) = runCatching(act).onFailure { DiagLog.log("ssh", "$what did not close cleanly: ${DiagLog.describe(it)}", diagServerId) }
             clientsToClose.forEach { c -> closing("a connection") { c.disconnect() } }
             bridgesToClose.forEach { b -> closing("a WebSocket bridge") { b.close() } }
