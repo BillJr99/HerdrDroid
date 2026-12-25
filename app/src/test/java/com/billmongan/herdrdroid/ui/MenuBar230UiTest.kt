@@ -10,9 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
@@ -74,14 +72,11 @@ class MenuBar230UiTest {
         }
     }
 
-    @Test fun anEmptyListNamesTheServerThatIsOffAndReconnects() = rig {
+    @Test fun anEmptyListSaysNothingAboutAServerThatIsOff() = rig {
+        seed(error = "Connection refused")
         rule.setContent { QuestionsScreen(vm) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
-        rule.onNodeWithTag("questions-reconnect").assertDoesNotExist()
-        rule.runOnUiThread { seed(error = "Connection refused") }
-        rule.onNodeWithText("Nothing is waiting on ${a.server.label}. ${b.server.label} isn't connected, so its questions may be missing.").assertIsDisplayed()
-        rule.onNodeWithTag("questions-reconnect").performClick(); rule.waitForIdle()
-        assertEquals("Desk isn't connected, so its questions may be missing.", nothingWaits(listOf("Desk" to false)))
-        assertEquals("Nothing is waiting on Attic. Desk and Shed aren't connected, so their questions may be missing.", nothingWaits(listOf("Desk" to false, "Attic" to true, "Shed" to false)))
+        rule.onAllNodesWithText("isn't connected", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Reconnect").assertCountEquals(0)
     }
 }
