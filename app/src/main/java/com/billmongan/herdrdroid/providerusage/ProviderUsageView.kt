@@ -376,10 +376,13 @@ private fun money(value: Double, sign: String): String {
 }
 
 /** Tokens read as millions; thousands get separators. */
-private fun humanCount(value: Double): String = when (val a = abs(value)) {
-    >= 1_000_000_000.0 -> String.format(Locale.US, "%.1f billion", value / 1_000_000_000.0)
-    >= 1_000_000.0 -> String.format(Locale.US, "%.1f million", value / 1_000_000.0)
-    else -> grouped(value)
+private fun humanCount(value: Double): String {
+    val magnitude = abs(value)
+    return when {
+        magnitude >= 1_000_000_000.0 -> String.format(Locale.US, "%.1f billion", value / 1_000_000_000.0)
+        magnitude >= 1_000_000.0 -> String.format(Locale.US, "%.1f million", value / 1_000_000.0)
+        else -> grouped(value)
+    }
 }
 
 /** An integer with thousands separators. */
