@@ -572,7 +572,7 @@ class Herdr internal constructor(
         val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != CARD_PASSED_MARK } ?: "exit ${r.exit}"
         when {
             r.exit == NO_CHANNEL -> throw CardCheckFailed("Not sent. ${r.err}", busy = true)
-            r.exit == -2 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
+            r.exit < 0 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
             r.exit == CARD_CHANGED_EXIT && CARD_REFUSED_MARK in lines -> throw CardChanged()
             else -> throw CardCheckFailed()
         }
@@ -938,7 +938,7 @@ class Herdr internal constructor(
             val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != OCCUPANT_PASSED_MARK } ?: "exit ${r.exit}"
             when {
                 r.exit == NO_CHANNEL -> throw HerdrError(why, r.exit)
-                r.exit == -2 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
+                r.exit < 0 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
                 r.exit == OCCUPANT_CHANGED_EXIT && OCCUPANT_REFUSED_MARK in lines -> throw OccupantChanged()
                 else -> throw CardCheckFailed()
             }
@@ -1458,7 +1458,19 @@ class Herdr internal constructor(
             if (!typed.isNullOrEmpty()) return BangSend.DRAFT
             // Resuming our own shell prompt skips the initial bang write.
             if (inShellMode) typing()
-            val result = try { write(mode, false, "run", pane.id, command) } catch (_: WriteRevoked) { return BangSend.BANG_LEFT }
+            // The preceding "!" cannot tell us whether the command itself reached the pane.
+            val trace = com.billmongan.herdrdroid.ssh.SendTrace()
+            val result = try {
+                kotlinx.coroutines.withContext(trace) { write(mode, false, "run", pane.id, command) }
+            } catch (_: WriteRevoked) {
+                return BangSend.BANG_LEFT
+            } catch (e: Exception) {
+                if (!trace.started && (e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.LinkDown)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${pane.id}: command interrupted before submission")
+                    return BangSend.BANG_LEFT
+                }
+                throw e
+            }
             if (checkRefused(result)) return@repeat
             if (result.exit != 0) {
                 if (result.exit < 0 && result.exit != NO_CHANNEL || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })

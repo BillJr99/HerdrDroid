@@ -92,7 +92,10 @@ internal class PaneReader {
     fun failed(now: Long, over: Any) {
         if (++failures >= 2) refused = over else retryAt = now + RETRY_MS
     }
-    fun worked() { failures = 0 }
+    fun worked(readyAfterMs: Long) {
+        failures = 0
+        slowLink = readyAfterMs > SLOW_LINK_MS
+    }
 
     /**
      * Where each pane's live screen goes for its question card, kept ready before the pane is opened: (server, the pane
@@ -199,8 +202,7 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
                         is PaneNews.Gone -> news.panes.forEach { r.screens.drop(sid, it) }
                         is PaneNews.Ready -> {
                             ready = true
-                            r.worked()
-                            r.slowLink = now - start > SLOW_LINK_MS
+                            r.worked(now - start)
                             r.screens.keepOnly(sid, named)
                         }
                         is PaneNews.Alive -> r.heard(now, news.ms)

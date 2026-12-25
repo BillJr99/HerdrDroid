@@ -169,6 +169,23 @@ class AnswersDelta2220UiTest {
         option("Yes").assertTextContains("may have been sent", substring = true)
         assertEquals(false, has("not sent"))
     }
+    @Test fun oneTapInWaitingGoesOnceWhenTheSameQuestionReconnects() = run(approval) {
+        rule.runOnUiThread { vm.screen = Screen.Questions }
+        kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
+        rule.setContent { com.billmongan.herdrdroid.ui.QuestionsScreen(vm) }
+        rule.waitForIdle()
+        rule.runOnUiThread { put("link", Link.RECONNECTING) }
+        option("Yes").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(AnswerPhase.HELD, vm.heldAnswer("fixture", "p1")?.phase)
+        afterSend = "● Done.\n\n❯ "
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        drainWithTime { sent.isNotEmpty() && !vm.answerInFlight("p1") }
+        settle()
+        assertEquals(listOf("enter"), sent)
+    }
+
     /** Without enough history the tap can expire before the live check, so the card must not promise delivery. */
     @Test fun theQuestionsViewPromisesOnlyWhatItKeeps() = offlineInQuestions(res("reverify-2219/perm-before.visible.ansi"), promised = false)
     @Test fun andSaysWhenAnAnswerWaits() = offlineInQuestions(approval, promised = true)

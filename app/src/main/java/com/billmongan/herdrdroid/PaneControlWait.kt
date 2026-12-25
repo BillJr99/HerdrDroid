@@ -162,7 +162,7 @@ private fun AppViewModel.waitThenRun(server: String, occupant: Pane, what: Strin
             delay(controls.pollMs)
             // 2.2.20: with another server open it waits here, like a queued message.
             if (current?.id != server) continue
-            if (!foreground) refreshAppLock()
+            if (!foreground && !refreshAppLock()) continue
             val p = pane(paneId) ?: continue
             if (!p.sameCardOccupant(occupant)) {
                 controls.stopped.remove(key)

@@ -319,7 +319,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         DiagLog.log("command", "taken ${pane.id} card")
         run.rowId?.let { leaveQueue(it) }
         bangCards.settle(card)
-        if (uncertain && ran) tell(at)
+        if (uncertain && ran && row?.recovering != true) tell(at)
     }
     for (row in queued) {
         if (!row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
@@ -331,7 +331,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         if (!row.command) { askTwoRowLeft(row.copy(leaving = true)); leaveQueue(row.id); continue }
         bangCards.endRow(row.id, ran = true)
         leaveQueue(row.id)
-        if (at >= 0) tell(at)
+        if (at >= 0 && !row.recovering) tell(at)
     }
 }
 
@@ -483,15 +483,17 @@ internal fun AppViewModel.withdrawIfAlreadyRun(rowId: Long, pane: Pane) {
 }
 
 internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
-    val client = herdr ?: return
-    val server = current?.id ?: return
-    fun row() = queued.firstOrNull { it.id == rowId && it.mayHaveSent }
+    val server = queued.firstOrNull { it.id == rowId && it.paneId == pane.id }?.serverId ?: return
+    fun row() = queued.firstOrNull { it.id == rowId && it.serverId == server && it.mayHaveSent }
     viewModelScope.launch {
         for (wait in LOG_LOOKS) {
             delay(wait)
-            if (row() == null || herdr !== client || current?.id != server) return@launch
-            val live = pane(pane.id)?.takeIf { pane.sameCardOccupant(it) } ?: return@launch
+            if (row() == null || current?.id != server) return@launch
             if (link != Link.CONNECTED || locked) continue
+            // A reconnect can replace the client and briefly clear the inventory.
+            val client = herdr ?: continue
+            val live = pane(pane.id) ?: continue
+            if (!pane.sameCardOccupant(live)) return@launch
             val read = try {
                 client.transcript(paneForLogRead(live), "", transcriptScript)
             } catch (c: kotlinx.coroutines.CancellationException) {
@@ -499,10 +501,13 @@ internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
             } catch (_: Exception) {
                 null
             }
-            if (read?.ok == true && current?.id == server) settleTakenBangs(server, live, Transcript.merge(emptyList(), read.items, true),
-                Transcript.labelTimesOf(read.items), heldBangs(live.id))
+            if (read?.ok == true && current?.id == server && herdr === client && row() != null &&
+                pane(pane.id)?.sameCardOccupant(live) == true) {
+                settleTakenBangs(server, live, Transcript.merge(emptyList(), read.items, true),
+                    Transcript.labelTimesOf(read.items), heldBangs(live.id))
+            }
         }
-        if (row() != null) sayOnRow(rowId, NOT_CONFIRMED)
+        if (row()?.command == true) sayOnRow(rowId, NOT_CONFIRMED)
     }
 }
 

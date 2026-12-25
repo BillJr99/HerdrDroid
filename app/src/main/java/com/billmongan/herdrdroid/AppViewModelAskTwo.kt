@@ -201,21 +201,20 @@ internal class AskTwoStore(
     private val read: (String) -> String?,
     private val write: (String, String?) -> Unit,
 ) {
-    fun get(): List<AskTwoSession> = runCatching {
-        val ids = runCatching { JSONArray(read(INDEX) ?: "[]") }.getOrDefault(JSONArray())
-        val found = (0 until ids.length()).mapNotNull { i -> read(ONE + ids.getString(i))?.let { askTwoFromJson(it) } }
-        if (found.isEmpty()) {
-            val raw = read(LEGACY) ?: return emptyList()
-            val all = JSONArray(raw)
-            (0 until all.length()).mapNotNull { askTwoFromJson(all.getString(it)) }
-        } else found
-    }.getOrDefault(emptyList())
+    /** Throws when they can't be read now, so that nothing shorter is written over them. */
+    fun get(): List<AskTwoSession> {
+        val found = list(read(INDEX)).mapNotNull { id -> read(ONE + id)?.let(::one) }
+        return found.ifEmpty { list(read(LEGACY)).mapNotNull(::one) }
+    }
+
+    private fun one(json: String): AskTwoSession? = runCatching { askTwoFromJson(json) }.getOrNull()
+    private fun list(json: String?): List<String> =
+        runCatching { JSONArray(json ?: "[]").let { a -> (0 until a.length()).map(a::getString) } }.getOrDefault(emptyList())
 
     fun put(sessions: List<AskTwoSession>) {
         val kept = sessions.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
         val ids = kept.map { it.id }
-        val old = runCatching { JSONArray(read(INDEX) ?: "[]") }.getOrDefault(JSONArray())
-            .let { a -> (0 until a.length()).map { a.getString(it) } }
+        val old = list(read(INDEX))
         kept.forEach { write(ONE + it.id, askTwoToJson(it)) }
         write(INDEX, JSONArray(ids).toString())
         write(LEGACY, null)
@@ -239,7 +238,12 @@ internal fun AppViewModel.askTwoStoreOp(op: suspend (AskTwoStore) -> Unit): kotl
     val prev = askTwoStoreTail
     val next = viewModelScope.launch(askTwoStoreIo) {
         prev?.join()
-        askTwoStoreMutex.withLock { op(askTwoStore) }
+        askTwoStoreMutex.withLock {
+            // The phone's key store is locked or silent: what is kept stays as it is, and the next op tries again.
+            try { op(askTwoStore) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                com.billmongan.herdrdroid.diag.DiagLog.log("asktwo", "the kept pairs can't be read or saved now (${e.javaClass.simpleName})")
+            }
+        }
     }
     askTwoStoreTail = next
     return next
@@ -250,7 +254,8 @@ internal fun AppViewModel.askTwoEnsureHistory() {
     if (askTwoHistoryLoaded) return
     askTwoHistoryLoaded = true
     askTwoHistoryLoad = askTwoStoreOp { store ->
-        askTwoHistory.value = (askTwoHistory.value + store.get().filter { k -> askTwoHistory.value.none { it.id == k.id } })
+        val kept = try { store.get() } catch (e: Exception) { askTwoHistoryLoaded = false; throw e }
+        askTwoHistory.value = (askTwoHistory.value + kept.filter { k -> askTwoHistory.value.none { it.id == k.id } })
             .sortedByDescending { it.at }.take(ASK_TWO_KEPT)
     }
 }
@@ -262,7 +267,7 @@ internal suspend fun AppViewModel.askTwoKept(): List<AskTwoSession> {
     return kotlinx.coroutines.withContext(askTwoStoreIo) {
         prev?.join()
         askTwoStoreMutex.withLock {
-            val base = askTwoStore.get()
+            val base = runCatching { askTwoStore.get() }.getOrDefault(emptyList())
             (base.map { live[it.id] ?: it } + live.values.filter { v -> base.none { it.id == v.id } })
                 .distinctBy { it.id }.sortedByDescending { it.at }.take(ASK_TWO_KEPT)
         }

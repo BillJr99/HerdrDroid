@@ -130,6 +130,14 @@ internal val SCENES: List<Scene> = listOf(
         part("report a card") { goTag("card-menu"); picture("menu"); go("Report this card"); settle(1_500); pages("report", 3); dismiss() }
         part("answer a question in a message") { at(Screen.Questions); settle(1_000); go("Yes, plant them"); picture("tapped"); arrived("the answer", test = message("w1:p1", "Yes")); settle(1_500); picture("answered") }
         part("answer on the other server") { at(Screen.Questions); go("Number them"); arrived("the answer", MEADOW, test = message("w1:p1", "Number them")); picture("answered") }
+        part("one tap on the remaining question") {
+            at(Screen.Questions)
+            go("Yes")
+            arrived("one Enter", test = key("w1:p4", "enter"))
+            settle(3_000)
+            check(received().count(key("w1:p4", "enter")) == 1) { "the answer went more than once" }
+            picture("after one tap")
+        }
         part("your answers") { at(Screen.Questions); goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
         // Its chat was never open: the command comes from the log, because the screen says "Run".
         part("run a command") { at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }

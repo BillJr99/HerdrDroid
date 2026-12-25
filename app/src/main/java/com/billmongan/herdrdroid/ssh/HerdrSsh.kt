@@ -2,6 +2,12 @@ package com.billmongan.herdrdroid.ssh
 
 import com.hierynomus.sshj.key.KeyAlgorithm
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import net.schmizz.sshj.connection.channel.GuardedSession
+import net.schmizz.sshj.connection.channel.OpenFailException
+import net.schmizz.sshj.connection.channel.direct.Session
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -106,10 +112,14 @@ internal class ChannelNow private constructor() : kotlin.coroutines.AbstractCoro
 /** How long a command waits before it asks for a channel again, about four seconds in all. */
 private val CHANNEL_WAITS_MS = longArrayOf(150, 300, 600, 1_000, 2_000)
 
-/** The channels sshd takes at once on one connection as shipped (MaxSessions). */
-private const val MOST_CHANNELS = 10
-/** After a refusal the app keeps below the number it learned from it, and tries one more channel each time this passes. */
-private const val RELEARN_NANOS = 20_000_000_000L
+/** At most six background sessions, leaving two for sends and the open pane. */
+private const val MOST_CHANNELS = 8
+
+// Two servers can close a follow concurrently. Each connection queues at most one.
+internal val followClosers: java.util.concurrent.Executor = java.util.concurrent.Executors.newFixedThreadPool(2) { task ->
+    Thread(task, "ssh-give-way").apply { isDaemon = true }
+}
+
 /** A user's own action gets a new connection at most this often for one command. */
 private const val ACTION_REPLACES = 3
 
@@ -117,17 +127,33 @@ private const val ACTION_REPLACES = 3
  * 2.3.4: one channel that this app holds on a connection. A [background] one leaves places free for what the user does, and one
  * that [gives] way (a follow, a long wait) ends at once when another command finds no place.
  */
-private class Place(val background: Boolean, val gives: Boolean) {
+private class Place(val background: Boolean, val gives: Boolean, val session: Session?) {
     @Volatile var given = false
-    @Volatile private var stop: (() -> Unit)? = null
-    fun stopWith(end: () -> Unit) { stop = end; if (given) end() }
-    fun give() { given = true; stop?.invoke() }
-}
+    private var command: Session.Command? = null
+    private var ended = false
 
-/** Ends a program before its channel is closed: closing alone ends nothing on the computer, and a program still running keeps its place. */
-private fun endNow(cmd: net.schmizz.sshj.connection.channel.direct.Session.Command, session: net.schmizz.sshj.connection.channel.direct.Session) {
-    runCatching { if (cmd.exitStatus == null) cmd.signal(net.schmizz.sshj.connection.channel.direct.Signal.KILL) }
-    runCatching { session.close() }
+    @Synchronized fun started(cmd: Session.Command) {
+        command = cmd
+        if (given) endNow()
+    }
+
+    @Synchronized fun give() {
+        if (command != null) endNow()
+    }
+
+    /** Only a confirmed exec can be signalled. A timeout, cancellation and give-way may race. */
+    @Synchronized fun endNow(kill: Boolean = true) {
+        if (ended) return
+        ended = true
+        if (kill) command?.let { cmd ->
+            runCatching {
+                if (cmd.exitStatus == null && cmd.exitSignal == null && !cmd.isEOF) {
+                    cmd.signal(net.schmizz.sshj.connection.channel.direct.Signal.KILL)
+                }
+            }
+        }
+        runCatching { session?.close() }
+    }
 }
 
 /** A connection is replaced for want of a channel for a read at most this often. */
@@ -303,6 +329,8 @@ class HerdrSsh(
     /** 2.2.7: whether the network runs over cellular at connect (also under a VPN); a seam for tests. */
     private val overCellular: () -> Boolean = { com.billmongan.herdrdroid.diag.NetworkWatch.currentCellular() },
     private val learnedMss: (String) -> Int? = { null },
+    /** 2.3.5: asked on the connecting thread each time it signs in, in place of [credentials]: the phone's key store may take long, or not answer. */
+    private val atSignIn: (() -> Credentials)? = null,
 ) {
     /** 2.2.6: the server's own small-packets MSS, or null when its setting is off. */
     private val serverMss: Int? = smallPacketsMss?.let { SmallPackets.clamp(it) }
@@ -369,7 +397,16 @@ class HerdrSsh(
     private val sendsInFlight = java.util.concurrent.atomic.AtomicInteger()
     val sendsRunning: Int get() = sendsInFlight.get()
     internal fun beginSend() { sendsInFlight.incrementAndGet() }
-    internal fun endSend() { sendsInFlight.decrementAndGet() }
+    @Volatile private var closeWhenSent = false
+    internal fun endSend() {
+        if (sendsInFlight.decrementAndGet() == 0 && closeWhenSent) close()
+    }
+
+    /** A change of login or the end of a parked link must not interrupt an admitted send. */
+    internal fun closeAfterSends() {
+        closeWhenSent = true
+        if (sendsRunning == 0) close()
+    }
     private inline fun <T> asSend(on: Boolean, block: () -> T): T {
         if (!on) return block()
         beginSend()
@@ -421,39 +458,72 @@ class HerdrSsh(
     private val retiring = java.util.IdentityHashMap<SSHClient, WsBridge?>()
     private var replacedAt: Long? = null
 
-    /** The channels the app holds on each connection, and how many it takes at most: 10, or fewer once the computer refused one. */
+    // Serialize only opening a channel, so the first refusal measures confirmed sessions.
+    private val admission = Mutex()
+    private val changed = MutableStateFlow(0L)
     private val places = java.util.IdentityHashMap<SSHClient, MutableList<Place>>()
     private var most = MOST_CHANNELS
-    private var refusedAt = 0L
     internal val mostChannels: Int get() = synchronized(gate) { most }
 
-    /** A place on [c], or [ChannelRefused] when the app holds as many as the computer takes. The background leaves two free, or one of three or fewer. */
-    private fun take(c: SSHClient, background: Boolean = false, gives: Boolean = false): Place = synchronized(gate) {
-        val now = System.nanoTime()
-        if (most < MOST_CHANNELS && now - refusedAt > RELEARN_NANOS) { most++; refusedAt = now }
-        val held = places.getOrPut(c) { mutableListOf() }
-        if (held.size >= if (!background) most else if (most > 3) most - 2 else most - 1) throw ChannelRefused()
-        Place(background, gives).also { held += it }
-    }
-
-    private fun leave(c: SSHClient, p: Place) = synchronized(gate) {
-        val held = places[c] ?: return@synchronized
-        held -= p
-        if (held.isEmpty()) places.remove(c)
-    }
-
-    private fun startSession(c: SSHClient): net.schmizz.sshj.connection.channel.direct.Session =
-        try { c.startSession() } catch (_: net.schmizz.sshj.connection.channel.OpenFailException) {
-            synchronized(gate) { most = ((places[c]?.size ?: 1) - 1).coerceIn(1, most); refusedAt = System.nanoTime() }
-            throw ChannelRefused()
+    private suspend fun take(c: SSHClient, background: Boolean = false, gives: Boolean = false, forward: Boolean = false): Place {
+        while (true) {
+            val before = changed.value
+            admission.withLock {
+                val available = synchronized(gate) {
+                    if (client !== c) throw ConnectionChanged()
+                    val held = places[c].orEmpty()
+                    // Port forwards count toward the app's eight channels, but sshd applies
+                    // MaxSessions only to sessions. Never use a forward to learn that limit.
+                    val room = held.size < MOST_CHANNELS && (!background || held.count { it.background } < MOST_CHANNELS - 2)
+                    room && (forward || held.count { it.session != null } < most &&
+                        (!background || held.count { it.background && it.session != null } < maxOf(1, most - 2)))
+                }
+                if (available) {
+                    val session = if (forward) null else try { c.startSession() } catch (_: OpenFailException) {
+                        synchronized(gate) {
+                            if (client === c) most = places[c].orEmpty().count { it.session != null }.coerceIn(1, most)
+                        }
+                        throw ChannelRefused()
+                    }
+                    val place = Place(background, gives, session)
+                    synchronized(gate) {
+                        if (client === c) {
+                            places.getOrPut(c) { mutableListOf() } += place
+                            return place
+                        }
+                    }
+                    place.endNow()
+                    throw ConnectionChanged()
+                }
+            }
+            // A queued message must recheck the pane before the write. Long polls already
+            // have a polling fallback when a smaller server has no room for a stream.
+            if (currentCoroutineContext()[ChannelNow] != null || gives) throw ChannelRefused()
+            giveWay(c, background)
+            changed.first { it != before }
         }
+    }
+
+    private fun leave(c: SSHClient, p: Place) {
+        p.endNow(kill = false)
+        synchronized(gate) {
+            val held = places[c] ?: return
+            held -= p
+            if (held.isEmpty()) places.remove(c)
+            changed.value++
+        }
+    }
 
     /** Ends one follow or long wait on [c], unless one is ending already. */
-    private fun giveWay(c: SSHClient) {
-        val one = synchronized(gate) { places[c]?.takeIf { held -> held.none { it.given } }?.firstOrNull { it.gives } } ?: return
+    private fun giveWay(c: SSHClient, background: Boolean = false) {
+        val one = synchronized(gate) {
+            val held = places[c] ?: return
+            if (held.any { it.given || background && it.background && !it.gives }) return
+            held.firstOrNull { it.gives }?.also { it.given = true }
+        } ?: return
         DiagLog.log("ssh", "no free channel; a follow gives way")
         // Closing waits for the computer.
-        kotlin.concurrent.thread(isDaemon = true, name = "ssh-give-way") { one.give() }
+        followClosers.execute { one.give() }
     }
 
     /**
@@ -505,6 +575,7 @@ class HerdrSsh(
             if (!waits && replacedAt?.let { System.nanoTime() - it < REPLACE_EVERY_NANOS } == true) return false
             replacedAt = System.nanoTime()
             client = null
+            changed.value++
             renewing = true
             // The places were taken by programs left there, so their number says nothing about the new connection.
             most = MOST_CHANNELS
@@ -535,7 +606,14 @@ class HerdrSsh(
     }
 
     /** Makes each connection's client: the real one, or a test's stand-in. */
-    internal var newClient: (DefaultConfig) -> SSHClient = { SSHClient(it) }
+    internal var newClient: (DefaultConfig) -> SSHClient = { cfg ->
+        object : SSHClient(cfg) {
+            override fun startSession(): Session {
+                check(isConnected && isAuthenticated)
+                return GuardedSession(this).apply { open() }
+            }
+        }
+    }
 
     /**
      * Reset and close both detach an opening client and bridge. Connection publication uses the
@@ -564,6 +642,7 @@ class HerdrSsh(
             if (stale != null) renewing = false
             stale?.let { SshCounts.closed(diagServerId, it) }
             client = null
+            changed.value++
             bridge = null
             opening = next
             openingBridge = null
@@ -674,6 +753,7 @@ class HerdrSsh(
                 bridge = b
                 if (!renewing) linkId = c
                 renewing = false
+                most = MOST_CHANNELS
                 client = c
                 opening = null
                 openingBridge = null
@@ -690,6 +770,7 @@ class HerdrSsh(
 
     /** The key first when this server uses one, then the password when one is known. */
     private fun methods(c: SSHClient): List<AuthMethod> {
+        val credentials = atSignIn?.invoke() ?: credentials
         val list = mutableListOf<AuthMethod>()
         when (val k = credentials.key) {
             is KeySource.Keystore -> keystoreKey(k.alias)?.let { list += AuthPublickey(it) }
@@ -720,14 +801,13 @@ class HerdrSsh(
      * open) gets one fresh retry; one after it started is reported and never retried, so a message
      * or a key press is never sent twice.
      */
-    private fun runOn(c: SSHClient, place: Place, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, label: String? = null, trace: SendTrace? = null,
+    private fun runOn(job: Job?, place: Place, meter: com.billmongan.herdrdroid.diag.ReadMeter, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, label: String? = null, trace: SendTrace? = null,
                       permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, leaveRunning: Boolean = false): Triple<Int, ByteArray, ByteArray> {
         // 2.2.6: bytes and timings of each read, logged for a labelled one (list-read, log-read, probe).
-        val meter = com.billmongan.herdrdroid.diag.ReadMeter()
         var exit: Int? = null
         var timedOut = false
         try {
-            return runMetered(c, place, command, input, timeoutSeconds, maxOut, meter, trace, label, permit, leaveRunning).also { exit = it.first }
+            return runMetered(job, place, command, input, timeoutSeconds, maxOut, meter, trace, label, permit, leaveRunning).also { exit = it.first }
         } catch (e: CommandTimeout) {
             timedOut = true
             stalls.incrementAndGet()
@@ -737,20 +817,21 @@ class HerdrSsh(
         }
     }
 
-    private fun runMetered(c: SSHClient, place: Place, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, meter: com.billmongan.herdrdroid.diag.ReadMeter, trace: SendTrace?, label: String? = null,
+    private fun runMetered(job: Job?, place: Place, command: String, input: ByteArray?, timeoutSeconds: Long, maxOut: Int, meter: com.billmongan.herdrdroid.diag.ReadMeter, trace: SendTrace?, label: String? = null,
                            permit: com.billmongan.herdrdroid.herdr.WritePermit? = null, leaveRunning: Boolean = false): Triple<Int, ByteArray, ByteArray> {
-        val session = startSession(c)
+        val session = checkNotNull(place.session)
         meter.channelOpen()
         // The last check before the command starts: a lock, the end of hands-free or a confirmed
         // close revokes the permit while this send waited, for a channel too (2.0.1 finding 4).
-        try { permit.admit() } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) { runCatching { session.close() }; throw e }
+        job?.ensureActive()
+        permit.admit()
         // A failure from exec itself may come after the computer accepted the command (1.3.2,
         // from a code review), so it is reported, never retried; only a session that wouldn't
         // open is retried.
         // From here the command may reach the computer, even if exec then fails.
         trace?.started = true
-        val cmd = try { session.exec(command) } catch (e: Exception) { runCatching { session.close() }; throw AfterStart(e) }
-        place.stopWith { endNow(cmd, session) }
+        val cmd = try { session.exec(command) } catch (e: Exception) { throw AfterStart(e) }
+        place.started(cmd)
         try {
             val began = System.currentTimeMillis()
             val beganNanos = System.nanoTime()
@@ -776,6 +857,7 @@ class HerdrSsh(
             val watch = firstByteStallListener?.takeIf { trace == null && label in FIRST_BYTE_WATCHED }
                 ?.let { l -> FirstByteWatch(SmallPacketFallback.FIRST_BYTE_STALL_MS, began, l) }
             while (!out.over && uploadFailure.get() == null && System.nanoTime() - beganNanos < budgetNanos) {
+                job?.ensureActive()
                 val active = workers.firstOrNull(Thread::isAlive) ?: break
                 active.join(100)
                 watch?.tick(System.currentTimeMillis(), meter.bytes())
@@ -783,7 +865,7 @@ class HerdrSsh(
             if (out.over || uploadFailure.get() != null || workers.any(Thread::isAlive)) {
                 val stalledUpload = upload?.isAlive == true && uploadFailure.get() == null
                 // An install that goes on by itself ([leaveRunning]) is only let go.
-                if (leaveRunning) runCatching { session.close() } else endNow(cmd, session)
+                place.endNow(kill = !leaveRunning)
                 workers.forEach { it.join(2_000) }
                 if (out.over) throw OutputTooLarge(maxOut)
                 if (stalledUpload) throw CommandTimeout(timeoutSeconds)
@@ -795,8 +877,8 @@ class HerdrSsh(
             }
             cmd.join(5, TimeUnit.SECONDS)
             return Triple(cmd.exitStatus ?: -1, out.bytes(), err.bytes())
-        } catch (e: InterruptedException) {
-            // runInterruptible turns this into cancellation after the channel is closed.
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            place.endNow(kill = !leaveRunning)
             throw e
         } catch (e: CommandTimeout) {
             throw e
@@ -804,8 +886,6 @@ class HerdrSsh(
             throw e
         } catch (e: Exception) {
             throw AfterStart(e)
-        } finally {
-            runCatching { session.close() }
         }
     }
 
@@ -827,10 +907,16 @@ class HerdrSsh(
                 val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
                 beginCommand(opened)
                 try {
-                    val place = take(opened, optional, gives)
+                    val action = permit != null || ctx[WriteCommand] != null || ctx[SendTrace] != null ||
+                        ctx[OpenPaneKey] != null || ctx[ChannelNow] != null || leaveRunning
+                    val meter = com.billmongan.herdrdroid.diag.ReadMeter()
+                    val place = take(opened, background = optional || gives || !action, gives = gives)
                     try {
-                        val r = if (cancelInFlight) runInterruptible { runOn(opened, place, command, input, timeoutSeconds, maxOut, label, trace, permit) }
-                            else runOn(opened, place, command, input, timeoutSeconds, maxOut, label, trace, permit, leaveRunning)
+                        ctx.ensureActive()
+                        if (ctx[StillWanted]?.ok?.invoke() == false) throw StillWanted.No()
+                        // Never interrupt SSHJ halfway through a write or during channel setup.
+                        val job = if (cancelInFlight) ctx[Job] else null
+                        val r = runOn(job, place, meter, command, input, timeoutSeconds, maxOut, label, trace, permit, leaveRunning)
                         // It was ended to make room: what it printed is no answer.
                         if (place.given) throw ChannelRefused()
                         return r
@@ -858,12 +944,14 @@ class HerdrSsh(
             } catch (e: ConnectionChanged) {
                 // Replaced between taking it and starting on it: nothing ran, so a command that may use any connection takes the new one.
                 if (connection == null || expectedConnection != null && expectedConnection !== connectionIdentity) throw e
+            } catch (e: StillWanted.No) {
+                throw e
             } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
                 throw e
             } catch (e: ChannelRefused) {
                 // One command that didn't run, not a lost link: the other channels go on. It never
                 // left the phone, so asking again can't send it twice.
-                if (optional || connection == null) throw e
+                if (gives || connection == null) throw e
                 if (ctx[ChannelNow] != null) { giveWay(connection); throw e }
                 refused = waitForPlace(connection, refused, action = permit != null || ctx[WriteCommand] != null) ?: throw e
                 if (permit?.revoked == true) throw com.billmongan.herdrdroid.herdr.WriteRevoked()
@@ -888,6 +976,7 @@ class HerdrSsh(
             val staleBridge = synchronized(gate) {
                 if (client !== connection) return@withLock
                 client = null
+                changed.value++
                 SshCounts.closed(diagServerId, connection)
                 bridge.also { bridge = null }
             }
@@ -950,13 +1039,12 @@ class HerdrSsh(
         var place: Place? = null
         try {
             val mine = take(c, background = true, gives = true).also { place = it }
-            val session = startSession(c)
-            var ran: net.schmizz.sshj.connection.channel.direct.Session.Command? = null
+            val session = checkNotNull(mine.session)
             try {
                 // Not wanted any more, the app's lock among the reasons: the command never goes.
                 currentCoroutineContext().ensureActive()
-                val cmd = session.exec(command).also { ran = it }
-                mine.stopWith { endNow(cmd, session) }
+                val cmd = session.exec(command)
+                mine.started(cmd)
                 cmd.outputStream.use { it.write(input); it.flush() }
                 // Drain stderr too, so a reader that writes warnings can't fill that pipe and stall (1.3.0).
                 kotlin.concurrent.thread(isDaemon = true, name = "ssh-follow-err") { Capped(MAX_ERR).drain(cmd.errorStream) }
@@ -964,7 +1052,7 @@ class HerdrSsh(
                 cmd.join(5, TimeUnit.SECONDS)
                 if (mine.given) com.billmongan.herdrdroid.herdr.NO_CHANNEL else cmd.exitStatus ?: -1
             } finally {
-                ran?.let { endNow(it, session) } ?: runCatching { session.close() }
+                mine.endNow()
             }
         } catch (_: ChannelRefused) {
             com.billmongan.herdrdroid.herdr.NO_CHANNEL
@@ -995,7 +1083,7 @@ class HerdrSsh(
             beginCommand(c)
             try {
                 val place = take(c)
-                try { return talk(c, command, typed, pty, permit, onText) } finally { leave(c, place) }
+                try { return talk(checkNotNull(place.session), command, typed, pty, permit, onText) } finally { leave(c, place) }
             } catch (e: ChannelRefused) {
                 refused = waitForPlace(c, refused, action = true) ?: throw e
             } finally {
@@ -1004,30 +1092,25 @@ class HerdrSsh(
         }
     }
 
-    private suspend fun talk(c: SSHClient, command: String, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, pty: Boolean,
+    private suspend fun talk(session: Session, command: String, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, pty: Boolean,
                              permit: com.billmongan.herdrdroid.herdr.WritePermit?, onText: (String) -> Unit): Int {
-        val session = startSession(c)
-        try {
-            if (pty) session.allocatePTY("dumb", 72, 40, 0, 0, emptyMap())
-            currentCoroutineContext().ensureActive()
-            permit.admit()
-            val cmd = session.exec(command)
-            coroutineScope {
-                val keys = launch { for (line in typed) { cmd.outputStream.write((line + "\n").toByteArray()); cmd.outputStream.flush() } }
-                val reader = cmd.inputStream.reader(Charsets.UTF_8)
-                val chars = CharArray(4096)
-                while (true) {
-                    val n = try { runInterruptible { reader.read(chars) } } catch (e: IOException) { currentCoroutineContext().ensureActive(); throw e }
-                    if (n < 0) break
-                    onText(String(chars, 0, n))
-                }
-                keys.cancel()
+        if (pty) session.allocatePTY("dumb", 72, 40, 0, 0, emptyMap())
+        currentCoroutineContext().ensureActive()
+        permit.admit()
+        val cmd = session.exec(command)
+        coroutineScope {
+            val keys = launch { for (line in typed) { cmd.outputStream.write((line + "\n").toByteArray()); cmd.outputStream.flush() } }
+            val reader = cmd.inputStream.reader(Charsets.UTF_8)
+            val chars = CharArray(4096)
+            while (true) {
+                val n = try { runInterruptible { reader.read(chars) } } catch (e: IOException) { currentCoroutineContext().ensureActive(); throw e }
+                if (n < 0) break
+                onText(String(chars, 0, n))
             }
-            cmd.join(5, TimeUnit.SECONDS)
-            return cmd.exitStatus ?: -1
-        } finally {
-            runCatching { session.close() }
+            keys.cancel()
         }
+        cmd.join(5, TimeUnit.SECONDS)
+        return cmd.exitStatus ?: -1
     }
 
     /** Runs a command and returns its standard output as bytes (for files fetched from the computer), up to [maxBytes]. */
@@ -1068,7 +1151,7 @@ class HerdrSsh(
 
     /** Sends stdin on an independent, already authenticated channel. A Board long poll must
      * not block pane reads and transcript work queued on the bulk channel. [optional]: a read that can
-     * wait for its next turn, so it gives up at once when the computer has no free channel. [gives]: a long wait that ends
+     * wait for a background slot even during a send. [gives]: a long wait that ends
      * when another command needs its place; it returns no channel then, so only for a read. */
     internal suspend fun execInputNow(
         command: String, input: ByteArray?, timeoutSeconds: Long, expectedConnection: Any,
@@ -1076,7 +1159,7 @@ class HerdrSsh(
     ): ExecResult = withContext(Dispatchers.IO) {
         capped {
             val (exit, out, err) = runRetrying(
-                command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit, cancelInFlight = true, optional = optional || gives, gives = gives,
+                command, input, timeoutSeconds, MAX_OUT, expectedConnection, permit, cancelInFlight = true, optional = optional, gives = gives,
             )
             ExecResult(exit, out.toString(Charsets.UTF_8), err.toString(Charsets.UTF_8))
         }
@@ -1089,7 +1172,10 @@ class HerdrSsh(
      */
     suspend fun forward(remoteHost: String, remotePort: Int): Forward = withContext(Dispatchers.IO) {
         val c = lock.withLock { open() }
-        val forward = startLoopbackForward { socket ->
+        val forward = startLoopbackForward(reserve = {
+            val place = take(c, background = true, forward = true)
+            return@startLoopbackForward { leave(c, place) }
+        }) { socket ->
             c.newLocalPortForwarder(Parameters("127.0.0.1", socket.localPort, remoteHost, remotePort), socket).listen()
         }
         if (client !== c) {
@@ -1118,6 +1204,7 @@ class HerdrSsh(
             retiring.clear()
             client?.let { SshCounts.closed(diagServerId, it) }
             client = null
+            changed.value++
             renewing = false
             bridge = null
             opening = null

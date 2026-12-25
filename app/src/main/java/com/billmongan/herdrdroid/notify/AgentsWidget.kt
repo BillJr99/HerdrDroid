@@ -50,10 +50,13 @@ class AgentsWidget : AppWidgetProvider() {
         fun update(context: Context) {
             val m = AppWidgetManager.getInstance(context)
             val ids = m.getAppWidgetIds(ComponentName(context, AgentsWidget::class.java))
-            if (ids.isNotEmpty()) draw(context, m, ids)
+            if (ids.isEmpty()) return
+            draw(context, m, ids)
+            // Drawn without names when nothing was known of the lock yet: once more when it is.
+            if (locked(context)) com.billmongan.herdrdroid.store.KeyWorker.fetch({ Vaults.locked() }) { if (it.getOrNull() == false) draw(context, m, ids) }
         }
 
-        private fun locked(context: Context) = Vaults.locked() || (appLocked ?: (AppPrefs(context).appLock == true))
+        private fun locked(context: Context) = Vaults.deviceSecure(context) && Vaults.locked() || (appLocked ?: (AppPrefs(context).appLock == true))
 
         private fun draw(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val state = WidgetState.read(AppPrefs(context).widgetState)

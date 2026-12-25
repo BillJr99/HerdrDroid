@@ -355,6 +355,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
      * the next turn. One held channel a server, only while the app is in front or watches; without it the turns go on.
      */
     fun tend() {
+        for (s in vm.servers) vm.pluginChecks.recommendations.refresh(s.id)
         questionHints.tend()
         for (s in vm.servers) {
             val client = vm.clientFor(s.id) ?: continue

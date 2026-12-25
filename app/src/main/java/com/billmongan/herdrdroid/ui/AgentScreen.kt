@@ -1254,7 +1254,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
 
         val inChat = !fullTerminal && !live
-        val (connecting, heldSends) = unsent.partition { inChat && it.awaitingLink }
+        val (connecting, heldSends) = unsent.partition { inChat && it.reconnecting() }
         val pendingRow: @Composable (AppViewModel.PendingSend) -> Unit = { p ->
             androidx.compose.runtime.key(p.id) {
                 // 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19"):
@@ -1265,26 +1265,31 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     typingAnswer -> "Finish or clear your answer before sending."
                     else -> null
                 }
+                val recovering = p.reconnecting()
+                val overdue = recovering && recoveryOverdue(p.at)
                 PendingMessageRow(
                     title = when {
-                        p.awaitingLink || p.waiting && vm.linkDown -> WAITING_TO_CONNECT
+                        recovering -> "Sending"
+                        p.waiting && vm.linkDown -> WAITING_TO_CONNECT
                         p.waiting -> com.billmongan.herdrdroid.WAITING_TO_SEND
                         else -> "Delivery not confirmed"
                     },
                     text = p.text,
-                    chatBubble = inChat && p.awaitingLink,
+                    chatBubble = inChat && recovering,
                     report = com.billmongan.herdrdroid.rowFailure(p),
-                    note = p.said ?: com.billmongan.herdrdroid.shownHold(p.held, p.at)?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
+                    note = if (overdue) "Still waiting for the connection." else p.said ?: com.billmongan.herdrdroid.shownHold(p.held, p.at)?.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                     onRemove = { vm.removeHeld(p.id) },
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),
                     sendLabel = when {
+                        overdue -> "Send now"
                         p.canResend -> "Resend"
                         p.awaitingLink -> "Send immediately"
                         p.waiting -> "Force send immediately"
                         else -> null
                     },
                     onSend = when {
+                        overdue && vm.linkDown -> ({ vm.retryNow() })
                         p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
                         else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
                     },
@@ -1310,9 +1315,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val wait = !steerNow && inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
                         (q.steerWhenReady || !immediate || status == Status.WORKING &&
                             !com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
-                    val label = if (wait) "Send when ready" else "Send immediately"
+                    val recovering = !q.stuck && (vm.linkDown || q.recovering)
+                    val overdue = recovering && recoveryOverdue(q.sendingSince.takeIf { it > 0L }
+                        ?: (System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - q.askedAt)))
+                    val label = if (overdue) "Send now" else if (wait) "Send when ready" else "Send immediately"
                     val sendRow: () -> Unit = {
                         when {
+                            overdue && vm.linkDown -> vm.retryNow()
                             blockedWhy != null -> vm.sayOnRow(q.id, blockedWhy)
                             wait -> vm.sendWhenReady(q)
                             else -> vm.sendQueuedNow(q)
@@ -1320,6 +1329,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                     PendingMessageRow(
                         title = when {
+                            recovering -> "Sending"
                             q.showsSending -> "Sending now"
                             q.mayHaveSent -> "Delivery not confirmed"
                             q.needsTap -> "Not sent"
@@ -1329,7 +1339,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         chatBubble = inChat,
                         needsTap = q.stuck,
                         report = com.billmongan.herdrdroid.rowFailure(q),
-                        note = if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
+                        note = if (overdue) "Still waiting for the connection."
+                            else if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
                             else if (q.note == null) QUEUED_FOR_QUESTION.takeIf { questionCard != null && !q.inFlight() }
                             else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                         onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
@@ -2194,7 +2205,7 @@ internal fun PendingMessageRow(
         }
         ReportButton(report ?: note, known = report != null)
         // 2.2.20: on a narrow phone with large text, Remove goes to a second line and no label is cut.
-        if (!chatBubble) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (!chatBubble || sendLabel == "Send now") FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (sendLabel != null && onSend != null) {
                 TextButton(onClick = onSend, enabled = sendEnabled) { Text(sendLabel, fontSize = 12.sp) }
             }
@@ -2694,6 +2705,7 @@ internal fun PromptCard(
     held: HeldCard? = null,
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
+    sendingLabel: String = "Checking",
 ) {
     // Keep the question visible while checking delivery. Sending disables its controls.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
@@ -2719,7 +2731,7 @@ internal fun PromptCard(
                 if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
                 // 2.2.13 (the user: show agents' update prompts as their own card type): an update prompt says so.
-                Text(if (readOnlyPreview) "Preview" else if (sending) "Checking" else if (held?.title != null) held.title
+                Text(if (readOnlyPreview) "Preview" else if (sending) sendingLabel else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
                     else if (p.readingQuestion) "Reading the question"
                     else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer",
@@ -2988,24 +3000,18 @@ internal fun PromptCard(
                         if (selectedBox == null) Modifier
                         else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
                     )
-                    if (first) {
-                        Button(
-                            enabled = !sending,
-                            onClick = pick,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                            contentPadding = pad,
-                            modifier = rowModifier,
-                        ) { body() }
-                    } else {
-                        OutlinedButton(
-                            enabled = !sending,
-                            onClick = pick,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = pad,
-                            modifier = rowModifier,
-                        ) { body() }
-                    }
+                    // Switching composables when the highlight moves cancels a press already on this choice.
+                    Button(
+                        enabled = !sending,
+                        onClick = pick,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = if (first) ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue)
+                            else ButtonDefaults.outlinedButtonColors(),
+                        border = if (first) null else ButtonDefaults.outlinedButtonBorder(enabled = !sending),
+                        elevation = if (first) ButtonDefaults.buttonElevation() else null,
+                        contentPadding = pad,
+                        modifier = rowModifier,
+                    ) { body() }
                 }
             }
             // 2.1.2: OpenCode's question takes your own words too, on its last row: the card offers that row as well.
@@ -3601,4 +3607,18 @@ internal suspend fun readPickerMenu(pause: suspend () -> Unit, read: suspend () 
         read()?.let { return it }
     }
     return null
+}
+
+
+private fun AppViewModel.PendingSend.reconnecting() =
+    awaitingLink || waiting && held == com.billmongan.herdrdroid.LINK_HOLD
+
+@Composable
+private fun recoveryOverdue(at: Long): Boolean {
+    var overdue by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(at + com.billmongan.herdrdroid.typingWaitMs - System.currentTimeMillis())
+        overdue = true
+    }
+    return overdue
 }
