@@ -21,7 +21,7 @@ import org.junit.Test
 class BangMissedHd235Test {
     /** The shape from the user's log: text, then a fenced block with no language holding the bare "! command". */
     private val reply = "Run this now:\n\n```\n! bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh\n```\n\nThen I will watch it."
-    private const val COMMAND = "bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh"
+    private val command = "bash ~/Documents/workspace/outputs/oracle-arm-check/stage-ssh.sh"
 
     private fun tool(name: String = "bash") = ToolItem("t", "t", name, name, "execute",
         JSONObject().put("command", "echo fixture").toString(1), null, null, null,
@@ -32,7 +32,7 @@ class BangMissedHd235Test {
         val items = listOf(UserItem("u", "check the ssh stage"),
             TextItem("r", reply, ends = true), tool())
         // finished=false is what a pane held at WORKING sends today.
-        assertEquals(listOf(COMMAND), BangCommands.requests(items, finished = false).map { it.command })
+        assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
     }
 
     /** Suspect 2: the next turn began by itself, so no human line stands between the reply and the tool call. */
@@ -45,7 +45,7 @@ class BangMissedHd235Test {
             tool(),
         )
         val found = BangCommands.requests(items, finished = false)
-        assertTrue("the command must open a card: " + found.map { it.command }, found.any { it.command == COMMAND })
+        assertTrue("the command must open a card: " + found.map { it.command }, found.any { it.command == command })
     }
 
     /** The rule that stays: text before a tool call in the same turn is no request. */
