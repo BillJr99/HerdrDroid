@@ -538,7 +538,9 @@ class QueueCards2233UiTest {
         val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(got)
         val r = got.single()
-        assertTrue("cut: ${r.size} of ${r.multiParagraph.width} x ${r.multiParagraph.height}, ${r.lineCount} lines, in ${r.layoutInput.constraints}", !r.hasVisualOverflow && (0 until r.lineCount).none(r::isLineEllipsized))
+        // Not hasVisualOverflow: it compares the box with the width the text was offered (464), not with the words (272).
+        assertTrue("cut: ${r.size} of ${r.getLineRight(0)} x ${r.multiParagraph.height}, ${r.lineCount} lines",
+            r.multiParagraph.height <= r.size.height && (0 until r.lineCount).none { r.isLineEllipsized(it) || r.getLineRight(it) > r.size.width })
     }
 
     /** 2.3.5: it moves the answers down, never the question, and a tap that began before that sends nothing ([FormCard]). */
