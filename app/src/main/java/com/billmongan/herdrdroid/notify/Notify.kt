@@ -763,7 +763,10 @@ object Notify {
     }
 
     /** 2.3.1: the one notification of "Remind me later". No buttons: the question is read again in the app. */
-    fun reminder(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) {
+    fun reminder(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { reminderNow(ctx, r) }
+
+    private fun reminderNow(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) {
         if (!allowed(ctx)) return
         val hide = com.billmongan.herdrdroid.store.Vaults.locked()
         val text = when {
@@ -802,7 +805,10 @@ object Notify {
      * An agent stopped on an error (1.4.2: a failed compaction, a rate limit), not a question: no
      * answer buttons, opening the pane shows the terminal-ready banner.
      */
-    fun agentError(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) {
+    fun agentError(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { agentErrorNow(ctx, serverId, serverLabel, paneId, agent, error) }
+
+    private fun agentErrorNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -837,7 +843,10 @@ object Notify {
     private const val SEND_FAILED_TAG = "herdrdroid.send-failed"
 
     /** 2.2.33: a message or answer to this pane failed while the app was behind. It never takes the place of the pane's question. */
-    fun sendFailed(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) {
+    fun sendFailed(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { sendFailedNow(ctx, serverId, serverLabel, paneId, text) }
+
+    private fun sendFailedNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) {
         if (!allowed(ctx)) return
         val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else redactCommandText(text)
         val n = NotificationCompat.Builder(ctx, ATTENTION)
@@ -859,7 +868,10 @@ object Notify {
     }
 
     /** An agent you follow finished its work (2.2.33: any other one is a line in [QuietSummary]). */
-    fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
+    fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { doneNow(ctx, serverId, serverLabel, paneId, agent, preview) }
+
+    private fun doneNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
         if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, null)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -899,7 +911,10 @@ object Notify {
      * overwriting a normal done or needs-you alert for the same pane. Fires once per offer; the caller
      * owns the one-shot trigger and never this function.
      */
-    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
+    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { tmpPaneFinishedNow(ctx, serverId, serverLabel, paneId, tabId, label) }
+
+    private fun tmpPaneFinishedNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
         if (!allowed(ctx)) return
         val locked = com.billmongan.herdrdroid.store.Vaults.locked()
         val n = NotificationCompat.Builder(ctx, ATTENTION)
@@ -1048,7 +1063,10 @@ object Notify {
      * 2.2.33: [count] requests of [agent] wait in the approval queue. The same sound as a question, but no command, no
      * summary and no button: they are read and answered in the app. [paneId]: the chat it opens; without one, the list.
      */
-    internal fun asks(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) {
+    internal fun asks(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { asksNow(ctx, serverId, serverLabel, paneId, tag, agent, count, locked) }
+
+    private fun asksNow(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) {
         if (!allowed(ctx)) return
         val hide = locked || com.billmongan.herdrdroid.store.Vaults.locked()
         val text = if (hide) LOCKED_TEXT else (if (count == 1) "A command waits" else "$count commands wait") + " for your approval. Open the chat to read and answer."

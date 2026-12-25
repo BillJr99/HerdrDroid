@@ -96,6 +96,31 @@ class FastSwitch2233Test {
         assertTrue("in the log", "made-up-4711" !in DiagLog.text())
     }
 
+    /** 2.3.5: a save that waits for the phone's key store holds the kept files. The app stood still at the next chat, for good when it never answered. */
+    @Test fun aKeyStoreThatDoesNotAnswerDoesNotHoldTheApp() {
+        val asked = com.billmongan.herdrdroid.transcript.QuestionItem("q1", listOf(com.billmongan.herdrdroid.transcript.QPart(question = "Shall I plant the beans?")))
+        store().saveQuestions(far.server.id, "w1:p4", listOf(asked))
+        val waits = java.util.concurrent.CountDownLatch(1)
+        val answers = java.util.concurrent.CountDownLatch(1)
+        val slow = ChatStore(dir, { b: ByteArray -> waits.countDown(); answers.await(15, java.util.concurrent.TimeUnit.SECONDS); b.reversedArray() }, { b: ByteArray -> b.reversedArray() })
+        open()
+        vm.chatStoreForTest = slow
+        val save = kotlin.concurrent.thread { slow.saveScreens("another", "{}") }
+        assertTrue(waits.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val from = System.nanoTime()
+        vm.openPane("w1:p4")
+        vm.openPane("w1:p6")
+        vm.openPane("w1:p4")
+        idle()
+        val ms = (System.nanoTime() - from) / 1_000_000
+        assertTrue("three chats took $ms ms", ms < 8_000)
+        assertEquals("w1:p4", (vm.screen as Screen.Agent).paneId)
+        assertEquals("not read, so not empty either", null, vm.loadedQuestions(far.server.id, "w1:p4"))
+        answers.countDown()
+        until("the kept question") { vm.questionsFor("w1:p4").any { it.key == "q1" } }
+        save.join()
+    }
+
     @Test fun aStartShowsTheLastPaneBeforeTheServerAnswers() {
         open()
         restart()
@@ -197,11 +222,16 @@ class FastSwitch2233Test {
         assertEquals("another program there", p.status, vm.paneReader.newest(far.server.id, listOf(p.copy(terminalId = "t99")), begun = 900).single().status)
     }
 
-    @Test fun behindOnAKeptLinkTheScreensStayCurrentUntilTheAppLocks() {
+    @Test fun behindOnAKeptLinkTheScreensStayCurrentUntilTheAppLocks() = keptLink(4_000, 1)
+
+    @Test fun aSlowKeptLinkReturnsAtTheSlowerForegroundPace() = keptLink(4_001, 3)
+
+    private fun keptLink(readyAfterMs: Long, pace: Int) {
         vm.changeKeepConnected(true)
         open()
         service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
         far.commands.clear()
+        vm.paneReader.worked(0)
         vm.onBackground()
         until("the slow stream", step = 50) { far.commands.any { "__panes__ 1800 30 " in it } && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.change { far.pane("w1:p7").let { it.status = "blocked"; it.screen = question } }
@@ -211,9 +241,13 @@ class FastSwitch2233Test {
         assertEquals(Status.NEEDS_YOU, vm.pane("w1:p7")!!.status)
         assertTrue("nothing is sent to an agent: ${far.commands}", far.commands.none { "send" in it })
         val again = far.commands.count { "__panes__" in it }
+        // SSH uses real time while the simulated phone advances 50 ms per poll.
+        vm.paneReader.worked(readyAfterMs)
         vm.onForeground()
-        until("the quick stream") { vm.refreshForTest(); far.commands.count { "__panes__" in it } > again }
-        assertTrue(far.commands.last { "__panes__" in it }, "__panes__ 240 1 " in far.commands.last { "__panes__" in it })
+        until("the foreground stream") { vm.refreshForTest(); far.commands.count { "__panes__" in it } > again }
+        val command = far.commands.last { "__panes__" in it }
+        assertTrue(command, "__panes__ 240 $pace " in command)
+        vm.paneReader.worked(0)
         vm.onBackground()
         until("behind again", step = 50) { vm.paneReader.behind && vm.paneReader.connection != null }
         until("its stream reached the computer", step = 50) { "__panes__ 1800 30 " in far.commands.last { "__panes__" in it } }

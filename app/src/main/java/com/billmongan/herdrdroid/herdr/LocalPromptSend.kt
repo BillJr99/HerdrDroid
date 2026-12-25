@@ -44,7 +44,7 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
     class Result(val outcome: Outcome, val failure: Exception? = null, val stop: Stop? = null)
 
     suspend fun send(server: String, expected: Occupant, text: String, allowed: () -> Boolean, port: Port, allowWorking: Boolean = false,
-                     byScreen: Boolean = false): Result {
+                     byScreen: Boolean = false, authorizedWrite: WritePermit = WritePermit()): Result {
         fun refused(stop: Stop) = Result(Outcome.REFUSED, stop = stop)
         val key = server to expected.pane
         if (!expected.stable) return Result(Outcome.NO_IDENTITY)
@@ -66,7 +66,7 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
             else -> Stop.WORKING
         }
         val release = dispatch.tryAcquire(key) ?: return refused(Stop.LANE)
-        val permit = gate.open(key) ?: run { release(); return refused(Stop.CLOSING) }
+        val permit = gate.open(key, authorizedWrite) ?: run { release(); return refused(Stop.CLOSING) }
         try {
             if (!valid()) return refused(stop(null))
             // 2.2.7: too long to type: a checked file in the inbox first, then every check below on a

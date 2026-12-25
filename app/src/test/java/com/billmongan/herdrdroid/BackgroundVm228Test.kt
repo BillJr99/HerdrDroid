@@ -119,13 +119,16 @@ class BackgroundVm228Test {
             shadowOf(Looper.getMainLooper()).idle()
         }
 
-        fun takeParkedForSwitch(serverId: String) {
+        fun parkForSwitch() {
+            val open = vm.serverLinks.acquire(server) { ssh }
+            field("openLink").set(vm, open)
             field("ssh").set(vm, ssh)
             AppViewModel::class.java.getDeclaredMethod("park").apply { isAccessible = true }.invoke(vm)
-            val kept = AppViewModel::class.java.getDeclaredMethod("takeParked", String::class.java)
-                .apply { isAccessible = true }.invoke(vm, serverId)
-            assertEquals(null, kept)
-            assertTrue("The old SSH is permanently closed before opening the new server", ssh.isClosed)
+            vm.reloadServers()
+            val check = vm.serverLinks.acquire(server) { error("The health check must reuse the parked link") }
+            assertTrue("The old SSH remains available to its watcher", check.ssh === ssh && !ssh.isClosed)
+            check.release(park = false)
+            assertTrue(ssh.isClosed)
         }
 
         fun refreshWorkScreen() {
@@ -280,8 +283,8 @@ class BackgroundVm228Test {
         }
     }
 
-    @Test fun switchingServersClosesUnusedParkedConnection() = fixture("claude", fg) {
-        takeParkedForSwitch("another-server")
+    @Test fun switchingServersKeepsParkedConnectionForItsWatcher() = fixture("claude", fg) {
+        parkForSwitch()
     }
 
     @Test fun blankReadClearsOldWorkScreen() = fixture("claude", fg) {
@@ -1523,7 +1526,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(inPane(), inPane().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
@@ -1535,7 +1539,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(inPane(), inPane().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }

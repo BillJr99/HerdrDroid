@@ -57,6 +57,7 @@ internal class HeldAnswer(
         private set
     var act = act
         private set
+    var questionGeneration: Long? = null
     private var follows = 0
     /** Goes on with [live] when that is the same question in another layout, at most [MAX_FOLLOWS] times. */
     fun follow(live: Prompt): Boolean {
@@ -369,6 +370,8 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
     old?.job?.cancel()
     old?.end(false)
     a.strict = givenOnAnOldRead(a) || a.batch && com.billmongan.herdrdroid.herdr.tellsApart(a.above)
+    if (a.fromQuestions) a.questionGeneration = questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")
+        ?.takeIf { it.prompt == a.prompt }?.generation
     heldAnswers[key] = a
     a.job = viewModelScope.launch { carry(a) }
 }
@@ -426,6 +429,9 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
         if (typed != null && draft == null) setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, typed.choice, typed.text))
         cardCache.drop(a.server, a.pane.id)
         forget(a)
+        if (why == QUESTION_GONE_NOTE || why == OMP_ANSWERED_NOTE) {
+            a.questionGeneration?.let { questionsFeed.answered("${a.server}|${a.pane.id}", it) }
+        }
         if (typed != null) a.feedback(why)
         warn(if (typed == null) why else "$why Your words are in the message box.", a.server, a.pane)
         questionsFeed.poke()

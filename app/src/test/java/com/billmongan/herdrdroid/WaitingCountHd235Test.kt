@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class WaitingCountHd235Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-
     private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture",
         herdrPath = "herdr")
 

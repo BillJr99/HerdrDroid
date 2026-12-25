@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.ui
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,7 +41,9 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.KeyWorker
 import com.billmongan.herdrdroid.store.Server
+import java.util.concurrent.CountDownLatch
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -120,11 +123,30 @@ class ChangesScreen231UiTest {
     // A server read resumes on Android's main looper after IO, outside the Compose test clock.
     private fun awaitReply(ready: () -> Boolean) = rule.waitUntil(20_000) {
         shadowOf(Looper.getMainLooper()).idle()
+        Snapshot.sendApplyNotifications()
         rule.waitForIdle()
         ready()
     }
     private fun waitFor(tag: String) = awaitReply { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitForText(text: String) = awaitReply { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun filesAppearWhileTheKeyStoreIsStillBusy() {
+        val v = vm(repo())
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        KeyWorker.inline = false
+        val held = KeyWorker.save { KeyWorker.call { entered.countDown(); release.await() } }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            show(v)
+            waitForText("a b.txt")
+            rule.onNodeWithText("a b.txt").assertIsDisplayed()
+            assertEquals(false, held.isCompleted)
+        } finally {
+            release.countDown()
+            awaitReply { held.isCompleted }
+        }
+    }
 
     @Test fun aCommentOnALineSurvivesLeavingAndGoesAsOneMessageAfterSend() {
         val dir = repo()

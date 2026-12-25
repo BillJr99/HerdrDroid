@@ -127,13 +127,14 @@ internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = f
     content()
 }
 
+private const val ADVICE_PROGRESS = "Recommendation on its way"
 private const val LABEL_LINE = 16
 
 internal val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
 
 /** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
 @Composable
-internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) = Text(text, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
+internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) = Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
     modifier = (if (text in SETTING_NOTES) Modifier.clickable(role = Role.Button, onClick = onSettings).heightIn(min = 48.dp).wrapContentHeight() else Modifier).polite().testTag(tag))
 
 /** After the controls, so a late reply does not push them down. */

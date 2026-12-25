@@ -1187,6 +1187,12 @@ private suspend fun AppViewModel.noticeConfirmation(
     }
 }
 
+/** A user can choose Never after the last screen read while SSH waits to start the write. */
+private fun AppViewModel.advicePermit(server: String) = WritePermit {
+    waiting.batch.advice.beforeWriteForTest?.invoke()
+    coordinatorAdviceEnabled(server)
+}
+
 /** Coordinator requests use the same occupant, draft and latest screen checks as other notices. */
 internal suspend fun AppViewModel.sendAdvice(
     server: String, batch: com.billmongan.herdrdroid.questions.AdviceBatch, current: () -> Boolean,
@@ -1201,9 +1207,11 @@ internal suspend fun AppViewModel.sendAdvice(
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }
         if (!allowed()) return false
+        val outgoing = if (coordinatorAdvice(server) == com.billmongan.herdrdroid.questions.AdviceMode.ALWAYS) batch.prioritized() else batch
+        if (outgoing.notice.length > 8192) return false
         val sent = if (paneOn(server, s.pane.id)?.status != Status.WORKING)
-            sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
-        else adviceWhileItWorks(s, batch, ::allowed)
+            sendNotice(s, outgoing.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        else adviceWhileItWorks(s, outgoing, ::allowed)
         if (sent) adviceSentAt[server to batch.requests] = android.os.SystemClock.elapsedRealtime()
         return sent
     } finally {
@@ -1218,13 +1226,13 @@ internal suspend fun AppViewModel.sendAdvice(
 private suspend fun AppViewModel.adviceWhileItWorks(s: Session, batch: com.billmongan.herdrdroid.questions.AdviceBatch, allowed: () -> Boolean): Boolean {
     val server = s.server.id
     val last = adviceSentAt[server to batch.requests]
-    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 60_000L) return false
+    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 10_000L) return false
     // The relay reaches the servers that are watched. The open one has the same port on its own connection.
     val relay = if (!s.current) promptRelay else com.billmongan.herdrdroid.herdr.PromptRelay(paneDispatch,
         { id -> herdr?.takeIf { id == current?.id && link == Link.CONNECTED && it.backend != Backend.CORE }?.relayPort(transcriptScript) },
         writeGate) { id, pane -> promptTurnClear(id, pane) }
     val route = relay.bind(server, s.pane) ?: return false
-    return when (relay.send(route, batch.notice, force = true) { allowed() && relay.isCurrent(route) }) {
+    return when (relay.send(route, batch.notice, authorizedWrite = advicePermit(server), force = true) { allowed() && relay.isCurrent(route) }) {
         RelayResult.SENT, RelayResult.UNCERTAIN -> true
         RelayResult.DRAFT, RelayResult.REFUSED -> false
     }
@@ -1233,6 +1241,7 @@ private suspend fun AppViewModel.adviceWhileItWorks(s: Session, batch: com.billm
 /** Keep ambiguous writes deduplicated, and count only proven pre-input refusals against retry. */
 private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boolean, advice: (() -> Boolean)? = null): NoticeDelivery {
     fun active() = advice?.invoke() ?: noticeActive(cards, s.server.id)
+    val permit = if (advice != null) advicePermit(s.server.id) else WritePermit()
     val held = NoticeDelivery(NoticeOutcome.HELD)
     if (!s.current) {
         val route = promptRelay.bind(s.server.id, s.pane) ?: return held
@@ -1252,7 +1261,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
                 route.port.pane(route.pane.id, route.connection)?.let { sameOccupant(it, route.pane) } == true
         }) { cursor -> route.port.noticeHistory(route.pane, cursor, route.connection) }
         var refusal: com.billmongan.herdrdroid.herdr.RelayRefusal? = null
-        return when (promptRelay.send(route, text, refused = { refusal = it }) {
+        return when (promptRelay.send(route, text, authorizedWrite = permit, refused = { refusal = it }) {
             active() && promptRelay.isCurrent(route)
         }) {
             RelayResult.SENT, RelayResult.UNCERTAIN -> NoticeDelivery(NoticeOutcome.POSSIBLY_SENT, confirm = confirm)
@@ -1299,7 +1308,7 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
         active() && current?.id == server && herdr === h && h.connectionIdentity === connection &&
             h.relayPane(s.pane.id, connection)?.let { sameOccupant(it, s.pane) } == true
     }) { cursor -> h.noticeHistory(s.pane, cursor, transcriptScript, connection) }
-    val result = localPromptSend.send(server, Occupant.of(s.pane), text, ::allowed, port)
+    val result = localPromptSend.send(server, Occupant.of(s.pane), text, ::allowed, port, authorizedWrite = permit)
     (result.failure as? LinkDown)?.let { if (herdr === h) linkLostForPaneRead(it) }
     if (result.failure?.let { com.billmongan.herdrdroid.herdr.promptTargetNotFound(it) } == true) {
         return NoticeDelivery(NoticeOutcome.REFUSED,

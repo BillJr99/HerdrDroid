@@ -1,21 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
-import com.billmongan.herdrdroid.hermes.GatewayPrompt
-
-/*
- * hd235: one question is one count and one card.
- *
- * A messaging prompt from Hermes reaches the app through two independent reads of the same gateway: the pane's own
- * chat ([HermesPromptCard], which may carry the whole prompt and so its answer path) and the gateway snapshot
- * ([GatewayPrompt]). Both are keyed by session and prompt id, so counting them side by side counted one question
- * twice, and showed it as two cards in Waiting on you, the bar, the drawer badge, the tile, the notification and
- * Summary.
- *
- * Identity: same server and same prompt id when both copies have one. Where a screen shows no id (a summary that
- * names only its words), the same kind and the same words with white space folded, on the same server. Two real
- * questions stay two even with equal words, because their ids differ. The copy that answers best wins a tie: an
- * id-bearing gateway prompt first, then a card carrying the whole prompt.
- */
+import com.billmongan.herdrdroid.hermes.GatewayPrompt as SnapshotPrompt
 
 /** One waiting prompt, from whichever source produced it, normalized so copies can be compared. */
 internal data class PromptWait(
@@ -29,54 +14,63 @@ internal data class PromptWait(
     val words: String = "",
     /** True when answering goes through this copy. */
     val answerable: Boolean = false,
+    val state: EntryState = EntryState.READY,
+    val attached: Boolean = false,
+    val index: Int = -1,
 )
 
 private fun fold(words: String): String = words.trim().lowercase().replace(Regex("\\s+"), " ")
 
-/**
- * One entry per identity, keeping the copy that answers best. A words-only summary belongs to an id-bearing copy of
- * its own conversation, so it never becomes a second question; otherwise it stands on its folded words.
- */
+/** Prefer an attached chat over a gateway prompt, then a gateway prompt over a summary. */
 internal fun distinctWaits(copies: List<PromptWait>): List<PromptWait> {
-    val named = copies.filter { it.sessionId != null && it.promptId != null }
-    val covered = HashSet<String>()
-    for (w in named) covered.add("${w.serverId}\u0000${w.sessionId}")
-    val out = LinkedHashMap<String, PromptWait>()
-    for (copy in copies) {
-        if (copy.sessionId != null && copy.promptId == null && "${copy.serverId}\u0000${copy.sessionId}" in covered) continue
-        val k = if (copy.sessionId != null && copy.promptId != null) {
-            "id\u0000${copy.serverId}\u0000${copy.sessionId}\u0000${copy.promptId}"
-        } else {
-            "words\u0000${copy.serverId}\u0000${copy.kind}\u0000${fold(copy.words)}"
-        }
-        val best = out[k]
-        // An id-bearing copy beats a words-only one; among two ids, the answerable one wins.
-        val take = best == null || (copy.sessionId != null && copy.promptId != null && (best.sessionId == null || copy.answerable && !best.answerable))
-        if (take) out[k] = copy
+    val live = copies.filterNot { it.state == EntryState.ANSWERED }
+    val (named, unnamed) = live.partition { !it.sessionId.isNullOrBlank() && !it.promptId.isNullOrBlank() }
+    val best = named.groupBy { Triple(it.serverId, it.sessionId, it.promptId) }.values.map { group ->
+        group.maxBy { if (!it.answerable) 0 else if (it.attached) 2 else 1 }
     }
-    return out.values.toList()
+    val summaries = unnamed.distinctBy { Triple(it.serverId, it.kind, fold(it.words)) }
+    return best + summaries.filterNot { summary ->
+        named.any { it.serverId == summary.serverId && (summary.kind.isEmpty() || it.kind == summary.kind) &&
+            fold(it.words) == fold(summary.words) }
+    }
+}
+
+/** Gateway snapshots belong to the open server. Only compare pane text for Hermes prompts without a gateway id. */
+internal fun distinctWaitingRows(rows: List<Waiting>, gatewayServer: String?): List<Waiting> {
+    val server = gatewayServer ?: rows.filterIsInstance<Waiting.Hermes>().firstOrNull()?.card?.serverId.orEmpty()
+    val copies = rows.mapIndexedNotNull { index, row ->
+        when (row) {
+            is Waiting.Hermes -> with(row.card) {
+                if (key.sessionId.isBlank() || key.promptId.isBlank()) null else
+                    PromptWait(serverId, key.sessionId, key.promptId, if (approval) "approval" else "clarify",
+                        native?.command ?: native?.title ?: summary, native != null, attached = native != null, index = index)
+            }
+            is Waiting.Gateway -> with(row.prompt) {
+                if (sessionId.isBlank() || promptId.isBlank()) null else
+                    PromptWait(server, sessionId, promptId, kind, if (isApproval) command else question, true, index = index)
+            }
+            is Waiting.Question -> with(row.entry) {
+                val p = prompt ?: return@mapIndexedNotNull null
+                if (!p.hermesTelegram && source.pane.agent != "hermes") return@mapIndexedNotNull null
+                val command = p.parts?.command
+                val words = command ?: if (p.hermesTelegram) p.parts?.details?.firstOrNull() else p.question
+                if (words.isNullOrBlank() || state == EntryState.ANSWERED) null else
+                    PromptWait(source.serverId, kind = if (command == null) "clarify" else "approval",
+                        words = words, state = state, index = index)
+            }
+            else -> null
+        }
+    }
+    if (copies.size < 2) return rows
+    val dropped = copies.mapTo(HashSet()) { it.index }
+    distinctWaits(copies).forEach { dropped.remove(it.index) }
+    return rows.filterIndexed { index, _ -> index !in dropped }
 }
 
 /** The gateway snapshot's prompts whose server and prompt id no card already covers. */
-internal fun gatewayPromptsNotInCards(prompts: List<GatewayPrompt>, cards: List<HermesPromptCard>): List<GatewayPrompt> {
-    fun covered(p: GatewayPrompt) = p.promptId.isNotBlank() && cards.any {
+internal fun gatewayPromptsNotInCards(prompts: List<SnapshotPrompt>, cards: List<HermesPromptCard>): List<SnapshotPrompt> {
+    fun covered(p: SnapshotPrompt) = p.promptId.isNotBlank() && cards.any {
         it.key.sessionId == p.sessionId && it.key.promptId == p.promptId
     }
     return prompts.filterNot(::covered)
 }
-
-/** The Hermes prompts a phone is waiting on, one entry per question: the pane's cards and the gateway snapshot's,
- * compared by server and prompt id (hd235). */
-internal fun hermesWaits(serverId: String?, cards: List<HermesPromptCard>, prompts: List<GatewayPrompt>): List<PromptWait> =
-    distinctWaits(
-        (cards.map { PromptWait(it.serverId, it.key.sessionId, it.key.promptId,
-            if (it.approval) "approval" else "clarify", answerable = it.native != null) } +
-            prompts.map { PromptWait(serverId.orEmpty(), it.sessionId, it.promptId, it.kind, answerable = true) }),
-    )
-
-/** The gateway snapshot's prompts, minus any a Hermes card already covers, and minus the pane's own snapshot. */
-internal fun additionalGatewayPrompts(vm: com.billmongan.herdrdroid.AppViewModel): List<GatewayPrompt> =
-    com.billmongan.herdrdroid.questions.gatewayPromptsNotInCards(
-        vm.hermesGatewayPrompts.filter { it.sessionId != vm.hermes?.externalPromptSnapshotSession?.id },
-        vm.hermesPromptCards,
-    )
