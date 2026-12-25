@@ -70,7 +70,12 @@ class MemoryTest : RealTime() {
                     var fifth: Use? = null
                     for (n in 1..TIMES) {
                         open(); Thread.sleep(700); close()
-                        if (n == 5) fifth = note("closed 5 times") else if (n == TIMES) compare("opened $TIMES times", checkNotNull(fifth), note("closed $TIMES times"))
+                        // The steps between show whether what is taken levels off.
+                        when (n) {
+                            5 -> fifth = note("closed 5 times")
+                            20, 40 -> note("closed $n times")
+                            TIMES -> compare("opened $TIMES times", checkNotNull(fifth), note("closed $TIMES times"))
+                        }
                     }
                 }
             }
@@ -79,7 +84,7 @@ class MemoryTest : RealTime() {
     }
 
     private companion object {
-        const val TIMES = 20
+        const val TIMES = 60
         /** More than a garbage collection leaves by chance, and far less than a dialog that never rests takes in a minute. */
         const val MOST_KB = 6_000
     }
