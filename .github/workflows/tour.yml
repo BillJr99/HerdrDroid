@@ -16,7 +16,53 @@ permissions:
   contents: read
 
 jobs:
+  # Built once for every part, so that a line that does not compile costs one job, and the library server is asked once.
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The version that "speed" compares with: 2.3.4 with the same SpeedTest.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: hd235-tour-before-234
+          path: before
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install SDK packages
+        run: bash tools/ci/install_sdk_packages.sh
+
+      - name: Build
+        run: |
+          set -o pipefail
+          build() { ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee build.log; }
+          twice() { build "$@" || { grep -q "Too Many Requests" build.log && sleep 90 && build "$@"; }; }
+          twice assembleDebug assembleDebugAndroidTest :app:compileDebugUnitTestKotlin
+          (cd before && twice assembleDebug assembleDebugAndroidTest)
+
+      # Gradle goes by what is in the files, so on another runner it finds this work done.
+      - name: Pack
+        run: tar --zstd -cf built.tar.zst app/build .gradle before/app/build/outputs/apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built
+          path: built.tar.zst
+          compression-level: 0
+          retention-days: 3
+
   emulator:
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -29,14 +75,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      # The version to compare with: 2.3.4 with the same SpeedTest.
-      - uses: actions/checkout@v4
-        if: matrix.shard == 'speed'
-        with:
-          persist-credentials: false
-          ref: hd235-tour-before-234
-          path: before
 
       - uses: actions/setup-java@v4
         with:
@@ -62,14 +100,12 @@ jobs:
       - name: Install SDK packages
         run: bash tools/ci/install_sdk_packages.sh
 
-      # Built before the emulator starts, so that the two do not share the runner's processors.
-      - name: Build
-        run: |
-          set -o pipefail
-          build() { ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest 2>&1 | tee build.log; }
-          # Many parts start at once, and the library server can refuse one of them.
-          build || { grep -q "Too Many Requests" build.log && sleep 90 && build; }
-          if [ -d before ]; then cd before && build; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: built
+
+      - name: Unpack
+        run: tar -xf built.tar.zst && rm built.tar.zst
 
       # A phone of 411 by 891 dp, at a density that keeps the pictures small.
       - name: Tour
@@ -102,6 +138,7 @@ jobs:
 
   # The same walks in other sizes, letter sizes and the dark theme, by Robolectric.
   sizes:
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -127,6 +164,13 @@ jobs:
 
       - name: Install SDK packages
         run: bash tools/ci/install_sdk_packages.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: built
+
+      - name: Unpack
+        run: tar -xf built.tar.zst && rm built.tar.zst
 
       # As in build.yml: Maven Central refuses the big Robolectric files when many parts ask at once.
       - name: Robolectric version

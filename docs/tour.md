@@ -5,7 +5,7 @@ to made-up computers, so nothing in it is replaced for the test. Each step check
 picture of the screen. Read the pictures: a script finds text that is cut and buttons that are too small, but not a screen
 that is confusing.
 
-It is not part of a release check. Start it by hand with the **tour** workflow in GitHub Actions, or push a branch whose
+It is not part of a release check. One job builds the app and every part uses that build. Start it by hand with the **tour** workflow in GitHub Actions, or push a branch whose
 name starts with `hd235-tour`. The artifact `tour-pictures` holds every picture and an index, which lists them with the
 screen, state, size, theme and letter size, and what failed.
 
