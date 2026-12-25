@@ -473,7 +473,7 @@ internal fun QuestionsList(
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
         if (top != null && topFirst) add(Slot("recommended") { top() })
         var lastHeader: String? = null
-        rows.forEach { w ->
+        rows.forEachIndexed { index, w ->
             val header = when (w) {
                 is Waiting.Question -> w.entry.source.serverLabel.uppercase()
                 is Waiting.Gateway, is Waiting.Hermes -> "HERMES CONVERSATIONS"
@@ -484,7 +484,7 @@ internal fun QuestionsList(
             }
             if (header != lastHeader) {
                 lastHeader = header
-                add(Slot("h:$header:${w.key}") {
+                add(Slot("h:$header:$index") {
                     Text(header, color = Palette.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
                 })
