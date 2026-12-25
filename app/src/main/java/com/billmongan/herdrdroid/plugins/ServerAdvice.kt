@@ -71,8 +71,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         val old = status(server)
         if (!force && (busy(server) || old != null && SystemClock.elapsedRealtime() - old.at < 30_000)) return
         if (busy(server)) {
-            if (command == "info") {
-                jobs[server]?.invokeOnCompletion { vm.viewModelScope.launch { refresh(server, true) } }
+            if (force) {
+                jobs[server]?.invokeOnCompletion { vm.viewModelScope.launch { refresh(server, true, command) } }
             }
             return
         }
@@ -85,7 +85,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 val root = plugin?.takeIf { it.installed && it.enabled }?.root ?: return@launch
                 info = client.adviceCall(root, "info", connection)
                 if (command != "stop") {
-                    val probe = client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true)
+                    val probe = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)

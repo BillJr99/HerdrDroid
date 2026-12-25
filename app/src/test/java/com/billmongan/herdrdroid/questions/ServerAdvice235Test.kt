@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.adviceActive
+import com.billmongan.herdrdroid.plugins.adviceSettings
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -35,5 +37,38 @@ class ServerAdvice235Test {
     @Test fun exactOptionsOnly() {
         for (a in listOf("red", "Red ", "Re", "Red or Blue", "Other", JSONArray(listOf("Red", "Red")), JSONArray(listOf("Red", "Other"))))
             assertTrue(read(a).isEmpty())
+    }
+
+    @Test fun wrappedOptionMustBeLongEnoughAndUnique() {
+        val menu = q.copy(options = listOf("Open the folder", "Open the file"))
+        assertEquals(null, menu.serverOption("Open the"))
+        assertEquals(null, menu.serverOption("Open"))
+        assertEquals("Open the file", menu.serverOption("Open   the fi"))
+    }
+
+    @Test fun onlyLiveWorkerTakesOver() {
+        val status = JSONObject().put("ok", true).put("interface", 1).put("id", "herdrdroid.advice")
+            .put("running", true).put("last_round", 1000L)
+        assertTrue(adviceActive(status, 1060))
+        assertTrue(!adviceActive(status, 1091))
+        assertTrue(!adviceActive(status, 900))
+        assertTrue(!adviceActive(status.put("running", false), 1060))
+    }
+
+    @Test fun unknownPrivacySendsModeOnly() {
+        val unknown = adviceSettings(AdviceMode.NEVER, null, listOf("builder"))
+        assertEquals("never", unknown.getString("mode"))
+        assertEquals(1, unknown.length())
+        val known = adviceSettings(AdviceMode.IDLE, listOf("restricted"), listOf("builder", "builder"))
+        assertEquals("restricted", known.getJSONArray("private").getString(0))
+        assertEquals(1, known.getJSONArray("agents").length())
+        assertTrue(!adviceSettings(AdviceMode.ALWAYS, emptyList(), emptyList()).has("agents"))
+    }
+
+    @Test fun sealedKeysBindTheServerOccupantLeadAndOptions() {
+        for (other in listOf(q.copy(serverId = "other"), q.copy(pane = pane.copy(sessionId = "new")),
+            q.copy(options = listOf("Red")), q.copy(question = "Why?")))
+            assertTrue(q.keptKey("lead") != other.keptKey("lead"))
+        assertTrue(q.keptKey("lead") != q.keptKey("backup"))
     }
 }
