@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.tour
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.Choreographer
@@ -55,12 +57,16 @@ class StillTest : RealTime() {
     private fun watch(seconds: Int): List<Frame> {
         val frames = mutableListOf<Frame>()
         val done = CountDownLatch(1)
+        val after = Handler(Looper.getMainLooper())
         tests.runOnMainSync {
             val from = SystemClock.uptimeMillis()
             Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback {
                 override fun doFrame(at: Long) {
-                    frames += look(from)
-                    if (frames.last().ms < seconds * 1000L) Choreographer.getInstance().postFrameCallback(this) else done.countDown()
+                    // Right after this frame is drawn: at its start, a card that the last one drew in the wrong place can be back already.
+                    after.postAtFrontOfQueue {
+                        frames += look(from)
+                        if (frames.last().ms < seconds * 1000L) Choreographer.getInstance().postFrameCallback(this) else done.countDown()
+                    }
                 }
             })
         }
