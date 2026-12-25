@@ -22,6 +22,7 @@ import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +42,14 @@ class BangOnceHd235Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    /** The Android Keystore is not in Robolectric; the seals are inert here (as in the other command-card tests). */
+    @org.junit.Before fun freshPhone() {
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+        for (name in listOf("run-cards", "composer-drafts"))
+            ApplicationProvider.getApplicationContext<Application>().getSharedPreferences(name, 0).edit().clear().commit()
+    }
 
     private fun phone(block: Phone.() -> Unit) {
         val p = Phone()
