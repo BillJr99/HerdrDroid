@@ -246,7 +246,7 @@ class CodexQueuedQuestion2215Test {
         val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices[2], line)
         vm.setChatAnswerDraft(target.server, "p1", draft)
         status(Status.NEEDS_YOU, scrollOffset = 1)
-        vm.sendChatAnswerDraft(target, card, draft) {}
+        vm.sendChatAnswerDraft(vm.cardTarget("p1"), card, draft) {}
         drainWithTime { !vm.answerInFlight("p1") }
         assertTrue("no key may be sent: $sent", sent.isEmpty())
         assertNull(vm.error)
