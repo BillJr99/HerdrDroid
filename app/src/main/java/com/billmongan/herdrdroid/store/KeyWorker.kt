@@ -36,7 +36,7 @@ internal const val KEYS_SILENT = "This phone's key store doesn't answer. Saved p
 /**
  * 2.3.5: the only way to the phone's key store. On some phones a call to it takes long or never returns, and one made on the
  * main thread stopped the whole app. So:
- *  - every call runs on one thread of its own ([call]), and no caller waits longer than [LIMIT_MS];
+ *  - every call runs on one thread of its own ([call]), and each running call gets its own time limit;
  *  - the main thread never calls. It hands its work over ([off], [save], [fetch]). A call from it is noted in [mainCalls], and
  *    fails in a debug build and in the tests;
  *  - a limit ends the waiting, not the call. Then every caller gets [KeyStoreSilent] at once. After [AGAIN_MS] one second
@@ -58,6 +58,7 @@ object KeyWorker {
         @Volatile var stuck = false
         /** When the call that runs now began, in ms; 0 while none does. */
         @Volatile var began = 0L
+        @Volatile var finished = 0L
         val pool = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
             Thread(r, "key-store-$number").apply { isDaemon = true }
         }.apply { allowCoreThreadTimeOut(true) }
@@ -92,19 +93,22 @@ object KeyWorker {
         val task = FutureTask(Callable {
             inside.set(true)
             lane.began = ms()
-            try { before?.invoke(); work() } finally { inside.remove(); lane.began = 0L; returned(lane) }
+            try { before?.invoke(); work() } finally { inside.remove(); lane.finished = ms(); lane.began = 0L; returned(lane) }
         })
         lane.pool.execute(task)
         val asked = ms()
         while (true) {
+            // Between calls, count silence from the last answer even if the queue is older.
             val began = lane.began
+            val finished = lane.finished
+            val since = if (began == 0L) maxOf(asked, finished) else began
             try {
-                return task.get((limitMs - (ms() - (if (began == 0L) asked else began))).coerceAtLeast(1), TimeUnit.MILLISECONDS)
+                return task.get((limitMs - (ms() - since)).coerceAtLeast(1), TimeUnit.MILLISECONDS)
             } catch (e: ExecutionException) {
                 throw e.cause ?: e
             } catch (e: TimeoutException) {
                 // Another one runs by now, or this one: its own time counts.
-                if (!lane.stuck && lane.began != began) continue
+                if (!lane.stuck && (lane.began != began || lane.finished != finished)) continue
                 // One that still waits behind another never starts now. One that runs goes on; nobody gets what it returns.
                 task.cancel(false)
                 givenUp(lane)
