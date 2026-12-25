@@ -8177,6 +8177,10 @@ internal fun cardGuardScreen(raw: String, r: CardRegion, agent: String?): String
 
 /** Whether [raw] still matches a guard's [screen] argument, as the checks on the computer decide it. */
 internal fun cardGuardScreenMatches(raw: String, screen: String, agent: String? = null): Boolean {
+    // 2.2.34 (LongCat sweep): a NUL read digests to the no-match sentinel, so two different
+    // unreadable screens compared equal. A screen with a NUL byte never matches, as the comment
+    // on [CARD_NO_MATCH] and card-check.sh both say.
+    if ('\u0000' in raw) return false
     val m = Regex("""^r:([0-9]{1,6}):([1-9][0-9]{0,5}):([0-9a-f]{64})$""").matchEntire(screen) ?: return cardScreenDigest(raw, agent) == screen
     return cardRegionDigest(raw, CardRegion(m.groupValues[1].toInt(), m.groupValues[2].toInt()), agent) == m.groupValues[3]
 }
