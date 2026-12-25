@@ -25,7 +25,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /** 2.3.1: the settings file [name] with every text sealed on the phone, as unsent messages are: how to read one and how to write or drop one. */
 internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> String?, (String, String?) -> Unit> {
@@ -33,10 +35,10 @@ internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> Strin
     return Pair(
         { place -> prefs.getString(place, null)?.let { sealed ->
             try {
-                String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))).also { JSONArray(it) }
+                String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))).also { if (JSONTokener(it).nextValue().let { v -> v !is JSONArray && v !is JSONObject }) throw JSONException("not a list or a record") }
             } catch (e: Exception) {
                 // Only a text that is proven damaged goes aside, and is kept there. After any other failure it is read again later.
-                if (!com.billmongan.herdrdroid.store.Vaults.badSeal(e) && e !is org.json.JSONException && e !is IllegalArgumentException) throw e
+                if (!com.billmongan.herdrdroid.store.Vaults.badSeal(e) && e !is JSONException && e !is IllegalArgumentException) throw e
                 prefs.edit().putString("damaged|$place", sealed).remove(place).apply()
                 null
             }

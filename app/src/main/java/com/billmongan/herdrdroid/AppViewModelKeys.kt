@@ -134,13 +134,16 @@ internal suspend fun sealKeyFile(pem: String, passphrase: String?): Result<Seale
  * app and never proves an open one: it stays open only as long as the last proof is good.
  */
 internal fun AppViewModel.askAppLock() {
-    if (lockAsk?.isActive == true) return
     val app = getApplication<android.app.Application>()
     // Not known at all: nothing is shown until it is. A start waits for this too.
     val start = locked && !appLock
     lockUnknown = start || foreground && !locked && Vaults.needsUnlock(app) == null
+    if (lockAsk?.isActive == true) { lockAskAgain = true; return }
+    lockAskAgain = false
     lockAsk = viewModelScope.launch {
         val needs = KeyWorker.off { Vaults.checkNeedsUnlock(app) }
+        // The app went behind or came back meanwhile: only an answer from now on counts.
+        if (lockAskAgain) { lockAsk = null; askAppLock(); return@launch }
         lockUnknown = false
         if (start && locked && needs == false) opened()
         else refreshAppLock(needs ?: (Vaults.needsUnlock(app) != false))
@@ -162,6 +165,8 @@ internal fun AppViewModel.watchKeyStore() {
             } else if (said) {
                 readTyped()
                 refreshAppLock()
+                // The open chat's kept questions too, which were not read either.
+                (screen as? Screen.Agent)?.let { s -> current?.id?.let { loadedQuestions(it, s.paneId) } }
             }
         }
     }

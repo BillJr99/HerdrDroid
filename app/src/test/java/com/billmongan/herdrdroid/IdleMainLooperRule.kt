@@ -50,6 +50,8 @@ import kotlin.coroutines.ContinuationInterceptor
  * ComposeMainLooperRegressionTest covers both; AaaComposeOrderProbeTest is a smoke sentinel.
  */
 class IdleMainLooperRule : ExternalResource() {
+    // Before the test's own fields: a view model made there works with it already.
+    init { KeyWorker.inline = true }
     private var seal = DraftSeal.seal
     private var open = DraftSeal.open
 

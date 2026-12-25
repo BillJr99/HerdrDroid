@@ -198,6 +198,27 @@ class KeyWorker235Test {
         until("the kept question") { v.questionsFor("w1:p4").any { it.key == "q1" } }
     }
 
+    @Test fun aDeleteThatCannotReadTheKeptPairsWritesNothing() {
+        val file = hashMapOf("ids" to "[\"a\"]", "s/a" to "{}")
+        val was = file.toMap()
+        val store = AskTwoStore({ p -> KeyWorker.call { file[p] } }, { p, t -> if (t == null) file -= p else file[p] = t })
+        silent()
+        assertTrue(aside { store.put(store.get()) }.isFailure)
+        assertEquals(was, file)
+    }
+
+    @Test fun aKeptPairIsNotTakenForDamaged() {
+        val prefs = app.getSharedPreferences("shapes-235", Context.MODE_PRIVATE)
+        val (read, write) = sealedPrefs(app, "shapes-235")
+        for (t in listOf("[1]", "{\"a\":1}")) {
+            aside { write("p", t) }.getOrThrow()
+            assertEquals(t, aside { read("p") }.getOrThrow())
+        }
+        prefs.edit().putString("p", sealed("broken")).commit()
+        assertNull(aside { read("p") }.getOrThrow())
+        assertEquals(sealed("broken"), prefs.getString("damaged|p", null))
+    }
+
     /** Every other way to the key store would bypass the worker. */
     @Test fun onlyOneFileKnowsTheKeyStoreAndItAsksThroughTheWorker() {
         val main = File("src/main/java/com/billmongan/herdrdroid").takeIf { it.isDirectory } ?: File("app/src/main/java/com/billmongan/herdrdroid")

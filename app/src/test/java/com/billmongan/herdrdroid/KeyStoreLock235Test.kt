@@ -214,6 +214,7 @@ class KeyStoreLock235Test {
         val f = SlowHerdr(10).also { far = it }
         val v = AppViewModel(app).also { vm = it }
         until("open") { !v.locked }
+        v.changeWatching(true)
         v.connect(f.server, "made-up-4711", remember = false, openAgent = true)
         until("signed in") { v.current != null && v.panes.any { it.id == "w1:p4" } }
         v.onBackground()
