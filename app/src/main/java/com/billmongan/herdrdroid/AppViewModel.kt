@@ -4735,7 +4735,7 @@ class AppViewModel internal constructor(
     private fun logMoved(p: PendingSend): Boolean =
         p.logSession.isNotEmpty() && transcriptCursor.isNotEmpty() && Transcript.sessionOf(transcriptCursor) != p.logSession
 
-    private fun logShows(p: PendingSend): Boolean =
+    internal fun logShows(p: PendingSend): Boolean =
         logAfter(p)?.any { it.says(p.text) } ?: (sameTextCount(p.text) > if (logMoved(p)) 0 else p.seenBefore)
 
     /**
@@ -13341,6 +13341,8 @@ class AppViewModel internal constructor(
         return pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable && (it.text to it.at) in shown }
     }
 
+    internal val sendAllRuns = mutableStateMapOf<Pair<String, String>, SendAllProgress>()
+
     /** Pending sends (by id) whose Send immediately is running. */
     var pushingSends by mutableStateOf<Set<Long>>(emptySet())
         private set
@@ -13520,26 +13522,30 @@ class AppViewModel internal constructor(
 
     internal var pushLimits = Backgrounder.Limits()
 
-    private fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null) {
-        val target = pane(paneId) ?: return
-        if (backgroundSupport(target.agent, target.agentName) != null) return
-        val client = herdr ?: return
+    internal fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null, permitted: () -> Boolean = { true },
+                                onOutcome: ((Backgrounder.Outcome, Boolean) -> Unit)? = null): Boolean {
+        val target = pane(paneId) ?: return false
+        if (backgroundSupport(target.agent, target.agentName) != null) return false
+        val client = herdr ?: return false
         val server = current?.id
         fun pendingId(): Long? = knownId?.takeIf { id -> pendingSends.any { it.id == id } }
             ?: pendingSends.lastOrNull { it.isFor(server, paneId) && !it.removable && it.text == text }?.id
-        val id = pendingId() ?: return
-        if (id in pushingSends) return
+        val id = pendingId() ?: return false
+        if (id in pushingSends) return false
         pushingSends = pushingSends + id
         viewModelScope.launch {
+            var pressed = false
             val outcome = try {
-                runBackgrounder(client, server, target, pushLimits) { pendingSends.none { it.id == id } || !com.billmongan.herdrdroid.herdr.agentWorking(pane(paneId)?.status ?: Status.UNKNOWN, it) }
+                runBackgrounder(client, server, target, pushLimits, onPressed = { pressed = true }, permitted = permitted) { pendingSends.none { it.id == id } || !com.billmongan.herdrdroid.herdr.agentWorking(pane(paneId)?.status ?: Status.UNKNOWN, it) }
             } finally {
                 pushingSends = pushingSends - id
             }
             DiagLog.log("send", "to $paneId: send immediately ${outcome.name.lowercase()}")
             com.billmongan.herdrdroid.herdr.backgroundOutcomeText(outcome, target.agentName)?.let { sayOnRow(id, it, server, paneId) }
+            onOutcome?.invoke(outcome, pressed)
             if (current?.id == server) readPane(paneId)
         }
+        return true
     }
 
     /** 2.2.15: [bindKey] on [client], with a fresh pane-list read to tell a gone pane from an unreadable one. */
@@ -13881,12 +13887,12 @@ class AppViewModel internal constructor(
      * greyed Claude message reads the pane at the tap, so an old or missing screen or a stale blocked status never
      * keeps it off. A refusal says Claude's reason; the message stays in Claude's queue.
      */
-    private fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null) {
+    internal fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null, batch: SendAllAttempt? = null) {
         val client = herdr
         val connection = client?.connectionIdentity
         val server = current?.id
         // On the greyed message's own row; a message Claude took meanwhile has none, so then in its pane.
-        val say = { why: String -> greyed?.let { sayOnRow(it.id, why, server, paneId) } ?: paneFlash(server, paneId, why) }
+        val say = { why: String -> batch?.refuse(why) ?: greyed?.let { sayOnRow(it.id, why, server, paneId) } ?: paneFlash(server, paneId, why) }
         if (link != Link.CONNECTED || client == null || connection == null)
             return say("Not connected: not sent. The message stays in Claude's queue.")
         val visit = paneVisit
@@ -13899,13 +13905,17 @@ class AppViewModel internal constructor(
             if (locked) return@launch say(LOCKED_KEPT)
             val p = pane(paneId) ?: return@launch say(PANE_NOT_LISTED)
             s = settledClaudeBox(p, s) { readNow() }
+            if (batch != null) {
+                if (!batch.permitted()) return@launch
+                return@launch pressSendAllQueue(batch, p, s, connection)
+            }
             workScreens = workScreens + (paneId to s)
             // 2.2.19 (2026-12-17: "Claude shows no queued message but it won't send my queued message when I do
             // send immediately fix in 2.2.19"): with no queued copy, no draft and no dialog on the fresh screen, the
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
                 claudeBoxHold(p.id, s).let { it == null || isPaneDraftHold(it) } && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
-            raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, fresh = true), say)
+            raiseClaudeSendNow(paneId, s, claudeSendNowOfferOn(p, s, true), say)
         }
     }
 
@@ -13983,7 +13993,7 @@ class AppViewModel internal constructor(
         sendOne(p, live.text, bound = untilLocked(BoundSend(p, live.text)))
     }
 
-    private fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer,
+    internal fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer,
                                    say: (String) -> Unit = { paneFlash(current?.id, paneId, it) }) {
         val p = pane(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
