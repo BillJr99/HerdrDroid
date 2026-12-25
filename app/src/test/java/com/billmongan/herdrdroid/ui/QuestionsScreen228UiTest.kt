@@ -90,7 +90,9 @@ class QuestionsScreen228UiTest {
 
     @Test fun optionDescriptionsBelongOnlyToTheConfirmedQuestion() {
         val screen = requireNotNull(javaClass.getResource("/screens/claude/captured-2026-11-13/multi-question.txt")).readText()
-        val prompt = requireNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(screen, true, "claude"))
+        val parsed = requireNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(screen, true, "claude"))
+        // Only the cached screen supplies notes here. Descriptions on the prompt survive a cache miss.
+        val prompt = parsed.copy(choices = parsed.choices.map { it.copy(description = null) })
         val e = entry("laptop", "claude-1", current = true).copy(prompt = prompt)
         var cached by mutableStateOf(CachedCard(e.source.pane, prompt, screen, now))
         rule.setContent { list(listOf(e), cached = cached) }
