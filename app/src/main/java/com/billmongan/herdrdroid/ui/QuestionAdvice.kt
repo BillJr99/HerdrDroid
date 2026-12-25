@@ -150,7 +150,7 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
 internal fun SendRecommended(answer: String, enabled: Boolean, identity: Any, onSend: () -> Unit) = Box(Modifier.fillMaxWidth().sameCardTaps(identity)) {
     Button(onClick = onSend, enabled = enabled, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Palette.Green, contentColor = Palette.Card),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("send-recommended")) {
-        Text("Send recommended: ${inertLine(answer)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Send recommended: ${inertLine(answer)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

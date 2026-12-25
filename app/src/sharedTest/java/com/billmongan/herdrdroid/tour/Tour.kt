@@ -127,6 +127,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     private fun open() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        check(vm.getApplication<android.app.Application>() === app) { "the app of an earlier scene is still in use" }
         settle(500)
     }
 

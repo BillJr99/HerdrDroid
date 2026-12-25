@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -90,6 +92,25 @@ class KeptInput232UiTest {
         halfTyped()
         ui { a.ask("Q-1", command = "touch another.txt"); read(); idle() }
         assertEquals("", digits())
+    }
+
+    // ---- New session ----
+
+    /** 2.3.5: opened before the server was there, "Create" stayed grey, and a turn of the phone took the name. */
+    @Test fun newSessionFindsAServerThatConnectsLaterAndATurnKeepsWhatWasTyped() = rig {
+        ui { state("link", com.billmongan.herdrdroid.Link.OFFLINE); seed("away") }
+        val page = page { NewSessionDialog(vm, installed = { listOf("claude") }) {} }
+        val name = rule.onNode(androidx.compose.ui.test.hasText("Name") and androidx.compose.ui.test.hasSetTextAction())
+        name.performTextInput("herbs")
+        rule.onNodeWithText("Create").assertIsNotEnabled()
+        ui { state("link", com.billmongan.herdrdroid.Link.CONNECTED) }
+        rule.onNodeWithText("Create").assertIsEnabled()
+        turn(page)
+        name.assertTextContains("herbs")
+        rule.onNodeWithText("Create").assertIsEnabled()
+        // The one that was there first goes: no session starts on another by itself.
+        ui { seed(null); state("link", com.billmongan.herdrdroid.Link.OFFLINE) }
+        rule.onNodeWithText("Create").assertIsNotEnabled()
     }
 
     // ---- The code setup ----
