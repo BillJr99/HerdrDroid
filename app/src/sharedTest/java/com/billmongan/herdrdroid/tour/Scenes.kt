@@ -159,7 +159,7 @@ internal val SCENES: List<Scene> = listOf(
     },
     Scene("pages", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard", chat = CHAT)))) {
         part("sign in") { signIn(); settle(4_000) }
-        for (entry in listOf("Usage", "Servers", "Coordinator", "Plugins", "Voice Control", "Notifications", "Diagnostics")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
+        for (entry in listOf("Usage", "Servers", "Coordinator", "Plugins", "Voice Control", "Notifications", "Diagnostics")) part(entry) { if (entry == "Servers") at(Screen.Servers) else fromDrawer(entry); settle(3_000); pages(entry, 9) }
         part("search chats") { fromDrawer("Search chats"); picture("empty"); type("search-all-box", "dark theme"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
     },
