@@ -48,6 +48,8 @@ class ChatSearch231Test {
 
     @Test fun theMarkIsLiteralAndWithoutRegardToCase() {
         assertEquals(2..4, ChatSearch.mark("a A.B c", "a.b"))
+        assertEquals("The dark theme is in: theme.css under Appearance", ChatSearch.plain("The dark theme is in: `theme.css` under **Appearance** ```sh", "dark theme"))
+        assertEquals("marks that you looked for stay", "run `make` now", ChatSearch.plain("run `make` now", "`make`"))
         assertNull(ChatSearch.mark("aab", "a.b"))
         assertEquals(0..2, ChatSearch.mark("x y z", "x\ny"))
     }

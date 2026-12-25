@@ -49,6 +49,10 @@ object ChatSearch {
         )
     }
 
+    /** [snippet] without its marks for bold and code, unless [query] is found only with them. */
+    fun plain(snippet: String, query: String): String = snippet.replace(MARKS, "").replace("  ", " ").trim().takeIf { mark(it, query) != null || mark(snippet, query) == null } ?: snippet
+    private val MARKS = Regex("```\\w*|\\*\\*|`")
+
     /** Where [query] stands in [snippet], to mark it; null when masking took it away. */
     fun mark(snippet: String, query: String): IntRange? {
         val q = query.replace('\n', ' ')

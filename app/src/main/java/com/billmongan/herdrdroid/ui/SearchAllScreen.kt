@@ -135,9 +135,10 @@ private fun ResultCard(r: SearchRow, query: String, onOpen: () -> Unit) {
             Text("${r.agent} · ${r.server} · $at", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(if (r.hit.fromYou) "You" + if (r.fromPhone) " · phone copy" else "" else "Agent" + if (r.fromPhone) " · phone copy" else "",
                 color = Palette.Muted, fontSize = 11.5.sp)
-            val mark = ChatSearch.mark(r.hit.snippet, query)
+            val said = ChatSearch.plain(r.hit.snippet, query)
+            val mark = ChatSearch.mark(said, query)
             Text(buildAnnotatedString {
-                append(r.hit.snippet)
+                append(said)
                 if (mark != null) addStyle(SpanStyle(fontWeight = FontWeight.Bold, background = Palette.Blue.copy(alpha = 0.22f)), mark.first, mark.last + 1)
             }, color = Palette.Ink, fontSize = 13.sp)
         }
