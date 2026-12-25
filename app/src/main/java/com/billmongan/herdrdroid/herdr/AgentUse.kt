@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.json.JSONObject
+import java.time.LocalDate
 
 /** One agent's token totals for one day and model, read from its own session log. Numbers only. */
 data class AgentUseRow(
@@ -35,4 +36,47 @@ internal suspend fun Herdr.readAgentUse(program: ByteArray, agent: String, cwd: 
     val request = JSONObject().put("agent", agent).put("cwd", cwd).put("seconds", seconds.toDouble())
     val r = pollInput("$PY -I - ${shq(request.toString())}", program, timeoutSeconds = 40)
     return r.out.takeIf { r.exit == 0 }?.let { parseAgentUse(it, agent) }
+}
+
+/** The provider whose price page an agent's models are on, for the one price order. */
+internal fun priceProvider(agent: String): String? = when (agent) {
+    "claude" -> "anthropic"
+    "codex" -> "openai"
+    "grok" -> "xai"
+    "agy" -> "google"
+    else -> null
+}
+
+/** One agent row as the one price function sees it. */
+internal fun agentUseRow(agent: String, row: AgentUseRow): UseRow {
+    val provider = priceProvider(agent).orEmpty()
+    return UseRow(store = "", provider = provider, model = row.model, tier = 0, requests = row.replies,
+        input = row.input, output = row.output, reasoning = 0, cacheRead = row.cached, cacheWrite = row.write,
+        cost = row.cost, uncosted = 0)
+}
+
+/** What the card and the Usage screen show of one agent's tokens: today, the seven days, and the dollars. */
+internal data class AgentUseSummary(
+    val today: Long,
+    val week: Long,
+    val dollars: UseDollars?,
+    val counting: Boolean,
+    val read: Boolean,
+)
+
+/** Sums [use] over today and the seven days, and prices them by the one order. A free route is $0. */
+internal fun summarizeAgentUse(agent: String, use: AgentUse?, settings: UseSettings, now: Long = System.currentTimeMillis()): AgentUseSummary {
+    if (use == null) return AgentUseSummary(0, 0, null, false, false)
+    val today = LocalDate.now()
+    val cutoff = today.minusDays(6)
+    fun day(r: AgentUseRow) = runCatching { LocalDate.parse(r.day) }.getOrNull()
+    val week = use.rows.filter { day(it)?.isBefore(cutoff) == false }
+    val todays = week.filter { day(it) == today }
+    val tokens = { rows: List<AgentUseRow> -> rows.sumOf { it.kinds() } }
+    val dollars = if (QuotaProfiles.noPlan(agent)) {
+        UseDollars(0.0, KindDollars(0.0, 0.0, 0.0, 0.0), estimated = false, known = true, missing = false, unpriced = emptyList())
+    } else {
+        useDollars(week.map { agentUseRow(agent, it) }, settings)
+    }
+    return AgentUseSummary(tokens(todays), tokens(week), dollars, !use.complete, true)
 }

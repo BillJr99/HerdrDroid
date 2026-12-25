@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
+import com.billmongan.herdrdroid.agentUseEntries
 import com.billmongan.herdrdroid.providerUsageSections
 import com.billmongan.herdrdroid.refreshProviderUsage
 import com.billmongan.herdrdroid.herdr.Pane
@@ -66,6 +67,7 @@ fun UsageScreen(vm: AppViewModel) {
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
         val providers = vm.providerUsageSections()
+        val agentTokens = vm.agentUseEntries()
         PullRefresh(
             onRefresh = { vm.refreshUsageServers(); vm.refreshProviderUsage() },
             modifier = Modifier.fillMaxSize(),
@@ -129,6 +131,21 @@ fun UsageScreen(vm: AppViewModel) {
                 }
             }
             items(openCode, key = { "opencode-${it.id}" }) { OpenCodeUsageCard(vm, it) }
+            if (agentTokens.isNotEmpty()) {
+                item { Spacer(Modifier.height(12.dp)) }
+                item { Text("Agent tokens", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
+            }
+            items(agentTokens, key = { "agent-use-${it.serverId}-${it.agent}-${it.cwd}" }) { entry ->
+                Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(Pane("", "", "", entry.agent, Status.UNKNOWN, "", "").agentName,
+                            color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text(vm.servers.firstOrNull { it.id == entry.serverId }?.label ?: entry.serverId, color = Palette.Muted, fontSize = 12.sp)
+                        if (entry.cwd.isNotBlank()) Text(entry.cwd, color = Palette.Muted, fontSize = 12.sp)
+                        AgentUseLine(entry.summary)
+                    }
+                }
+            }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
             if (providers.isNotEmpty()) {
                 item { Spacer(Modifier.height(12.dp)) }
