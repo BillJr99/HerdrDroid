@@ -91,9 +91,9 @@ internal sealed interface Waiting {
     }
 }
 
-/** What stops an agent first, the longest wait on top in each part. The order of equal waits is always the same. */
-internal fun waitingOrder(rows: List<Waiting>): List<Waiting> =
-    rows.sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
+/** Show blocking questions first, with the oldest wait at the top of each group. */
+internal fun waitingOrder(rows: List<Waiting>, gatewayServer: String? = null): List<Waiting> =
+    distinctWaitingRows(rows, gatewayServer).sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
 
 /** A card that stands on a pane's own screen. */
 internal data class ShownCard(val serverId: String, val pane: Pane, val prompt: Prompt)

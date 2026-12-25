@@ -166,6 +166,8 @@ import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.questions.Waiting
+import com.billmongan.herdrdroid.questions.distinctWaitingRows
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
 import com.billmongan.herdrdroid.questions.HermesQuestionWatch
@@ -5134,12 +5136,14 @@ class AppViewModel internal constructor(
      */
     internal var hermesGatewayPrompts by mutableStateOf<List<com.billmongan.herdrdroid.hermes.GatewayPrompt>>(emptyList())
         private set
+    /**
+     * hd235: the gateway snapshot's prompts, minus any a Hermes card already covers, so one question is not counted twice.
+     */
     internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
-        get() = hermesGatewayPrompts.filter { prompt ->
-            prompt.sessionId != hermes?.externalPromptSnapshotSession?.id && hermesPromptCards.none {
-                it.key.sessionId == prompt.sessionId && it.key.promptId == prompt.promptId
-            }
-        }
+        get() = com.billmongan.herdrdroid.questions.gatewayPromptsNotInCards(
+            hermesGatewayPrompts.filter { it.sessionId != hermes?.externalPromptSnapshotSession?.id },
+            hermesPromptCards.filter { it.native != null && it.serverId == current?.id },
+        )
     /** The prompt id whose answer is on its way, so its card can't be tapped twice. */
     internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
         private set
@@ -5224,6 +5228,8 @@ class AppViewModel internal constructor(
             if (sameConnection()) {
                 val changed = outcome == com.billmongan.herdrdroid.hermes.GatewayAnswer.CHANGED
                 if (!changed) flash(outcome.note)
+                // hd235: answering one copy clears all of them, so refresh the pane's cards as well as the snapshot.
+                refreshHermesPromptCards()
                 refreshHermesGatewayPrompts()
                 // 2.3.4: said once the card has the question of now, with what is different in it.
                 if (changed) flash(com.billmongan.herdrdroid.hermes.gatewayChangedNote(p, hermesGatewayPrompts))
@@ -8071,10 +8077,16 @@ class AppViewModel internal constructor(
     /** [openQuestionCount] without what [own]'s chat shows itself. */
     internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
         fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-        return maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU && !mine(it.server.id, it.pane.id) },
-            visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }) +
-            hermesPromptCards.count { own?.draws(it.key.sessionId, it.key.promptId) != true } +
-            additionalGatewayPrompts.count { own?.draws(it.sessionId, it.promptId) != true } +
+        val entries = visibleQuestions().filter { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
+        val rows = buildList<Waiting> {
+            entries.forEach { add(Waiting.Question(it)) }
+            hermesPromptCards.filterNot { own?.draws(it.key.sessionId, it.key.promptId) == true }
+                .forEach { add(Waiting.Hermes(it)) }
+            additionalGatewayPrompts.filterNot { own?.draws(it.sessionId, it.promptId) == true }
+                .forEach { add(Waiting.Gateway(it, 0L)) }
+        }
+        val blocked = sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU && !mine(it.server.id, it.pane.id) }
+        return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size +
             bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
             waiting.count(own)
     }

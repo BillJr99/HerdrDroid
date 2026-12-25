@@ -250,6 +250,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
                     feedback = { feed.note(e.key, vm.questionsRefusal(target, it)) })
             }
         },
+        gatewayServer = vm.current?.id,
         gateway = vm.additionalGatewayPrompts.filter { own?.draws(it.sessionId, it.promptId) != true }, gatewaySending = vm.hermesGatewayAnswering != null,
         onGateway = { g, choice, answer, confirmed -> vm.answerHermesGatewayPrompt(g, choice, answer, confirmed) },
         hermes = vm.hermesPromptCards.filter { own?.draws(it.key.sessionId, it.key.promptId) != true },
@@ -391,6 +392,7 @@ internal fun QuestionsList(
      * on, one card each, answered as on the Hermes pane ([HermesGatewayCard]); gone once the gateway
      * settles them.
      */
+    gatewayServer: String? = null,
     gateway: List<com.billmongan.herdrdroid.hermes.GatewayPrompt> = emptyList(),
     gatewaySending: Boolean = false,
     onGateway: (com.billmongan.herdrdroid.hermes.GatewayPrompt, String, String?, String?) -> Unit = { _, _, _, _ -> },
@@ -461,7 +463,7 @@ internal fun QuestionsList(
         asks.mapTo(this) { Waiting.Approval(it) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
-    }).sortedBy { positions[it.key] ?: Int.MAX_VALUE }
+    }, gatewayServer).sortedBy { positions[it.key] ?: Int.MAX_VALUE }
     SideEffect {
         positions.clear()
         rows.forEachIndexed { index, row -> positions[row.key] = index }
