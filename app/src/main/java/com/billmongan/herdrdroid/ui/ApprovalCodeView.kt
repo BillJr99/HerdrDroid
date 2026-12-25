@@ -125,10 +125,18 @@ internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.se
         val found = code.status[s.id]
         having.any { it.id == s.id } || s.id in vm.runAsMeServers || found != null && found.tool.isNotEmpty()
     }
-    if (shown.isNotEmpty()) Column {
+    // 2.3.5: what an unreachable server has is not known, so it says that instead of going missing.
+    val away = vm.servers.filter { it !in shown && it.id !in live }
+    if (shown.isNotEmpty() || away.isNotEmpty()) Column {
         Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
         Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
-        shown.forEach { s -> androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) } }
+        vm.servers.forEach { s ->
+            if (s in shown) androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) }
+            else if (s in away) Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-away-${s.id}")) {
+                Text(s.label, color = Palette.Ink, fontSize = 15.sp)
+                Text("Not connected.", color = Palette.Muted, fontSize = 14.sp)
+            }
+        }
     }
     code.setup?.let { InTurn(vm.pluginChecks.turns) { ApprovalCodeDialog(vm, it, lock) } }
 }

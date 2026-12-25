@@ -56,7 +56,7 @@ class Answers232Test {
         assertEquals(listOf("Q-1"), r.coordinator.map { it.row!!.item.id })
         assertEquals(listOf("Q-2"), r.agents.map { it.row!!.item.id })
         bar()
-        rule.onNodeWithText("Answer all with the coordinator's recommendations (1 of 2)").assertExists()
+        rule.onNodeWithText("Answer all with the coordinator's recommendations (1 of 2, 1 left for you)").assertExists()
         rule.onNodeWithText("Answer 1 as the agents recommend").assertExists()
         // A list that just changed takes no tap.
         rule.onNodeWithTag("answer-coordinator").performScrollTo()

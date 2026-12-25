@@ -56,7 +56,7 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
                 Button(onClick = { vm.answerRecommended(coordinator, place) }, enabled = coordinator.isNotEmpty(), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue, disabledContainerColor = Palette.Line, disabledContentColor = Palette.Muted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
-                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else ""})",
+                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else if (coordinator.size < r.total) ", ${r.total - coordinator.size} left for you" else ""})",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, minLines = 2)
                 }
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {

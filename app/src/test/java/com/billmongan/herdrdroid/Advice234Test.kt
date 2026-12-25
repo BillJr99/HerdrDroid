@@ -434,7 +434,7 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
         a.leadAnswers("Which cleanup", "Keep everything"); a.leadAnswers("Q-1", "no")
         later(); rule.waitForIdle()
-        answerAll("2 of 3").assertIsEnabled()
+        answerAll("2 of 3, 1 left for you").assertIsEnabled()
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 

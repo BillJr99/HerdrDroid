@@ -62,6 +62,18 @@ class ApprovalCodePlugins231UiTest {
         lines(b.server.id).assertDoesNotExist()
     }
 
+    @Test fun aServerThatIsNotConnectedSaysSoInsteadOfGoingMissing() = screen({ plugin() }) {
+        rule.runOnUiThread { state("link", com.billmongan.herdrdroid.Link.OFFLINE) }
+        rule.waitForIdle()
+        rule.onNode(hasTestTag("approval-code-away-fixture-a") or hasTestTag("approval-code-fixture-a")).performScrollTo().assertExists()
+        rule.onNodeWithTag("approval-code-away-fixture-b").assertDoesNotExist()
+        lines(b.server.id).assertDoesNotExist()
+        rule.runOnUiThread { state("current", b.server) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("approval-code-away-fixture-b").performScrollTo().assertExists()
+        rule.onNode(androidx.compose.ui.test.hasText("Not connected.") and hasAnyAncestor(hasTestTag("approval-code-away-fixture-b"))).assertExists()
+    }
+
     @Test fun aServerWithItsOwnToolSaysInstalledAndOffersNoChange() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
         rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed. This server has its own copy; the app leaves it as it is.")
         rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertDoesNotExist()
