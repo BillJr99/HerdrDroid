@@ -72,16 +72,16 @@ private const val LINK = "://"
  * synthetic file is a layout fixture, never a real observation.
  */
 internal fun parseProviderUsage(json: String, allowSynthetic: Boolean): ProviderUsage {
-    val root = runCatching { JSONObject(json) }.getOrElse { return ProviderUsage(0, refusedFile("not one JSON object")) }
+    val root = runCatching { JSONObject(json) }.getOrElse { return refusedFile("not one JSON object") }
     val version = (root.opt("schema_version") as? Number)?.toInt()
-    if (version != 1) return ProviderUsage(0, refusedFile("schema_version is not 1"))
+    if (version != 1) return refusedFile("schema_version is not 1")
     val synthetic = root.opt("synthetic")
-    if (synthetic !is Boolean) return ProviderUsage(0, refusedFile("synthetic is not a boolean"))
-    if (synthetic && !allowSynthetic) return ProviderUsage(0, refusedFile("synthetic file in production"))
+    if (synthetic !is Boolean) return refusedFile("synthetic is not a boolean")
+    if (synthetic && !allowSynthetic) return refusedFile("synthetic file in production")
     val observed = (root.opt("observed_at") as? Number)?.toLong()
-    if (observed == null || observed < 0) return ProviderUsage(0, refusedFile("observed_at is missing or negative"))
+    if (observed == null || observed < 0) return refusedFile("observed_at is missing or negative")
     val rows = root.opt("rows")
-    if (rows !is JSONArray || rows.length() == 0) return ProviderUsage(0, refusedFile("rows is missing or empty"))
+    if (rows !is JSONArray || rows.length() == 0) return refusedFile("rows is missing or empty")
 
     val accepted = mutableListOf<ProviderRow>()
     val refused = mutableListOf<String>()

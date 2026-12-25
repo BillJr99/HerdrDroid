@@ -1766,7 +1766,7 @@ class AppViewModel internal constructor(
     var serverQuotas by mutableStateOf<Map<String, Map<String, QuotaReading>>>(emptyMap())
         internal set
     /** 2.3.5: each server's parsed provider-usage file, by server id; absent when the server has none or refused it. */
-    var providerUsages by mutableStateOf<Map<String, com.billmongan.herdrdroid.providerusage.SourcedUsage>>(emptyMap())
+    internal var providerUsages by mutableStateOf<Map<String, com.billmongan.herdrdroid.providerusage.SourcedUsage>>(emptyMap())
     private val startupQuotasDone = mutableSetOf<String>()
 
     /** Collect due CLI reports and footer readings on the background server round. */
