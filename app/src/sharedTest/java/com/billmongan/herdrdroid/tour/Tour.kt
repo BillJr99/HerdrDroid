@@ -34,6 +34,7 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.acceptance.Glass
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
@@ -64,7 +65,7 @@ internal interface Phone {
 }
 
 /** One walk through a part of the app. [servers] is what each made-up computer shows at the start ([scene]). */
-internal class Scene(val name: String, val servers: Map<String, JSONObject>, val walk: Tour.() -> Unit)
+internal class Scene(val name: String, val servers: Map<String, JSONObject>, val afterCrash: Boolean = false, val walk: Tour.() -> Unit)
 
 internal const val HARBOR = "harbor"
 internal const val MEADOW = "meadow"
@@ -117,6 +118,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
                 scene.servers.forEach { (user, state) -> reset(user, state) }
                 forget()
                 if (scene.name == "advice-setting") com.billmongan.herdrdroid.store.AppPrefs(app).coordinatorAdviceOff = setOf(HARBOR)
+                if (scene.afterCrash) CrashReport.write(app, "crash", "IllegalStateException: made-up crash", "")
                 rule.mainClock.autoAdvance = false
                 open()
             }
