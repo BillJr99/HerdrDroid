@@ -140,7 +140,7 @@ internal fun ChatMoreButton(unread: Boolean, open: () -> Unit) {
 
 @Composable
 internal fun ChatTools(vm: AppViewModel, close: () -> Unit) {
-    for (item in listOf(searchChats, askTwo, summary)) {
+    for (item in listOf(searchChats, askTwo, summary)) key(item.key) {
         if (item == summary) HorizontalDivider(color = Palette.Line)
         DropdownMenuItem(text = { MenuLabel(item, item == summary && vm.summaryUnread()) },
             modifier = Modifier.testTag("chat-menu-" + item.key),
