@@ -16,65 +16,37 @@ permissions:
   contents: read
 
 jobs:
-  # Built once for every part, so that a line that does not compile costs one job, and the library server is asked once.
-  compile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      # The version that "speed" compares with: 2.3.4 with the same SpeedTest.
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: hd235-tour-before-234
-          path: before
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Install SDK packages
-        run: bash tools/ci/install_sdk_packages.sh
-
-      - name: Build
-        run: |
-          set -o pipefail
-          build() { ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee build.log; }
-          twice() { build "$@" || { grep -q "Too Many Requests" build.log && sleep 90 && build "$@"; }; }
-          twice assembleDebug assembleDebugAndroidTest :app:compileDebugUnitTestKotlin
-          (cd before && twice assembleDebug assembleDebugAndroidTest)
-
-      # Gradle goes by what is in the files, so on another runner it finds this work done.
-      - name: Pack
-        run: tar --zstd -cf built.tar.zst app/build .gradle before/app/build/outputs/apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: built
-          path: built.tar.zst
-          compression-level: 0
-          retention-days: 3
-
   emulator:
-    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # "speed" times the ways to a screen beside an earlier version, "memory" measures a dialog that stays open, and
-        # "still" checks that a question card keeps its place; the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory, still]
+        shard: [base, tip]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: 29f443008905767aff730ee957a4e836f25a9dda
+
+      - name: Keep the same lock test for the earlier app
+        if: matrix.shard == 'base'
+        run: cp $(find app/src -name StillTest.kt) "$RUNNER_TEMP/StillTest.kt"
+
+      - uses: actions/checkout@v4
+        if: matrix.shard == 'base'
+        with:
+          persist-credentials: false
+          ref: 1f29756167e3af633d73eb9da389233f86a25b18
+
+      - name: Install the test on the earlier app
+        if: matrix.shard == 'base'
+        run: sed '/Vaults.away()/d' "$RUNNER_TEMP/StillTest.kt" > "$(find app/src -name StillTest.kt)"
+
+      - name: Identify the failing line without recording values
+        run: |
+          sed -i 's/e.javaClass.simpleName}/e.javaClass.simpleName} at ${e.stackTrace.first()}/g' $(find app/src -name Migrator.kt)
+          sed -i 's/tour.StillTest -e/tour.StillTest#anOpenWindowShowsNoLock -e/' tools/tour/emulator.sh
 
       - uses: actions/setup-java@v4
         with:
@@ -100,12 +72,8 @@ jobs:
       - name: Install SDK packages
         run: bash tools/ci/install_sdk_packages.sh
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: built
-
-      - name: Unpack
-        run: tar -xf built.tar.zst && rm built.tar.zst
+      - name: Build just the emulator APKs
+        run: ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest
 
       # A phone of 411 by 891 dp, at a density that keeps the pictures small.
       - name: Tour
@@ -116,8 +84,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory", "still"]'), matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
-
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh still
       - name: Made-up computers' log
         if: always()
         run: docker logs --tail 50 tour-host
@@ -135,99 +102,3 @@ jobs:
           name: tour-report-${{ matrix.shard }}
           path: app/build/reports/androidTests/
           if-no-files-found: ignore
-
-  # The same walks in other sizes, letter sizes and the dark theme, by Robolectric.
-  sizes:
-    needs: compile
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Made-up computers
-        run: |
-          docker build -q -t tour-host -f tools/tour/host/Dockerfile .
-          docker run -d --name tour-host -p 127.0.0.1:2222:22 tour-host
-
-      - name: Install SDK packages
-        run: bash tools/ci/install_sdk_packages.sh
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: built
-
-      - name: Unpack
-        run: tar -xf built.tar.zst && rm built.tar.zst
-
-      # As in build.yml: Maven Central refuses the big Robolectric files when many parts ask at once.
-      - name: Robolectric version
-        id: robolectric
-        run: |
-          v=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
-          [ -n "$v" ] || { echo "::error::no org.robolectric:robolectric version in app/build.gradle.kts"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Robolectric android-all jars
-        id: robolectric-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
-          # A new train or lane branch sees only its own caches and main's, and main may still hold
-          # an older key; any Robolectric cache beats 275 MB from Maven Central on every shard.
-          restore-keys: |
-            robolectric-${{ runner.os }}-
-
-      - name: Prefetch Robolectric android-all jars
-        run: bash scripts/prefetch-robolectric.sh
-
-      - name: Tour
-        env:
-          TOUR: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true :app:testDebugUnitTest --tests '*TourSizesTest*'
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tour-sizes-${{ matrix.shard }}
-          path: app/build/outputs/tour/
-          if-no-files-found: warn
-
-  index:
-    needs: [emulator, sizes]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: tour-[es]*
-          path: parts
-
-      - name: One folder and its index
-        run: |
-          python3 -I tools/tour/index.py parts pictures
-          grep -E '^(#|-)' pictures/INDEX.md >> "$GITHUB_STEP_SUMMARY"
-          find parts -name speed.txt -exec cat {} + -o -name memory.txt -exec cat {} + >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tour-pictures
-          path: pictures
