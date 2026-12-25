@@ -252,10 +252,13 @@ internal fun AppViewModel.lastWaitNote(lane: Pair<String, String>): Boolean = se
     it.serverId == lane.first && it.paneId == lane.second && !it.passing && (it.text.startsWith("Waiting to send the draft") || it.text.startsWith("Waiting to clear the draft"))
 }
 
+/** The longest the fallback's reconnect waits for a send in flight (the send lane's own timeout is 30 s). */
+private const val FALLBACK_SEND_WAIT_MS = 45_000L
+
 /**
  * After a read timed out and the fallback fired: reconnect [h]'s connection with small packets,
  * but only once nothing is being sent on its send lane (pre-review M2), so a message or key
- * press in flight is never cut off. A send that outlives [AppViewModel.FALLBACK_SEND_WAIT_MS] has passed its
+ * press in flight is never cut off. A send that outlives [FALLBACK_SEND_WAIT_MS] has passed its
  * own timeout and is treated as abandoned. Nothing happens if [h] is no longer the open server.
  * 2.2.7 (Codex's review): nor once the socket that stalled was replaced (a newer one in the same
  * client already uses small packets) or the phone's network changed while it waited (that
@@ -268,7 +271,7 @@ internal fun AppViewModel.reconnectForFallback(h: Herdr) {
     viewModelScope.launch {
         val start = System.currentTimeMillis()
         var waited = false
-        while (s.sendsRunning > 0 && System.currentTimeMillis() - start < AppViewModel.FALLBACK_SEND_WAIT_MS) {
+        while (s.sendsRunning > 0 && System.currentTimeMillis() - start < FALLBACK_SEND_WAIT_MS) {
             waited = true
             delay(100)
         }

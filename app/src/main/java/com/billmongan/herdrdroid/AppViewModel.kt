@@ -570,8 +570,6 @@ class AppViewModel internal constructor(
      * reconnect once with a smaller MSS (see [com.billmongan.herdrdroid.ssh.SmallPacketFallback]).
      */
     private companion object SmallPacketWaits {
-        /** The longest the fallback's reconnect waits for a send in flight (the send lane's own timeout is 30 s). */
-        const val FALLBACK_SEND_WAIT_MS = 45_000L
         /** 2.2.7: how long after a network change the server lights are checked again (a VPN takes a moment to come up). */
         const val NETWORK_RECHECK_MS = 4_000L
     }

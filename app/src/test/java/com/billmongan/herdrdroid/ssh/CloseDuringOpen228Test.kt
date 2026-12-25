@@ -112,6 +112,7 @@ class CloseDuringOpen228Test {
     @Test fun aResetDuringTheKeyExchangeEndsItAtOnce() {
         java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
             val exchanging = CountDownLatch(1)
+            val gone = CountDownLatch(1)
             Thread {
                 runCatching {
                     val s = server.accept()
@@ -121,7 +122,8 @@ class CloseDuringOpen228Test {
                     while (input.read() != '\n'.code) Unit
                     input.read()
                     exchanging.countDown()
-                    while (input.read() >= 0) Unit
+                    runCatching { while (input.read() >= 0) Unit }
+                    gone.countDown()
                 }
             }.apply { isDaemon = true }.start()
             val ssh = HerdrSsh("127.0.0.1", server.localPort, "u", Credentials(null, "pw"), null, { null }, null, null, "reset-kex")
@@ -132,6 +134,7 @@ class CloseDuringOpen228Test {
             opening.join(5_000)
             assertFalse("it still waits for the key exchange", opening.isAlive)
             assertTrue("$failure", failure is ConnectionChanged)
+            assertTrue("nothing stays open on the server", gone.await(5, TimeUnit.SECONDS))
             ssh.close()
         }
     }
