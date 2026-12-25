@@ -61,6 +61,7 @@ class LeftRunning234Test {
                 "getInputStream" -> out
                 "getErrorStream" -> ByteArrayInputStream(byteArrayOf())
                 "getOutputStream" -> ByteArrayOutputStream()
+                "isEOF" -> false
                 "signal" -> { calls += "signal"; null }
                 else -> null
             }

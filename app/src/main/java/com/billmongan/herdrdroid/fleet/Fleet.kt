@@ -51,6 +51,8 @@ class Fleet(
 ) {
     var states by mutableStateOf<Map<String, FleetState>>(emptyMap())
         private set
+    internal var links = ServerLinks(scope)
+    private val watches = mutableMapOf<String, ServerLinks.Lease>()
     private val clients = mutableMapOf<String, Pair<HerdrSsh, Herdr>>()
     private val pollers = mutableMapOf<String, Pair<Job, Channel<Unit>>>()
     // Bound work across servers while allowing a slow watcher to occupy only one slot.
@@ -76,7 +78,9 @@ class Fleet(
 
     /** 2.2.15, for tests: a watched server with a ready client and a state, as the poller would leave it. */
     internal fun seedForTest(server: Server, ssh: HerdrSsh, client: Herdr, state: FleetState) {
-        clients[server.id] = ssh to client
+        val watch = links.acquire(server) { ssh }.also { it.client = client }
+        watches.put(server.id, watch)?.release()
+        clients[server.id] = watch.ssh to client
         watched = watched + (server.id to server)
         states = states + (server.id to state)
     }
@@ -94,11 +98,12 @@ class Fleet(
     /** Starts (or retargets) watching [servers]; the rest are dropped. */
     fun watch(servers: List<Server>) {
         val next = servers.associateBy { it.id }
-        val removed = watched.keys.filter { watched[it] != next[it] }.toSet()
+        val removed = watched.keys.filter { watched[it] != next[it] || watches[it]?.current == false }.toSet()
         watched = next
         removed.forEach { id ->
             pollers.remove(id)?.first?.cancel()
-            clients.remove(id)?.first?.close()
+            clients.remove(id)
+            watches.remove(id)?.release()
             sweptAt.remove(id)
             detected.remove(id)
             retryAt.remove(id)
@@ -107,13 +112,17 @@ class Fleet(
         states = states.filterKeys { it in next && it !in removed }
         servers.forEach { s ->
             if (s.id !in clients && s.fingerprint != null) {
-                val saved = signIn?.invoke(s)
-                val ssh = HerdrSsh(s.host, s.port, s.user, saved?.creds ?: credentials(s), s.fingerprint, saved?.let { it::key } ?: keystoreKey, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
-                    learnedMss = { net -> learnedMss(s.id, net) }, atSignIn = saved?.let { it::look })
+                val watch = links.acquire(s) {
+                    val saved = signIn?.invoke(s)
+                    HerdrSsh(s.host, s.port, s.user, saved?.creds ?: credentials(s), s.fingerprint, saved?.let { it::key } ?: keystoreKey, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
+                        learnedMss = { net -> learnedMss(s.id, net) }, atSignIn = saved?.let { it::look })
                     .also { c -> c.sessionFallback = { sessionMss(s.id) } }
+                }
+                watches[s.id] = watch
+                val ssh = watch.ssh
                 // A server set to herdr-core is watched through hc; Automatic ones through herdr
                 // (a watcher never asks which one).
-                clients[s.id] = ssh to Herdr(ssh, s.herdrPath, if (s.backend == "core") com.billmongan.herdrdroid.herdr.Backend.CORE else com.billmongan.herdrdroid.herdr.Backend.TUI)
+                clients[s.id] = ssh to (watch.client ?: Herdr(ssh, s.herdrPath, if (s.backend == "core") com.billmongan.herdrdroid.herdr.Backend.CORE else com.billmongan.herdrdroid.herdr.Backend.TUI).also { watch.client = it })
             }
         }
         clients.keys.toList().forEach { id ->
@@ -153,6 +162,7 @@ class Fleet(
                 if (d.coreRunning && !d.tuiRunning) {
                     pair = pair.first to Herdr(pair.first, server.herdrPath, com.billmongan.herdrdroid.herdr.Backend.CORE, d.hcPath)
                     clients[id] = pair
+                    watches[id]?.client = pair.second
                 }
             }
         }
@@ -220,6 +230,7 @@ class Fleet(
      */
     fun take(serverId: String): Pair<HerdrSsh, Herdr>? {
         val pair = clients.remove(serverId)
+        watches.remove(serverId)?.release()
         pollers.remove(serverId)?.first?.cancel()
         return pair
     }
@@ -231,13 +242,16 @@ class Fleet(
     fun pause() {
         pollers.values.forEach { (poller, _) -> poller.cancel() }
         pollers.clear()
-        clients.values.forEach { it.first.reset() }
+        watches.values.forEach { it.release(park = false) }
+        watches.clear()
+        clients.clear()
     }
 
     fun stop() {
         pollers.values.forEach { (poller, _) -> poller.cancel() }
         pollers.clear()
-        clients.values.forEach { it.first.close() }
+        watches.values.forEach { it.release(park = false) }
+        watches.clear()
         clients.clear()
         states = emptyMap()
     }

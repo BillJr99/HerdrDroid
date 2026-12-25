@@ -1,0 +1,37 @@
+name: SSH load
+on:
+  push:
+    branches: [hd235-reconnect]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  openssh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        sessions: [10, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start the tour's OpenSSH server with frequent rekeys
+        run: |
+          docker build -q -t tour-host -f tools/tour/host/Dockerfile .
+          docker run -d --name tour-host -p 127.0.0.1:2222:22 tour-host /usr/sbin/sshd -D -e -o MaxSessions=${{ matrix.sessions }} -o RekeyLimit=1M
+      - name: Exercise one client connection for ten minutes
+        env:
+          TOUR_SSH_LIMIT: ${{ matrix.sessions }}
+        run: ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true :app:testDebugUnitTest --tests '*OpenSshLoad235Test'
+      - name: Check the server log
+        if: always()
+        run: |
+          docker logs tour-host 2>&1 | tee sshd.log | tail -40
+          ! grep -E 'unknown channel|Bad packet length|Connection corrupted|no pid for session' sshd.log

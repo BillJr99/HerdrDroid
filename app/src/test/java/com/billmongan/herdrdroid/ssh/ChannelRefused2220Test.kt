@@ -1,11 +1,12 @@
 package com.billmongan.herdrdroid.ssh
 
-import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.WritePermit
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.KeyPairGenerator
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -140,25 +141,50 @@ class ChannelRefused2220Test {
     /** One read's captured result: its exit, or the failure that ended it. */
     private data class ReadOutcome(val index: Int, val exit: Int?, val error: Throwable?)
 
-    @Test fun aRefusedTenthChannelLeavesTheLinkAndTheSendInFlightAlone() = with { computer, ssh, identity ->
-        val reads = List(8) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
-        val send = async { ssh.execNow("send", 30, identity) }
-        computer.waitFor { computer.started.size == 10 }
-        val before = computer.refused.get()
-        assertNull("a usage read gives up", Herdr(ssh, "herdr").savedReport())
-        assertEquals("a usage read leaves the last two places alone, so it does not even ask (2.3.4)", 0, computer.refused.get() - before)
-        assertSame("the link is the same", identity, ssh.connectionIdentity)
-        assertTrue("the send is still running", send.isActive)
-        assertTrue("the reads are still running", reads.all { it.isActive })
+    @Test fun sixReadsLeaveTwoPlacesAndExtraReadsWaitOnTheSameSocket() = with { computer, ssh, identity ->
+        val reads = List(6) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.runningCount("read") == 6 }
+        val queued = async { ssh.execInputNow("quick", null, 5, identity, optional = true) }
+        val send = async { ssh.execNow("send", 30, identity, WritePermit()) }
+        val pane = async { withContext(OpenPane) { ssh.exec("pane") } }
+        computer.waitFor { computer.occupied() == 8 }
+        assertTrue(send.isActive && pane.isActive && queued.isActive)
+        assertEquals(0, computer.refused.get())
+        computer.end("read")
+        assertEquals(0, queued.await().exit)
         computer.end("send")
+        computer.end("pane")
         assertEquals(0, send.await().exit)
-        repeat(8) { computer.end("read") }
+        assertEquals(0, pane.await().exit)
+        repeat(5) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
-        assertEquals("the send ran once", 1, computer.started.count { it == "send" })
+        assertSame(identity, ssh.socketIdentity)
     }
 
-    @Test fun anAnswerWaitsForAChannelAndGoesOutOnce() = with { computer, ssh, identity ->
-        val reads = List(9) { i ->
+    @Test fun aReadNoLongerWantedWhileQueuedDoesNotRunOrDropTheLink() = with { computer, ssh, identity ->
+        val reads = List(6) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.runningCount("read") == 6 }
+        val checked = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val wanted = java.util.concurrent.atomic.AtomicBoolean(true)
+        val queued = async {
+            runCatching {
+                withContext(StillWanted { checked.complete(Unit); wanted.get() }) {
+                    ssh.execInput("obsolete", byteArrayOf(), 5, identity)
+                }
+            }.exceptionOrNull()
+        }
+        withTimeout(5000) { checked.await() }
+        wanted.set(false)
+        computer.end("read")
+        assertTrue(queued.await() is StillWanted.No)
+        assertFalse("obsolete" in computer.started)
+        assertSame(identity, ssh.socketIdentity)
+        repeat(5) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
+    @Test fun anAnswerWaitsForAChannelAndGoesOutOnce() = with(limit = 3) { computer, ssh, identity ->
+        val reads = List(3) { i ->
             async {
                 try {
                     ReadOutcome(i, ssh.execInputNow("read", ByteArray(0), 30, identity).exit, null)
@@ -169,8 +195,8 @@ class ChannelRefused2220Test {
                 }
             }
         }
-        // All nine reads are running and holding the nine places, before the answer asks for a tenth.
-        computer.waitFor { computer.runningCount("read") == 9 && computer.occupied() == 9 }
+        // The first refusal tells the app how many channels this server takes.
+        computer.waitFor { computer.runningCount("read") == 3 && computer.occupied() == 3 }
         val permit = WritePermit()
         val trace = SendTrace()
         val answer = async { withContext(trace) { ssh.execNow("answer", 30, identity, permit) } }
@@ -181,7 +207,10 @@ class ChannelRefused2220Test {
         assertTrue(permit.submitted)
         assertEquals("the answer ran once", 1, computer.started.count { it == "answer" })
         assertSame(identity, ssh.connectionIdentity)
-        repeat(8) { computer.end("read") }
+        repeat(2) { computer.end("read") }
+        assertEquals(1, computer.refused.get())
+        assertEquals(3, ssh.mostChannels)
+        assertSame(identity, ssh.socketIdentity)
         // Each read captured its own result, so a failure names its index; cancellation still propagates.
         val outcomes = reads.map { it.await() }
         val summary = outcomes.joinToString("; ") { r ->
@@ -191,9 +220,9 @@ class ChannelRefused2220Test {
     }
 
     /** 2.3.4 (the user: "refused to send an answer because it said the computer has as many tasks as it can take, never refuse"). */
-    @Test fun anAnswerThatFindsEveryPlaceTakenGoesOutOnceOnANewConnection() = with { computer, ssh, identity ->
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
-        computer.waitFor { computer.started.size == 10 }
+    @Test fun anAnswerWithSixReadsGoesOutOnceOnTheSameConnection() = with { computer, ssh, identity ->
+        val reads = List(6) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.started.size == 7 }
         val permit = WritePermit()
         val answer = ssh.execNow("answer", 30, identity, permit)
         assertEquals(0, answer.exit)
@@ -202,13 +231,13 @@ class ChannelRefused2220Test {
         assertSame("the same link for the app's checks", identity, ssh.connectionIdentity)
         assertTrue("the reads in flight go on", reads.all { it.isActive })
         assertEquals("the next answer of the same link", 0, ssh.execNow("answer", 5, identity, WritePermit()).exit)
-        repeat(9) { computer.end("read") }
+        repeat(6) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
-    @Test fun anAnswerTakenBackWhileItWaitsForAChannelIsNotSent() = with { computer, ssh, identity ->
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
-        computer.waitFor { computer.started.size == 10 }
+    @Test fun anAnswerTakenBackWhileItWaitsForAChannelIsNotSent() = with(limit = 3) { computer, ssh, identity ->
+        val reads = List(3) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.started.size == 4 }
         val permit = WritePermit()
         val answer = async { runCatching { ssh.execNow("answer", 30, identity, permit) }.exceptionOrNull() }
         computer.waitFor { computer.refused.get() > 0 }
@@ -216,7 +245,7 @@ class ChannelRefused2220Test {
         computer.end("read")
         assertTrue(answer.await() is com.billmongan.herdrdroid.herdr.WriteRevoked)
         assertFalse("answer" in computer.started)
-        repeat(8) { computer.end("read") }
+        repeat(2) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
@@ -232,12 +261,14 @@ class ChannelRefused2220Test {
     @Test fun aSendInFlightIsFinishedBeforeItsConnectionCloses() = with { computer, ssh, identity ->
         computer.keepsPlaces = true
         List(8) { async { ssh.execInputNow("left", ByteArray(0), 1, identity) } }.forEach { assertEquals(-2, it.await().exit) }
-        val send = async { ssh.execNow("send", 60, identity) }
+        val send = async { ssh.execNow("send", 60, identity, WritePermit()) }
         computer.waitFor { "send" in computer.started }
-        assertEquals("a read does not wait for the send", 0, ssh.exec("quick", timeoutSeconds = 5).exit)
+        val read = async { ssh.exec("quick", timeoutSeconds = 5) }
+        computer.waitFor { computer.refused.get() > 0 }
         assertTrue("the send is still running", send.isActive)
         computer.end("send")
         assertEquals(0, send.await().exit)
+        assertEquals(0, read.await().exit)
         assertEquals("the send ran once", 1, computer.started.count { it == "send" })
         computer.waitFor { computer.server.activeSessions.size == 1 }
     }
@@ -246,35 +277,54 @@ class ChannelRefused2220Test {
 
     private fun CoroutineScope.follow(ssh: HerdrSsh, identity: Any) = async { ssh.execStream("follow", ByteArray(0), identity) {} }
 
+    @Test fun slowFollowClosesShareTwoWorkersAcrossServers() {
+        val workers = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val done = CountDownLatch(8)
+        try {
+            repeat(8) {
+                followClosers.execute {
+                    workers.add(Thread.currentThread())
+                    started.countDown()
+                    try { release.await(10, TimeUnit.SECONDS) } finally { done.countDown() }
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+        } finally { release.countDown() }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(2, workers.size)
+    }
+
     @Test fun aFollowGivesItsPlaceToAnAnswer() = with(limit = 10) { computer, ssh, identity ->
         val follow = follow(ssh, identity)
         computer.waitFor { "follow" in computer.started }
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
-        computer.waitFor { computer.runningCount("read") == 9 }
+        val reads = List(7) { async { withContext(OpenPane) { ssh.execInputNow("read", ByteArray(0), 60, identity) } } }
+        computer.waitFor { computer.runningCount("read") == 7 }
         assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
         assertEquals("it ended without an error", -3, follow.await())
         assertEquals("the app knew that there was no place", 0, computer.refused.get())
         assertTrue(reads.all { it.isActive })
         assertEquals("no new connection was needed", 1, computer.server.activeSessions.size)
-        repeat(9) { computer.end("read") }
+        repeat(7) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
     @Test fun aLongWaitGivesItsPlaceTooAndSaysThatItHasNoAnswer() = with(limit = 10) { computer, ssh, identity ->
         val wait = async { ssh.execInputNow("wait", ByteArray(0), 60, identity, gives = true) }
         computer.waitFor { "wait" in computer.started }
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
-        computer.waitFor { computer.runningCount("read") == 9 }
+        val reads = List(7) { async { withContext(OpenPane) { ssh.execInputNow("read", ByteArray(0), 60, identity) } } }
+        computer.waitFor { computer.runningCount("read") == 7 }
         assertEquals(0, ssh.execNow("answer", 30, identity, WritePermit()).exit)
         assertEquals(-3, wait.await().exit)
         assertSame(identity, ssh.connectionIdentity)
-        repeat(9) { computer.end("read") }
+        repeat(7) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
     @Test fun followsLeaveTwoPlacesFree() = with(limit = 10) { computer, ssh, identity ->
-        val follows = List(8) { follow(ssh, identity) }
-        computer.waitFor { computer.runningCount("follow") == 8 }
+        val follows = List(6) { follow(ssh, identity) }
+        computer.waitFor { computer.runningCount("follow") == 6 }
         assertEquals(listOf(-3, -3), List(2) { ssh.execStream("follow", ByteArray(0), identity) {} })
         assertEquals(0, computer.refused.get())
         assertEquals(0, ssh.execNow("answer", 5, identity, WritePermit()).exit)
@@ -286,25 +336,25 @@ class ChannelRefused2220Test {
     @Test fun aMessageThatFindsNoPlaceMakesRoomForItsNextTry() = with(limit = 10) { computer, ssh, identity ->
         val follow = follow(ssh, identity)
         computer.waitFor { "follow" in computer.started }
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
-        computer.waitFor { computer.runningCount("read") == 9 }
+        val reads = List(7) { async { withContext(OpenPane) { ssh.execInputNow("read", ByteArray(0), 60, identity) } } }
+        computer.waitFor { computer.runningCount("read") == 7 }
         val first = WritePermit()
         assertEquals(-3, withContext(ChannelNow.MARK) { ssh.execNow("answer", 30, identity, first) }.exit)
         assertFalse(first.submitted)
         assertEquals(-3, follow.await())
         assertEquals(0, withContext(ChannelNow.MARK) { ssh.execNow("answer", 30, identity, WritePermit()) }.exit)
         assertEquals(1, computer.started.count { it == "answer" })
-        repeat(9) { computer.end("read") }
+        repeat(7) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
     @Test fun aProgramThatThePersonStartsAtATerminalGetsAPlaceToo() = with { computer, ssh, identity ->
-        val reads = List(9) { async { ssh.execInputNow("read", ByteArray(0), 60, identity) } }
-        computer.waitFor { computer.runningCount("read") == 9 }
+        val reads = List(7) { async { withContext(OpenPane) { ssh.execInputNow("read", ByteArray(0), 60, identity) } } }
+        computer.waitFor { computer.runningCount("read") == 7 }
         val typed = kotlinx.coroutines.channels.Channel<String>()
         assertEquals(0, ssh.execTerminal("answer", identity, typed, pty = false) {})
         assertEquals(1, computer.started.count { it == "answer" })
-        repeat(9) { computer.end("read") }
+        repeat(7) { computer.end("read") }
         reads.forEach { assertEquals(0, it.await().exit) }
     }
 
@@ -329,11 +379,12 @@ class ChannelRefused2220Test {
         val read = async { ssh.execInputNow("read", ByteArray(0), 60, identity) }
         computer.waitFor { computer.runningCount("read") == 1 }
         val answers = List(2) { async { ssh.execNow("answer", 30, identity, WritePermit()) } }
+        computer.waitFor { computer.refused.get() > 0 }
+        assertTrue("the read goes on", read.isActive)
+        computer.end("read")
         answers.forEach { assertEquals(0, it.await().exit) }
         assertEquals(2, computer.started.count { it == "answer" })
-        assertTrue("the read goes on", read.isActive)
-        assertSame(identity, ssh.connectionIdentity)
-        computer.end("read")
+        assertSame(identity, ssh.socketIdentity)
         assertEquals(0, read.await().exit)
     }
 
