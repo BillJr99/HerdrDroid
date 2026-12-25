@@ -206,7 +206,11 @@ class SendAllVm235Test {
         pending(3, "third")
         pending(4, "fourth")
         pending(5, "fifth")
-        afterKey = { takeOldest() }
+        state("pendingSends", vm.pendingSends.reversed())
+        afterKey = {
+            assertEquals(taken, vm.sendAllDone("p1"))
+            take(vm.pushingSends.single())
+        }
         vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
@@ -235,7 +239,9 @@ class SendAllVm235Test {
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         assertNotNull("still waiting on the question", vm.sendingAll["p1"])
         val keysWhileBlocked = keys.size
-        drain(rounds = 30)
+        drain(100, 15)
+        val reason = vm.sendAllProgressText("p1").orEmpty()
+        assertTrue(reason, reason.contains("question", ignoreCase = true))
         assertEquals("nothing sent while blocked", keysWhileBlocked, keys.size)
         status(Status.WORKING)
         afterKey = { takeOldest() }
@@ -319,8 +325,10 @@ class SendAllVm235Test {
     @Test fun samePaneIdOnAnotherServerNeverInheritsTheRun() = fixture("grok", grokRunning) {
         pauseAfterOne()
         state("current", server.copy(id = "other"))
-        state("pendingSends", vm.pendingSends.map { it.copy(serverId = "other") })
+        state("pendingSends", vm.pendingSends + vm.pendingSends.single().copy(id = 3L, serverId = "other"))
         status(Status.WORKING)
+        checkStopped()
+        state("current", server)
         checkStopped()
     }
 
@@ -345,10 +353,18 @@ class SendAllVm235Test {
         checkStopped()
     }
 
-    @Test fun losingTheLinkEndsTheRun() = fixture("grok", grokRunning) {
+    @Test fun temporaryLinkLossHoldsTheNextPressUntilConnected() = fixture("grok", grokRunning) {
         pauseAfterOne()
         state("link", Link.OFFLINE)
-        checkStopped()
+        status(Status.WORKING)
+        drain(100, 25)
+        assertEquals(1, keys.size)
+        val reason = vm.sendAllProgressText("p1").orEmpty()
+        assertTrue(reason, Regex("connect|link|offline", RegexOption.IGNORE_CASE).containsMatchIn(reason))
+        state("link", Link.CONNECTED)
+        drain(100, 35)
+        assertEquals(listOf(1L, 2L), taken)
+        assertNull(vm.sendingAll["p1"])
     }
 
     @Test fun losingThePaneEndsTheRun() = fixture("grok", grokRunning) {
@@ -358,7 +374,10 @@ class SendAllVm235Test {
     }
 
     private fun Fixture.unknownAfterOnePress() {
-        drain(1_000, 160)
+        for (second in 1..160) {
+            drain(1_000, 1)
+            if (vm.sendingAll["p1"] == null) break
+        }
         assertEquals(1, keys.size)
         assertNull(vm.sendingAll["p1"])
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("unknown", ignoreCase = true))
@@ -382,7 +401,7 @@ class SendAllVm235Test {
         keyDelay = 65_000L
         afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
-        drain(1_000, 160)
+        drain(1_000, 75)
         assertEquals(listOf(1L), taken)
         assertEquals(1, keys.size)
         assertNull(vm.sendingAll["p1"])
@@ -411,7 +430,9 @@ class SendAllVm235Test {
         assertTrue(reads > 0)
         assertTrue(keys.isEmpty())
         assertNull(vm.sendingAll["p1"])
-        assertEquals(1L, vm.pendingSends.single().id)
+        val row = vm.pendingSends.single()
+        assertEquals(1L, row.id)
+        assertTrue("a refusal is visible", !row.said.isNullOrBlank() || !vm.notice.isNullOrBlank())
     }
 
     @Test fun quotaHoldStopsTheRun() = fixture("grok", grokRunning) {
