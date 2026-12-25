@@ -5721,7 +5721,7 @@ class AppViewModel internal constructor(
     // their own Ctrl+U first ([Herdr.sendMessage]), so a blank box there is empty for it, as for a menu write.
     internal fun holdReasonForPaneRead(paneId: String, screen: String): String? = holdReason(paneId, screen)
 
-    internal fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
+    private fun holdReason(paneId: String, screen: String): String? = holdReasonFor(paneId, screen, menuWrite = true)
 
     /** [holdReason], for a menu write when [menuWrite] (2.2.2: a blank Oh My Pi or Copilot box counts as empty there). */
     internal fun holdReasonFor(paneId: String, screen: String, menuWrite: Boolean): String? {
@@ -5968,7 +5968,7 @@ class AppViewModel internal constructor(
         fun holdRow(why: String?) {
             pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(held = why, waiting = true, undelivered = false, awaitingLink = false,
                 bound = if (retryOf != null) bound?.copy(connection = retryOf.bound?.connection)
-                    else it.bound ?: if (why == LINK_HOLD) BoundSend(pane, text) else null) else it }
+                    else it.bound) else it }
             heldThen[pendingId] = ::acknowledge
             onHeld?.invoke()
             startHeldRetry(pane.id)

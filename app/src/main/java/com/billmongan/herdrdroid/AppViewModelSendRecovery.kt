@@ -80,7 +80,7 @@ internal fun AppViewModel.steerQueuedCodex(item: QueuedPrompt, target: Pane) {
             override suspend fun viewport(id: String) = quietScreen(id, h.readStyledViewport(id, connection)) { h.readStyledViewport(id, connection) }
             override fun blocked(fresh: Pane, viewport: String): Boolean {
                 if (fresh.status != Status.WORKING || blocksNormalSend(fresh, viewport) ||
-                    holdReason(fresh.id, viewport.trimEnd()) != null ||
+                    holdReasonForPaneRead(fresh.id, viewport.trimEnd()) != null ||
                     !com.billmongan.herdrdroid.herdr.codexSteeringReady(viewport)) return true
                 verifiedViewport = viewport
                 return false
