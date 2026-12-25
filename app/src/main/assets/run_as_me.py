@@ -1,7 +1,8 @@
 """Run as me (2.3.0): checks the user's one-time code and, in the same process, runs the commands the user was shown.
 
 The app sends this file and then one line of JSON over standard input; docs/run-as-me.md is the contract. The code is
-never on a command line, in the environment or in a file. A command that was shown is started as such.
+never in the environment or in a file, and on a command line only for a tool of the user's own that takes it no other way.
+A command that was shown is started as such.
 Later lines are "go" (start the next command) and "stop". Each reply is one JSON object on a line of its own.
 """
 import codecs
@@ -72,13 +73,25 @@ def request():
     return ask, steps
 
 
-def check(tool, code):
+def check_plain(tool, code):
+    """A tool older than the plugin's: the code is its argument, and its answer one line. Asked once, as a wrong try counts."""
+    r = subprocess.run([tool, "check", code], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TOOL_SECONDS)
+    said = r.stdout[:-1] if r.stdout.endswith(b"\n") else r.stdout
+    if r.returncode == 0 and said == b"PASS":
+        return
+    known = {b"FAIL": 7, b"FAIL (no key)": 3, b"FAIL (locked out for up to 10 minutes)": 9} if r.returncode == 1 else {}
+    raise No({"no": "code", "exit": known.get(said, 2)})
+
+
+def check(tool, code, plain=False):
     """Asks the user's own code tool. Only its plain yes counts."""
     if not (isinstance(code, str) and len(code) == 6 and all(c in "0123456789" for c in code)):
         raise No({"no": "code", "exit": 7})
     if not (isinstance(tool, str) and tool.startswith("/")):
         raise No({"no": "tool"})
     try:
+        if plain:
+            return check_plain(tool, code)
         r = subprocess.run([tool, "check"], input=code.encode() + b"\n", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TOOL_SECONDS)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         raise No({"no": "tool"}) from None
@@ -216,7 +229,7 @@ def main():
             os.chdir(folder)
         except (OSError, AttributeError, ValueError):
             raise No({"no": "folder"}) from None
-        check(ask.get("tool"), ask.pop("code", None))
+        check(ask.get("tool"), ask.pop("code", None), ask.get("plain") is True)
     except No as no:
         return say(**no.args[0])
     say(ok=True)

@@ -14,7 +14,9 @@ The app opens one SSH channel without a terminal and starts `python3` with a sho
 
 Each step is `{"line":"the command"}`. For a command that runs a script file it is `{"line":"...","script":"what the file held on the form"}`.
 
-The program runs `TOOL check` and writes the code to its standard input. It goes on only if the tool ends with exit 0 and replies with `{"v":1,"ok":true}`. Then the same process starts the first command, so nothing can come between the check and the start. The command goes to your login shell as one argument, with every byte as the form showed it. On a server that shows process arguments to all users, others can see the command while it runs, as with any command. They can't see the code.
+A server can have an older code tool of its own that prints its status in two plain lines and takes the code only as an argument. The request then has `"plain":true`. The program runs `TOOL check CODE` once for each code you type and goes on only if the tool ends with exit 0 and prints exactly `PASS`. For that moment the code is in the server's process list, where other users of that server may see it. It works only once.
+
+For every other tool, the program runs `TOOL check` and writes the code to its standard input. It goes on only if the tool ends with exit 0 and replies with `{"v":1,"ok":true}`. Then the same process starts the first command, so nothing can come between the check and the start. The command goes to your login shell as one argument, with every byte as the form showed it. On a server that shows process arguments to all users, others can see the command while it runs, as with any command. They can't see the code, except in the moment described above.
 
 ## Replies
 
@@ -37,7 +39,7 @@ Each reply is one JSON object on its own line.
 - Several commands share one code. Each runs in a new shell, and the next starts only after exit 0 and the app's `go`.
 - If the link breaks, the running command finishes and no other starts. The app says that it may or may not have run, and never sends it again by itself.
 - **Stop** ends the command and what it started in its process group. A program that moved itself to a session of its own goes on.
-- The code is not in a command line, a file, the environment, a log, a reply or the app's saved state.
+- The code is not in a file, the environment, a log, a reply or the app's saved state. It is in a command line only on a server with a plain code tool of its own.
 
 ## What this does not stop
 

@@ -120,6 +120,37 @@ class RunAsMe(unittest.TestCase):
                 self.assertEqual([{"no": "tool"}], self.run_all("touch ran", tool=tool))
         self.assertFalse(os.path.exists(self.path("ran")))
 
+    def plain(self, answer, exit):
+        """A made-up tool that is older than the plugin's. It notes its arguments and prints [answer]."""
+        return self.script("plain", "#!/bin/sh\necho \"$*\" >> '%s/plain-calls'\nprintf '%%s' '%s'\nexit %d\n" % (self.dir, answer, exit))
+
+    def plain_calls(self):
+        with open(self.path("plain-calls"), encoding="utf-8") as f:
+            calls = f.read().splitlines()
+        os.remove(self.path("plain-calls"))
+        return calls
+
+    def test_a_plain_tool_gets_the_code_as_its_argument_once(self):
+        for answer in ("PASS\n", "PASS"):
+            events = self.run_all("echo hello", tool=self.plain(answer, 0), plain=True)
+            self.assertEqual("hello\n", self.out(events))
+            self.assertEqual(["check " + GOOD], self.plain_calls())
+
+    def test_a_plain_tools_no_is_said_and_never_tried_again(self):
+        for answer, exit, means in (("FAIL\n", 1, 7), ("FAIL (no key)\n", 1, 3), ("FAIL (locked out for up to 10 minutes)\n", 1, 9),
+                                    ("PASS\n", 1, 2), ("FAIL\n", 0, 2), ("PASS\nmore\n", 0, 2), ("pass\n", 0, 2), ("", 0, 2), ("usage: x\n", 2, 2),
+                                    ('{"v":1,"ok":true}\n', 0, 2), (" PASS\n", 0, 2)):
+            with self.subTest(answer=answer, exit=exit):
+                self.assertEqual([{"no": "code", "exit": means}], self.run_all("touch ran", tool=self.plain(answer, exit), plain=True))
+                self.assertEqual(["check " + GOOD], self.plain_calls())
+        self.assertFalse(os.path.exists(self.path("ran")))
+
+    def test_only_the_app_makes_a_tool_a_plain_one(self):
+        for plain in (False, None, 1, "true"):
+            with self.subTest(plain=plain):
+                self.assertEqual("code", self.run_all("touch ran", tool=self.plain("PASS\n", 0), plain=plain)[0]["no"])
+                self.assertEqual(["check"], self.plain_calls())
+
     def test_the_code_is_in_no_argument_environment_or_output(self):
         spy = self.script("spy", "#!/bin/sh\ntr '\\0' '\\n' < /proc/$PPID/cmdline > '%s/seen'; env >> '%s/seen'\n%s" %
                           (self.dir, self.dir, (TOOL % {"dir": self.dir}).split("\n", 1)[1]))

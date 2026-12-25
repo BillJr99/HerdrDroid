@@ -42,11 +42,22 @@ internal enum class CodeState(val words: String) {
     NO_TOOL("The code tool was not found on this server"),
     OLD_TOOL("Update the approval tool on the server"),
     REFUSED("The server does not take this login for it"),
+    LOCKED("Too many wrong codes. Wait ten minutes, then try again"),
     AWAY("Not connected"),
 }
 
-/** [queue] and [tool]: the programs that were found, by their whole path. [id]: which setup the working key is from. */
-internal class CodeStatus(val state: CodeState, val queue: String = "", val tool: String = "", val id: String = "")
+/**
+ * [queue] and [tool]: the programs that were found, by their whole path. [id]: which setup the working key is from.
+ * [plain]: a tool of the user's own that answers in plain words ([plainStatus]); the app sets nothing up with it.
+ */
+internal class CodeStatus(val state: CodeState, val queue: String = "", val tool: String = "", val id: String = "", val plain: Boolean = false)
+
+private val PLAIN_STATUS = Regex("""key: (present|missing)\r?\nlocked out: (no|yes)\r?\n?""")
+
+/** 2.3.5: the status of a code tool that is older than the plugin's and ignores --json: exactly these two lines, or null. */
+internal fun plainStatus(out: String): CodeState? = PLAIN_STATUS.matchEntire(out)?.destructured?.let { (key, locked) ->
+    if (key == "missing") CodeState.NONE else if (locked == "yes") CodeState.LOCKED else CodeState.SET
+}
 
 /** [CHOOSE]: which server gets the code of this one. */
 internal enum class CodeStep { CHOOSE, START, WORKING, KEY, DONE }
@@ -125,14 +136,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** The code that the other server took, or may have taken before the connection broke. It is sent there only once. */
     private var spent = ""
 
-    private class Reply(val exit: Int, val json: JSONObject?)
+    private class Reply(val exit: Int, val json: JSONObject?, val out: String = "")
 
     private suspend fun Herdr.code(connection: Any, serverId: String, input: String, vararg args: String): Reply {
         val command = toolScript(askToolFinder(CODE_TOOL), """exec "${'$'}q" "${'$'}@"""", "approval-code", *args)
         val bytes = input.toByteArray()
         val r: ExecResult = try { commands?.input(command, bytes, connection) ?: ssh.execInputNow(command, bytes, CODE_SECONDS, connection) }
             finally { bytes.fill(0) }
-        return Reply(r.exit, runCatching { JSONObject(r.out) }.getOrNull()?.takeIf { it.optInt("v") == 1 })
+        return Reply(r.exit, runCatching { JSONObject(r.out) }.getOrNull()?.takeIf { it.optInt("v") == 1 }, r.out)
     }
 
     /** Where a tool is on the server; blank: nowhere. */
@@ -153,7 +164,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** What the server says now. */
     suspend fun check(serverId: String): CodeStatus = look(serverId).also {
         status = status + (serverId to it)
-        val has = when (it.state) { CodeState.SET -> true; CodeState.NONE, CodeState.NO_TOOL, CodeState.NO_QUEUE -> false; else -> had[serverId] }
+        val has = when (it.state) { CodeState.SET, CodeState.LOCKED -> true; CodeState.NONE, CodeState.NO_TOOL, CodeState.NO_QUEUE -> false; else -> had[serverId] }
         if (has != null && has != had[serverId]) {
             had = (had + (serverId to has)).filterKeys { id -> vm.servers.any { s -> s.id == id } }
             prefs.edit().putString("code_set", JSONObject(had as Map<*, *>).toString()).apply()
@@ -172,13 +183,14 @@ internal class ApprovalCode(private val vm: AppViewModel) {
             // The code tool also serves "Run as me", so it counts without a queue (2.3.0).
             if (tool.isEmpty()) return CodeStatus(if (queue.isEmpty()) CodeState.NO_QUEUE else CodeState.NO_TOOL, queue)
             val r = client.code(connection, serverId, "", "status", "--json")
-            val state = when {
+            val plain = if (r.exit == 0 && r.json == null) plainStatus(r.out) else null
+            val state = plain ?: when {
                 r.exit < 0 -> CodeState.AWAY
                 r.exit == CODE_LOGIN -> CodeState.REFUSED
                 r.exit != 0 || r.json == null -> CodeState.OLD_TOOL
                 else -> when (r.json.optString("code")) { "set" -> CodeState.SET; "none", "pending" -> CodeState.NONE; else -> CodeState.OLD_TOOL }
             }
-            CodeStatus(state, queue, tool, r.json?.optString("id").orEmpty())
+            CodeStatus(state, queue, tool, r.json?.optString("id").orEmpty(), plain != null)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { CodeStatus(CodeState.AWAY) }
     }
 
@@ -187,7 +199,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
 
     /** After an install on [server]: opens the setup when the server says that it has no code. A code that is there is left alone. */
     suspend fun offer(server: Server) {
-        if (check(server.id).state != CodeState.NONE) return
+        if (check(server.id).let { it.state != CodeState.NONE || it.plain }) return
         // The phone may have locked itself during a long install: the setup opens after the unlock.
         if (vm.locked) snapshotFlow { vm.locked }.first { !it }
         if (open == null) begin(server) else if (open?.server?.id != server.id && next.none { it.id == server.id }) next.add(server)
@@ -196,7 +208,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     /** [pick]: the server whose code was chosen already. */
     fun begin(server: Server, pick: Server? = null) {
         val state = status[server.id]?.state
-        if (vm.locked || state != CodeState.SET && state != CodeState.NONE) return
+        if (vm.locked || state != CodeState.SET && state != CodeState.NONE || status[server.id]?.plain == true) return
         open = CodeSetup(server, replace = state == CodeState.SET)
         search?.cancel()
         sources = emptyList(); away = emptyList(); looking = state == CodeState.NONE

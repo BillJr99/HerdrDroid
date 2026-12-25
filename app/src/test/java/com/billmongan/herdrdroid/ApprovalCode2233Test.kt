@@ -42,6 +42,23 @@ class ApprovalCode2233Test {
         assertFalse("no file is read for it", (tool.commands + tool.finders + a.others).any { "cat " in it || "state" in it })
     }
 
+    /** 2.3.5 (the user: "Run as me needs a code tool ... but it should already be there"): a tool older than the plugin's. */
+    @Test fun aPlainToolIsReadByItsTwoLinesAndLeftAlone() = rig {
+        for ((said, want) in listOf("key: present\nlocked out: no\n" to CodeState.SET, "key: present\nlocked out: no" to CodeState.SET,
+            "key: missing\nlocked out: no\n" to CodeState.NONE, "key: present\nlocked out: yes\n" to CodeState.LOCKED)) {
+            tool.plain = said
+            assertEquals(said, want, state()); assertTrue(said, code.status.getValue(a.server.id).plain)
+            code.begin(a.server); idle()
+            assertNull("nothing is set up or replaced there", code.setup)
+        }
+        for (said in listOf("", "key: present\n", "key: present\nlocked out: maybe\n", "key: yes\nlocked out: no\n", "Key: present\nlocked out: no\n",
+            "note\nkey: present\nlocked out: no\n", "key: present\nlocked out: no\nmore\n", "PASS\n")) {
+            tool.plain = said
+            assertEquals(said, CodeState.OLD_TOOL, state()); assertFalse(code.status.getValue(a.server.id).plain)
+        }
+        assertEquals(emptyList<String>(), tool.commands.filter { "'create'" in it || "'replace'" in it || "'check'" in it })
+    }
+
     @Test fun onlyARightCodeTurnsItOn() = rig {
         start(); make()
         val s = checkNotNull(code.setup)

@@ -34,10 +34,10 @@ internal data class ShellStep(val index: Int, val command: String, val file: She
 
 /**
  * What the form shows. Only this runs, and only after your code. [login] is the server's user, [tool] the program that
- * checks the code. [odd]: characters that hide or imitate, by name; with any of them the form shows them and runs nothing.
+ * checks the code, [plain] when it is one that takes the code as an argument. [odd]: characters that hide or imitate, by name; with any of them the form shows them and runs nothing.
  */
 internal data class ShellAsk(val card: BangCard, val server: String, val login: String, val tool: String, val steps: List<ShellStep>,
-                             val note: String? = null, val odd: List<String> = emptyList())
+                             val note: String? = null, val odd: List<String> = emptyList(), val plain: Boolean = false)
 
 /** One command that was started: [state] in words, and what it printed so far, redacted. */
 internal data class ShellPart(val index: Int, val command: String, val state: String, val output: String = "")
@@ -51,12 +51,19 @@ internal data class ShellRun(val running: Boolean, val line: String, val parts: 
     val output: String get() = parts.joinToString("\n") { it.output }.trim('\n')
 }
 
-/** Where "Run as me" stands for a server: not turned on, no code to check yet, or there. */
-internal enum class AsMe { OFF, NEEDS_TOOL, READY }
+/** Where "Run as me" stands for a server: not turned on, there, or what is missing, as the card's button says it. */
+internal enum class AsMe(val words: String = "") {
+    OFF, READY, NEEDS_TOOL("Needs the code tool"), NEEDS_CODE("Set up your code"), OLD_TOOL("Update the code tool"), REFUSED(CodeState.REFUSED.words)
+}
 
 internal fun AppViewModel.asMe(serverId: String): AsMe = if (serverId !in runAsMeServers) AsMe.OFF else when (waiting.code.status[serverId]?.state) {
     null, CodeState.ASKING, CodeState.AWAY, CodeState.SET -> AsMe.READY
-    else -> AsMe.NEEDS_TOOL
+    // The tap says how long to wait.
+    CodeState.LOCKED -> AsMe.READY
+    CodeState.NO_TOOL, CodeState.NO_QUEUE -> AsMe.NEEDS_TOOL
+    CodeState.NONE -> AsMe.NEEDS_CODE
+    CodeState.OLD_TOOL -> AsMe.OLD_TOOL
+    CodeState.REFUSED -> AsMe.REFUSED
 }
 
 /** How much of one command's output the app keeps: its end. */
@@ -142,8 +149,9 @@ private suspend fun AppViewModel.readShellAsk(card: BangCard, note: String? = nu
     if (steps.any { namesTool(it.command + "\n" + it.content.orEmpty()) })
         throw Refused(SHELL_APPROVAL)
     val code = waiting.code.check(card.serverId)
+    if (code.state == CodeState.LOCKED) throw Refused("Not run: too many wrong codes. Wait ten minutes, then try again.")
     if (code.state != CodeState.SET || !code.tool.startsWith("/")) throw Refused("Not run: this needs the server's code tool. ${code.state.words}.")
-    return ShellAsk(card, server.label, server.user, code.tool, steps, note, odd.toList())
+    return ShellAsk(card, server.label, server.user, code.tool, steps, note, odd.toList(), code.plain)
 }
 
 /** The tap on "Run as me": it opens the form, and nothing runs yet. Only a card's own button may call this. */
@@ -188,7 +196,8 @@ private fun whyNot(e: JSONObject): Pair<String, Boolean> = when (e.optString("no
 /**
  * Run on the form, with the [code] that was typed there. The code and the commands go to the server in one request; its
  * program has the code checked and starts the first command itself, so there is no moment between the two and no way past
- * the check from here. The code is in no state, no log and no command line. Nothing is ever sent a second time by itself.
+ * the check from here. The code is in no state and no log, and in a command line only on a server with a plain code tool of
+ * its own, which takes it no other way. Nothing is ever sent a second time by itself.
  */
 internal fun AppViewModel.confirmShellRun(ask: ShellAsk, code: String) {
     if (bangCards.shellAsk !== ask || ask.odd.isNotEmpty() || !sixDigits(code)) return
@@ -231,6 +240,7 @@ internal fun AppViewModel.confirmShellRun(ask: ShellAsk, code: String) {
         } catch (_: Exception) { return@launch say(false, "Not run: the computer could not be read. Try again.") }
 
         val run = RunAsMe(runAsMeProgram, JSONObject().put("v", 1).put("code", code).put("tool", ask.tool).put("folder", card.pane.cwd)
+            .apply { if (ask.plain) put("plain", true) }
             .put("steps", JSONArray(ask.steps.map { runAsMeStep(it.command, it.file, it.content) })))
         stop = run::stop
         val permit = WritePermit { !locked }

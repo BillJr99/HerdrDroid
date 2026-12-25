@@ -133,6 +133,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
     val code = vm.waiting.code
     val state = code.status[s.id]?.state ?: CodeState.ASKING
     val missing = state == CodeState.NO_TOOL || state == CodeState.NO_QUEUE
+    val plain = code.status[s.id]?.plain == true
     val on = s.id in vm.runAsMeServers
     val usable = on || !missing
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
@@ -147,10 +148,12 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
             }
             Switch(checked = on, enabled = usable, onCheckedChange = null)
         }
-        if (on && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
+        if (plain) Text("This server has a code tool of its own, and the app leaves it as it is. " + (if (state == CodeState.NONE) "Set up its code in a terminal on the server." else "A new code is made in a terminal on the server.") +
+            " Run as me gives the code to that tool as an argument, so for a moment it is in the server's process list. It works only once.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-plain"))
+        if (on && state != CodeState.LOCKED && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
             Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))
-        if (state == CodeState.SET) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
-        if (state == CodeState.NONE) {
+        if (state == CodeState.SET && !plain) Text("Lost the phone with your authenticator? Make a new code in a terminal on the server.", color = Palette.Muted, fontSize = 13.sp)
+        if (state == CodeState.NONE && !plain) {
             val holders = code.holders(s)
             val here = holders.filter { code.answered(it.id) }
             if (holders.isEmpty()) Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-create")) { Text("Create") }
@@ -166,7 +169,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
         }
         if (state == CodeState.SET && vm.servers.size > 1)
             TextButton(onClick = { code.share(s) }, modifier = Modifier.testTag("code-share")) { Text("Copy this code to another server") }
-        if (state == CodeState.SET) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
+        if (state == CodeState.SET && !plain) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
     }
 }
 

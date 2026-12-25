@@ -109,6 +109,12 @@ class RunAsMe230UiTest {
         rest()
         rule.onNodeWithTag("bang-shell").assertDoesNotExist()
         rule.onNodeWithText("Needs the code tool").performClick()
+        for ((state, words) in listOf(AsMe.NEEDS_CODE to "Set up your code", AsMe.OLD_TOOL to "Update the code tool", AsMe.REFUSED to "The server does not take this login for it")) {
+            rule.runOnIdle { on = state }
+            rest()
+            rule.onNodeWithText(words).assertExists()
+            rule.onNodeWithText("Needs the code tool").assertDoesNotExist()
+        }
         rule.runOnIdle { on = AsMe.READY }
         rest()
         rule.onNodeWithText("Run as me").performClick()

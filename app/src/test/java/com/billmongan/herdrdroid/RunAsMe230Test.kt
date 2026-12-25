@@ -144,13 +144,45 @@ class RunAsMe230Test {
 
     @Test fun withoutACodeToolThereIsNoForm() = computer { c ->
         val card = card("Please run `! touch ran`")
-        for (set in listOf<Fixture.() -> Unit>({ codeTool.active = null }, { codeTool.old = true }, { intercept = { x -> if (" find-tool " in x) ExecResult(127, "", "") else null } })) {
+        for ((want, set) in listOf<Pair<AsMe, Fixture.() -> Unit>>(AsMe.NEEDS_CODE to { codeTool.active = null }, AsMe.OLD_TOOL to { codeTool.old = true },
+            AsMe.NEEDS_TOOL to { intercept = { x -> if (" find-tool " in x) ExecResult(127, "", "") else null } })) {
             set()
             vm.askShellRun(card)
             until("an answer") { shell(card)?.running == false }
             assertNull(vm.bangCards.shellAsk)
             assertTrue(shell(card)!!.line, "needs the server's code tool" in shell(card)!!.line)
-            assertEquals(AsMe.NEEDS_TOOL, vm.asMe("bang"))
+            assertEquals(want, vm.asMe("bang"))
+        }
+        assertTrue(c.sent.isEmpty())
+    }
+
+    /** 2.3.5: a code tool of the user's own that takes the code as its argument and answers in one word. */
+    @Test fun aPlainToolChecksTheCodeOnceAndTheCommandRuns() = computer { c ->
+        codeTool.plain = "key: present\nlocked out: no\n"
+        c.tool("""echo "${'$'}*" >> "${c.dir}/calls"; [ "${'$'}*" = "check ${c.code}" ] && { echo PASS; exit 0; }; echo FAIL; exit 1""")
+        val card = card("Please run `! echo x >> ran`")
+        run(card, "000000")
+        val again = checkNotNull(vm.bangCards.shellAsk)
+        assertEquals(CODE_NOT_TAKEN, again.note); assertTrue(again.plain)
+        assertEquals("one try for one code", listOf("check 000000"), c.file("calls").readLines())
+        assertFalse(c.file("ran").exists())
+        vm.confirmShellRun(again, c.code)
+        until("an end") { shell(card)?.running == false }
+        assertEquals("Ran as you, exit code 0.", shell(card)!!.line)
+        assertEquals(listOf("check 000000", "check ${c.code}"), c.file("calls").readLines())
+        assertEquals(AsMe.READY, vm.asMe("bang"))
+        assertFalse("the app's own command line has no code", c.code in c.sent.toString())
+    }
+
+    @Test fun aLockedOrEmptyPlainToolIsSaidAndGetsNoCode() = computer { c ->
+        val card = card("Please run `! touch ran`")
+        for ((said, words, want) in listOf(Triple("key: present\nlocked out: yes\n", "Wait ten minutes", AsMe.READY), Triple("key: missing\nlocked out: no\n", "Not set up", AsMe.NEEDS_CODE))) {
+            codeTool.plain = said
+            vm.askShellRun(card)
+            until("an answer") { shell(card)?.running == false }
+            assertNull(vm.bangCards.shellAsk)
+            assertTrue(shell(card)!!.line, words in shell(card)!!.line)
+            assertEquals(want, vm.asMe("bang"))
         }
         assertTrue(c.sent.isEmpty())
     }

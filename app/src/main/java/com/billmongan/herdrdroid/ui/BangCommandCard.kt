@@ -181,8 +181,8 @@ internal fun BangCommandCard(
                 // The user's own choice, never the first button and never taken for them.
                 if (asMe != AsMe.OFF && card.blank == null && !card.masked && !ranAsMe) {
                     if (asMe == AsMe.READY) OutlinedButton(onClick = onShell, enabled = offersRun, modifier = Modifier.testTag("bang-shell")) { Text("Run as me") }
-                    else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me needs the code tool. Opens Plugins" }.testTag("bang-shell-setup")) {
-                        Text("Needs the code tool")
+                    else OutlinedButton(onClick = onSetUp, modifier = Modifier.semantics { contentDescription = "Run as me: ${asMe.words}. Opens Plugins" }.testTag("bang-shell-setup")) {
+                        Text(asMe.words)
                     }
                 }
                 shell?.stop?.takeIf { shell.running }?.let { OutlinedButton(onClick = it, modifier = Modifier.testTag("shell-stop")) { Text("Stop") } }

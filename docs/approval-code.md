@@ -11,7 +11,7 @@ The app also brings an approval tool for a server that has none, the [Approval q
 | Approval tool | `user-ask-queue` | Lists requests and takes answers. See [question-cards.md](question-cards.md). |
 | Code tool | `user-totp` | Makes the key and says whether one is set up. |
 
-The approval tool checks each code against the key of the code tool. `user-totp check` does that. **Run as me** uses the same command, also on a server without an approval tool. See [run-as-me.md](run-as-me.md).
+The approval tool checks each code against the key of the code tool. `user-totp check` does that. **Run as me** uses the same command, also on a server without an approval tool. It also works with an older tool that has only `status` in plain lines (`key: present` or `missing`, then `locked out: no` or `yes`) and `check CODE` (`PASS` or `FAIL`). The app can't set up or replace a code with such a tool. See [run-as-me.md](run-as-me.md).
 
 The app finds both programs itself, and there is no name to set. It looks for the usual name, then for the same name without `user-`, in `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin` and `/bin`, in this order, and not through `PATH`. Then it looks for a program in `~/.local/bin` or `~/bin` whose name ends in `-ask-queue` or `-totp`.
 

@@ -204,6 +204,8 @@ internal class FakeCodeTool {
     var there = true
     /** An older tool that knows none of the commands. */
     var old = false
+    /** 2.3.5: a tool of the user's own that ignores --json: what its status prints. It has no other command of these. */
+    var plain: String? = null
     var active: String? = null
     var pending: String? = null
     /** The connection breaks at the next command of this name, before or after it was done. */
@@ -241,6 +243,7 @@ internal class FakeCodeTool {
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" approval-code ")).map { it.groupValues[1] }.toList()
         if (breaksBefore == args[0]) { breaksBefore = null; throw java.io.IOException("broken pipe") }
         if (old) return ExecResult(2, "", "usage")
+        plain?.let { return if (args[0] == "status") ExecResult(0, it, "") else ExecResult(2, "", "usage") }
         exit?.let { exit = null; return ExecResult(it, "", "no") }
         fun json(vararg p: Pair<String, Any>) = ExecResult(0, JSONObject().put("v", 1).apply { p.forEach { put(it.first, it.second) } }.toString(), "")
         fun key(): ExecResult { val id = "s${++made}"; pending = id; return json("key" to keyOf(id), "id" to id, "expires" to 600) }
