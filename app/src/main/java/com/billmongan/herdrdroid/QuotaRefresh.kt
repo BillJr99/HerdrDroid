@@ -47,8 +47,9 @@ internal fun AppViewModel.rememberQuotaPrevious(serverId: String, key: String, o
 
 /** Reads what is due of [s]'s usage on [h], a connection the app already has, and keeps whatever is newer than what is shown. */
 internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>, soon: Boolean = false) = coroutineScope {
-    // The report and passive profiles share a polling lock. OpenCode has a separate input channel.
+    // The report and passive profiles share a polling lock. OpenCode and the agent token totals have their own input channel.
     if (s.id != current?.id) launch { readOpenCodeUse(s.id, h, fresh, soon) }
+    launch { readAgentUse(s.id, h, fresh) }
     val stored = prefs.quotas(s.id).toMutableMap()
     val previousStored = stored.toMap()
     val now = System.currentTimeMillis()
