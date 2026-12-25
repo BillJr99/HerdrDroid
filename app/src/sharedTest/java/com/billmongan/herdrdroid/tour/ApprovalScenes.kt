@@ -212,7 +212,9 @@ private val APPROVAL_SCENES = listOf(
         part("choose the other server") { plugin(CODE); goTag("code-share"); settle(3_000); picture("which server"); goTag("code-to-meadow"); settle(1_500); picture("explained") }
         part("copy it") {
             nextCode(); type("code-setup-field", codeFor(key)); picture("typed"); pastPhoneLock("code-make") { code.copy(code.typed) }; picture("copied")
-            nextCode(); type("code-setup-field", codeFor(key)); goTag("code-confirm"); see("code-done"); picture("done"); goTag("code-done")
+            // One code is enough when the second server took it too, before it ran out.
+            if (!there("code-done")) { nextCode(); type("code-setup-field", codeFor(key)); goTag("code-confirm") }
+            see("code-done"); picture("done"); goTag("code-done")
             check("\"set\"" in atComputer(MEADOW, "user-totp status --json")) { "Meadow has no code" }
         }
     },
