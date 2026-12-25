@@ -484,9 +484,10 @@ class AppViewModel internal constructor(
                 if (value == Screen.SearchAll || value == Screen.AskTwo) {
                     chatToolBack = currentScreen
                     if (value == Screen.SearchAll) {
-                        chatSearch.beginVisit((currentScreen as? Screen.Agent)?.let { agent ->
+                        val refresh = chatSearch.beginVisit((currentScreen as? Screen.Agent)?.let { agent ->
                             current?.id?.let { it to agent.paneId }
                         })
+                        if (refresh && !locked) searchAllChats(refresh = true)
                     }
                 }
                 // 2.1.5: a card stays with its pane's chat; a send in flight stops at the next check.

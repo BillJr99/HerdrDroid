@@ -173,14 +173,48 @@ class SearchAll231UiTest {
         rule.runOnIdle {
             assertEquals(Screen.Agent("p1"), v.screen)
             assertEquals("local", v.chatSearch.target?.key)
+            val first = v.chatSearch.job
+            v.screen = Screen.SearchAll
+            assertEquals("local", v.chatSearch.local.single().hit.key)
+            org.junit.Assert.assertNotSame(first, v.chatSearch.job)
             v.screen = Screen.Home
+            v.chatSearch.query = "different"
             v.screen = Screen.SearchAll
             assertNull(v.chatSearch.openPane)
             assertNull(v.chatSearch.asked)
-            assertEquals("lantern", v.chatSearch.query)
+            assertEquals("different", v.chatSearch.query)
             assertEquals(0, v.chatSearch.local.size)
             assertEquals(0, v.chatSearch.found.size)
         }
+    }
+
+    @Test fun oldSearchExpiresAtTenMinutes() {
+        val v = vm()
+        rule.runOnIdle {
+            val state = v.chatSearch
+            state.query = "lantern"
+            state.asked = "lantern"
+            state.searchedAt = 200L
+            assertEquals(true, state.beginVisit(null, 600_199L))
+            assertEquals(false, state.beginVisit(null, 600_200L))
+            assertNull(state.asked)
+        }
+    }
+
+    @Test fun openHermesPaneIsSearchedWithoutWaitingForTheServer() {
+        val v = vm(holdSearch = true)
+        rule.setContent { SearchAllScreen(v) }
+        rule.runOnIdle {
+            state(v, "panes", listOf(pane("p1").copy(agent = "hermes")))
+            v.screen = Screen.Agent("p1")
+            v.transcriptPane = "p1"
+            state(v, "transcriptItems", listOf(UserItem("hermes-hit", "a lantern on screen")))
+            v.screen = Screen.SearchAll
+            v.chatSearch.query = "lantern"
+            v.searchAllChats()
+        }
+        waitForText("This chat")
+        rule.runOnIdle { assertEquals("hermes-hit", v.chatSearch.local.single().hit.key) }
     }
 
     @Test fun twoCharactersSearchNothing() {

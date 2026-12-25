@@ -70,12 +70,16 @@ internal class ChatSearchState(app: Application) {
     var local by mutableStateOf<List<SearchRow>>(emptyList())
     var job: Job? = null
 
-    fun beginVisit(pane: Pair<String, String>?) {
+    var searchedAt = 0L
+
+    fun beginVisit(pane: Pair<String, String>?, now: Long = SystemClock.elapsedRealtime()): Boolean {
         job?.cancel()
         openPane = pane
+        if (asked == query.trim() && now - searchedAt in 0L until 600_000L) return true
         asked = null
         local = emptyList()
         found = emptyMap()
+        return false
     }
 }
 
@@ -83,16 +87,22 @@ internal class ChatSearchState(app: Application) {
 internal const val SEARCH_WAIT_MS = 45_000L
 
 /** Searches every saved server at once; each one's results show as they arrive. */
-internal fun AppViewModel.searchAllChats() {
+internal fun AppViewModel.searchAllChats(refresh: Boolean = false) {
     val q = chatSearch.query.trim()
     if (q.length < ChatSearch.MIN || locked) return
     chatSearch.job?.cancel()
     chatSearch.asked = q
     val list = servers
-    chatSearch.found = list.associate { it.id to SearchedServer(it.label) }
-    chatSearch.local = emptyList()
+    if (!refresh) chatSearch.searchedAt = SystemClock.elapsedRealtime()
+    val previous = if (refresh) chatSearch.found else emptyMap()
+    chatSearch.found = list.associate { s ->
+        s.id to SearchedServer(s.label, rows = previous[s.id]?.rows.orEmpty())
+    }
+    if (!refresh) chatSearch.local = emptyList()
     val server = current
     val pane = chatSearch.openPane?.takeIf { it.first == server?.id && it.second == transcriptPaneId }?.let { pane(it.second) }
+    if (pane == null || chatSearch.local.firstOrNull()?.paneId != pane.id ||
+        chatSearch.local.firstOrNull()?.serverId != server?.id) chatSearch.local = emptyList()
     chatSearch.job = viewModelScope.launch {
         if (server != null && pane != null) {
             val chat = openChatNow(pane.id)
