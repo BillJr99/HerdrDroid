@@ -297,8 +297,9 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** The nodes of [matcher] that are on the screen and not in the closed drawer. */
     fun on(matcher: SemanticsMatcher): List<SemanticsNode> = rule.onAllNodes(matcher).fetchSemanticsNodes(false).let { all ->
-        // Places are read on the app's own thread, where nothing moves meanwhile.
-        rule.runOnUiThread { all.filter { it.positionInRoot.x >= 0 && it.size.width > 0 } }
+        // Places are read on the app's own thread, where nothing moves meanwhile. A list keeps a row that has just left it,
+        // or that comes next, without drawing it: its nodes are found, but nobody can see or tap them.
+        rule.runOnUiThread { all.filter { it.layoutInfo.isPlaced && it.positionInRoot.x >= 0 && it.size.width > 0 } }
     }
 
     fun see(vararg texts: String) = texts.forEach { t -> untilShown("\"$t\"") { check(shows(t) || on(hasTestTag(t)).isNotEmpty()) { "not on the screen" } } }
