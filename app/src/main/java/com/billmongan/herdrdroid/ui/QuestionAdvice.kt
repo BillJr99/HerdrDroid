@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
-import android.graphics.Paint
-import android.graphics.Typeface
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -18,14 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -101,21 +94,27 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)
 }
 
-/** Draw on the existing edge. The native highlight, ticks, text width and tap target all stay put. */
-internal fun Modifier.adviceMark(advice: QuestionAdvice?, label: String, shape: Shape = RoundedCornerShape(14.dp)): Modifier =
-    if (advice == null || advice.answers.none { it == label || it == label.replace(CHECKBOX_LABEL, "") }) this
-    // The words are drawn over the outline, so late advice adds no height and moves no button.
-    else drawWithContent { drawContent(); coordinatorBadge() }.border(3.dp, Palette.Green, shape).semantics { contentDescription = "Coordinator recommends ${inertLine(label.replace(CHECKBOX_LABEL, ""))}" }
+internal fun QuestionAdvice?.marks(label: String): Boolean =
+    this != null && answers.any { it == label || it == label.replace(CHECKBOX_LABEL, "") }
 
-private fun DrawScope.coordinatorBadge() {
-    val words = "Coordinator recommends"
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Palette.Card.toArgb(); textSize = 10.sp.toPx(); typeface = Typeface.DEFAULT_BOLD }
-    val pad = 6.dp.toPx()
-    val height = paint.textSize + 4.dp.toPx()
-    val width = paint.measureText(words) + 2 * pad
-    val left = size.width - width - 16.dp.toPx()
-    drawRoundRect(Palette.Green, Offset(left, -height / 2), Size(width, height), CornerRadius(height / 2))
-    drawContext.canvas.nativeCanvas.drawText(words, left + pad, -(paint.ascent() + paint.descent()) / 2, paint)
+internal fun Modifier.adviceMark(advice: QuestionAdvice?, label: String, shape: Shape = RoundedCornerShape(14.dp)): Modifier =
+    if (!advice.marks(label)) this else background(Palette.GreenSoft, shape).border(3.dp, Palette.Green, shape)
+        .semantics { contentDescription = "Coordinator recommends ${inertLine(label.replace(CHECKBOX_LABEL, "").withoutRecommendation())}" }
+
+internal fun String.withoutRecommendation(): String {
+    val suffix = "(Recommended)"
+    return if (endsWith(suffix, ignoreCase = true)) dropLast(suffix.length).trimEnd().ifEmpty { this } else this
+}
+
+/** Reserve the label inside the button. PressGuard clips anything drawn beyond the button's edge. */
+@Composable
+internal fun AdviceLabel(marked: Boolean, agent: Boolean, focused: Boolean = false) {
+    if (LocalQuestionAdvice.current == null) return
+    val label = if (marked) "Coordinator recommends" else if (agent) "(Recommended)" else " "
+    val ink = if (focused) Palette.OnBlue else if (marked) Palette.Green else Palette.Muted
+    Text(label, color = ink, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontWeight = if (marked) FontWeight.Bold else FontWeight.Normal,
+        modifier = if (marked || agent) Modifier else Modifier.clearAndSetSemantics {})
 }
 
 private val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
@@ -134,14 +133,15 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
         return
     }
     Column(Modifier.fillMaxWidth().polite()) {
-        Text("Coordinator recommends: ${inertLine(advice.answer)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val display = advice.answers.joinToString(", ") { if (it in choices) it.withoutRecommendation() else it }
+        Text("Coordinator recommends: ${inertLine(display)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Text(inertLine(advice.reason), color = Palette.Ink, fontSize = 13.sp)
         val other = agentPick ?: recommendedOf(choices)
-        if (other != null && advice.answers != listOf(other)) {
-            val option = inertLine(other.replace("(Recommended)", "", ignoreCase = true))
+        if (other != null && !advice.marks(other)) {
+            val option = inertLine(other.withoutRecommendation())
             Text("Agent recommends: $option", color = Palette.Muted, fontSize = 13.sp)
         }
-        if (onSend != null) SendRecommended(advice.answer, !sending, advice, onSend)
+        if (onSend != null) SendRecommended(display, !sending, advice, onSend)
     }
 }
 

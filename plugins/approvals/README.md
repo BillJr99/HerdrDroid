@@ -15,7 +15,8 @@ files a command that needs your yes or no, and then goes on with other work. The
 On the app's **Coordinator** screen you choose for each server: **Always** (the default), **Only when
 the coordinator isn't busy**, or **Never**. With a coordinator set in `~/.herdrdroid/coordinator.json`,
 the app waits while that pane has a question, a draft or a hold. With **Always** it also asks a Claude Code
-that is working; any other coordinator is asked when it is idle. It skips the coordinator's own requests. The phone groups open requests and
+that is working; any other coordinator is asked when it is idle. For a batch that includes the coordinator's own
+request, the phone prepares one notice for the whole group and labels that request. The phone groups open requests and
 sends each id and digest once. It can retry while the request waits. You can answer at any time.
 
 Since HerdrDroid 2.3.1 the setting also covers questions in chat and **Waiting on you**. The app groups questions that stay open for 20 seconds. It includes the choices and a short excerpt from the message. You can still answer while the coordinator considers them. See [Coordinator recommendations](../../docs/question-cards.md#coordinator-recommendations) for privacy settings and the reply format.
