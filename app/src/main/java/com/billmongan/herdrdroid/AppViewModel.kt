@@ -2167,7 +2167,9 @@ class AppViewModel internal constructor(
                     linkProblem = null
                     if (!keptQuiet) flushQueue()
                     refreshPanes()
-                    return@launch
+                    // 2.3.5: broken again by now, and [linkLost] left that to this job.
+                    if (link != Link.RECONNECTING || herdr !== h) return@launch
+                    wait = 1_000L; attempt = 0
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: AuthRejected) {
