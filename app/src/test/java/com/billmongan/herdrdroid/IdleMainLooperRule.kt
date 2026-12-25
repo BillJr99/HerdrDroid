@@ -5,6 +5,7 @@ import android.view.Choreographer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import com.billmongan.herdrdroid.store.KeyWorker
+import com.billmongan.herdrdroid.store.Vaults
 import org.junit.rules.ExternalResource
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
@@ -56,6 +57,7 @@ class IdleMainLooperRule : ExternalResource() {
         seal = DraftSeal.seal
         open = DraftSeal.open
         KeyWorker.resetForTest()
+        Vaults.resetForTest()
         KeyWorker.inline = true
         repairComposeDispatcher()
         resetComposeFrameTime()
@@ -65,6 +67,7 @@ class IdleMainLooperRule : ExternalResource() {
         DraftSeal.seal = seal
         DraftSeal.open = open
         KeyWorker.resetForTest()
+        Vaults.resetForTest()
         KeyWorker.inline = true
         var failure: Throwable? = null
         try {

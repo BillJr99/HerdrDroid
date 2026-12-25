@@ -144,6 +144,7 @@ internal fun AppViewModel.askAppLock() {
         lockUnknown = false
         if (start && locked && needs == false) opened()
         else refreshAppLock(needs ?: (Vaults.needsUnlock(app) != false))
+        if (!locked) refreshWaitingSummaryAndTile()
     }
 }
 

@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -194,7 +196,13 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(vm.locked) { if (vm.locked) stopHandsFree() }
                 LaunchedEffect(HandsFreeService.active) { if (HandsFreeService.active) voice.announceReplies() }
                 // 2.3.5: the phone's key store is asked off the main thread. That takes a moment, in which nothing shows.
-                if (vm.lockUnknown) { LockWait(); return@HerdrTheme }
+                // For the first moment after a return the screen stays below the cover, so it is as it was.
+                var slow by remember(vm.lockUnknown) { mutableStateOf(false) }
+                if (vm.lockUnknown) {
+                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); slow = true }
+                    LockWait()
+                    if (vm.locked || slow) return@HerdrTheme
+                }
                 // The app lock: nothing shows and no server is contacted until it's unlocked.
                 if (vm.locked) {
                     LaunchedEffect(Unit) { unlock { ok -> if (ok) vm.unlocked() } }
@@ -479,7 +487,8 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
 private fun LockWait() {
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_000); slow = true }
-    Box(Modifier.fillMaxSize().background(Palette.Ground).padding(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.zIndex(1f).fillMaxSize().background(Palette.Ground).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }.padding(32.dp),
+        contentAlignment = Alignment.Center) {
         if (slow) Text("Waiting for this phone's key store…", color = Palette.Muted, fontSize = 15.sp)
     }
 }

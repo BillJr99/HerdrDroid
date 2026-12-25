@@ -1943,6 +1943,7 @@ class AppViewModel internal constructor(
      *  so it is replaced before any poll can stall on it. */
     fun onForeground(handsFreeActive: Boolean = false) {
         foreground = true
+        Vaults.away() // what was known behind counts no more
         quietReturn()
         tuneFleet()
         // Only an already-running, explicitly started session can defer the app prompt.
@@ -2019,6 +2020,7 @@ class AppViewModel internal constructor(
         keepScreens(true)
         // The vault can lock while the app is away (release audit L3): engage the app lock here too,
         // so the waiting summary is reposted with its public body instead of keeping the private one.
+        Vaults.away()
         refreshAppLock()
         if (!locked) refreshWaitingSummaryAndTile()
         stopHermesGatewayObserver()
@@ -15421,7 +15423,8 @@ class AppViewModel internal constructor(
     init {
         readTyped()
         watchKeyStore()
-        if (locked && !appLock) askAppLock()
+        if (locked && !appLock) askAppLock() else KeyWorker.save { Vaults.locked() }
+        Vaults.onOpen = { if (!locked) refreshWaitingSummaryAndTile() }
         viewModelScope.launch { var first = true; snapshotFlow { unsentTexts() to heldPaths() }.collect { if (first) first = false else saveDrafts() } }
     }
 
