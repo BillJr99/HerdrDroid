@@ -172,7 +172,7 @@ class Pages235UiTest {
     @Test fun backFromWhatsNewKeepsTheWay() = rig {
         val updates = Screen.Part(SettingsPart.UPDATES, Screen.Settings(Screen.Home))
         rule.runOnUiThread {
-            for (target in listOf(com.billmongan.herdrdroid.WhatsNewTarget.PLUGINS, com.billmongan.herdrdroid.WhatsNewTarget.COORDINATOR)) {
+            for (target in listOf(com.billmongan.herdrdroid.herdr.WhatsNewTarget.PLUGINS, com.billmongan.herdrdroid.herdr.WhatsNewTarget.COORDINATOR)) {
                 vm.screen = updates; vm.openWhatsNew(); vm.openWhatsNewTarget(target)
                 (vm.screen as? Screen.Plugins)?.let { vm.screen = it.back } ?: vm.leavePage()
                 assertEquals("$target", Screen.WhatsNew, vm.screen)
