@@ -30,6 +30,9 @@ screen, state, size, theme and letter size, and what failed.
   two versions with each other and never with a phone.
 - `MemoryTest` opens the setup of an approval code at two widths and two letter sizes, leaves it open for a minute, opens
   it 20 times, and fails when the memory in use grows. Its artifact is `tour-emulator-memory`.
+- `StillTest` keeps a question card on the screen while the made-up agent changes its screen, status and log every 0.8 s,
+  and fails when anything on the screen moves away and back. `still.txt` in `tour-emulator-still` has every move with what
+  changed in that frame. The job `still` turns the phone's animations on, which the other parts leave off.
 - A scene also fails when the app uses the network on the main thread.
 
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps

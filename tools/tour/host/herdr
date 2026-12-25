@@ -86,15 +86,25 @@ def idle(last, shell=False):
 def screen_of(p):
     text = p.get("screen", "")
     if text == "claude/idle.ansi":
-        return idle(p.get("last", []), p.get("shell", False))
-    if text.endswith((".ansi", ".txt")) and "\n" not in text:
+        text = idle(p.get("last", []), p.get("shell", False))
+    elif text.endswith((".ansi", ".txt")) and "\n" not in text:
         with open(SCREENS + text, encoding="utf-8") as f:
             text = f.read()
-    return text
+    now = p.get("now", {})
+    return "\n".join(now.get("above", []) + text.split("\n")[now.get("cut", 0):])
 
 
 def shown(p):
     """The status and screen now: a pane whose turn has ended goes on to what the scene put after it."""
+    live = p.get("live")
+    if live:
+        # An agent at work: another screen, status or log line every "every" seconds, round and round.
+        n = int(time.time() / live["every"])
+        if n != p.get("turned"):
+            p["turned"] = n
+            p["now"] = live["turns"][n % len(live["turns"])]
+            p["status"] = p["now"].get("status", p["status"])
+            say(p, p["now"].get("say", []))
     later = p.get("later")
     if later and time.time() >= later["at"]:
         p.update({k: v for k, v in later.items() if k != "at"}, later=None)

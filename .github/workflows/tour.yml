@@ -68,9 +68,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "speed" times the ways to a screen beside an earlier version, and "memory" measures a dialog that stays open;
-        # the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory]
+        # "speed" times the ways to a screen beside an earlier version, "memory" measures a dialog that stays open, and
+        # "still" checks that a question card keeps its place; the others are the parts of the tour.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory, still]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,7 +116,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ (matrix.shard == 'speed' || matrix.shard == 'memory') && matrix.shard || format('{0}/10', matrix.shard) }}
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory", "still"]'), matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
 
       - name: Made-up computers' log
         if: always()
