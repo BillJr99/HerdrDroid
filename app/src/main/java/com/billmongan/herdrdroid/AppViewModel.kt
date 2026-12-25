@@ -164,6 +164,8 @@ import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
+import com.billmongan.herdrdroid.questions.PromptWait
+import com.billmongan.herdrdroid.questions.distinctWaits
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
 import com.billmongan.herdrdroid.questions.HermesQuestionWatch
@@ -5221,12 +5223,11 @@ class AppViewModel internal constructor(
      */
     internal var hermesGatewayPrompts by mutableStateOf<List<com.billmongan.herdrdroid.hermes.GatewayPrompt>>(emptyList())
         private set
-    internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
-        get() = hermesGatewayPrompts.filter { prompt ->
-            prompt.sessionId != hermes?.externalPromptSnapshotSession?.id && hermesPromptCards.none {
-                it.key.sessionId == prompt.sessionId && it.key.promptId == prompt.promptId
-            }
-        }
+<longcat_arg_value>    internal val additionalGatewayPrompts: List<com.billmongan.herdrdroid.hermes.GatewayPrompt>
+        get() = com.billmongan.herdrdroid.questions.gatewayPromptsNotInCards(
+            hermesGatewayPrompts.filter { it.sessionId != hermes?.externalPromptSnapshotSession?.id },
+            hermesPromptCards,
+        )
     /** The prompt id whose answer is on its way, so its card can't be tapped twice. */
     internal var hermesGatewayAnswering by mutableStateOf<String?>(null)
         private set
@@ -5311,6 +5312,8 @@ class AppViewModel internal constructor(
             if (sameConnection()) {
                 val changed = outcome == com.billmongan.herdrdroid.hermes.GatewayAnswer.CHANGED
                 if (!changed) flash(outcome.note)
+                // hd235: answering one copy clears all of them, so refresh the pane's cards as well as the snapshot.
+                refreshHermesPromptCards()
                 refreshHermesGatewayPrompts()
                 // 2.3.4: said once the card has the question of now, with what is different in it.
                 if (changed) flash(com.billmongan.herdrdroid.hermes.gatewayChangedNote(p, hermesGatewayPrompts))
@@ -8140,10 +8143,15 @@ class AppViewModel internal constructor(
     /** [openQuestionCount] without what [own]'s chat shows itself. */
     internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
         fun mine(server: String, pane: String) = own?.pane(server, pane) == true
+        // hd235: a Hermes messaging prompt arrives both as the pane's card and in the gateway snapshot. Count it once,
+        // by server and prompt id, so Waiting on you, the bar, the badge, the tile, the notification and Summary agree.
+        val prompts = distinctWaits(
+            hermesPromptCards.map { PromptWait(it.serverId, it.key.sessionId, it.key.promptId, if (it.approval) "approval" else "clarify", answerable = it.native != null) } +
+                additionalGatewayPrompts.map { PromptWait(current?.id.orEmpty(), it.sessionId, it.promptId, it.kind, answerable = true) },
+        )
         return maxOf(sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU && !mine(it.server.id, it.pane.id) },
             visibleQuestions().count { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }) +
-            hermesPromptCards.count { own?.draws(it.key.sessionId, it.key.promptId) != true } +
-            additionalGatewayPrompts.count { own?.draws(it.sessionId, it.promptId) != true } +
+            prompts.count { own?.draws(it.sessionId.orEmpty(), it.promptId.orEmpty()) != true } +
             bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
             waiting.count(own)
     }

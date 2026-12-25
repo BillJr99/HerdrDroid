@@ -89,9 +89,23 @@ internal sealed interface Waiting {
     }
 }
 
-/** What stops an agent first, the longest wait on top in each part. The order of equal waits is always the same. */
-internal fun waitingOrder(rows: List<Waiting>): List<Waiting> =
-    rows.sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
+/**
+ * The list in the order the screens show it. One question appears once: a Hermes prompt that both the pane's card and
+ * the gateway snapshot know about is one row, the card kept (it can be answered), so Waiting on you, the sheet,
+ * Summary, the bar, the tile, the notification and the badge all show the same single card.
+ */
+internal fun waitingOrder(rows: List<Waiting>): List<Waiting> {
+    val seen = HashSet<String>()
+    return rows.filter { row ->
+        val id = when (row) {
+            is Waiting.Hermes -> row.card.key.sessionId to row.card.key.promptId
+            is Waiting.Gateway -> row.prompt.sessionId to row.prompt.promptId
+            else -> null
+        }
+        // A pair of ids from two different Hermes sources names one prompt; anything else keeps its own row.
+        if (id == null || id.first.isBlank() || id.second.isBlank()) true else seen.add("$id")
+    }.sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
+}
 
 /** A card that stands on a pane's own screen. */
 internal data class ShownCard(val serverId: String, val pane: Pane, val prompt: Prompt)
