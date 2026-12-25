@@ -193,12 +193,18 @@ internal object BangCommands {
     fun inNewestTurn(items: List<Item>): List<BangRequest> = requests(items)
 
     /** 2.2.20: the one plain line a card shows over a command that can do lasting harm, or null. */
-    fun warning(command: String): String? = when {
-        DOWNLOAD_TO_SHELL.containsMatchIn(command) -> "Careful: this downloads a script and runs it."
-        ROOT.containsMatchIn(command) -> "Careful: this runs as the administrator (root)."
-        DELETES.containsMatchIn(command) -> "Careful: this deletes or overwrites data."
-        else -> null
+    fun warning(command: String): String? {
+        val risk = when {
+            DOWNLOAD_TO_SHELL.containsMatchIn(command) -> "Careful: this downloads a script and runs it."
+            ROOT.containsMatchIn(command) -> "Careful: this runs as the administrator (root)."
+            DELETES.containsMatchIn(command) -> "Careful: this deletes or overwrites data."
+            else -> null
+        }
+        val rest = PUBLIC_ID.replace(command, " ")
+        if (strictPreview(rest) == rest || shown(command) != command) return risk
+        return listOfNotNull(risk, "This has a long value that may be a key.").joinToString("\n")
     }
+
     private const val AT = """(?:^|[;&|(\n`]|\b(?:sudo|doas|xargs|env|then|do|else)\s|\s-exec(?:dir)?\s)\s*(?:[A-Z_]+=\S*\s+)*(?:\S*/)?"""
     private val DOWNLOAD_TO_SHELL = Regex("""\b(?:curl|wget|fetch)\b[^\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z|da)?sh\s+(?:-c\s+)?["']?(?:<\(|\$\()\s*(?:curl|wget)\b|\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:python3?|perl|ruby|node)\b""")
     private val ROOT = Regex(AT + """(?:sudo|doas|pkexec)\b|(?:^|[;&|\n])\s*su\s+(?:-|root)""")
@@ -396,8 +402,15 @@ internal object BangCommands {
         // A setting such as PasswordAuthentication=no names a password and holds none.
         val rest = HARMLESS.fold(SWITCH.replace(out, "")) { s, re -> re.replace(s, " ") }
         if (Redact.secrets(redactSecrets(rest)) != rest) out = Redact.secrets(redactSecrets(out))
-        val masked = out
-        out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
+        return if (SENSITIVE_CONTEXT.containsMatchIn(out)) strictPreview(out) else out
+    }
+
+    // A random argument alone is a warning. Authentication and URL contexts still hide it.
+    private val SENSITIVE_CONTEXT = Regex("""(?i)://|@|\blogin\b|\bgit\s+(?:config|-c)\b|\b(?:x-auth|authorization|cookie|bearer|token|password|secret|api-key)\b""")
+    private val PUBLIC_ID = Regex("""(?i)\b(?:ocid1\.[\w-]+\.[\w-]+\.[\w-]*\.[a-z0-9]+|(?:sha256:)?[0-9a-f]{64}|[0-9a-f]{40}|arn:aws[\w-]*:[^\s'"]+|ssh-(?:ed25519|rsa)\s+[a-z0-9+/]+=*)(?![\w+/])""")
+
+    private fun strictPreview(masked: String): String {
+        val out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
         return RelaySecretScan.withoutRandom(out)
     }
 

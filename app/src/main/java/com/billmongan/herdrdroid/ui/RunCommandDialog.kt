@@ -82,7 +82,7 @@ internal fun CommandForm(vm: AppViewModel, paneId: String, submitted: MutableSta
                 card?.let { vm.mayHaveRun(it.pane, it.request) }?.let { Text(it, color = Palette.OrangeInk, modifier = Modifier.testTag("run-again-note")) }
                 Text(commandText(preview), fontFamily = Fonts.Mono, modifier = Modifier.testTag("command-preview"))
                 GapNote(preview)
-                if (masked) Text(if (copyOnly) HIDDEN_PART else REDACTION_NOTICE)
+                if (masked) Text(if (copyOnly) hiddenPart(command) else REDACTION_NOTICE)
                 if (!BangCommands.valid(command)) Text(BangCommands.HIDDEN)
             }
         }

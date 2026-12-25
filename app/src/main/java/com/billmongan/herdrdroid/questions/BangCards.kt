@@ -641,7 +641,7 @@ internal fun AppViewModel.editBangCard(card: BangCard) {
         ?: return flashNote("That pane is gone or holds another session now.")
     if ((screen as? Screen.Agent)?.paneId != live.id) openPane(live.id, "edit command")
     if (composerDraft(live.id).isNotBlank()) return flashNote("Your message box has text. Send or clear it, then tap Edit.")
-    setComposerDraft(live.id, card.displayed)
+    setComposerDraft(live.id, card.preview)
 }
 
 private fun AppViewModel.openCard(pane: Pane, card: BangCard) = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }

@@ -40,6 +40,15 @@ class RunCardUrl2220Test {
     private val word = "hunt" + "er2"
     private val long = "aB3dE5" + "gH7jK9" + "mN1pQ4" + "sT6vW8" + "yZ2cF0" + "rL5xU3" + "iO7eA9"
 
+    @Test fun anUnlabelledValueWarnsOnTheCardButStaysOutOfLogsAndExports() {
+        val c = card("echo $long")
+        assertEquals("! echo $long", c.preview)
+        assertFalse(c.masked)
+        assertEquals("This has a long value that may be a key.", BangCommands.warning(c.displayed))
+        assertEquals(null, com.billmongan.herdrdroid.ui.bangCopyOnlyWhy(c))
+        assertFalse(Redact.text(c.displayed).contains(long))
+    }
+
     @Test fun aSecretIsHiddenAndTheCommandIsCopyOnly() {
         val key = "gh" + "p_" + long.take(36)
         val setting = "aws_secret_access_key"
@@ -64,7 +73,6 @@ class RunCardUrl2220Test {
             "example login --password $word https://example.com" to word,
             "curl -H 'Authorization: Bearer $long' https://example.com/me" to long,
             "PGPASSWORD=$word psql -h 192.0.2.10" to word,
-            "echo $long" to long,
         ) + listOf(HEX40, HEX32).flatMap { hex ->
             listOf("git clone https://$hex@example.com/a/b.git", "git clone https://example.com/a/b.git $hex@example.com", "curl -H 'X-Auth: $hex' https://example.com/me",
                 "curl 'https://example.com/a?access=$hex'", "curl 'https://example.com/a?access=x/$hex'", "wandb login $hex", "example login $hex",

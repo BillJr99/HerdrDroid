@@ -61,11 +61,20 @@ import com.billmongan.herdrdroid.questions.runBangCommand
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
-internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or password), so it can't run from here. Copy includes the original text. Review it before running."
+internal fun hiddenPart(command: String): String {
+    val kind = when {
+        "PRIVATE KEY" in command -> "a private key"
+        Regex("""(?i)\banswer\s+\d{3}\s?\d{3}\b""").containsMatchIn(command) -> "an approval code"
+        Regex("""(?i)passw(?:or)?d|passphrase""").containsMatchIn(command) -> "a password"
+        Regex("""(?i)bearer|token|gh[pousr]_|github_pat_""").containsMatchIn(command) -> "a token"
+        else -> "a key or credential"
+    }
+    return "Part of this is hidden here ($kind), so it can't run from here. Copy includes the original text."
+}
 
 /** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
-    card.masked -> HIDDEN_PART
+    card.masked -> hiddenPart(card.displayed)
     card.blank != null -> "Fill in ${card.blank} first. Edit puts the line in the message box."
     card.runnable -> null
     else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
@@ -186,7 +195,7 @@ internal fun BangCommandCard(
                     }
                 }
                 shell?.stop?.takeIf { shell.running }?.let { OutlinedButton(onClick = it, modifier = Modifier.testTag("shell-stop")) { Text("Stop") } }
-                if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
+                if (card.masked || card.blank != null && card.composer) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
