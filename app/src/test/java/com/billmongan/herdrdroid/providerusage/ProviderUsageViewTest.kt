@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2.3.5: merging servers into cards, and the display rules for null, zero, stale and overlap. */
+/** 2.3.5: merging servers into cards, and the display rules for null, zero, stale, overlap and the folded summary. */
 class ProviderUsageViewTest {
     private val sample: String =
         checkNotNull(javaClass.getResource("/provider-usage/sample.json")).readText()
@@ -57,87 +57,160 @@ class ProviderUsageViewTest {
     private fun source(id: String, label: String, json: String) =
         SourcedUsage(id, label, parseProviderUsage(json, allowSynthetic = true))
 
+    private fun cards(json: String, vararg shown: String) =
+        providerSections(listOf(source("s1", "Desk", json)), nowMs, shown.toSet())
+            .flatMap { it.cards + it.unavailable }
+
     @Test
-    fun sampleMergesIntoThreeNamedGroups() {
+    fun sampleHasThreeGroupsAndTheNewProviders() {
         val sections = providerSections(listOf(source("s1", "Desk", sample)), nowMs)
         assertEquals(
             listOf("Subscriptions", "Billing and credits", "Traffic through the proxy (estimate)"),
             sections.map { it.group.title },
         )
-        assertEquals(12, sections[0].cards.size)
-        assertEquals(20, sections[1].cards.size)
-        assertEquals(1, sections[2].cards.size)
-        // The route id has no plain name in the app, so it is skipped rather than guessed.
-        assertTrue(sections.all { s -> s.cards.all { it.providerId != "route_0000000000000001" } })
+        val all = sections.flatMap { it.cards + it.unavailable }
+        val ids = all.map { it.providerId }
+        assertTrue(ids.containsAll(
+            listOf("cloudflare_workers", "opencode_console", "sambanova", "teamorouter", "tokenrouter", "other_route"),
+        ))
+        assertEquals("Cloudflare Workers AI", all.first { it.providerId == "cloudflare_workers" }.name)
+        assertEquals("Other route", all.first { it.providerId == "other_route" }.name)
+        // Two named routes stand in one card, one line each.
+        assertEquals(2, all.first { it.providerId == "other_route" }.lines.size)
     }
 
     @Test
     fun twoServersShowTheNewestSnapshotOnce() {
         val old = source("old", "Old", file(nowSec - 3_600, row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 10.0, unit = "percent")))
         val fresh = source("new", "New", file(nowSec, row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 42.0, unit = "percent")))
-        val sections = providerSections(listOf(old, fresh), nowMs)
-        val cards = sections.flatMap { it.cards }.filter { it.providerId == "claude" }
-        assertEquals(1, cards.size)
-        assertEquals("42%", cards.single().lines.single().valueText)
-        assertEquals("New", cards.single().serverLabel)
+        val found = providerSections(listOf(old, fresh), nowMs).flatMap { it.cards }.filter { it.providerId == "claude" }
+        assertEquals(1, found.size)
+        assertEquals("42%", found.single().lines.single().valueText)
+        assertEquals("New", found.single().serverLabel)
     }
 
     @Test
-    fun overlapRowsStandTogetherAndAreNeverSummed() {
-        val json = file(
-            nowSec,
-            row("openrouter", metric = "spent", value = 2.34, group = "openrouter:billing"),
-            row("openrouter", scope = "key", metric = "spent", value = 1.20, group = "openrouter:billing"),
-            row("openrouter", kind = "proxy_estimate", scope = "route", metric = "estimated_cost", value = 0.23, coverage = "priced_only", group = "openrouter:billing"),
+    fun unknownIdIsShownCleanedNotDropped() {
+        val json = file(nowSec, row("brand_new_provider"))
+        val card = cards(json).first { it.providerId == "brand_new_provider" }
+        assertEquals("Brand new provider", card.name)
+    }
+
+    @Test
+    fun overlapOnlyWhenSameFigureTwiceOrSpendBesideAnEstimate() {
+        val sameTwice = cards(
+            file(
+                nowSec,
+                row("openrouter", scope = "account", metric = "spent", value = 2.34),
+                row("openrouter", scope = "key", metric = "spent", value = 1.20),
+            ),
+        ).first { it.providerId == "openrouter" }
+        assertTrue(sameTwice.overlapNote)
+
+        val spendAndEstimate = cards(
+            file(
+                nowSec,
+                row("openrouter", metric = "spent", value = 2.34, group = "openrouter:billing"),
+                row("openrouter", kind = "proxy_estimate", scope = "route", metric = "estimated_cost", value = 0.23, group = "openrouter:billing"),
+            ),
+        ).first { it.providerId == "openrouter" && it.lines.any { l -> l.metric == "estimated_cost" } }
+        assertTrue(spendAndEstimate.overlapNote)
+
+        val usedAndLimit = cards(
+            file(
+                nowSec,
+                row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 10.0, unit = "percent"),
+                row("claude", kind = "subscription", scope = "pool", metric = "limit", value = 100.0, unit = "percent"),
+            ),
+        ).first { it.providerId == "claude" }
+        assertFalse(usedAndLimit.overlapNote)
+    }
+
+    @Test
+    fun pricedAndUnpricedBecomeOneCostLine() {
+        val card = cards(
+            file(
+                nowSec,
+                row("openrouter", metric = "priced_rows", value = 40.0, unit = "count"),
+                row("openrouter", metric = "unpriced_rows", value = 12.0, unit = "count"),
+            ),
+        ).first { it.providerId == "openrouter" }
+        assertEquals(listOf("Cost known"), card.lines.map { it.label })
+        assertEquals("for 40 of 52 requests", card.lines.single().valueText)
+    }
+
+    @Test
+    fun foldedSummaryPicksTheMostUsefulFigure() {
+        val card = cards(
+            file(
+                nowSec,
+                row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 10.0, unit = "percent"),
+                row("claude", metric = "spent", value = 1.25),
+            ),
+        ).first { it.providerId == "claude" }
+        val summary = summaryLine(card)!!
+        assertEquals("used_percent", summary.metric)
+        assertEquals("10%", summary.valueText)
+    }
+
+    @Test
+    fun cardsWithNoFigureGoToOneNotAvailableGroup() {
+        val sections = providerSections(
+            listOf(
+                source(
+                    "s1", "Desk",
+                    file(
+                        nowSec,
+                        row("xiaomi_mimo", metric = "remaining", value = null, coverage = "unavailable", error = "scope_required"),
+                        row("zai", metric = "spent", value = 1.20),
+                    ),
+                ),
+            ), nowMs,
         )
-        val cards = providerSections(listOf(source("s1", "Desk", json)), nowMs).flatMap { it.cards }
-            .filter { it.providerId == "openrouter" }
-        // One card per group: the two money rows together, the estimate apart, none of them added up.
-        assertEquals(2, cards.size)
-        assertTrue(cards.all { it.overlapNote })
-        val billing = cards.first { it.lines.any { l -> l.label == "Spent" } }
-        assertEquals(listOf("2.34 USD", "1.20 USD"), billing.lines.map { it.valueText })
-        val traffic = cards.first { it.lines.any { l -> l.label.startsWith("Estimated cost") } }
-        assertEquals("0.23 USD", traffic.lines.single().valueText)
-        assertTrue(traffic.lines.single().estimated)
+        val billing = sections.first { it.group == ProviderGroup.BILLING }
+        assertEquals(listOf("zai"), billing.cards.map { it.providerId })
+        assertEquals(listOf("xiaomi_mimo"), billing.unavailable.map { it.providerId })
+        assertEquals("needs a scope", billing.unavailable.single().lines.single().unavailableReason)
+    }
+
+    @Test
+    fun trafficReadsRequestsThenTokensThenCost() {
+        val card = cards(sample).first { it.providerId == "openrouter" && it.lines.any { l -> l.metric == "requests" } }
+        assertEquals(listOf("requests", "estimated_cost"), card.lines.map { it.metric })
     }
 
     @Test
     fun nullShowsTheReasonAndMeasuredZeroIsNotUnavailable() {
-        val nulls = providerSections(
-            listOf(source("s1", "Desk", sample)), nowMs,
-        ).flatMap { it.cards }.first { it.providerId == "xiaomi_mimo" }
+        val nulls = cards(sample).first { it.providerId == "xiaomi_mimo" }
         assertNull(nulls.lines.single().valueText)
         assertEquals("needs a scope", nulls.lines.single().unavailableReason)
 
-        val zero = providerSections(
-            listOf(source("s1", "Desk", file(nowSec, row("zai", metric = "requests", value = 0.0, unit = "requests")))), nowMs,
-        ).flatMap { it.cards }.first { it.providerId == "zai" }
+        val zero = cards(file(nowSec, row("zai", metric = "requests", value = 0.0, unit = "requests")))
+            .first { it.providerId == "zai" }
         assertEquals("0 requests", zero.lines.single().valueText)
         assertNull(zero.lines.single().unavailableReason)
     }
 
     @Test
     fun olderThanTwoHoursSaysHowOld() {
-        val stale = providerSections(
-            listOf(source("s1", "Desk", file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 3 * 3_600))),), nowMs,
-        ).flatMap { it.cards }.first { it.providerId == "zai" }
+        val stale = cards(file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 3 * 3_600)))
+            .first { it.providerId == "zai" }
         assertNotNull(stale.lines.single().age)
-        val fresh = providerSections(
-            listOf(source("s1", "Desk", file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 60)))), nowMs,
-        ).flatMap { it.cards }.first { it.providerId == "zai" }
+        val fresh = cards(file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 60)))
+            .first { it.providerId == "zai" }
         assertNull(fresh.lines.single().age)
     }
 
     @Test
     fun aProviderTheAgentsAlreadyDrawKeepsOnlyItsOtherMetrics() {
-        val json = file(
-            nowSec,
-            row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 10.0, unit = "percent"),
-            row("claude", metric = "spent", value = 1.25),
-        )
-        val sections = providerSections(listOf(source("s1", "Desk", json)), nowMs, shownProviders = setOf("claude"))
-        val card = sections.flatMap { it.cards }.first { it.providerId == "claude" }
+        val card = cards(
+            file(
+                nowSec,
+                row("claude", kind = "subscription", scope = "pool", metric = "used_percent", value = 10.0, unit = "percent"),
+                row("claude", metric = "spent", value = 1.25),
+            ),
+            "claude",
+        ).first { it.providerId == "claude" }
         assertEquals(listOf("Spent"), card.lines.map { it.label })
     }
 

@@ -24,7 +24,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.5",
         listOf(
-            WhatsNewItem("Usage shows every provider's subscriptions, billing and proxy traffic from one file on the computer.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Usage shows more providers: subscriptions, money spent and traffic.", WhatsNewTarget.USAGE),
         ),
     ),
     WhatsNewVersion(

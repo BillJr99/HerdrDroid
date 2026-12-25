@@ -48,7 +48,14 @@ import com.billmongan.herdrdroid.herdr.windowStart
 @Composable
 fun UsageScreen(vm: AppViewModel) {
     val all = vm.usageAccounts()
-    LaunchedEffect(Unit) { vm.refreshUsageServers(); vm.refreshProviderUsage() }
+    // The screen's own round: read when it opens, then every minute, and on a pull.
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.refreshUsageServers()
+            vm.refreshProviderUsage()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.goHome() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.Ink) }
@@ -64,6 +71,10 @@ fun UsageScreen(vm: AppViewModel) {
                 color = Palette.Muted, modifier = Modifier.padding(16.dp))
             return
         }
+        PullRefresh(
+            onRefresh = { vm.refreshUsageServers(); vm.refreshProviderUsage() },
+            modifier = Modifier.fillMaxSize(),
+        ) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Spacer(Modifier.height(6.dp)) }
             items(all, key = { it.agent }) { entry ->
@@ -127,8 +138,17 @@ fun UsageScreen(vm: AppViewModel) {
                     Text(section.group.title, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 }
                 items(section.cards, key = { "provider-${section.group.name}-${it.providerId}" }) { ProviderCardView(it) }
+                if (section.unavailable.isNotEmpty()) {
+                    item(key = "provider-unavailable-${section.group.name}") { UnavailableProvidersView(section.unavailable) }
+                }
+                if (section.needsUpdate > 0) {
+                    item(key = "provider-newer-${section.group.name}") {
+                        Text("${section.needsUpdate} figures need a newer app", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
             }
             item { Spacer(Modifier.height(24.dp)) }
+        }
         }
     }
 }
