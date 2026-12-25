@@ -74,7 +74,8 @@ class BangOnceHd235Test {
     @Test fun aQueuedRowThatWaitsSaysWhatItWaitsFor() = phone {
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
-        // Hold it before the send: the row stays queued with the link down.
+        // The row waits for the link, which is what a refused write leaves.
+        holdRow()
         state("link", Link.OFFLINE)
         idles()
         passes()
@@ -87,6 +88,7 @@ class BangOnceHd235Test {
         works()
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
+        holdRow()
         passes()
         val note = vm.bangRun(card).note.orEmpty()
         assertTrue("said \"$note\"", note.isNotBlank())
