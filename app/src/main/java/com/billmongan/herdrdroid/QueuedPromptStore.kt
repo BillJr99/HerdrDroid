@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /** Ordinary queued chat may steer only the original, identifiable Codex session. */
 internal fun QueuedPrompt.canSteer(pane: Pane): Boolean =
-    !command && pane.agent == "codex" && (steerWhenReady || occupant == null) &&
+    report == null && !command && pane.agent == "codex" && (steerWhenReady || occupant == null) &&
         (occupant ?: writtenFor)?.sameCardOccupant(pane) == true &&
         com.billmongan.herdrdroid.herdr.Occupant.of(pane).stable &&
         com.billmongan.herdrdroid.herdr.codexSteeringText(text)
@@ -32,7 +32,7 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
             if (row.text.lines().any(SecretDrop::isSecretPath)) continue
             data.put(JSONObject().put("server", row.serverId).put("pane", row.paneId).put("text", row.text)
                 .put("writtenFor", row.writtenFor?.identity()).put("occupant", row.occupant?.identity())
-                .put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving)
+                .put("report", row.report).put("command", row.command).put("uncertain", row.mayHaveSent || row.sending || row.leaving)
                 .put("sentAt", row.sentAt))
         }
         // The destination and the remaining queue change in a single sealed commit.
@@ -61,12 +61,13 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
             val row = data.getJSONObject(index)
             val pane = row.getString("pane")
             val uncertain = row.getBoolean("uncertain")
+            val report = row.opt("report") as? String
             // Rebuild process-local ids in order. Never restore a live write, timer or permission to retry.
             QueuedPrompt(System.nanoTime(), row.getString("server"), pane, row.getString("text"),
                 writtenFor = row.optJSONObject("writtenFor")?.pane(pane), occupant = row.optJSONObject("occupant")?.pane(pane),
-                command = row.getBoolean("command"), sentAt = row.optLong("sentAt"), needsTap = true, mayHaveSent = uncertain,
+                command = row.getBoolean("command"), sentAt = row.optLong("sentAt"), report = report, needsTap = report == null || uncertain, mayHaveSent = uncertain,
                 note = if (uncertain) "It may have reached the agent. Check the chat before sending it again."
-                    else "Recovered after restart. Review before sending.")
+                    else if (report == null) "Recovered after restart. Review before sending." else null)
         } to back
     }
 

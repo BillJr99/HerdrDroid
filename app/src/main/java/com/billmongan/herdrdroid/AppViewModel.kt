@@ -769,6 +769,7 @@ class AppViewModel internal constructor(
     internal val away = com.billmongan.herdrdroid.away.Away(this)
     /** 2.3.4: when the coordinator of a server was last asked, about its questions (false) and its approval requests (true). */
     internal val adviceSentAt = HashMap<Pair<String, Boolean>, Long>()
+    internal val crashDelivery by lazy { CrashDelivery(this) }
     internal val coordinatorSync = com.billmongan.herdrdroid.cogload.CoordinatorSync(this)
     var panes by mutableStateOf<List<Pane>>(emptyList())
         internal set
@@ -5894,7 +5895,14 @@ class AppViewModel internal constructor(
         val drop = dropped ?: retryOf?.let { { holdRow(LINK_HOLD) } }
         val job = act(pane.id, "Couldn't send", pendingId, ephemeral = ephemeral, dropped = drop) { h ->
             // A queued message is kept as "may have been sent" before a letter of it is typed.
-            if (bound?.queuedId != null) keptTyped.queueSave?.join()
+            if (bound?.queuedId != null) {
+                val saved = keptTyped.queueSave?.await()
+                if (saved != true && queuedById(bound.queuedId)?.report != null) {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
+                    failed?.invoke("Could not save the queue on this phone.", false)
+                    return@act
+                }
+            }
             val initialLink = h.connectionIdentity
             if (pendingSends.none { it.id == pendingId }) return@act
             if (retryOf != null && h.backend != Backend.TUI) {
@@ -12577,7 +12585,8 @@ class AppViewModel internal constructor(
                             internal val steerWhenReady: Boolean = false,
                             /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
                             internal val blockedAt: Long = 0L,
-                            internal val recovering: Boolean = false) {
+                            internal val recovering: Boolean = false,
+                            internal val report: String? = null) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12751,6 +12760,7 @@ class AppViewModel internal constructor(
         /** 2.3.2: a message for a pane just started, perhaps on a server that is not open yet, and that pane as listed. */
         onServer: String? = null,
         startedPane: Pane? = null,
+        report: String? = null,
     ): Boolean {
         val serverId = onServer ?: current?.id ?: return false
         if (text.isBlank()) return false
@@ -12764,7 +12774,7 @@ class AppViewModel internal constructor(
         }
         // Several rows are queued in one go, so the clock alone must not name them.
         queued = queued + QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
-            occupant = displayedPane?.takeIf { behindQuestion }, command = command)
+            occupant = if (report != null) now else displayedPane?.takeIf { behindQuestion }, command = command, report = report)
         saveQueue()
         return true
     }
@@ -12829,6 +12839,7 @@ class AppViewModel internal constructor(
                 continue
             }
             paneAway.remove(ck(p.id))
+            if (q.report != null && !crashDelivery.permits(q, p)) continue
             // 2.2.7: never behind a Send now in flight, after one that may have gone in, or one that failed.
             if (q.stuck || queued.any { it.serverId == server && it.paneId == q.paneId && it.inFlight() }) continue
             // A row that went back to the message box holds nothing: the pane's next one is looked at now.
@@ -12903,6 +12914,7 @@ class AppViewModel internal constructor(
         val first = rows.first()
         val key = draftKey(first.serverId, first.paneId)
         val text = rows.map { it.text }.filterNot { it.lines().any(SecretDrop::isSecretPath) }.joinToString("\n")
+        rows.forEach { it.report?.let { name -> crashDelivery.finish(name, "The pane changed.") } }
         queued = queued - rows.toSet()
         if (text.isNotEmpty()) {
             val old = composerDrafts[key]?.trimEnd()?.takeUnless { it.isEmpty() || it.lines().any(SecretDrop::isSecretPath) }
@@ -12975,7 +12987,8 @@ class AppViewModel internal constructor(
     /** Edit on a queued message (2.2.20): its text for the message box, or null when it already left (its row says so). */
     fun editQueued(q: QueuedPrompt): String? = if (cancelQueued(q)) q.text else null
 
-    internal fun leaveQueue(id: Long) {
+    internal fun leaveQueue(id: Long, delivered: Boolean = false) {
+        queuedById(id)?.report?.let { crashDelivery.finish(it, if (delivered) null else "Removed from the queue.") }
         queuedById(id)?.let { askTwoRowLeft(it) }
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
@@ -13257,12 +13270,15 @@ class AppViewModel internal constructor(
         // now attempt, only that attempt's own row (a replay or a second tap never sends it again).
         val now = queuedById(item.id) ?: return
         if (token != null && now.sendToken != token) return
+        if (item.report != null && !crashDelivery.permits(now, target)) return
         if (occupantChanged(now, target)) return
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
-        sendMessage(target, item.text, bound = item.bound(),
+        val bound = if (item.report == null) item.bound() else item.bound()?.copy(
+            admitted = { crashDelivery.permits(item, target) }, restoreDraft = false)
+        sendMessage(target, item.text, bound = bound,
             onHold = if (automatic) ({ updateQueued(item.id) { it.copy(sending = false, leaving = false) } }) else null,
             delivered = {
-                leaveQueue(item.id)
+                leaveQueue(item.id, delivered = true)
                 DiagLog.log("send", "to ${target.id}: send now delivered; removed from the queue")
                 then?.invoke()
             },
@@ -15434,6 +15450,10 @@ class AppViewModel internal constructor(
             }
             queueStore.returned = (kept.returned + mine).mapValues { (key, text) -> composerDrafts[key] ?: text }
             if (since) { saveQueue(); saveDrafts(immediate = true) }
+            if (kept.rows != null) {
+                if (queued.any { it.report != null }) startQueue()
+                crashDelivery.resume()
+            }
         }
     }
 

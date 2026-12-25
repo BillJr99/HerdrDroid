@@ -1,5 +1,11 @@
 package com.billmongan.herdrdroid.tour
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import com.billmongan.herdrdroid.Screen
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,6 +83,22 @@ internal val SCENES: List<Scene> = listOf(
         part("edit a server") {
             onScreen { vm.openServers() }; settle(800); picture("servers"); tap("Edit Harbor"); see("Edit server"); pages("form", 4)
             go("Remove this server"); see("Remove Harbor?"); picture("remove"); tap("Cancel")
+        }
+    },
+    Scene("crash-offer", emptyMap(), afterCrash = true) {
+        part("report") {
+            see("crash-coordinator")
+            val dialog = hasAnyAncestor(isDialog())
+            val first = on(dialog and hasClickAction()).first()
+            check((hasTestTag("crash-coordinator") and hasText("Send to coordinator")).matches(first)) {
+                "Send to coordinator should be the first button"
+            }
+            check(on(dialog and hasScrollAction()).isNotEmpty()) { "The crash dialog cannot scroll" }
+            pages("crash report")
+            check(on(dialog and hasTestTag("crash-dismiss") and hasText("Not now")).isNotEmpty())
+            goTag("crash-dismiss")
+            see("No servers yet")
+            check(on(hasTestTag("crash-coordinator")).isEmpty())
         }
     },
     Scene("chat", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "garden", chat = CHAT)))) {
