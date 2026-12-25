@@ -97,6 +97,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** The answer that went, or that has nothing left to be answered again: its request is gone, or the app keeps it. */
     private fun over(r: AskResult): Boolean = r.done || r.text == ASK_KEPT || waiting.current(r.row) == null
 
+    /** The user's own choice alone. */
+    fun chosen(row: AskRow): AskPick? = picks[row.key]
     /** The user's own choice, or else what an agent suggests, where that may be marked. */
     fun pickOf(row: AskRow): AskPick? = picks[row.key] ?: suggested(row)
     private fun suggested(row: AskRow): AskPick? {

@@ -94,6 +94,35 @@ class ChosenAnswer235Test {
         assertEquals("Answer to your question \"Which one next?\": Review", out(w.copy(moved = true), "Review", screen("The hose is mended.")).first)
     }
 
+    /** A question at the end of the screen is open, also when herdr calls the agent at work: then nothing is late. */
+    @Test fun aTapIsLateOnlyWhenNoQuestionIsOpen() = adviceRig {
+        val w = waits(a, asks("Review", "Publish")).copy(moved = true)
+        val changed = null to ProseQuestions.CHANGED
+        for (pane in listOf(w.pane, w.pane.copy(status = Status.WORKING))) {
+            fun out(now: String) = out(w, "Review", screen(now), pane = pane)
+            assertEquals("the same question with other answers", changed, out(asks("Wait", "Publish")))
+            assertEquals("another question", changed, out(asks("Review", "Publish", question = "Which bed comes first?")))
+            assertEquals("still open", "2. Review" to "", out(asks("Publish", "Review")))
+        }
+    }
+
+    @Test fun anAnswerThatCouldDoHarmNeverGoesLateAndItsCardStays() = adviceRig {
+        val gone = screen("The hose is mended.")
+        for (side in listOf(a, b)) for (label in listOf("Delete the old logs", "Publish it", "Pay for the seeds")) {
+            side.worker.frame = gone
+            val w = waits(side, asks("Review", label)).copy(moved = true)
+            assertEquals(null to ProseQuestions.TOO_LATE, out(w, label, gone))
+            assertEquals("a harmless answer beside it goes", "Answer to your question \"Which one next?\": Review", out(w, "Review", gone).first)
+            assertEquals(false, tap(side, w, label))
+            assertEquals(emptyList<String>(), side.typed)
+            val still = vm.prose.open().single { it.serverId == side.server.id }
+            assertEquals(listOf("Review", label), still.question.choices.map { it.label })
+            assertTrue(vm.prose.failed(still).orEmpty().startsWith("Not sent: the agent has gone on"))
+        }
+        val w = waits(a, asks("Yes", "No", question = "Which one is it for deleting the logs?")).copy(moved = true)
+        assertEquals("the question says it", null to ProseQuestions.TOO_LATE, out(w, "Yes", gone))
+    }
+
     /** The tap itself, on the open server and on another: what is typed, the card after it, and the one line. */
     private fun AdviceRig.tap(side: AdviceSide, w: ProseWait, label: String): Boolean {
         side.prompts.clear()

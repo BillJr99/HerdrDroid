@@ -21,7 +21,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -110,7 +109,11 @@ class SuggestedAnswers2233UiTest {
         rule.onAllNodesWithTag("ask-command")[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(lines)
         assertEquals("all of it, not its first lines", false, lines.single().hasVisualOverflow)
         rule.onAllNodesWithTag("ask-where").assertCountEquals(2)[0].assertTextEquals("Folder /work/demo · Computer builder")
-        rule.onAllNodesWithText("Nothing is sent yet. Tap to send", useUnmergedTree = true).assertCountEquals(2)
+        // 2.3.5: what a recommended answer does stays on it, and the tick is for what you chose.
+        rule.onAllNodesWithText("Nothing is sent yet. Tap to send", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithText("It may run this once", useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("It is not run", useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("✓", useUnmergedTree = true).assertCountEquals(0)
         assertEquals("nothing went out by itself", 0, a.decided.size)
         rule.onNodeWithTag("code-field").assertDoesNotExist()
         pictures("suggested-review")
@@ -124,7 +127,7 @@ class SuggestedAnswers2233UiTest {
         a.ask("Q-1"); a.suggest("Q-1")
         show()
         // One request shows its question, with the suggested choice marked.
-        rule.onNodeWithTag("ask-approve").assertIsSelected()
+        rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
         pictures("suggested-page")
         tap("ask-deny")
@@ -154,7 +157,7 @@ class SuggestedAnswers2233UiTest {
         a.ask("Q-1"); show()
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         a.suggest("Q-1"); look()
-        rule.onNodeWithTag("ask-approve").assertIsSelected()
+        part("ask-suggested").assertTextEquals("Suggested by \u201Chelper\u201D")
     }
 
     @Test fun oddTextInTheFileIsWrittenOutCutAndNamed() = chat {

@@ -177,12 +177,14 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /**
      * 2.3.5, [outgoing] for a tap on [pick]: found by its words among the answers that are there now, and sent with the number it
-     * has there. Under a question that the agent has moved on from, the message names the question and the answer, and no number.
+     * has there. Under a question that the agent has moved on from, the message names the question and the answer, and no number;
+     * an answer that could do harm doesn't go that late, and its card stays.
      */
     private suspend fun picked(w: ProseWait, pick: TextQuestion.Choice, pane: Pane, shown: String, log: suspend () -> List<Item>?): Pair<String?, String> {
         val agent = canonicalAgent(pane.agent.orEmpty())
-        val drawn = if (pane.atPrompt) TextQuestion.onScreen(shown, agent) else null
-        if (drawn == null && w.mustShow) return null to HIDDEN
+        // Also for an agent that herdr calls at work: a question at the end of its screen is open.
+        val drawn = TextQuestion.onScreen(shown, agent)
+        if ((drawn == null || !pane.atPrompt) && w.mustShow) return null to HIDDEN
         TextQuestion.same(w.question, pick, drawn)?.let { return it.send to "" }
         val items = log()
         val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt) }
@@ -195,6 +197,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val known = items != null && TextQuestion.has(items, w.question)
         // Nothing shows it any more: only a card that said so, or an agent at work, takes an answer that the log can't confirm.
         if (if (known) TextQuestion.same(w.question, pick, open?.question) == null else pane.atPrompt && !w.moved) return null to CHANGED
+        val risky = w.question.question + " " + pick.full
+        if (com.billmongan.herdrdroid.questions.highRisk(risky) || LATE_RISK.containsMatchIn(risky)) return null to TOO_LATE
         return TextQuestion.named(w.question, pick.label) to ""
     }
 
@@ -216,7 +220,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private suspend fun renew(w: ProseWait, pane: Pane, screen: String) {
         held.remove(w.key)
         answeredMarks.remove(w.key)
-        val now = if (pane.atPrompt) TextQuestion.onScreen(sanitizeLivePaneText(screen), canonicalAgent(pane.agent.orEmpty())) else null
+        val now = TextQuestion.onScreen(sanitizeLivePaneText(screen), canonicalAgent(pane.agent.orEmpty()))
         if (now?.waits == true) note(w.serverId, pane, now, null)
         else logs[Follows.key(w.serverId, pane)]?.let { logged(w.serverId, pane, it.items, it.times, it.offset) }
     }
@@ -494,6 +498,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         /** The answer's write may have reached the computer. */
         const val UNSURE = "unsure"
         const val HIDDEN = "its screen does not show the question now, so answer it here or in its chat"
+        const val TOO_LATE = "the agent has gone on since it asked, and this answer could do harm. If you still want it, write it in the chat"
+        /** With [com.billmongan.herdrdroid.questions.highRisk], for the words of an answer: "Publishes it", "Yes, delete the old ones". */
+        private val LATE_RISK = Regex("""\b(?:delet|remov|publish|releas|deploy|merg|pay|paid|buy|purchas|overwrit|wip|eras|reset|send)\w*""", RegexOption.IGNORE_CASE)
         const val CHANGED = "that question changed or was answered"
         const val GONE = "That question is no longer open, so nothing was sent."
         const val AGAIN_MS = 120_000L

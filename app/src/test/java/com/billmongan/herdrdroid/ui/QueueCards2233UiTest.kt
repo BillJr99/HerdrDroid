@@ -27,7 +27,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -554,7 +553,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("ask-recommend").assertTextEquals("“It deletes a file.” (coordinator)")
         rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Coordinator recommends (“codex”)", substring = true)
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
-        rule.onNodeWithTag("ask-deny").assertIsSelected()
+        rule.onNodeWithTag("ask-deny").assertIsNotSelected()
         rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Coordinator recommends")
         a.suggest("Q-1", by = "worker")
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)

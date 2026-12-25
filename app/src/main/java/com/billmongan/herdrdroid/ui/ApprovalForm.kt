@@ -23,10 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.billmongan.herdrdroid.questions.ADVICE_SOON
+import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -165,7 +168,8 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     val whole = waiting.wholeOf(row)
     val batch = waiting.batch
     val busy = batch.sending(row) || waiting.busy(row)
-    val pick = batch.pickOf(row)
+    // What is only recommended has its mark and its outline, and no tick: that is for what you chose.
+    val pick = batch.chosen(row)
     val private = item.command.isBlank()
     val long = item.cut || longCommand(item.command)
     val hidden = waiting.hidden(row)
@@ -222,7 +226,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
-        // A mark alone sends nothing, so the marked answer says how far it is.
+        // A choice that waits for its code says how far it is.
         fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Nothing is sent yet. Tap to send"
         if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
         else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
@@ -231,9 +235,10 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     }
     // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
-    if (recommended != null || hint == null && advice != null && advice !in SETTING_NOTES) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-        if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
-    }
+    if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
+    // 2.3.5: grey and not empty, and only while advice is on its way.
+    else if (hint == null && (advice == ADVICE_SOON || advice == ADVICE_WAITING)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 /** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without. */

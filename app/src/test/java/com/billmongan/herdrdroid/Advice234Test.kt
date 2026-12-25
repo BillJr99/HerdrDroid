@@ -310,6 +310,7 @@ class Advice234Test {
         rule.runOnUiThread { vm.coordinatorSync.files[a.server.id] = CoordinatorFile(name = "gone") }
         rule.waitForIdle()
         for (tag in listOf("question-advice", "ask-advice")) rule.onNodeWithTag(tag).assertTextContains(NO_COORDINATOR)
+        rule.onAllNodesWithTag("recommended-soon").assertCountEquals(0)
     }
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */
@@ -349,6 +350,7 @@ class Advice234Test {
         val before = deny.getUnclippedBoundsInRoot()
         later(); rule.waitForIdle()
         rule.onNodeWithTag("ask-advice").assertTextContains(ADVICE_WAITING)
+        rule.onNodeWithTag("recommended-soon").assertIsNotEnabled()
         a.leadAnswers("Q-1", "no", "It is not needed.")
         later(); rule.waitForIdle()
         val button = rule.onNodeWithTag("send-recommended")

@@ -74,6 +74,14 @@ class PluginList2233Test {
         assertTrue("the notice is there word for word", com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT in section)
     }
 
+    /** 2.3.5: "Settings › X" in the README is a page of Settings, and not one that moved to the left menu. */
+    @Test fun everySettingsPathInTheReadmeExists() {
+        val pages = com.billmongan.herdrdroid.ui.SettingsPart.entries.filter { it.inSettings }.map { it.title }
+        val named = Regex("Settings(?:\\*\\*)? ?[›→] ?(?:\\*\\*)?([A-Z][A-Za-z ]+)").findAll(File(repo, "README.md").readText()).map { it.groupValues[1].trim() }.toList()
+        assertTrue("the pattern still finds them", named.size > 5)
+        assertEquals(emptyList<String>(), named.filter { it !in pages })
+    }
+
     /** Paths in the code that are only read, or belong to another program. A path that the app or a plugin writes goes in the README. */
     private val onlyRead = setOf(
         ".claude/sessions/", ".freehand", ".omp/agent", ".kiro/sessions/cli/", ".hermes/scripts/subscription_quota_entrypoint.py",
