@@ -88,7 +88,7 @@ class SendAllVm235Test {
         }
 
         fun pending(id: Long, text: String, paneId: String = "p1"): AppViewModel.PendingSend {
-            val p = AppViewModel.PendingSend(id, paneId, text, 1_700_000_000_000L + id, 0, serverId = "fixture")
+            val p = AppViewModel.PendingSend(id, paneId, text, System.currentTimeMillis() + id, 0, serverId = "fixture")
             state("pendingSends", vm.pendingSends + p)
             return p
         }
@@ -208,6 +208,7 @@ class SendAllVm235Test {
         drain(rounds = 30)
         assertEquals("nothing sent while blocked", keysWhileBlocked, keys.size)
         status(Status.WORKING)
+        afterKey = { statusNow = Status.IDLE }
         drain(rounds = 120)
         assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])

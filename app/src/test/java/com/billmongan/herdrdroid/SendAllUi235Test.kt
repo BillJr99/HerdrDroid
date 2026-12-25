@@ -46,7 +46,7 @@ class SendAllUi235Test {
     @Test fun menuShowsSendAllEntry() {
         var tapped = ""
         scene("Send all immediately (3)") { tapped = it }
-        rule.onNodeWithContentDescription("More: attach, commands, keys").performClick()
+        rule.onNodeWithText("⋯").performClick()
         rule.onNodeWithText("Send all immediately (3)").assertIsDisplayed()
         rule.onNodeWithText("Send all immediately (3)").performClick()
         assertEquals("Send all immediately (3)", tapped)
@@ -57,7 +57,7 @@ class SendAllUi235Test {
         try {
             var tapped = ""
             scene("Send all immediately (3)") { tapped = it }
-            rule.onNodeWithContentDescription("More: attach, commands, keys").performClick()
+            rule.onNodeWithText("⋯").performClick()
             rule.onNodeWithText("Send all immediately (3)").assertIsDisplayed()
             rule.onNodeWithText("Send all immediately (3)").performClick()
             assertEquals("Send all immediately (3)", tapped)
