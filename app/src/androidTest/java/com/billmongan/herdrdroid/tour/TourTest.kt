@@ -2,7 +2,6 @@ package com.billmongan.herdrdroid.tour
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.billmongan.herdrdroid.MainActivity
@@ -16,7 +15,7 @@ import org.junit.runners.Parameterized
 /** The tour on an emulator, one test for each scene. It runs only with the argument "tour", such as 2/5: the second of five parts (docs/tour.md). */
 @RunWith(Parameterized::class)
 class TourTest(private val name: String) {
-    @get:Rule val rule = createEmptyComposeRule()
+    @get:Rule val rule = tourRule()
 
     @Test fun walk() {
         assumeTrue("the tour runs by itself, from tour.yml", name != OFF)

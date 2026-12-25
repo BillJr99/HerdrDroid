@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.tour
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.MainActivity
@@ -34,7 +33,7 @@ import org.robolectric.shadows.ShadowDialog
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TourSizesTest(private val name: String, private val look: Look?) {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-    @get:Rule val rule = createEmptyComposeRule()
+    @get:Rule val rule = tourRule()
 
     @Test fun walk() {
         assumeTrue("the tour runs by itself, from tour.yml", look != null)
