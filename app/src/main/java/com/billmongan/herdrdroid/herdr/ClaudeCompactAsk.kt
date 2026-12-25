@@ -53,7 +53,8 @@ internal object ClaudeCompactAsk {
     // In 2.1.358 the clipped single-choice dialog can start at the empty gutter between paragraphs.
     private fun longAskRows(rows: List<String>, under: Int): Boolean =
         under > 0 && rows.first().trim() == "│" && CLAUDE_SINGLE_CLIP_COUNT.matches(rows[under].trim()) &&
-            rows.take(under).any { it.trimStart().startsWith("│ ") }
+            rows.take(under).any { it.trimStart().startsWith("│ ") } &&
+            rows.take(under).none { OPTION.matchEntire(it)?.groups?.get(3) != null }
 
     fun needsLog(screen: String): Boolean {
         if (claudeAskRevealKey(screen) != null) return true

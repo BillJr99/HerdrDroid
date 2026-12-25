@@ -6,12 +6,14 @@ import com.billmongan.herdrdroid.herdr.LoggedAsk
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Main thread only. Never merge these isolated calls into the chat or move its cursor. */
 internal class ClaudeAskTail {
     class Entry(val occupant: Occupant, val session: String?, val connection: Any) {
+        var misses = 0
         var reading = false
         var retryAt = 0L
         var ask: LoggedAsk? = null
@@ -33,6 +35,12 @@ internal fun AppViewModel.cachedClaudeAskTail(serverId: String?, paneId: String)
     return entry.ask?.takeIf { entry.matches(paneOn(server, paneId), clientFor(server)?.connectionIdentity) }
 }
 
+internal fun AppViewModel.clippedClaudeAsk(serverId: String?, paneId: String): Boolean {
+    val server = serverId ?: return false
+    val entry = claudeAskTail.entries[server to paneId] ?: return false
+    return entry.misses >= 3 && entry.matches(paneOn(server, paneId), clientFor(server)?.connectionIdentity)
+}
+
 /** Call on each screen read while Claude is asking. A failed read leaves the screen card in place. */
 internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String, onLoaded: () -> Unit) {
     val pane = paneOn(serverId, paneId)?.takeIf { it.agent == "claude" } ?: return
@@ -41,7 +49,17 @@ internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String,
     val key = serverId to paneId
     val entries = claudeAskTail.entries
     val entry = entries[key]?.takeIf { it.matches(pane, connection) }
-        ?: ClaudeAskTail.Entry(Occupant.of(pane), pane.namedSession, connection).also { entries[key] = it }
+        ?: ClaudeAskTail.Entry(Occupant.of(pane), pane.namedSession, connection).also { fresh ->
+            entries[key] = fresh
+            viewModelScope.launch {
+                delay(10_000)
+                if (entries[key] === fresh && fresh.ask == null && fresh.misses < 3 &&
+                    fresh.matches(paneOn(serverId, paneId), clientFor(serverId)?.connectionIdentity)) {
+                    fresh.misses = 3
+                    onLoaded()
+                }
+            }
+        }
     if (entry.reading || SystemClock.elapsedRealtime() < entry.retryAt) return
     entry.reading = true
     viewModelScope.launch {
@@ -57,12 +75,18 @@ internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String,
             entry.reading = false
             entry.retryAt = SystemClock.elapsedRealtime() + 2_000
         }
-        if (read?.ok != true || entries[key] !== entry ||
+        if (entries[key] !== entry ||
             !entry.matches(paneOn(serverId, paneId), clientFor(serverId)?.connectionIdentity)) return@launch
-        val call = read.items.singleOrNull()?.takeIf {
+        val call = read?.takeIf { it.ok }?.items?.singleOrNull()?.takeIf {
             it.optString("name") == "AskUserQuestion" && it.optString("state") == "run"
         }
         val ask = LoggedAsk.parse(call?.optString("input"))
+        if (ask == null && entry.ask == null) {
+            if (++entry.misses == 3) onLoaded()
+            return@launch
+        }
+        if (read?.ok != true) return@launch
+        entry.misses = 0
         if (entry.ask != ask) {
             entry.ask = ask
             onLoaded()

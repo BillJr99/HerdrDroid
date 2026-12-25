@@ -536,7 +536,7 @@ private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
 }
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
-internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?, clipped: Boolean = false): Prompt? {
     // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
     ClaudeCompactAsk.card(screen, ask)?.let { return it }
     if (ClaudeCompactAsk.needsLog(screen)) {
@@ -549,7 +549,8 @@ internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?)
             else -> rows.takeWhile { !CLAUDE_SINGLE_CLIP_COUNT.matches(it) }
         }
         val body = visible.joinToString("\n") { it.removePrefix("│").trim() }.trim()
-        val blocks = listOf(QBlock(QKind.TEXT, "Reading the whole question…"), QBlock(QKind.TEXT, body))
+        val note = if (clipped) "The start is not shown. Use the terminal keys to answer." else "Reading the whole question…"
+        val blocks = listOf(QBlock(QKind.TEXT, note), QBlock(QKind.TEXT, body))
         return Prompt(body, emptyList(), region = rows, claudeAsk = true, terminalReview = true,
             topOffScreen = true, parts = QuestionParts(emptyList(), blocks))
     }

@@ -42,6 +42,41 @@ class LongAsk235Test {
         }
     }
 
+    @Test fun emptyLogLeavesTheVisibleChoicesAndTerminalKeys() = emptyTail(false)
+    @Test fun aLateLogReplacesTheClippedCard() = emptyTail(true)
+
+    private fun emptyTail(arrives: Boolean) {
+        val screen = load("first.txt").trimEnd()
+        val f = Add34FixR1Vm2216Test.Fixture("claude", screen)
+        val vm = f.vm
+        try {
+            f.recentResult = ExecResult(0, screen, "")
+            var reads = 0
+            f.askTail = {
+                if (++reads <= 3 || !arrives) """{"ok":true,"items":[]}"""
+                else """{"ok":true,"items":[{"name":"AskUserQuestion","state":"run","input":${org.json.JSONObject.quote(input)}}]}"""
+            }
+            for (n in 1..4) {
+                if (n > 1) org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+                f.readSelectedPane()
+                f.drainWithTime { reads >= n && vm.claudeAskTail.entries.values.none { it.reading } }
+                val card = checkNotNull(vm.cardParse("p1", vm.paneText))
+                val text = card.shownParts().blocks.joinToString(" ") { it.text }
+                when {
+                    n < 3 -> assertTrue("Reading the whole question" in text)
+                    n == 4 && arrives -> assertTrue(card.question == question.question && card.choices.size == 5)
+                    else -> {
+                        assertTrue(card.terminalReview && card.topOffScreen && "The start is not shown" in text)
+                        assertTrue("Reading the whole question" !in text && question.labels.all { it in text })
+                    }
+                }
+            }
+            assertTrue(f.sent.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     @Test fun aSlowTailRetriesWhileTheQuestionStaysOpen() {
         val screen = load("first.txt").trimEnd()
         val f = Add34FixR1Vm2216Test.Fixture("claude", screen)

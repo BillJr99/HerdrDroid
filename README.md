@@ -308,7 +308,7 @@ Taken on an Android emulator against a demo computer ("demo-box") running herdr 
 
 ### Questions
 
-- **Long Claude questions (2.3.5).** If the beginning scrolls off the screen, the card shows what you can see while the app reads the full question from the session log. If Claude’s Notifications list covers the question, choosing an answer closes the list. The app checks the question and the highlighted choice before sending your answer.
+- **Long Claude questions (2.3.5).** If the beginning scrolls off the screen, the card shows what you can see while the app reads the full question from the session log. After three unsuccessful reads or ten seconds, you can use the terminal keys to answer from the visible part. The app keeps checking for the full question. If Claude’s Notifications list covers the question, choosing an answer closes the list. The app checks the question and the highlighted choice before sending your answer.
 
 - **Waiting for you (2.3.5).** When Hermes and its Telegram gateway show the same question, the list and badge count it once. You can answer from the attached chat card or, if it shows only a summary, from the gateway prompt. Different prompt IDs stay separate.
 - **Answered questions (2.3.5).** Chat history pairs a question from the screen with the full question in the log, even when the screen wrapped or cut it short. If the agent asks again, each answer stays with its own question. When the timing or the choices leave the match uncertain, the app keeps the records separate.

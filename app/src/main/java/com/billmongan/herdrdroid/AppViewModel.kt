@@ -7939,13 +7939,15 @@ class AppViewModel internal constructor(
                 }
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
                 if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)
-                val cachedTall = if (longAsk || parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
+                val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(plain) == null &&
+                    pendingClaudeAsk(src.serverId, pane.id) == null
+                val cachedTall = if (longAsk && !history || parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
                 if (cachedTall != null) {
                     plain = cachedTall.first
                     raw = cachedTall.first
                     parseText = cachedTall.second ?: cachedTall.first
                     parsed = HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
-                } else if (claude && !longAsk && (
+                } else if (history || claude && !longAsk && (
                         (parsed != null && parsed.topOffScreen && (parsed.choices.isNotEmpty() || parsed.claudeAsk || com.billmongan.herdrdroid.herdr.claudeClippedAskReview(plain) != null)) ||
                         com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(plain, parsed)
                     )) {
@@ -7958,7 +7960,7 @@ class AppViewModel internal constructor(
                         shownText = plain,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = questionsArrowScanAllowed(target, session.current, blocked),
+                        allowArrowScan = !longAsk && questionsArrowScanAllowed(target, session.current, blocked),
                         stillCurrent = { stillCurrent() && listOnScreen },
                         navStillCurrent = { stillCurrent() },
                     )
@@ -7998,7 +8000,7 @@ class AppViewModel internal constructor(
                         vibeRevealHidden(client, src.serverId, fresh, connection)) { if (!stillCurrent()) return null; continue }
                 }
                 if (claude) parsed = com.billmongan.herdrdroid.herdr.withLoggedAskReview(parsed, parseText,
-                    pendingClaudeAsk(src.serverId, pane.id))?.forCard()
+                    pendingClaudeAsk(src.serverId, pane.id), clippedClaudeAsk(src.serverId, pane.id))?.forCard()
                 reviewPreview = if (claude)
                     com.billmongan.herdrdroid.herdr.claudeReviewPreview(plain, parsed) else null
                 if (parsed == null) {
