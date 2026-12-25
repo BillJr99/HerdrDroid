@@ -55,9 +55,11 @@ class SendAllVm235Test {
 
     private class Fixture(val agent: String, var frame: String) : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
-        private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
+        val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override var connection: Any? = Any()
+        var terminal = "t1"
+        var keyDelay = 0L
         val taken = mutableListOf<Long>()
         val keys = mutableListOf<String>()
         var afterCtrlB: String? = null
@@ -80,7 +82,7 @@ class SendAllVm235Test {
 
         fun panes(vararg ids: String) {
             state("panes", ids.map {
-                com.billmongan.herdrdroid.herdr.Pane(it, "tab", "w1", agent, statusNow, "", "/fixture", terminalId = "t1")
+                com.billmongan.herdrdroid.herdr.Pane(it, "tab", "w1", agent, statusNow, "", "/fixture", terminalId = terminal)
             })
         }
 
@@ -99,6 +101,10 @@ class SendAllVm235Test {
 
         /** The agent takes one queued message, as a Ctrl+B press does: it leaves the queue. */
         fun take(id: Long) {
+            val row = vm.pendingSends.single { it.id == id }
+            vm.transcriptPane = row.paneId
+            state("transcriptState", TranscriptMode.ON)
+            state("transcriptItems", vm.transcriptItems + com.billmongan.herdrdroid.transcript.UserItem("u$id", row.text))
             taken += id
             state("pendingSends", vm.pendingSends.filter { it.id != id })
         }
@@ -128,7 +134,7 @@ class SendAllVm235Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if (BACKGROUND_REFUSED_MARK in command) {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(
-                    org.json.JSONObject(paneOn("t1")))
+                    org.json.JSONObject(paneOn(terminal)))
                 val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)?.groupValues?.get(1)
                 if (now != occupant) return ExecResult(1, "OCCUPANT_REFUSED\n", "")
                 val step = BackgroundStep.entries.single {
@@ -137,15 +143,16 @@ class SendAllVm235Test {
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(1, "BACKGROUND_REFUSED\n", "")
                 keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '")
                     .joinToString(" ") { it.trim('\'') }
+                if (keyDelay > 0) kotlinx.coroutines.delay(keyDelay)
                 if (uncertainWrites) return ExecResult(-2, OCCUPANT_PASSED_MARK, "")
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
             }
             return when {
-                command.endsWith("'pane' 'get' 'p1'") -> ok("{\"result\":{\"pane\":${paneOn("t1")}}}")
-                "@@herdrdroid-tabs@@" in command -> ok("{\"result\":{\"panes\":[${paneOn("t1")}]}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}")
-                command.endsWith("'pane' 'list'") -> ok("{\"result\":{\"panes\":[${paneOn("t1")}]}}")
+                command.endsWith("'pane' 'get' 'p1'") -> ok("{\"result\":{\"pane\":${paneOn(terminal)}}}")
+                "@@herdrdroid-tabs@@" in command -> ok("{\"result\":{\"panes\":[${paneOn(terminal)}]}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}")
+                command.endsWith("'pane' 'list'") -> ok("{\"result\":{\"panes\":[${paneOn(terminal)}]}}")
                 command.contains("'pane' 'read' 'p1'") -> {
                     reads++
                     beforeNthRead?.invoke(reads)
@@ -160,7 +167,7 @@ class SendAllVm235Test {
             ok("{\"ok\":true,\"cur\":{\"off\":1},\"reset\":false,\"items\":[]}")
 
         override suspend fun bulk(command: String): ExecResult =
-            ok("{\"result\":{\"panes\":[${paneOn("t1")}]}\n@@herdrdroid-tabs@@ 0\n{\"result\":{\"tabs\":[]}}")
+            ok("{\"result\":{\"panes\":[${paneOn(terminal)}]}\n@@herdrdroid-tabs@@ 0\n{\"result\":{\"tabs\":[]}}")
 
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -193,19 +200,21 @@ class SendAllVm235Test {
 
     // -- The run: oldest first, one after the other ---------------------------------------------
 
-    @Test fun sendsThreeOldestFirstThenEnds() = fixture("grok", grokRunning) {
+    @Test fun sendsFiveOldestFirstThenEnds() = fixture("grok", grokRunning) {
         pending(1, "first")
         pending(2, "second")
         pending(3, "third")
+        pending(4, "fourth")
+        pending(5, "fifth")
         afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
-            if (taken == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
+            if (taken == listOf(1L, 2L, 3L, 4L, 5L) && vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L, 2L, 3L), taken)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), taken)
         assertNull("the run ends when the queue is empty", vm.sendingAll["p1"])
-        assertEquals("one press per message", 3, keys.size)
+        assertEquals("one press per message", 5, keys.size)
     }
 
     @Test fun questionAfterFirstWaitsThenResumes() = fixture("grok", grokRunning) {
@@ -289,6 +298,121 @@ class SendAllVm235Test {
     }
 
     // -- Guards ---------------------------------------------------------------------------------
+
+    private fun Fixture.pauseAfterOne() {
+        pending(1, "first")
+        pending(2, "second")
+        afterKey = { takeOldest(); status(Status.NEEDS_YOU) }
+        vm.sendAllImmediately("p1")
+        drain(100, 25)
+        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertEquals(1, keys.size)
+        afterKey = { takeOldest() }
+    }
+
+    private fun Fixture.checkStopped() {
+        drain(100, 35)
+        assertEquals("no press on another target", 1, keys.size)
+        assertNull(vm.sendingAll["p1"])
+    }
+
+    @Test fun samePaneIdOnAnotherServerNeverInheritsTheRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        state("current", server.copy(id = "other"))
+        state("pendingSends", vm.pendingSends.map { it.copy(serverId = "other") })
+        status(Status.WORKING)
+        checkStopped()
+    }
+
+    @Test fun samePaneIdInAnotherViewModelHasNoRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        fixture("grok", grokRunning) {
+            assertNull(vm.sendingAll["p1"])
+        }
+    }
+
+    @Test fun replacementOccupantEndsTheRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        terminal = "replacement"
+        status(Status.WORKING)
+        checkStopped()
+    }
+
+    @Test fun newConnectionEndsTheRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        connection = Any()
+        status(Status.WORKING)
+        checkStopped()
+    }
+
+    @Test fun losingTheLinkEndsTheRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        state("link", Link.OFFLINE)
+        checkStopped()
+    }
+
+    @Test fun losingThePaneEndsTheRun() = fixture("grok", grokRunning) {
+        pauseAfterOne()
+        panes()
+        checkStopped()
+    }
+
+    private fun Fixture.unknownAfterOnePress() {
+        drain(1_000, 160)
+        assertEquals(1, keys.size)
+        assertNull(vm.sendingAll["p1"])
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("unknown", ignoreCase = true))
+    }
+
+    @Test fun agedOutWithoutLogIsNotADelivery() = fixture("grok", grokRunning) {
+        val row = pending(1, "first")
+        afterKey = {
+            state("pendingSends", listOf(row.copy(at = row.at - 16 * 60_000L)))
+            statusNow = Status.IDLE
+            panes("p1")
+            frame = "Done."
+        }
+        vm.sendAllImmediately("p1")
+        unknownAfterOnePress()
+        assertEquals(1L, vm.pendingSends.single().id)
+    }
+
+    @Test fun latePushCallbackDoesNotStartAnotherPush() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        keyDelay = 65_000L
+        afterKey = { takeOldest() }
+        vm.sendAllImmediately("p1")
+        drain(1_000, 160)
+        assertEquals(listOf(1L), taken)
+        assertEquals(1, keys.size)
+        assertNull(vm.sendingAll["p1"])
+    }
+
+    @Test fun idleWithoutConfirmationNeverPushesTwice() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        afterKey = {
+            statusNow = Status.IDLE
+            panes("p1")
+            frame = "Done."
+        }
+        vm.sendAllImmediately("p1")
+        drain(100, 20)
+        status(Status.WORKING)
+        unknownAfterOnePress()
+    }
+
+    @Test fun claudeRefusalStopsImmediately() = fixture("claude", res("/screens/claude/captured-2.1.346-queued/one-queued.ansi")) {
+        vm.recordPaneRead(frame, "p1")
+        pending(1, "queued one: then summarize it in one line")
+        assertNotNull(vm.sendAllMenuEntry("p1"))
+        frame = frame.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")
+        vm.sendAllImmediately("p1")
+        drain(100, 35)
+        assertTrue(reads > 0)
+        assertTrue(keys.isEmpty())
+        assertNull(vm.sendingAll["p1"])
+        assertEquals(1L, vm.pendingSends.single().id)
+    }
 
     @Test fun quotaHoldStopsTheRun() = fixture("grok", grokRunning) {
         val key = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.key("grok"))
