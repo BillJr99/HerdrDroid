@@ -523,9 +523,11 @@ internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> L
 }
 
 /** What the server field says while the server [wanted], or the open one, can't be used yet. */
+@Composable
 internal fun AppViewModel.waitsForServer(wanted: String?): String {
     val s = servers.firstOrNull { it.id == wanted } ?: current ?: servers.firstOrNull() ?: return "Add a server first"
-    return if (s.id == current?.id && link == com.billmongan.herdrdroid.Link.RECONNECTING) "Reconnecting to ${s.label}…" else "${s.label} isn't connected"
+    if (s.id != current?.id || link != com.billmongan.herdrdroid.Link.RECONNECTING) return "${s.label} isn't connected"
+    return if (showReconnect()) "Reconnecting to ${s.label}…" else s.label
 }
 
 /** The server and agent fields of New session and New task. With no [server], [waits] says why. */

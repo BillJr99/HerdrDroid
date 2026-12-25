@@ -45,9 +45,23 @@ object ReconnectBackoff {
     }
 }
 
+/** Delay the wording only. Sending and reconnecting use the real state immediately. */
+@Composable
+internal fun AppViewModel.showReconnect(): Boolean {
+    val waiting = androidx.compose.runtime.remember(current?.id, link) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    if (link == Link.RECONNECTING) androidx.compose.runtime.LaunchedEffect(waiting) {
+        kotlinx.coroutines.delay(3_000)
+        waiting.value = true
+    }
+    return waiting.value
+}
+
 /** The reconnecting banner on a server screen; nothing while connected or offline. */
 @Composable
 fun ConnHealthBanner(vm: AppViewModel) {
+    if (!vm.showReconnect()) return
     connHealth(vm.link, vm.linkProblem).text?.let { text ->
         ErrorBanner(text, actionLabel = "Retry now") { vm.retryNow() }
     }

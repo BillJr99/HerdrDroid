@@ -154,4 +154,32 @@ class CloseDuringOpen228Test {
         assertTrue("closed for good: no new connection", runCatching { runBlocking { ssh.openOnly() } }.exceptionOrNull() is LinkDown)
         assertEquals(before, made.size)
     }
+
+    @Test fun countsDistinctClientsAcrossHandoffsAndMidnight() {
+        var day = java.time.LocalDate.of(2026, 1, 1)
+        val counts = ConnectionCounts { day }
+        data class Client(val id: Int)
+        val first = Client(1)
+        val second = Client(1)
+        counts.opened("one", first)
+        repeat(10) { counts.reused("one"); counts.opened("one", first) }
+        assertEquals(1, counts.openedEver("one"))
+        assertEquals(1, counts.peakToday("one"))
+        counts.opened("one", second)
+        counts.opened("other", first)
+        assertEquals(2, counts.openNow("one"))
+        counts.closed("one", first)
+        counts.closed("one", first)
+        assertEquals(1, counts.openNow("one"))
+        assertEquals(2, counts.peakToday("one"))
+        assertEquals(1, counts.peakToday("other"))
+        assertTrue(counts.summary().contains("=1 (peak today 2)"))
+        day = day.plusDays(1)
+        counts.closed("one", second)
+        assertEquals(0, counts.openNow("one"))
+        assertEquals(1, counts.peakToday("one"))
+        day = day.plusDays(1)
+        assertEquals(0, counts.peakToday("one"))
+        assertEquals(1, counts.peakToday("other"))
+    }
 }

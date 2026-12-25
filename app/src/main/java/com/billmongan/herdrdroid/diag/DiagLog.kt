@@ -30,7 +30,12 @@ object DiagLog {
         }
     }
 
-    fun text(): String = synchronized(lines) { lines.joinToString("\n") { it.first } }
+    fun text(): String {
+        val log = synchronized(lines) { lines.joinToString("\n") { it.first } }
+        if (log.isEmpty()) return log
+        val counts = com.billmongan.herdrdroid.ssh.SshCounts.summary()
+        return if (counts.isEmpty()) log else "$log\n[link] connections $counts"
+    }
 
     /** The lines that are said to be about [server]. */
     fun about(server: String): List<String> = synchronized(lines) { lines.filter { it.second == server }.map { it.first } }

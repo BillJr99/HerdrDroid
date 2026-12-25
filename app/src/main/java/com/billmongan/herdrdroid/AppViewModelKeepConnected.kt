@@ -69,7 +69,7 @@ internal fun AppViewModel.keptMayReconnect(): Boolean {
 /** Back in front. True when the kept link is used, so the usual reset and reconnect must not run. */
 internal fun AppViewModel.resumeKeptLink(awayMs: Long): Boolean {
     if (!keepsCurrent || !WatchService.running || link != Link.CONNECTED && !keptCheckDue) return false
-    if (awayMs <= 8_000 && queuedCount == 0 && !keptCheckDue) return true
+    if (awayMs <= 0 && queuedCount == 0 && !keptCheckDue && herdr?.transport?.looksUp == true) return true
     if (locked) {
         // Nothing is read or sent until the unlock checks the link; a message waits in the queue.
         keptCheckDue = true
@@ -83,9 +83,12 @@ internal fun AppViewModel.restartKeptService() {
     if ((keepsCurrent || WatchService.timedOut) && !WatchService.running) startWatching()
 }
 
-/** The phone changed networks behind: a link that did not survive it is replaced now, not on return. */
+/** The old socket belongs to the previous network. Keep the screen while the new one signs in. */
 internal fun AppViewModel.keptNetworkChanged() {
-    if (!foreground && link == Link.CONNECTED && keptMayReconnect()) checkKeptLink()
+    if (locked || link == Link.OFFLINE || !foreground && !keptMayReconnect()) return
+    val ssh = herdr?.transport ?: return
+    ssh.resetNetwork()
+    if (link == Link.RECONNECTING) retryNow() else linkLostForPaneRead(null, "network-change")
 }
 
 /** Behind, about once a minute: a link that has ended is replaced. */
@@ -115,7 +118,7 @@ internal fun AppViewModel.checkKeptLink() {
             if (isActive && herdr === h && link == Link.RECONNECTING) { reconnectJob = null; linkLostForPaneRead(null, "kept-link") }
         } else {
             reconnectJob = null
-            h.transport.reset()
+            h.transport.resetNetwork()
             linkLostForPaneRead(null, "kept-link-silent")
         }
     }
@@ -125,7 +128,10 @@ private suspend fun AppViewModel.keptLinkAnswers(ssh: HerdrSsh): Boolean {
     val connection = ssh.connectionIdentity ?: return false
     if (!ssh.looksUp) return false
     // On its own job: a dead socket can hold the call long past the limit, until the reset ends it.
-    val answer = viewModelScope.async { runCatching { ssh.execNow("true", 3, connection).exit }.getOrNull() }
+    // A saturated channel budget proves nothing about the health of the socket.
+    val answer = viewModelScope.async(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
+        runCatching { ssh.execNow("true", 3, connection).exit }.getOrNull()
+    }
     val exit = withTimeoutOrNull(KeepConnected.CHECK_MS) { answer.await() } ?: return false
     return exit >= -1 || exit == NO_CHANNEL
 }

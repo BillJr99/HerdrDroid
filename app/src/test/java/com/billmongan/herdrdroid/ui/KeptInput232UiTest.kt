@@ -104,6 +104,8 @@ class KeptInput232UiTest {
         name.performTextInput("herbs")
         rule.onNodeWithText("Create").assertIsNotEnabled()
         ui { state("link", com.billmongan.herdrdroid.Link.RECONNECTING) }
+        rule.onNodeWithText("Reconnecting to ${a.server.label}…").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(3_100)
         rule.onNodeWithText("Reconnecting to ${a.server.label}…").assertExists()
         rule.onNodeWithTag("server-waits", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Checking what's installed…").assertDoesNotExist()

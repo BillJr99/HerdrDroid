@@ -442,6 +442,7 @@ class HerdrSsh(
     private var replacedAt: Long? = null
 
     // Serialize only opening a channel, so the first refusal measures confirmed sessions.
+    private val histories = java.util.concurrent.ConcurrentHashMap<SSHClient, LinkHistory>()
     private val admission = Mutex()
     private val changed = MutableStateFlow(0L)
     private val places = java.util.IdentityHashMap<SSHClient, MutableList<Place>>()
@@ -462,6 +463,7 @@ class HerdrSsh(
                         (!background || held.count { it.background && it.session != null } < maxOf(1, most - 2)))
                 }
                 if (available) {
+                    histories[c]?.mark(if (forward) LinkHistory.Operation.FORWARD else LinkHistory.Operation.OPEN)
                     val session = if (forward) null else try { c.startSession() } catch (_: OpenFailException) {
                         synchronized(gate) {
                             if (client === c) most = places[c].orEmpty().count { it.session != null }.coerceIn(1, most)
@@ -471,6 +473,7 @@ class HerdrSsh(
                     val place = Place(background, gives, session)
                     synchronized(gate) {
                         if (client === c) {
+                            histories[c]?.channels?.incrementAndGet()
                             places.getOrPut(c) { mutableListOf() } += place
                             return place
                         }
@@ -488,9 +491,11 @@ class HerdrSsh(
     }
 
     private fun leave(c: SSHClient, p: Place) {
+        histories[c]?.mark(if (p.given) LinkHistory.Operation.CANCEL else LinkHistory.Operation.CLOSE)
         p.endNow(kill = false)
         synchronized(gate) {
             val held = places[c] ?: return
+            histories[c]?.channels?.decrementAndGet()
             held -= p
             if (held.isEmpty()) places.remove(c)
             changed.value++
@@ -535,6 +540,15 @@ class HerdrSsh(
         running[c] = (running[c] ?: 0) + 1
     }
 
+    // A retired client still carries its in-flight commands until it disconnects.
+    private fun disconnectClient(c: SSHClient, cause: LinkHistory.End = LinkHistory.End.APP) {
+        histories[c]?.requested = cause
+        try { c.disconnect() } finally {
+            histories.remove(c)?.report(diagServerId, null, null)
+            SshCounts.closed(diagServerId, c)
+        }
+    }
+
     private fun endCommand(c: SSHClient) {
         val old = synchronized(gate) {
             val left = (running[c] ?: 1) - 1
@@ -543,7 +557,7 @@ class HerdrSsh(
             if (!retiring.containsKey(c)) return
             retiring.remove(c)
         }
-        c.runCatching { disconnect() }
+        runCatching { disconnectClient(c) }
         old?.close()
     }
 
@@ -562,13 +576,12 @@ class HerdrSsh(
             renewing = true
             // The places were taken by programs left there, so their number says nothing about the new connection.
             most = MOST_CHANNELS
-            SshCounts.closed(diagServerId, c)
             DiagLog.log("ssh", "no free channel on this connection; replaced")
             val b = bridge.also { bridge = null }
             if (running.containsKey(c)) { retiring[c] = b; return true }
             b
         }
-        c.runCatching { disconnect() }
+        runCatching { disconnectClient(c) }
         old?.close()
         return true
     }
@@ -623,7 +636,6 @@ class HerdrSsh(
             val staleBridge = bridge
             // A connection that broke, not one that was replaced.
             if (stale != null) renewing = false
-            stale?.let { SshCounts.closed(diagServerId, it) }
             client = null
             changed.value++
             bridge = null
@@ -632,7 +644,7 @@ class HerdrSsh(
             Triple(next, stale, staleBridge)
         }
         try {
-            old?.runCatching { disconnect() }
+            old?.let { runCatching { disconnectClient(it) } }
             oldBridge?.close()
             synchronized(gate) { verifyOpening(c) }
             return openWith(c, verifier)
@@ -645,11 +657,13 @@ class HerdrSsh(
 
     private fun openWith(c: SSHClient, verifier: PinnedVerifier): SSHClient {
         var b: WsBridge? = null
+        val history = LinkHistory()
         c.connectTimeout = 8_000
         c.timeout = 15_000
         c.addHostKeyVerifier(verifier)
         var kexinitAt: Long? = null
         c.addAlgorithmsVerifier { a ->
+            if (kexinitAt != null) history.mark(LinkHistory.Operation.REKEY)
             kexinitAt = System.currentTimeMillis()
             negotiated = "kex=${a.keyExchangeAlgorithm} hostkey=${a.signatureAlgorithm} cipher=${a.client2ServerCipherAlgorithm} mac=${a.client2ServerMACAlgorithm} comp=${a.client2ServerCompressionAlgorithm}"
             true
@@ -670,9 +684,10 @@ class HerdrSsh(
                 }
                 t0 = System.currentTimeMillis()
                 DiagLog.log("ssh", "sshj connecting to ${opened.host}:${opened.port} (the WebSocket bridge)")
+                c.socketFactory = MssSocketFactory(null).also { it.history = history }
                 c.connect(opened.host, opened.port)
             } else {
-                socketFactoryForNext(choice)?.let { c.socketFactory = it }
+                socketFactoryForNext(choice)?.let { it.history = history; c.socketFactory = it }
                 DiagLog.log("ssh", "sshj connecting over TCP" + (choice.mss?.let { " (small packets, MSS $it, ${choice.reason})" } ?: ""))
                 c.connect(host, port)
             }
@@ -741,13 +756,18 @@ class HerdrSsh(
                 opening = null
                 openingBridge = null
                 SshCounts.opened(diagServerId, c)
+                histories[c] = history
+                c.transport.setDisconnectListener { reason, detail ->
+                    histories.remove(c)?.report(diagServerId, reason, detail)
+                    SshCounts.closed(diagServerId, c)
+                }
             }
         } catch (e: Exception) {
             runCatching { c.disconnect() }
             b?.close()
             throw e
         }
-        DiagLog.log("ssh", "connections open to this server: ${SshCounts.openNow(diagServerId)}")
+        DiagLog.log("ssh", "connections open to this server: ${SshCounts.openNow(diagServerId)} (peak today ${SshCounts.peakToday(diagServerId)})")
         return c
     }
 
@@ -959,10 +979,9 @@ class HerdrSsh(
                 if (client !== connection) return@withLock
                 client = null
                 changed.value++
-                SshCounts.closed(diagServerId, connection)
                 bridge.also { bridge = null }
             }
-            connection.runCatching { disconnect() }
+            runCatching { disconnectClient(connection, LinkHistory.End.UNKNOWN) }
             staleBridge?.close()
         }
     }
@@ -1169,6 +1188,7 @@ class HerdrSsh(
 
     /** Drops the published connection and any open in flight. The next command can reconnect. */
     fun reset() = dropConnections(permanent = false)
+    internal fun resetNetwork() = dropConnections(permanent = false, cause = LinkHistory.End.NETWORK)
 
     /** True when this connection goes over a WebSocket. */
     val overWebSocket: Boolean get() = wsUrl != null
@@ -1176,7 +1196,7 @@ class HerdrSsh(
     /** Closes this connection for good, including an open in flight. */
     fun close() = dropConnections(permanent = true)
 
-    private fun dropConnections(permanent: Boolean) {
+    private fun dropConnections(permanent: Boolean, cause: LinkHistory.End = LinkHistory.End.APP) {
         var halfOpen: SSHClient? = null
         val (clientsToClose, bridgesToClose) = synchronized(gate) {
             halfOpen = opening
@@ -1184,7 +1204,6 @@ class HerdrSsh(
             val clients = listOfNotNull(client, opening) + retiring.keys
             val bridges = listOfNotNull(bridge, openingBridge) + retiring.values.filterNotNull()
             retiring.clear()
-            client?.let { SshCounts.closed(diagServerId, it) }
             client = null
             changed.value++
             renewing = false
@@ -1199,7 +1218,7 @@ class HerdrSsh(
             // Only one that was never signed in and published is half open, so no command runs on it.
             halfOpen?.runCatching { if (transport.isRunning) transport.die(net.schmizz.sshj.transport.TransportException("The connection was reset")) }
             fun closing(what: String, act: () -> Unit) = runCatching(act).onFailure { DiagLog.log("ssh", "$what did not close cleanly: ${DiagLog.describe(it)}", diagServerId) }
-            clientsToClose.forEach { c -> closing("a connection") { c.disconnect() } }
+            clientsToClose.forEach { c -> closing("a connection") { disconnectClient(c, cause) } }
             bridgesToClose.forEach { b -> closing("a WebSocket bridge") { b.close() } }
         }
         // Saying goodbye uses the network. Android refuses that on the main thread, and the connection then stayed open.
@@ -1245,22 +1264,52 @@ internal val FIRST_BYTE_WATCHED = setOf("list-read", "log-read")
  * is counted from its sign-in until it is disconnected (replaced, reset, closed or dropped after a
  * failure). For the diagnostic log and the tests; memory only.
  */
-internal object SshCounts {
-    private val open = java.util.concurrent.ConcurrentHashMap<String, MutableSet<Any>>()
-    private val opened = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-    private val reused = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+internal object SshCounts : ConnectionCounts()
+
+internal open class ConnectionCounts(private val day: () -> java.time.LocalDate = { java.time.LocalDate.now() }) {
+    private val open = mutableMapOf<String, MutableSet<Any>>()
+    private val drops = mutableMapOf<String, Int>()
+    private val peak = mutableMapOf<String, Int>()
+    private var date = day()
+    private val opened = mutableMapOf<String, Int>()
+    private val reused = mutableMapOf<String, Int>()
     private fun key(server: String?) = server ?: "?"
 
-    fun opened(server: String?, connection: Any) {
-        open.getOrPut(key(server)) { java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap()) } += connection
-        opened.getOrPut(key(server)) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+    // A connection that crosses midnight counts on both days, even if the first event is its close.
+    private fun rollDay() {
+        val now = day()
+        if (date == now) return
+        date = now
+        drops.clear()
+        open.forEach { (k, clients) -> peak[k] = clients.size }
     }
-    fun closed(server: String?, connection: Any) { open[key(server)]?.remove(connection) }
-    fun reused(server: String?) { reused.getOrPut(key(server)) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() }
-    fun openNow(server: String?): Int = open[key(server)]?.size ?: 0
-    fun openedEver(server: String?): Int = opened[key(server)]?.get() ?: 0
-    fun reusedEver(server: String?): Int = reused[key(server)]?.get() ?: 0
-    /** Every server's open count, for the debug bundle. */
-    fun summary(): String = open.entries.joinToString(" ") { (k, v) -> "${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(k)}=${v.size}" }
-    internal fun clear() { open.clear(); opened.clear(); reused.clear() }
+
+    @Synchronized fun opened(server: String?, connection: Any) {
+        rollDay()
+        val k = key(server)
+        val clients = open.getOrPut(k) { java.util.Collections.newSetFromMap(java.util.IdentityHashMap()) }
+        if (clients.add(connection)) {
+            opened[k] = opened.getOrDefault(k, 0) + 1
+            peak[k] = maxOf(peak.getOrDefault(k, 0), clients.size)
+        }
+    }
+    @Synchronized fun closed(server: String?, connection: Any) { rollDay(); open[key(server)]?.remove(connection) }
+    @Synchronized fun reused(server: String?) { reused[key(server)] = reusedEver(server) + 1 }
+    @Synchronized fun openNow(server: String?): Int = open[key(server)]?.size ?: 0
+    @Synchronized fun peakToday(server: String?): Int { rollDay(); return peak[key(server)] ?: 0 }
+    @Synchronized fun openedEver(server: String?): Int = opened[key(server)] ?: 0
+    @Synchronized fun reusedEver(server: String?): Int = reused[key(server)] ?: 0
+    @Synchronized fun ended(server: String?, dropped: Boolean): Int {
+        rollDay()
+        val k = key(server)
+        if (dropped) drops[k] = drops.getOrDefault(k, 0) + 1
+        return drops[k] ?: 0
+    }
+    @Synchronized fun summary(): String {
+        rollDay()
+        return open.entries.joinToString(" ") { (k, v) ->
+            "${com.billmongan.herdrdroid.diag.LinkDiag.serverTag(k)}=${v.size} (peak today ${peak[k]}) drops today ${drops[k] ?: 0}"
+        }
+    }
+    @Synchronized internal fun clear() { open.clear(); drops.clear(); peak.clear(); opened.clear(); reused.clear() }
 }

@@ -68,6 +68,9 @@ class ConnHealthBanner2217UiTest {
 
     @Test fun failedReconnectShowsErrorWithoutQueuedCountAndRetryNow() {
         banner(Link.RECONNECTING, reconnectError = "Connection refused")
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Reconnect failed: Connection refused").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(2_100)
         rule.onNodeWithText("Reconnect failed: Connection refused").assertIsDisplayed()
         rule.onNodeWithText("sends queued", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Retry now").assertIsDisplayed()

@@ -205,16 +205,78 @@ class KeepConnected2232Test {
         assertEquals("only the reconnect itself", 1, sent().size)
     }
 
-    @Test fun aNetworkChangeWhileAwayChecksTheLinkOnce() {
+    @Test fun aNetworkChangeWhileAwayReplacesTheLinkAtOnce() {
         keep()
         vm.onBackground()
         vm.onNetworkChanged("none"); idle(10_000)
         assertEquals(0, checks())
-        vm.onNetworkChanged("cellular"); vm.onNetworkChanged("wifi")
-        until("the check", step = 500) { checks() == 1 && vm.link == Link.CONNECTED }
-        idle(60_000)
-        assertEquals(1, checks())
-        assertEquals(0, reconnects())
+        val before = ssh.connectionIdentity
+        vm.onNetworkChanged("cellular")
+        assertNotSame(before, ssh.connectionIdentity)
+        until("the reconnect", step = 500) { reconnects() == 1 && vm.link == Link.CONNECTED }
+        assertEquals(0, checks())
+    }
+
+    /** The first route silently drops replies. A new route reaches the same test server. */
+    private fun withSilentRoute(test: () -> Unit) {
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        val silentRoute = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ports = CopyOnWriteArrayList<Int>()
+        java.net.ServerSocket(0, 2, loopback).use { proxy ->
+            thread(isDaemon = true) {
+                repeat(2) { index ->
+                    val phone = runCatching { proxy.accept() }.getOrNull() ?: return@thread
+                    val peer = java.net.Socket(loopback, sshd.port)
+                    ports += peer.localPort
+                    fun pump(from: java.net.Socket, to: java.net.Socket, replies: Boolean) = thread(isDaemon = true) {
+                        try {
+                            val bytes = ByteArray(8192)
+                            val input = from.getInputStream()
+                            val output = to.getOutputStream()
+                            while (true) {
+                                val count = input.read(bytes)
+                                if (count < 0) break
+                                if (!(replies && index == 0 && silentRoute.get())) output.write(bytes, 0, count)
+                            }
+                        } catch (_: java.io.IOException) {
+                            // Closing either end stops both pumps.
+                        } finally {
+                            phone.close()
+                            peer.close()
+                        }
+                    }
+                    pump(phone, peer, false)
+                    pump(peer, phone, true)
+                }
+            }
+            ssh.close()
+            server = server.copy(port = proxy.localPort)
+            ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, "fixture"),
+                sha256Fingerprint(hostKey.public), { null }, networkType = { "test" })
+            runBlocking { ssh.openOnly() }
+            field("ssh").set(vm, ssh)
+            field("herdr").set(vm, Herdr(ssh, "herdr", Backend.TUI))
+            state("current", server)
+            silentRoute.set(true)
+            test()
+            assertEquals(2, ports.distinct().size)
+        }
+    }
+
+    @Test fun theForegroundDoesNotWaitForTheServerListAfterAnAddressChange() = withSilentRoute {
+        state("foreground", true)
+        val before = ssh.connectionIdentity
+        vm.onNetworkChanged("wifi")
+        assertNotSame(before, ssh.connectionIdentity)
+        until("the reconnect") { reconnects() == 1 && vm.link == Link.CONNECTED }
+    }
+
+    @Test fun aShortSleepAlsoChecksForASilentPeer() = withSilentRoute {
+        keep()
+        val before = ssh.connectionIdentity
+        vm.onBackground(); away(1_000); vm.onForeground()
+        until("the reconnect") { reconnects() == 1 && vm.link == Link.CONNECTED }
+        assertNotSame(before, ssh.connectionIdentity)
     }
 
     @Test fun lockedNothingIsSentUntilUnlocked() {

@@ -306,7 +306,7 @@ internal fun Section(title: String?, content: @Composable () -> Unit) {
 fun LinkLabel(vm: AppViewModel, extra: String) {
     val (dot, text) = when (vm.link) {
         Link.CONNECTED -> Palette.Green to "Connected"
-        Link.RECONNECTING -> Palette.Muted to "Reconnecting…"
+        Link.RECONNECTING -> if (vm.showReconnect()) Palette.Muted to "Reconnecting…" else return
         Link.OFFLINE -> Palette.Orange to "Offline"
     }
     val waiting = if (vm.queuedCount > 0) " · ${vm.queuedCount} waiting to send" else ""

@@ -133,6 +133,15 @@ internal class MssSocket(
     private val facts: (Long, com.billmongan.herdrdroid.diag.LinkStats.SocketFacts) -> Unit = { _, _ -> },
     private val inbound: InboundCounter? = null,
 ) : Socket() {
+    internal var history: LinkHistory? = null
+    private var writer: java.io.OutputStream? = null
+
+    @Synchronized override fun getOutputStream(): java.io.OutputStream {
+        writer?.let { return it }
+        val raw = super.getOutputStream()
+        return (history?.writer(raw) ?: raw).also { writer = it }
+    }
+
     @Volatile private var counted: java.io.InputStream? = null
 
     override fun connect(endpoint: SocketAddress?, timeout: Int) {
@@ -183,7 +192,8 @@ class MssSocketFactory(
 ) : SocketFactory() {
     val mss: Int? = mss?.let { SmallPackets.clamp(it) }
 
-    override fun createSocket(): Socket = MssSocket(mss, ops, report, facts, inbound)
+    internal var history: LinkHistory? = null
+    override fun createSocket(): Socket = MssSocket(mss, ops, report, facts, inbound).also { it.history = history }
 
     override fun createSocket(host: String?, port: Int): Socket =
         createSocket().apply { connect(InetSocketAddress(host, port)) }

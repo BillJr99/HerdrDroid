@@ -662,10 +662,11 @@ class AppViewModel internal constructor(
         deferToNextSignIn()
         networkRecheck?.cancel()
         if (type == "none") return
+        keptNetworkChanged()
         networkRecheck = viewModelScope.launch {
             delay(NETWORK_RECHECK_MS)
             DiagLog.log("check", "recheck reason=network-change net=$type")
-            if (foreground && !locked) runCatching { checkServers() } else keptNetworkChanged()
+            if (foreground && !locked) runCatching { checkServers() }
         }
     }
 
