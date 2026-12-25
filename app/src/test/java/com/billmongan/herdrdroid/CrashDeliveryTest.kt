@@ -110,10 +110,14 @@ class CrashDeliveryTest {
         next.state("panes", vm.panes.map { it.copy(tabLabel = "lead") })
         next.frame = com.billmongan.herdrdroid.herdr.stripAnsi(idle).lines()
             .joinToString("\n") { if (it.trimStart().startsWith("❯")) "❯ half typed" else it }
+        assertEquals("half typed", com.billmongan.herdrdroid.herdr.inputLineOf(next.frame, "claude"))
         next.shown()
+        // An automatic send held by a draft clears sending without counting a failed attempt.
+        val readDraft = java.util.concurrent.atomic.AtomicBoolean()
+        next.duringRead = { readDraft.set(true) }
         vm.queuePass()
-        next.drainUntil { vm.queued.singleOrNull()?.tries == 1 }
-        next.drain(1000)
+        next.drainUntil { readDraft.get() && vm.queued.singleOrNull()?.sending == false && vm.settledAt.isNotEmpty() }
+        assertFalse(vm.queued.single().leaving)
         assertTrue(next.writes.isEmpty())
         assertEquals(1, vm.queued.size)
         // The next list has arrived after the draft was cleared.
