@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -20,6 +22,7 @@ import org.junit.runner.RunWith
 /** 2.3.5: an effect of the app that comes back from background work goes on on the main thread in the tour, as on a phone. */
 @RunWith(AndroidJUnit4::class)
 class TourRule235Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = tourRule()
 
     @Test fun anEffectComesBackToTheMainThread() {

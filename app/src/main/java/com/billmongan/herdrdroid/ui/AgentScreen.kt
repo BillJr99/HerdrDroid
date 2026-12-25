@@ -2197,6 +2197,7 @@ internal fun PendingMessageRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeyPad(
     ctrl: Hold,
@@ -2217,14 +2218,15 @@ internal fun KeyPad(
             ModifierKey("Shift", shift, onShift, Modifier.weight(1.2f), testTag = "key-shift")
             ArrowKeys(onKey, Modifier.weight(3.4f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyButton("Esc", Modifier.weight(0.9f)) { onKey("esc") }
-            KeyButton("Tab", Modifier.weight(0.9f)) { onKey("tab") }
-            KeyButton("Space", Modifier.weight(1.2f).testTag("key-space")) { onKey("space") }
-            KeyButton("⌫", Modifier.weight(0.9f)) { onKey("backspace") }
-            KeyButton("Enter", Modifier.weight(1.2f)) { onKey("enter") }
-            if (background) KeyButton("Ctrl+B", Modifier.weight(1.2f)) { onKey("ctrl+b") }
-            KeyButton("Ctrl+C", Modifier.weight(1.3f), danger = true) { onCtrlC() }
+        // On a narrow phone or with large letters the last keys go to a second line. No label is cut.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            KeyButton("Esc", Modifier.weight(1f), tight = true) { onKey("esc") }
+            KeyButton("Tab", Modifier.weight(1f), tight = true) { onKey("tab") }
+            KeyButton("Space", Modifier.weight(1f).testTag("key-space"), tight = true) { onKey("space") }
+            KeyButton("⌫", Modifier.weight(1f), tight = true) { onKey("backspace") }
+            KeyButton("Enter", Modifier.weight(1f), tight = true) { onKey("enter") }
+            if (background) KeyButton("Ctrl+B", Modifier.weight(1f), tight = true) { onKey("ctrl+b") }
+            KeyButton("Ctrl+C", Modifier.weight(1f), tight = true, danger = true) { onCtrlC() }
         }
     }
 }
@@ -2255,14 +2257,14 @@ private fun ArrowKeys(onKey: (String) -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+private fun KeyButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, selected: Boolean = false, tight: Boolean = false, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (danger) Palette.OrangeSoft else if (selected) Palette.BlueSoft else Palette.Key,
         border = BorderStroke(1.dp, if (danger) Palette.OrangeEdge else if (selected) Palette.Blue else Palette.KeyEdge),
-        modifier = modifier.height(KEY_HEIGHT).widthIn(min = 44.dp).clickable(onClick = onClick),
+        modifier = modifier.height(KEY_HEIGHT).widthIn(min = if (tight) 40.dp else 44.dp).clickable(onClick = onClick),
     ) {
-        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = if (tight) 3.dp else 6.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
                 color = if (danger) Palette.OrangeInk else Palette.Ink,

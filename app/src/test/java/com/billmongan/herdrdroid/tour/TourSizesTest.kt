@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.tour
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.MainActivity
@@ -12,6 +13,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import java.lang.reflect.Modifier
 import java.time.Duration
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -37,9 +39,16 @@ class TourSizesTest(private val name: String, private val look: Look?) {
 
     @Test fun walk() {
         assumeTrue("the tour runs by itself, from tour.yml", look != null)
+        forgetTheApp()
         RuntimeEnvironment.setQualifiers(look!!.qualifiers)
         RuntimeEnvironment.setFontScale(look.font)
         Tour(rule, Desk(look), ALL_SCENES.first { it.name == name }).run()
+    }
+
+    /** The view model factory keeps the first application of the process. A later walk would open the servers of an earlier one. */
+    private fun forgetTheApp() {
+        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
+        factory.declaredFields.single { Modifier.isStatic(it.modifiers) && it.type == factory }.apply { isAccessible = true }.set(null, null)
     }
 
     class Look(val size: String, val qualifiers: String, val dark: Boolean = false, val font: Float = 1f) {
