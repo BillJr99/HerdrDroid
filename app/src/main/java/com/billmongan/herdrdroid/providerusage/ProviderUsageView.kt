@@ -152,7 +152,8 @@ internal fun providerSections(
 
     val out = mutableMapOf<ProviderGroup, MutableList<ProviderCard>>()
     val outNoFigure = mutableMapOf<ProviderGroup, MutableList<ProviderCard>>()
-    val newer = mutableMapOf<ProviderGroup, Int>()
+    // A file can contribute several cards, or only figures this version cannot read.
+    val displayed = sources.filter { it in chosen.values || it.usage.rows.isEmpty() }
     for ((id, found) in rowsByProvider) {
         val source = chosen[id] ?: continue
         val mine = found.filter { it.first == source }.map { it.second }
@@ -173,15 +174,14 @@ internal fun providerSections(
             )
             // A card with no figure at all goes under one "Not available" line, not among the figures.
             (if (card.hasFigure) out else outNoFigure).getOrPut(group) { mutableListOf() }.add(card)
-            val newerHere = source.usage.needsUpdate[groupKind(group)] ?: 0
-            newer[group] = (newer[group] ?: 0) + newerHere
         }
     }
     return ProviderGroup.values().mapNotNull { group ->
         val cards = out[group].orEmpty()
         val unavailable = outNoFigure[group].orEmpty()
-        if (cards.isEmpty() && unavailable.isEmpty()) return@mapNotNull null
-        ProviderSection(group, cards.sortedBy { it.name }, unavailable.sortedBy { it.name }, newer[group] ?: 0)
+        val newer = displayed.sumOf { it.usage.needsUpdate[groupKind(group)] ?: 0 }
+        if (cards.isEmpty() && unavailable.isEmpty() && newer == 0) return@mapNotNull null
+        ProviderSection(group, cards.sortedBy { it.name }, unavailable.sortedBy { it.name }, newer)
     }
 }
 
@@ -218,7 +218,7 @@ private fun buildLines(rows: List<ProviderRow>, nowMs: Long): List<ProviderLine>
     val priced = rows.filter { it.metric == "priced_rows" || it.metric == "unpriced_rows" }
     val rest = rows.filter { it.metric != "priced_rows" && it.metric != "unpriced_rows" }
     val lines = rest.map { line(it, nowMs) }.toMutableList()
-    if (priced.isNotEmpty()) {
+    if (priced.any { it.value != null }) {
         val p = priced.firstOrNull { it.metric == "priced_rows" }?.value?.toLong() ?: 0L
         val u = priced.firstOrNull { it.metric == "unpriced_rows" }?.value?.toLong() ?: 0L
         lines += ProviderLine(
@@ -226,7 +226,7 @@ private fun buildLines(rows: List<ProviderRow>, nowMs: Long): List<ProviderLine>
             scope = scopeText(priced.first().scope),
             valueText = "for ${grouped(p.toDouble())} of ${grouped((p + u).toDouble())} requests",
             unavailableReason = null,
-            estimated = true,
+            estimated = false,
             age = null,
             reset = null,
             metric = "estimated_cost",
@@ -369,10 +369,9 @@ internal fun formatValue(value: Double, unit: String): String = when (unit) {
     else -> trim(value)
 }
 
-/** Money with its sign and thousands separators, never more than two decimals. */
 private fun money(value: Double, sign: String): String {
-    val negative = value < 0
-    return (if (negative) "-" else "") + sign + groupedOrTrim(abs(value))
+    if (value > 0 && value < 0.01) return "under ${sign}0.01"
+    return (if (value < 0) "-" else "") + sign + String.format(Locale.US, "%,.2f", abs(value))
 }
 
 /** Tokens read as millions; thousands get separators. */
@@ -388,11 +387,6 @@ private fun humanCount(value: Double): String {
 /** An integer with thousands separators. */
 internal fun grouped(value: Double): String =
     String.format(Locale.US, "%,d", Math.round(value)).toString()
-
-/** Up to two decimals, no trailing zeroes; thousands separators above 1,000. */
-private fun groupedOrTrim(value: Double): String =
-    if (value >= 1000.0) String.format(Locale.US, "%,.2f", value)
-    else String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
 /** 10.0 prints as 10; 10.5 stays 10.5. */
 internal fun trim(value: Double): String =

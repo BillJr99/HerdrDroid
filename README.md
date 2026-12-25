@@ -437,6 +437,8 @@ If the same agent asks again while your answer waits, the app checks the live ca
 - **Usage limits.** Readings appear on each agent's card and the **Usage** screen, read without spending a model call. See [Usage limits](#usage-limits) for which agents are read automatically.
 - **Provider usage on the Usage screen (2.3.5).** Below the agent cards, a new **Providers** part shows what the computer knows about each provider: subscriptions, billing and credits, and traffic through the proxy. The app reads one file per server, `~/.local/share/herdrdroid/provider-usage.json`, over its normal connection when the Usage screen opens and refreshes. Only the computer writes that file; the phone never does. No file means nothing is shown and no error. A file is refused whole when it is not version 1, is marked synthetic (a test fixture), or is not one JSON object; one bad row is left out and the good rows still show. It is at most 256 KB, and it must be a real file of yours, never a link.
 
+  If you open Usage while offline, the first connection starts the check. The app then checks at most once a minute. It counts each new figure it cannot display once per server file, even if the group has no cards. Identical rows appear once. If two rows disagree about the same reading, the app leaves that reading out. Money shows two decimal places. A positive amount below one cent reads “under $0.01”. The cost coverage count appears only when the server reports a count.
+
   ```json
   {"schema_version": 1, "synthetic": false, "observed_at": 1893456000,
    "rows": [{"provider_id": "claude", "kind": "subscription", "scope": "pool", "pool": "default",

@@ -49,7 +49,7 @@ import com.billmongan.herdrdroid.herdr.windowStart
 fun UsageScreen(vm: AppViewModel) {
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
         while (true) {
             vm.refreshUsageServers()
             vm.refreshProviderUsage()

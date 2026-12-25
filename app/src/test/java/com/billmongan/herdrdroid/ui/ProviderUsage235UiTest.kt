@@ -108,42 +108,45 @@ class ProviderUsage235UiTest {
 
     /** Pictures at the two widths Bill reads, with the real fixture and a large font. */
     @Test
-    fun picturesAt320And411DpWithTheNewSample() {
+    fun pictureAt320Dp() = picture(320)
+
+    @Test
+    fun pictureAt411Dp() = picture(411)
+
+    private fun picture(width: Int) {
         val sections = providerSections(
             listOf(SourcedUsage("s1", "Desk", parseProviderUsage(sample, allowSynthetic = true))),
             System.currentTimeMillis(),
         )
-        for (width in listOf(320, 411)) {
-            rule.setContent {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    HerdrTheme(dark = false) {
-                        Box(
-                            Modifier.width(width.dp).height(1200.dp).background(Palette.Ground).testTag("phone"),
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                HerdrTheme(dark = false) {
+                    Box(
+                        Modifier.width(width.dp).height(1200.dp).background(Palette.Ground).testTag("phone"),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(
-                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                sections.forEach { section ->
-                                    Text(section.group.title, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-                                    section.cards.take(4).forEach { ProviderCardView(it) }
-                                    if (section.unavailable.isNotEmpty()) {
-                                        UnavailableProvidersView(section.unavailable.take(2))
-                                    }
+                            sections.forEach { section ->
+                                Text(section.group.title, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                                section.cards.take(4).forEach { ProviderCardView(it) }
+                                if (section.unavailable.isNotEmpty()) {
+                                    UnavailableProvidersView(section.unavailable.take(2))
                                 }
                             }
                         }
                     }
                 }
             }
-            rule.waitForIdle()
-            rule.onNodeWithTag("phone").captureRoboImage(
-                "build/reports/tests/provider-usage/cards-$width.png",
-                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
-            )
-            // The first card of the first group is on screen and its summary is whole.
-            val first = sections.first().cards.first()
-            rule.onNodeWithText(first.name).assertIsDisplayed()
         }
+        rule.waitForIdle()
+        rule.onNodeWithTag("phone").captureRoboImage(
+            "build/reports/tests/provider-usage/cards-$width.png",
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
+        )
+        // The first card of the first group is on screen and its summary is whole.
+        val first = sections.first().cards.first()
+        rule.onNodeWithText(first.name).assertIsDisplayed()
     }
 }

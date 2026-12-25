@@ -70,6 +70,9 @@ class ProviderUsageViewTest {
         )
         val all = sections.flatMap { it.cards + it.unavailable }
         val ids = all.map { it.providerId }
+        val rows = JSONObject(sample).getJSONArray("rows")
+        val expected = (0 until rows.length()).map { rows.getJSONObject(it).getString("provider_id") }
+        assertEquals(expected.toSet(), ids.toSet())
         assertTrue(ids.containsAll(
             listOf("cloudflare_workers", "opencode_console", "sambanova", "teamorouter", "tokenrouter", "other_route"),
         ))
@@ -137,6 +140,38 @@ class ProviderUsageViewTest {
         ).first { it.providerId == "openrouter" }
         assertEquals(listOf("Cost known"), card.lines.map { it.label })
         assertEquals("for 40 of 52 requests", card.lines.single().valueText)
+        assertFalse(card.lines.single().estimated)
+    }
+
+    @Test
+    fun twoMissingCountsDoNotInventAZero() {
+        val card = cards(file(nowSec, row("openrouter", value = 1.0),
+            row("openrouter", metric = "priced_rows", value = null, unit = "count", coverage = "unavailable"),
+            row("openrouter", metric = "unpriced_rows", value = null, unit = "count", coverage = "unavailable"),
+        )).single()
+        assertEquals(listOf("spent"), card.lines.map { it.metric })
+    }
+
+    @Test
+    fun newerFiguresCountOncePerFileEvenWithoutCards() {
+        val a = row("claude", metric = "future_a", value = 1)
+        val b = row("codex", metric = "future_b", value = 2)
+        val mixed = source("s1", "Desk", file(nowSec, a, b,
+            row("claude", value = 1), row("codex", value = 2), row("zai", value = 3)))
+        val only = source("s2", "Laptop", file(nowSec, a, b))
+        assertEquals(3, providerSections(listOf(mixed), nowMs).single().cards.size)
+        assertEquals(2, providerSections(listOf(mixed), nowMs).single().needsUpdate)
+        assertEquals(2, providerSections(listOf(only), nowMs).single().needsUpdate)
+        assertEquals(4, providerSections(listOf(mixed, only), nowMs).single().needsUpdate)
+    }
+
+    @Test
+    fun moneyShowsCentsAndTinyAmounts() {
+        assertEquals("$12.50", formatValue(12.5, "USD"))
+        assertEquals("$0.40", formatValue(0.4, "USD"))
+        assertEquals("$1,234.00", formatValue(1234.0, "USD"))
+        assertEquals("$0.00", formatValue(0.0, "USD"))
+        assertEquals("under $0.01", formatValue(0.001, "USD"))
     }
 
     @Test

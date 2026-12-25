@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
-import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.providerusage.ProviderSection
 import com.billmongan.herdrdroid.providerusage.SourcedUsage
@@ -27,17 +26,15 @@ internal fun AppViewModel.providerUsageSections(): List<ProviderSection> =
 fun AppViewModel.refreshProviderUsage() {
     val now = System.currentTimeMillis()
     if (now - lastProviderUsageRefresh < PROVIDER_USAGE_READ_EVERY_MS) return
-    lastProviderUsageRefresh = now
-    val open = herdr
     val ids = servers.map { it.id }.ifEmpty { listOfNotNull(current?.id) }
+    val connected = ids.filter { serverLive(it) }
+    if (connected.isEmpty()) return
     viewModelScope.launch {
         coroutineScope {
-            ids.map { sid ->
+            connected.map { sid ->
                 launch {
-                    val h: Herdr? = if (sid == current?.id) open
-                        else fleet?.herdr(sid)?.takeIf { it.connectionIdentity != null }
-                    // No link to this server: the read did not happen, so what it showed before stays.
-                    if (h == null) return@launch
+                    val h = clientFor(sid) ?: return@launch
+                    lastProviderUsageRefresh = now
                     val json = try {
                         h.readProviderUsageFile()
                     } catch (_: Exception) {
@@ -49,7 +46,7 @@ fun AppViewModel.refreshProviderUsage() {
                         return@launch
                     }
                     val usage = parseProviderUsage(json, allowSynthetic = false)
-                    if (usage.refused || usage.rows.isEmpty()) {
+                    if (usage.refused || (usage.rows.isEmpty() && usage.needsUpdate.isEmpty())) {
                         providerUsages = providerUsages - sid
                         return@launch
                     }
@@ -63,5 +60,3 @@ fun AppViewModel.refreshProviderUsage() {
 
 /** The phone reads the file at most this often, whatever asks. */
 private const val PROVIDER_USAGE_READ_EVERY_MS = 60_000L
-
-private var lastProviderUsageRefresh = 0L

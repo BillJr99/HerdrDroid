@@ -113,6 +113,19 @@ class ProviderUsageParseTest {
     }
 
     @Test
+    fun conflictingRowsDoNotShiftLaterDuplicatesOrReturnOnAThirdCopy() {
+        val root = JSONObject(sample)
+        val rows = root.getJSONArray("rows")
+        fun twin(value: Int) = JSONObject(rows.getJSONObject(0).toString()).put("value", value)
+        val second = rows.getJSONObject(1)
+        root.put("rows", JSONArray().put(twin(10)).put(second).put(twin(20)).put(second))
+        val result = parseProviderUsage(root.toString(), allowSynthetic = true)
+        assertEquals(second.getString("provider_id"), result.rows.single().providerId)
+        root.put("rows", JSONArray().put(second).put(twin(10)).put(twin(20)).put(twin(30)))
+        assertEquals(result.rows, parseProviderUsage(root.toString(), allowSynthetic = true).rows)
+    }
+
+    @Test
     fun unknownIdIsAcceptedAndLaterCleanedForDisplay() {
         val root = JSONObject(sample)
         root.getJSONArray("rows").getJSONObject(0).put("provider_id", "brand_new_provider")

@@ -89,11 +89,10 @@ internal fun parseProviderUsage(json: String, allowSynthetic: Boolean): Provider
     val rows = root.opt("rows")
     if (!(rows is JSONArray) || rows.length() == 0) return refusedFile("rows is missing or empty")
 
-    val accepted = mutableListOf<ProviderRow>()
+    val byId = LinkedHashMap<String, ProviderRow>()
+    val conflicting = mutableSetOf<String>()
     val refused = mutableListOf<String>()
     val newer = mutableMapOf<String, Int>()
-    // Identity -> where it was accepted, so a conflicting twin drops both.
-    val seen = mutableMapOf<String, Int>()
     for (i in 0 until rows.length()) {
         val o = rows.optJSONObject(i)
         if (o == null) {
@@ -114,18 +113,12 @@ internal fun parseProviderUsage(json: String, allowSynthetic: Boolean): Provider
             row.providerId, row.kind, row.scope, row.pool, row.metric, row.unit, row.source,
             row.windowStartSec?.toString().orEmpty(),
         ).joinToString("|")
-        val first = seen[identity]
-        if (first != null) {
-            // A repeated row is one figure; the same identity with different numbers is a conflict and drops both.
-            if (accepted[first] != row) {
-                refused += "row $i conflicts with row $first"
-                accepted.removeAt(first)
-            }
-            continue
+        if (byId.getOrPut(identity) { row } != row) {
+            conflicting += identity
+            refused += "row $i conflicts with an earlier row"
         }
-        seen[identity] = accepted.size
-        accepted += row
     }
+    val accepted = byId.filterKeys { it !in conflicting }.values.toList()
     return ProviderUsage(observed, accepted, refused, newer)
 }
 
