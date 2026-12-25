@@ -112,8 +112,11 @@ internal fun ompToolApproval(plain: String): Prompt? {
  */
 internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval && !p.copilotAsk && !p.grokAsk
 
-internal const val OMP_LOG_NOTE = "Oh My Pi shows only a part of this command. The rest is from its log, and the part on the screen matches it."
-internal const val OMP_CUT_NOTE = "Oh My Pi shows only a part of this, and the app has not found the rest in its log. Ctrl+O in the terminal shows all of it."
+/**
+ * hd235: the one line when the whole prompt could not be found. When it was found, nothing is said about it: the card
+ * simply holds the whole command, question and options.
+ */
+internal const val OMP_PART_NOTE = "Part of this is hidden. Open Terminal to see it all."
 
 /**
  * 2.2.33: the rows of an approval box that hides a part of what it asks (omp 19.6): text over eight rows scrolls beside a
@@ -147,10 +150,11 @@ internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
         bars || text.length > "Command:".length + 24 || text.removeSuffix("…") == "Command:" + bare(it.command.trim().lineSequence().first())
     }
     val parts = card.shownParts()
-    if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_CUT_NOTE))).withSpanOf(card)
+    if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_PART_NOTE))).withSpanOf(card)
     val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }
-    return card.copy(question = "Command: ${call.command}", parts = QuestionParts(emptyList(), listOfNotNull(
-        QBlock(QKind.HEADING, "Allow tool: bash"), reason?.let { QBlock(QKind.TEXT, it) },
-        QBlock(QKind.COMMAND, call.command), QBlock(QKind.TEXT, OMP_LOG_NOTE)))).withSpanOf(card)
+    return card.copy(question = "Command: ${call.command}", ompRecovered = true,
+        parts = QuestionParts(emptyList(), listOfNotNull(
+            QBlock(QKind.HEADING, "Allow tool: bash"), reason?.let { QBlock(QKind.TEXT, it) },
+            QBlock(QKind.COMMAND, call.command)))).withSpanOf(card)
 }
-internal val Prompt.ompFromLog: Boolean get() = ompApproval && parts?.blocks?.lastOrNull()?.text == OMP_LOG_NOTE
+internal val Prompt.ompFromLog: Boolean get() = ompRecovered
