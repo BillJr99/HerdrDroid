@@ -54,6 +54,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.logging", "stdout")
+                // hd235: the bang census writes its before/after list where -PdumpBangs names.
+                (findProperty("dumpBangs") as String?)?.let { it.systemProperty("dumpBangs", it) }
                 // Use Maven Central's canonical host for Robolectric's runtime SDK fetches, or the
                 // repository named by -Probolectric.repo.url (tools/docker-test passes a mirror).
                 val robolectricRepo = (findProperty("robolectric.repo.url") as String?)?.takeIf { it.isNotBlank() }

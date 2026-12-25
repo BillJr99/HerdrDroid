@@ -227,6 +227,33 @@ internal object BangCommands {
             .map { if (it.trimStart().startsWith("$ ")) it.trimStart().removePrefix("$ ") else it }
     }
     private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
+
+    /**
+     * hd235: a span with no "! " counts as a command only when its first word names a program or a path. A CI run
+     * number, a commit hash, a version, a branch, a file name and a URL are values, not commands.
+     */
+    internal fun looksLikeCommand(command: String): Boolean {
+        val head = command.trim().lineSequence().firstOrNull()?.trim() ?: return false
+        if (!head.contains(' ') && !head.startsWith("./") && !head.startsWith("../")) return false
+        val program = head.split(Regex("[ \t]+")).firstOrNull() ?: return false
+        if (program.isEmpty()) return false
+        if (program.startsWith("./") || program.startsWith("../") || program.startsWith('~') || program.startsWith('/')) return true
+        if (!program.any { it.isLetter() }) return false
+        // A commit hash, a plain number, a version, a run id, a branch and a URL.
+        if (Regex("""^[0-9a-f]{7,40}$""").matches(program)) return false
+        if (program.toLongOrNull() != null) return false
+        if (Regex("""^v?\d+(?:\.\d+)+(?:[-+][\w.-]+)?$""").matches(program)) return false
+        if (Regex("""^(?:feat|fix|chore|docs|test|release|origin|main|master)\b[/_-]""", RegexOption.IGNORE_CASE).containsMatchIn(program)) return false
+        if (program.contains("://") || program.startsWith("www.")) return false
+        return true
+    }
+
+    /** Words before "run" that make it a noun ("CI run `51811550180`"), never an order to the reader. */
+    private val NOT_A_RUN_ORDER = Regex("""(?i)(?:^|[.,;:]\s+|\b)(?:ci|test|the|this|last|in|of|for|build|pipeline|workflow|job)\s+$""")
+
+    /** "run=51808059191": the word is a label, not a verb. */
+    private fun runIsALabel(text: String): Boolean =
+        Regex("""(?i)\brun\s*[=:]\s*[0-9a-z._-]+$""").containsMatchIn(text)
     private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)(?=\s+(?!-)|['\u2019,:]|$)| (?:to|for example|because|which|when|if|so that) |(?<![ \t]\.{0,2})[.?!]$""")
 
     /** Who is asked: "run", "execute" and the like as an order to the reader, not as a report or a possibility. */
@@ -339,7 +366,9 @@ internal object BangCommands {
             val tail = line.substring(m.range.last + 1)
             val asked = chain >= 0 && CHAIN.matches(line.substring(chain, m.range.first)) ||
                 ORDER_SPAN.containsMatchIn(orderText(line.substring(0, m.range.first)))
-            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) && asked &&
+            val lead = orderText(line.substring(0, m.range.first))
+            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) &&
+                looksLikeCommand(c) && asked && !NOT_A_RUN_ORDER.containsMatchIn(lead) && !runIsALabel(line) &&
                 (ORDER_TAIL.containsMatchIn(tail) || NEXT.containsMatchIn(tail))
             chain = if (take) m.range.last + 1 else -1
             c.takeIf { take }?.let { plain(it) }
@@ -480,7 +509,7 @@ internal object BangCommands {
         val span = whole(rest.removeSuffix(".").trimEnd())
         // Words that are no code span are a command only behind a colon: "You can run into trouble there" is not one.
         val body = span?.groupValues?.get(2) ?: rest.takeIf {
-            ask.trimEnd().endsWith(':') && BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
+            ask.trimEnd().endsWith(':') && BARE.matches(it) && looksLikeCommand(it) && !PROSE.containsMatchIn(it) && '`' !in it
         } ?: return null
         return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
     }
