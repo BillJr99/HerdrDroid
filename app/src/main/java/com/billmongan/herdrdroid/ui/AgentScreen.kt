@@ -2989,24 +2989,18 @@ internal fun PromptCard(
                         if (selectedBox == null) Modifier
                         else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
                     )
-                    if (first) {
-                        Button(
-                            enabled = !sending,
-                            onClick = pick,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
-                            contentPadding = pad,
-                            modifier = rowModifier,
-                        ) { body() }
-                    } else {
-                        OutlinedButton(
-                            enabled = !sending,
-                            onClick = pick,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = pad,
-                            modifier = rowModifier,
-                        ) { body() }
-                    }
+                    // Switching composables when the highlight moves cancels a press already on this choice.
+                    Button(
+                        enabled = !sending,
+                        onClick = pick,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = if (first) ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue)
+                            else ButtonDefaults.outlinedButtonColors(),
+                        border = if (first) null else ButtonDefaults.outlinedButtonBorder(enabled = !sending),
+                        elevation = if (first) ButtonDefaults.buttonElevation() else null,
+                        contentPadding = pad,
+                        modifier = rowModifier,
+                    ) { body() }
                 }
             }
             // 2.1.2: OpenCode's question takes your own words too, on its last row: the card offers that row as well.

@@ -109,7 +109,8 @@ class WaitingOnYou2233UiTest {
         repeat(50) { n ->
             red.performTouchInput { down(center) }
             rule.runOnIdle {
-                rows = listOf(first.copy(readAt = now + n)) + rest.take(1 + n % 5)
+                val highlight = if (n % 2 == 0) "2" else "1"
+                rows = listOf(first.copy(readAt = now + n, prompt = first.prompt!!.copy(selected = highlight))) + rest.take(1 + n % 5)
             }
             rule.waitForIdle()
             assertEquals(start, red.getUnclippedBoundsInRoot().top)
