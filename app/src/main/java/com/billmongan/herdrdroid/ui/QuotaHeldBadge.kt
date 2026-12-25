@@ -121,7 +121,7 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
 }
 
 /** The Usage screen's longer form: "Above pace this week, 35% used, 17% of the time gone". */
-internal fun quotaStatusDetail(figure: PaneQuotaReading?, reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): String? {
+internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): String? {
     if (reading?.plan == null) return null
     val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated) ?: return null
     val est = if (pace.estimated) " (estimated)" else ""
