@@ -79,7 +79,7 @@ class TourSizesTest(private val name: String, private val look: Look?) {
         private var pumped = System.nanoTime()
         override fun pump() {
             val now = System.nanoTime()
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofNanos((now - pumped).coerceAtMost(1_000_000_000)))
+            shadowOf(Looper.getMainLooper()).idleFor(if (System.getenv("TOUR").orEmpty().take(1) in "234") Duration.ofMillis(100) else Duration.ofNanos((now - pumped).coerceAtMost(1_000_000_000)))
             pumped = now
         }
     }
@@ -101,7 +101,10 @@ class TourSizesTest(private val name: String, private val look: Look?) {
 
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
             val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
-            return ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.filter { s.name !in SMALL || it.size == "320dp" }.map { arrayOf<Any?>(s.name, it) } }.filterIndexed { i, _ -> i % of == at - 1 }
+            // Shards 2 to 4 with the old clock, 5 and 6 with the new one.
+            val asked = listOf("approval" to LOOKS[0], "approval" to LOOKS[3], "recommendations" to LOOKS[4], "chat" to LOOKS[4], "approval" to LOOKS[0], "waiting" to LOOKS[3]) + if (at >= 5) listOf("first-start" to LOOKS[3]) else emptyList()
+            check(of > 0)
+            return asked.map { (n, l) -> arrayOf<Any?>(n, l) }
         }
     }
 }

@@ -310,7 +310,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         part = name
         val t = System.currentTimeMillis()
         began = t
-        try { block(); write("passed", "${System.currentTimeMillis() - t} ms") } catch (e: Throwable) {
+        try { block(); write("passed", "${System.currentTimeMillis() - t} ms"); write("log", com.billmongan.herdrdroid.diag.DiagLog.text().lines().takeLast(40).joinToString("\n")) } catch (e: Throwable) {
             failed += "$name: ${e.message}"
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
