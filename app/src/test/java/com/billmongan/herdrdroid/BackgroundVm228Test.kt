@@ -125,7 +125,7 @@ class BackgroundVm228Test {
             val kept = AppViewModel::class.java.getDeclaredMethod("takeParked", String::class.java)
                 .apply { isAccessible = true }.invoke(vm, serverId)
             assertEquals(null, kept)
-            assertTrue("The old SSH is permanently closed before opening the new server", ssh.isClosed)
+            assertTrue("The old SSH remains available to its watcher", !ssh.isClosed)
         }
 
         fun refreshWorkScreen() {
@@ -280,7 +280,7 @@ class BackgroundVm228Test {
         }
     }
 
-    @Test fun switchingServersClosesUnusedParkedConnection() = fixture("claude", fg) {
+    @Test fun switchingServersKeepsParkedConnectionForItsWatcher() = fixture("claude", fg) {
         takeParkedForSwitch("another-server")
     }
 
