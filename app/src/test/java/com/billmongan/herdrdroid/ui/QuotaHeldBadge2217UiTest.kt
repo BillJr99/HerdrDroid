@@ -211,7 +211,7 @@ $holds""").panes.single()
         val reading = quotas(42.0, null).getValue("claude").copy(at = old.toEpochMilli())
         rule.setContent { AgentQuota(PaneQuotaReading(42.0, old), reading, null, null) }
         rule.onNodeWithText("Quota 42% · 3h ago").assertIsDisplayed()
-        rule.onNodeWithText("Was below limit").assertIsDisplayed()
+        rule.onNodeWithText("Was 42% used").assertIsDisplayed()
         rule.onNodeWithText("Below limit").assertDoesNotExist()
     }
 

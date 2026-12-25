@@ -39,7 +39,7 @@ class PaneQuotaEstimate230UiTest {
         val pane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "Claude", "/fixture")
         val reading = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
         val figure = PaneQuotaReading(99.0, Instant.now(), window = "week", estimated = true, realPercent = 80.0)
-        assertEquals("Below limit", quotaStatus(figure, reading, null, agent = "claude"))
+        assertEquals("80% used", quotaStatus(figure, reading, null, agent = "claude"))
     }
 
     @Test fun realFigureStaysPlain() {

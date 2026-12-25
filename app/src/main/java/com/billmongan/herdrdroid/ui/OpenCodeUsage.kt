@@ -41,6 +41,7 @@ import com.billmongan.herdrdroid.herdr.ManualLimit
 import com.billmongan.herdrdroid.herdr.ModelPrice
 import com.billmongan.herdrdroid.herdr.ModelRef
 import com.billmongan.herdrdroid.herdr.OpenCodeUse
+import com.billmongan.herdrdroid.herdr.useDollars
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.Status
@@ -92,13 +93,28 @@ private fun Small(text: String, estimated: Boolean = false, warn: Boolean = fals
 @Composable
 private fun Title(text: String) = Text(text, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
 
+/**
+ * One plain line for an agent with no figure, saying why, never a bare "no usage" (the user, 2.3.5).
+ * A free route has no limit and no token reader; an agent with a source has simply not been read; an agent
+ * whose only source is the saved report has no report on this server.
+ */
+internal fun unreadReason(agent: String): String {
+    val profile = QuotaProfiles.forAgent(agent)
+    return when {
+        profile == null && QuotaProfiles.noPlan(agent) -> "A free route: no usage limit, and its token totals are not read here."
+        profile == null -> "No usage source is known for this agent yet."
+        profile.reportOnly -> "The server has no saved quota report for this agent."
+        else -> "No reading yet from its usage source."
+    }
+}
+
 /** No bar, no line and no 0%: nobody knows this agent's limit. */
 @Composable
 internal fun UnreadAgentCard(row: UnreadAgent) = UsageCard("unread-${row.agent}") {
     Title(Pane("", "", "", row.agent, Status.UNKNOWN, "", "").agentName)
     Small(row.servers.joinToString(", "))
     Small("Limit unknown")
-    Small(if (row.readable) "No reading yet" else "No use to read")
+    Small(unreadReason(row.agent))
 }
 
 private fun UseSettings.without(limit: ManualLimit) = copy(limits = limits.filterNot { it.id == limit.id })
@@ -191,8 +207,21 @@ private fun AccountUse(use: OpenCodeUse, account: LimitTarget, rows: List<UseRow
 
 @Composable
 private fun Dollars(rows: List<UseRow>, settings: UseSettings) {
-    val sum = useAmount(rows, LimitUnit.DOLLARS, settings)
-    if (!sum.unknown && (sum.value > 0 || sum.estimated)) Small("${amountText(sum.value, LimitUnit.DOLLARS)} in 24 hours" + if (sum.estimated) " (estimated)" else "", sum.estimated)
+    val d = useDollars(rows, settings)
+    if (d.known) {
+        val kinds = d.kinds?.let { k ->
+            " (input ${amountText(k.input, LimitUnit.DOLLARS)}, cached input ${amountText(k.cachedInput, LimitUnit.DOLLARS)}" +
+                ", cache write ${amountText(k.cacheWrite, LimitUnit.DOLLARS)}, output ${amountText(k.output, LimitUnit.DOLLARS)})"
+        }.orEmpty()
+        val note = if (d.missing) " Some prices are not known, so the real cost is higher." else ""
+        Small(
+            (if (d.estimated) "Estimated cost in 24 hours: " else "Cost in 24 hours: ") +
+                amountText(d.total, LimitUnit.DOLLARS) + kinds + note,
+            estimated = d.estimated,
+        )
+    } else {
+        Small("Price not known for these models; set them under Prices.", warn = true)
+    }
 }
 
 @Composable
