@@ -78,8 +78,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
     /** [full]: the label with the rows that go on under it in the message. */
     data class Choice(val label: String, val send: String, val full: String = label)
 
-    /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more. */
-    val waits: Boolean get() = !forAgent && questions.any { !COURTESY.containsMatchIn(it) }
+    /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more; 2.3.5: "What next?" over its answers waits. */
+    val waits: Boolean get() = !forAgent && (questions.any { !COURTESY.containsMatchIn(it) } || choices.size >= 2 && choices != YES_OR_NO)
     /** The first question in one short line, for lists. */
     val words: String get() = (questions.firstOrNull { !COURTESY.containsMatchIn(it) } ?: question).replace("**", "").replace("`", "").let { if (it.length <= WORDS_MAX) it else it.take(WORDS_MAX).trimEnd() + "…" }
 

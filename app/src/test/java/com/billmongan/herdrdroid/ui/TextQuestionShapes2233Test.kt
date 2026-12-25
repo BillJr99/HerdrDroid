@@ -70,6 +70,13 @@ class TextQuestionShapes2233Test {
         assertEquals("one that points at the list still has them", listOf("The bed", "The path"), labels(of("1. The bed\n2. The path", "Which one first?")))
     }
 
+    /** The list of agents that wait left it out, although its card had buttons. */
+    @Test fun `what next waits for you only with its answers under it`() {
+        assertEquals(true, of("There are 12 trees.", "What next?", "1. Number them\n2. Water them")?.waits)
+        for (ask in listOf("What next?", "Anything else?", "Sounds good?")) assertEquals(ask, false, of("There are 12 trees.", ask)?.waits)
+        assertEquals("a finished list", false, of("1. Dug the bed\n2. Watered it", "What next?")?.waits)
+    }
+
     @Test fun `an option keeps the rows under it`() {
         val q = of("Which one next?", "1. Review\n   the open plan\n2. Publish")
         assertEquals(listOf("Review", "Publish"), labels(q))

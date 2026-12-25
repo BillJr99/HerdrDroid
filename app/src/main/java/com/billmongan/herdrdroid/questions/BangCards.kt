@@ -63,7 +63,7 @@ internal data class BangCard(
     val where: String get() = if (!valid) "Copy only" else if (composer) "$agentName's own shell (! in its input box${if (several) ", one at a time" else ""})" else "a new Command tab"
     val folder: String get() = Redact.text(pane.cwd)
     /** Two panes of one agent may work in the same folder, so the card names its own. */
-    val source: String get() = Redact.text("Proposed by $paneId · ${pane.tabLabel.ifBlank { agentName }}")
+    val source: String get() = Redact.text("Proposed by ${pane.tabLabel.ifBlank { agentName }} ($paneId)")
     /** Exactly what runs: the one line typed into the input box, or the script for the Command tab. */
     val displayed: String get() = if (composer) checkNotNull(request.typed).joinToString("\n") else script
     /** 2.2.33: the script for a Command tab: the commands without blank lines, comments and prompt marks. */

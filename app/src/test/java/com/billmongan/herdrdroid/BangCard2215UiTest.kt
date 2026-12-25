@@ -109,7 +109,7 @@ class BangCard2215UiTest {
         rule.setContent { BangCommandCard(proposal, BangRun(BangState.READY), { runs++ }, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals(script)
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder . · runs in a new Command tab")
-        rule.onNodeWithText("Proposed by p1", substring = true).assertExists()
+        rule.onNodeWithText("(p1)", substring = true).assertExists()
         rule.onNodeWithTag("bang-run").assertExists()
         assertEquals(0, runs)
     }
