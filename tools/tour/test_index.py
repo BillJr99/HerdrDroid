@@ -102,3 +102,18 @@ class CheckParts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_a_new_check_passes(self):
+        """A check found once that is NOT in parts-before.txt should print a message
+        and not fail the run (docs/tour.md)."""
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("# a comment\\nchat|send|411dp|False|1\\n")
+        # Add a new check that's not in the wanted list, exactly once
+        (self.parts / self.expected[0] / "chat.jsonl").write_text(
+            self.record("chat", "new-check") + self.record("chat", "menu")
+        )
+        out = self.run_check(before)
+        # Should not fail (returncode 0)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        # Should print the new check message
+        self.assertIn("new check: chat|new-check|411dp|False|1", out.stdout)

@@ -4,6 +4,7 @@ run the list comes from: none missing, none double (docs/tour.md). Fails when a 
 Test: python3 -I tools/tour/test_index.py"""
 import sys
 import pathlib
+from collections import Counter
 
 # The artifacts of the parts, in step with the matrices of .github/workflows/tour.yml.
 EXPECTED = [f"tour-emulator-{n}" for n in range(1, 11)] + \
@@ -40,8 +41,18 @@ def main(before, parts):
         print(f"::error::double {n}x: {key}")
     if absent or missing or double:
         sys.exit(1)
+    # New check detection: a check found exactly once that is NOT in the wanted list
+    wanted_set = set(wanted)
+    extra = {k: v for k, v in Counter(got).items() if k not in wanted_set and v == 1}
+    if extra:
+        for key in sorted(extra.keys()):
+            print(f"new check: {key}, add it to parts-before.txt")
     print("every part is there, and its checks are the ones of the list")
 
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) < 3:
+        print("Usage: check_parts.py <before_parts_file> <parts_directory>")
+        sys.exit(1)
     main(sys.argv[1], sys.argv[2])
