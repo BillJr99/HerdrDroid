@@ -389,7 +389,16 @@ class HerdrSsh(
     private val sendsInFlight = java.util.concurrent.atomic.AtomicInteger()
     val sendsRunning: Int get() = sendsInFlight.get()
     internal fun beginSend() { sendsInFlight.incrementAndGet() }
-    internal fun endSend() { sendsInFlight.decrementAndGet() }
+    @Volatile private var closeWhenSent = false
+    internal fun endSend() {
+        if (sendsInFlight.decrementAndGet() == 0 && closeWhenSent) close()
+    }
+
+    /** A change of login or the end of a parked link must not interrupt an admitted send. */
+    internal fun closeAfterSends() {
+        closeWhenSent = true
+        if (sendsRunning == 0) close()
+    }
     private inline fun <T> asSend(on: Boolean, block: () -> T): T {
         if (!on) return block()
         beginSend()

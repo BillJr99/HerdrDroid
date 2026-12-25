@@ -104,6 +104,7 @@ import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.ServerLinks
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.AgentExit
 import com.billmongan.herdrdroid.herdr.AgentExitBanner
@@ -656,7 +657,7 @@ class AppViewModel internal constructor(
         if (sessionSmallPackets.isNotEmpty() || ssh?.lastMssChoice?.reason == com.billmongan.herdrdroid.ssh.MssChoice.FALLBACK) {
             sessionSmallPackets.clear()
             ssh?.clearSmallPackets()
-            parked?.ssh?.clearSmallPackets()
+            serverLinks.clearSmallPackets()
             DiagLog.log("link", "server=${LinkDiag.serverTag(current?.id)} small-packets=reset reason=network-change net=$type")
         }
         deferToNextSignIn()
@@ -1020,6 +1021,8 @@ class AppViewModel internal constructor(
     private val quotaReportInFlight = mutableMapOf<String, kotlinx.coroutines.CompletableDeferred<com.billmongan.herdrdroid.quota.QuotaReport>>()
     private var quotaReportTicker: Job? = null
 
+    internal val serverLinks = ServerLinks(viewModelScope)
+    private var openLink: ServerLinks.Lease? = null
     private var ssh: HerdrSsh? = null
     @Volatile internal var herdr: Herdr? = null
     internal var foreground by mutableStateOf(true)
@@ -1070,7 +1073,10 @@ class AppViewModel internal constructor(
     // ---- Servers ----------------------------------------------------------------------------
 
     fun reloadServers() {
+        val previous = servers
         servers = store.all().sortedBy { it.label.lowercase() }
+        serverLinks.reload(servers, previous)
+        fleet?.watch(watchable())
     }
 
     /** The server list and the screens opened from it: a server's form, and Settings with its line to Plugins. */
@@ -1322,41 +1328,31 @@ class AppViewModel internal constructor(
             val t0 = System.currentTimeMillis()
             var stage = LinkDiag.Stage.LOGIN
             val creds = credentialsFor(server, password)
-            val s = HerdrSsh(server.host, server.port, server.user, creds, server.fingerprint, SshKeyVault::provider, server.wsUrl?.takeIf { server.overWebSocket }, diagServerId = server.id,
-                learnedMss = { net -> learnedMssFor(server.id, net) }).also { it.sessionFallback = { sessionMssFor(server.id) } }
-            // 2.2.7: a read with no first byte for a while falls back early (see [onFirstByteStall]).
+            val opening = serverLinks.acquire(server) {
+                HerdrSsh(server.host, server.port, server.user, creds, server.fingerprint, SshKeyVault::provider, server.wsUrl?.takeIf { server.overWebSocket }, diagServerId = server.id,
+                    learnedMss = { net -> learnedMssFor(server.id, net) }).also { it.sessionFallback = { sessionMssFor(server.id) } }
+            }
+            val s = opening.ssh
             s.firstByteStallListener = { viewModelScope.launch(Dispatchers.Main) { onFirstByteStall(s) } }
-            connectingSsh = s
+            connectingLink = opening
+            connectingId = server.id
             try {
-                // Back to the server just left: its connection is kept open for a few minutes, so
-                // it is used again at once after one quick check, with no sign-in or detection.
-                // Or the watcher's own live connection to it, so switching servers from the drawer
-                // is quick too.
-                val kept = takeParked(server.id)
-                    ?: fleet?.take(server.id)?.let { (fs, fh) -> Parked(server.id, fs, fh, fh.backend, System.currentTimeMillis()) }
-                val reused = kept != null && runCatching { kotlinx.coroutines.withTimeout(6_000) { kept.herdr.check() } }.isSuccess
-                if (kept != null && !reused) kept.ssh.close()
-                if (!isActive || run != connectRun) {
-                    if (reused) kept?.ssh?.close()
-                    s.close()
-                    return@launch
-                }
-                val sNow: HerdrSsh
+                fleet?.take(server.id)
+                val kept = opening.client
+                val reused = kept != null && runCatching { kotlinx.coroutines.withTimeout(6_000) { kept.check() } }.isSuccess
+                if (!isActive || run != connectRun || !opening.current) return@launch
                 val h: Herdr
                 if (reused) {
-                    DiagLog.log("connect", "reusing the connection kept from a moment ago")
-                    s.close()
-                    sNow = kept!!.ssh
-                    h = kept.herdr
-                    activeBackend = kept.backend
+                    DiagLog.log("connect", "reusing the shared server connection")
+                    h = checkNotNull(kept)
+                    activeBackend = h.backend
                 } else {
-                    sNow = s
                     // Which herdr: the server's choice, or whichever one is running there.
                     // 2.2.5: the probe's first command opens the connection, so a failure before it
                     // answers is the sign-in's (login); after, the probe's.
                     stage = LinkDiag.Stage.PROBE
                     val found = detectBackend(s, server.herdrPath)
-                    if (!isActive || run != connectRun) { s.close(); return@launch }
+                    if (!isActive || run != connectRun) return@launch
                     LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.LOGIN, "ok", System.currentTimeMillis() - t0,
                         mapOf("transport" to s.transportName, "algs" to s.negotiated?.let { "[" + it + "]" }))
                     val backend = when (server.backend) {
@@ -1364,7 +1360,6 @@ class AppViewModel internal constructor(
                         "core" -> Backend.CORE
                         else -> when {
                             found.tuiRunning && found.coreRunning -> {
-                                s.close()
                                 pendingBackendChoice = PendingBackend(server, password, remember)
                                 return@launch
                             }
@@ -1399,23 +1394,27 @@ class AppViewModel internal constructor(
                         }
                     }
                 }
-                if (!isActive || run != connectRun) { sNow.close(); return@launch }
+                if (!isActive || run != connectRun) return@launch
                 connectNote = null
                 LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.CHANNEL, "ok", System.currentTimeMillis() - t0,
-                    mapOf("reused" to reused, "transport" to sNow.transportName, "backend" to h.backend.name.lowercase()))
+                    mapOf("reused" to reused, "transport" to s.transportName, "backend" to h.backend.name.lowercase()))
                 // 2.2.5: an attempt that a newer one replaced (or Cancel stopped) applies nothing.
                 if (run != connectRun) {
                     LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.APPLY, "stale-attempt-dropped", System.currentTimeMillis() - t0)
-                    sNow.close()
                     return@launch
                 }
                 stage = LinkDiag.Stage.APPLY
                 var saved = server
                 if (remember && password != null) saved = withPassword(saved, password)
                 if (saved != server) store.save(saved)
+                if (!opening.current) return@launch
+                opening.remembered(saved)
+                opening.client = h
                 reloadServers()
+                if (!opening.current) return@launch
                 closeSession()
-                ssh = sNow
+                openLink = opening
+                ssh = s
                 herdr = h
                 current = saved
                 chatServerId = saved.id
@@ -1424,7 +1423,7 @@ class AppViewModel internal constructor(
                 // 2.2.6: a direct TCP session without small packets may fall back to them once.
                 beginLinkSession(saved.id)
                 // A connection already using small packets does not need the fallback.
-                smallPacketFallback.arm(saved.id, !sNow.overWebSocket && sNow.activeMss == null && sNow.lastMssChoice?.mss == null, smallPacketClock(),
+                smallPacketFallback.arm(saved.id, !s.overWebSocket && s.activeMss == null && s.lastMssChoice?.mss == null, smallPacketClock(),
                     NetworkWatch.changes)
                 // What was last seen on this server shows at once; fresh reads replace it.
                 panesComplete = false
@@ -1463,19 +1462,16 @@ class AppViewModel internal constructor(
                     openAgent -> bestAgent()?.let { openPane(it, "after connecting") } ?: run { screen = Screen.Tabs; drawerOpen = true }
                 }
             } catch (e: UnconfirmedHostKey) {
-                if (!isActive || run != connectRun) { s.close(); return@launch }
+                if (!isActive || run != connectRun) return@launch
                 LinkDiag.stage(run.toLong(), server.id, stage, "failed", System.currentTimeMillis() - t0, mapOf("error" to "UnconfirmedHostKey"))
-                s.close()
                 pendingHostKey = PendingHostKey(server, password, remember, e.fingerprint)
             } catch (e: HostKeyChanged) {
-                if (!isActive || run != connectRun) { s.close(); return@launch }
+                if (!isActive || run != connectRun) return@launch
                 LinkDiag.stage(run.toLong(), server.id, stage, "failed", System.currentTimeMillis() - t0, mapOf("error" to "HostKeyChanged"))
-                s.close()
                 error = hostKeyMessage(e)
             } catch (e: AuthRejected) {
-                if (!isActive || run != connectRun) { s.close(); return@launch }
+                if (!isActive || run != connectRun) return@launch
                 LinkDiag.stage(run.toLong(), server.id, stage, "failed", System.currentTimeMillis() - t0, mapOf("error" to "AuthRejected"))
-                s.close()
                 if (server.overWebSocket) {
                     // Key only: there is no password to fall back to.
                     error = authMessage(server, creds, e)
@@ -1488,20 +1484,21 @@ class AppViewModel internal constructor(
                 }
             } catch (c: CancellationException) {
                 // Cancel on the connecting screen: drop the attempt quietly.
-                s.close()
                 throw c
             } catch (e: Exception) {
-                if (!isActive || run != connectRun) { s.close(); return@launch }
+                if (!isActive || run != connectRun) return@launch
                 LinkDiag.stage(run.toLong(), server.id, stage, "failed", System.currentTimeMillis() - t0,
                     mapOf("error" to LinkDiag.errorClass(e), "cause" to e.cause?.let { LinkDiag.errorClass(it) }, "exit" to (e as? HerdrError)?.exit))
-                s.close()
                 error = friendly(e)
             } finally {
+                if (openLink !== opening) opening.release(park = opening.client != null)
                 // A cancelled attempt may finish late; it must not touch a newer one.
                 if (run == connectRun) {
                     connecting = false
                     connectNote = null
-                    connectingSsh = null
+                    connectingLink = null
+                    connectingId = null
+                    fleet?.watch(watchable())
                 }
             }
         }
@@ -1509,7 +1506,8 @@ class AppViewModel internal constructor(
 
     private var connectJob: Job? = null
     private var connectRun = 0
-    private var connectingSsh: HerdrSsh? = null
+    private var connectingLink: ServerLinks.Lease? = null
+    private var connectingId: String? = null
 
     /**
      * Stops a connection attempt, including its wake-up retries. The screen is freed at once; an
@@ -1519,8 +1517,9 @@ class AppViewModel internal constructor(
         connectRun++
         connectJob?.cancel()
         connectJob = null
-        connectingSsh?.close()
-        connectingSsh = null
+        connectingLink?.release(park = connectingLink?.client != null)
+        connectingLink = null
+        connectingId = null
         connecting = false
         connectNote = null
         pendingOpen = null
@@ -1619,26 +1618,29 @@ class AppViewModel internal constructor(
             withBusy(listed, runCatching { watched.workCounts(watched.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
         }.getOrNull()
         else runCatching {
-            val ssh = HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
+            val check = serverLinks.acquire(s) {
+                HerdrSsh(s.host, s.port, s.user, credentialsFor(s, savedPassword(s)), s.fingerprint, SshKeyVault::provider, s.wsUrl?.takeIf { s.overWebSocket }, diagServerId = s.id,
                 learnedMss = { net -> learnedMssFor(s.id, net) }).also { it.sessionFallback = { sessionMssFor(s.id) } }
+            }
+            val ssh = check.ssh
             try {
-                val d = if (s.backend == null) detectBackend(ssh, s.herdrPath) else null
+                val d = if (s.backend == null && check.client == null) detectBackend(ssh, s.herdrPath) else null
                 val core = s.backend == "core" || (d != null && d.coreRunning && !d.tuiRunning)
-                val h = Herdr(ssh, s.herdrPath, if (core) Backend.CORE else Backend.TUI, d?.hcPath)
+                val h = check.client ?: Herdr(ssh, s.herdrPath, if (core) Backend.CORE else Backend.TUI, d?.hcPath).also { check.client = it }
                 // Agents whose subagents or background shells still run count as working
                 // here too, so the server list says "working" before its cards are opened.
                 val list = withBusy(h.panes(), runCatching { h.workCounts(h.panes0Cache, transcriptScript).second }.getOrDefault(emptyMap()))
                 coordinatorSync.readPeer(s.id, h, list)
                 // Reuse this connection for the initial usage checks.
-                val due = s.id !in startupQuotasDone
-                if (due) viewModelScope.launch {
-                    try { runCatching { startupQuotas(s, h, list) } } finally { ssh.close() }
+                if (s.id !in startupQuotasDone && check.current) {
+                    val quota = serverLinks.acquire(s) { error("The check holds the link") }
+                    viewModelScope.launch {
+                        try { runCatching { startupQuotas(s, h, list) } } finally { quota.release() }
+                    }
                 }
-                if (!due) ssh.close()
-                list
-            } catch (e: Exception) {
-                ssh.close()
-                throw e
+                list.takeIf { check.current }
+            } finally {
+                check.release()
             }
         }.onFailure {
             // 2.2.7: why the light went red (names and numbers only).
@@ -1859,36 +1861,11 @@ class AppViewModel internal constructor(
         pendingHostKey = null
     }
 
-    /** A connection kept open after leaving a server, so going back to it is quick. */
-    private class Parked(val serverId: String, val ssh: HerdrSsh, val herdr: Herdr, val backend: Backend, val at: Long)
-    private var parked: Parked? = null
-    private var parkJob: Job? = null
-    private val PARK_MILLIS = 5 * 60_000L
-
-    /** Transfers the parked connection to a reconnect, or closes it before another server starts. */
-    private fun takeParked(serverId: String): Parked? {
-        val previous = parked
-        parked = null
-        parkJob?.cancel()
-        return previous?.takeIf {
-            it.serverId == serverId && System.currentTimeMillis() - it.at < PARK_MILLIS
-        }.also { kept -> if (kept == null) previous?.ssh?.close() }
-    }
-
-    /** Keeps the open server's connection for [PARK_MILLIS], then closes it if unused. */
     private fun park() {
-        val s = ssh ?: return
-        val h = herdr ?: return
-        val id = current?.id ?: return
-        parked?.ssh?.close()
-        parked = Parked(id, s, h, activeBackend, System.currentTimeMillis())
+        openLink?.release()
+        openLink = null
         ssh = null
         herdr = null
-        parkJob?.cancel()
-        parkJob = viewModelScope.launch {
-            delay(PARK_MILLIS)
-            parked?.let { if (it.serverId == id) { it.ssh.close(); parked = null } }
-        }
     }
 
     private fun closeSession() {
@@ -1925,9 +1902,7 @@ class AppViewModel internal constructor(
         queue.clear()
         pendingSends = pendingSends.filterNot { it.awaitingLink }
         queuedCount = 0
-        ssh?.close()
-        ssh = null
-        herdr = null
+        park()
     }
 
     /**
@@ -1938,7 +1913,6 @@ class AppViewModel internal constructor(
         watchJob?.cancel()
         if (!watching) WatchService.stop(getApplication())
         forgetTyped()
-        park()
         closeSession()
         current = null
         panesComplete = false
@@ -1961,7 +1935,6 @@ class AppViewModel internal constructor(
         WatchService.stop(getApplication())
         ssh?.clearSmallPackets()
         forgetTyped()
-        park()
         closeSession()
         current?.id?.let { sessionSmallPackets.remove(it) }
         current = null
@@ -11229,7 +11202,7 @@ class AppViewModel internal constructor(
 
     /** The other servers that can be watched without asking for anything. */
     private fun watchable(): List<Server> = servers.filter {
-        it.id != current?.id && it.fingerprint != null && canSignInSilently(it) && true &&
+        it.id != current?.id && it.id != connectingId && it.fingerprint != null && canSignInSilently(it) &&
             // A WebSocket server is watched only while the app is in front, so it can sleep otherwise.
             (!it.overWebSocket || foreground)
     }
@@ -11256,7 +11229,7 @@ class AppViewModel internal constructor(
             busyOf = { h -> h.workCounts(h.panes0Cache, transcriptScript).second },
             sessionMss = ::sessionMssFor,
             learnedMss = ::learnedMssFor,
-        ).also { fleet = it }
+        ).also { it.links = serverLinks; fleet = it }
         f.everyMs = NeedsYouCadence.fleetGapMs(watching, drawerShown, foreground)
         f.screenOn = ::screenOn
         f.watch(watchable())
@@ -15522,10 +15495,7 @@ class AppViewModel internal constructor(
         // lane adds the reconnect, the network recheck, Hermes's chat, the updater and the listener.
         reconnectJob?.cancel()
         networkRecheck?.cancel()
-        ssh?.close()
-        parked?.ssh?.close()
-        parked = null
-        connectingSsh?.close()
+        serverLinks.reload(emptyList())
         fleet?.stop()
         fleet = null
         stopHermesGatewayObserver()
