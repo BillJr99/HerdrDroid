@@ -28,6 +28,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -829,14 +831,15 @@ private fun share(context: android.content.Context, text: String) {
 }
 
 /** Copy, Share and Quote under a finished reply. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReplyActions(text: String, onQuote: (String) -> Unit, onOpen: ((String) -> Unit)? = null) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     if (copied) LaunchedEffect(Unit) { delay(1500); copied = false }
-    // Short labels in one row that fits a phone's width, with no sideways scrolling.
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    // Short labels in one row that fits a phone's width, with no sideways scrolling. In large letters the rest go below (2.3.5).
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         if (onOpen != null) Pill("Expand") { onOpen(text) }
         Pill(if (copied) "Copied" else "Copy") { clipboard.setText(AnnotatedString(text)); copied = true }
         Pill("Share") { share(context, text) }
