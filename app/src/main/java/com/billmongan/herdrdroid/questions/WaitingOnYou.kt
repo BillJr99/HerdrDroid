@@ -91,10 +91,23 @@ internal sealed interface Waiting {
 
 /**
  * The list in the order the screens show it. One question appears once: a Hermes prompt that both the pane's card and
- * the gateway snapshot know about is one row, the card kept (it can be answered), so Waiting on you, the sheet,
- * Summary, the bar, the tile, the notification and the badge all show the same single card.
+ * the gateway snapshot know about is one row, so Waiting on you, the sheet, Summary, the bar, the tile, the
+ * notification and the badge all show the same single card.
+ *
+ * Which of the pair survives does not depend on the order the rows arrived in. The card is kept only when it is
+ * answerable: a Hermes card carries the whole prompt, the choices and the command, and its [HermesPromptCard.native]
+ * is non-null only when the app's chat is attached to that conversation. A card with no native prompt is a summary
+ * and cannot be answered, so the gateway row, which holds the question, the choices and the command, is the one to
+ * keep. Deciding by the ids first (the ids of every answerable card), then filtering, is what makes the result
+ * order-independent.
  */
 internal fun waitingOrder(rows: List<Waiting>): List<Waiting> {
+    // The ids of every card that can be answered, collected before any filtering.
+    val answerable = rows.asSequence()
+        .filterIsInstance<Waiting.Hermes>()
+        .filter { it.card.native != null }
+        .map { it.card.key.sessionId to it.card.key.promptId }
+        .toHashSet()
     val seen = HashSet<String>()
     return rows.filter { row ->
         val id = when (row) {
@@ -102,8 +115,14 @@ internal fun waitingOrder(rows: List<Waiting>): List<Waiting> {
             is Waiting.Gateway -> row.prompt.sessionId to row.prompt.promptId
             else -> null
         }
-        // A pair of ids from two different Hermes sources names one prompt; anything else keeps its own row.
-        if (id == null || id.first.isBlank() || id.second.isBlank()) true else seen.add("$id")
+        // Anything without a pair of ids keeps its own row.
+        if (id == null || id.first.isBlank() || id.second.isBlank()) return@filter true
+        val key = "$id"
+        when {
+            id in answerable -> seen.add(key)  // the card answers it; a gateway row for it is dropped
+            row is Waiting.Gateway -> true      // no answerable card: the gateway row is the only answer path
+            else -> seen.add(key)                // a summary card: its own row, once
+        }
     }.sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
 }
 
