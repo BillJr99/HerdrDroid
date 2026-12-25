@@ -286,6 +286,18 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         settle(300)
     }
 
+    fun saveRename() {
+        // Replacing the name can leave a frame pending when Save first asks Compose for the button.
+        val clock = rule.mainClock
+        val previous = clock.autoAdvance
+        try {
+            clock.autoAdvance = true
+            go("Save")
+        } finally {
+            clock.autoAdvance = previous
+        }
+    }
+
     fun hold(label: String) {
         reveal(label)
         untilShown("\"$label\" to hold") { check(holdable(label).isNotEmpty()) }
