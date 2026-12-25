@@ -150,7 +150,7 @@ internal val SCENES: List<Scene> = listOf(
     Scene("ask-two", mapOf(HARBOR to scene(pane("w1:p1", "garden", more = { put("reply", "Plant the beans in **May**, after the last frost.") }),
         pane("w1:p2", "kitchen", more = { put("reply", "April is fine if you cover them at night.") }), pane("w1:p3", "helper", agent = "codex")))) {
         part("sign in") { signIn() }
-        part("the page") { fromDrawer("Ask two agents"); pages("empty", 3) }
+        part("the page") { openPane("w1:p1"); more("Ask two agents"); pages("empty", 3) }
         part("ask") {
             type("ask-two-question", "When do I plant beans?"); goTag("ask-two-first-w1:p1"); goTag("ask-two-second-w1:p2"); pages("picked", 2); goTag("ask-two-ask")
             arrived("the question at the first", test = message("w1:p1", "When do I plant beans?")); arrived("the question at the second", test = message("w1:p2", "When do I plant beans?"))
@@ -159,8 +159,9 @@ internal val SCENES: List<Scene> = listOf(
     },
     Scene("pages", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard", chat = CHAT)))) {
         part("sign in") { signIn(); settle(4_000) }
-        for (entry in listOf("Usage", "What's new", "Servers", "Coordinator", "Summary", "Plugins")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
-        part("search chats") { fromDrawer("Search chats"); picture("empty"); type("search-all-box", "dark theme"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
+        for (entry in listOf("Usage", "What's new", "Servers", "Coordinator", "Plugins")) part(entry) { fromDrawer(entry); settle(3_000); pages(entry, 9) }
+        part("summary") { openPane("w1:p1"); more("Summary"); settle(3_000); pages("Summary", 9) }
+        part("search chats") { openPane("w1:p1"); more("Search chats"); picture("empty"); type("search-all-box", "dark theme"); goTag("search-all-submit"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
     },
     Scene("settings", mapOf(HARBOR to scene(*AGENTS))) {
@@ -172,7 +173,7 @@ internal val SCENES: List<Scene> = listOf(
     },
     Scene("agent-menu", mapOf(HARBOR to scene(*AGENTS, run = REPO + "cd ~/demo && echo 'new line' >> notes.txt && echo 'more' > new.txt"))) {
         part("sign in") { signIn() }
-        for (entry in listOf("Find in chat", "History", "Files", "Changes", "Pull request", "Another agent checks this work", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
+        for (entry in listOf("Search chats", "History", "Files", "Changes", "Second opinion (say done when)", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
             part(entry) { dismiss(); openPane("w1:p1"); more(entry); settle(3_000); pages("open", 3) }
         part("a file") { dismiss(); openPane("w1:p1"); more("Files"); go("notes.txt"); settle(2_000); picture("open") }
     },

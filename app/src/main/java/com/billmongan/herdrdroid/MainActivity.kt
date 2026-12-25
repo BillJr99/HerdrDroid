@@ -25,6 +25,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -335,6 +336,7 @@ internal fun AppScreens(vm: AppViewModel) {
                         androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            androidx.compose.foundation.layout.Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()) { com.billmongan.herdrdroid.ui.HomeChatTools(vm) }
                             Text("Choose an agent on the left.", color = Palette.Muted, fontSize = 16.sp)
                         }
                     }
@@ -396,7 +398,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.SearchScreen(vm)
             }
             Screen.SearchAll -> {
-                BackHandler { vm.goHome() }
+                BackHandler { vm.screen = vm.chatToolBack }
                 com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
             }
             Screen.WhatsNew -> {
@@ -407,10 +409,6 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.WorkScreen(vm, s)
             }
-            is Screen.Pull -> {
-                BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.PullRequestScreen(vm, s)
-            }
             is Screen.Changes -> {
                 BackHandler { vm.screen = if (s.file != null) Screen.Changes(s.paneId) else Screen.Agent(s.paneId) }
                 com.billmongan.herdrdroid.ui.ChangesScreen(vm, s)
@@ -420,7 +418,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.ChallengeScreen(vm, s)
             }
             is Screen.AskTwo -> {
-                BackHandler { vm.screen = Screen.Home }
+                BackHandler { vm.screen = vm.chatToolBack }
                 com.billmongan.herdrdroid.ui.AskTwoScreen(vm)
             }
             is Screen.History -> {
