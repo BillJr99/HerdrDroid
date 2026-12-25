@@ -24,10 +24,16 @@ class BangNounHd235Test {
             "see run `feat/simulation`",
             "the full run `v2.3.4`",
             "run=51808059191",
+            "Please run `51808059191`",
+            "Run this: `3D4302A`",
+            "Run: `README.md`",
+            "Status, run `make test`",
+            "Please run `feat/simulation`",
         )) assertEquals("no card for: $text", emptyList<String>(), cards(text))
     }
 
     @Test fun aRealCommandStillOpensACard() {
+        assertEquals(listOf("pwd"), cards("Please run `pwd`"))
         assertEquals(listOf("make test"), cards("Please run `make test`"))
         assertEquals(listOf("./setup.sh"), cards("Run `./setup.sh` once"))
         assertEquals(listOf("npm ci"), cards("you can run `npm ci`"))
