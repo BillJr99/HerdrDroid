@@ -171,6 +171,22 @@ class HeldAnswers2220UiTest {
         assertEquals(emptyList<String>(), sent)
     }
 
+    /** 2.3.5: the pane itself is gone. Nothing can take the answer, and the line that says so stays. */
+    @Test fun anAnswerThatWaitedKeepsItsLineWhenItsPaneIsGone() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        val none = { rule.runOnUiThread { vm.put("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>()) } }
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        drainWithTime { none(); vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.DROPPED }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        none(); rule.waitForIdle()
+        assertEquals(QUESTION_GONE_NOTE, vm.heldAnswer("fixture", "p1")?.note)
+        assertTrue("its line went away by itself", shown("held-answer-note"))
+        assertTrue("nothing can take it", !shown("held-answer-again"))
+        assertEquals(emptyList<String>(), sent)
+    }
+
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
     @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = confirmMarked("held-answer-again")
     @Test fun tappingTheMarkedLineSendsOnceWithoutAnotherPrompt() = confirmMarked("held-answer-note")

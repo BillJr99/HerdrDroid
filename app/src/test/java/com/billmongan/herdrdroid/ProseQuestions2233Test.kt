@@ -228,7 +228,15 @@ class ProseQuestions2233Test {
             if (kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.StillWanted]?.ok?.invoke() == false) throw com.billmongan.herdrdroid.ssh.StillWanted.No()
             inputs++; return ExecResult(if (log == null) 1 else 0, log.orEmpty(), "")
         }
-        private fun answer(command: String): ExecResult { run += command; if (broken) throw java.io.IOException("broken"); return ExecResult(0, screen, "") }
+        /** Runs while a screen that was read is on its way back. */
+        var onTheWay: (() -> Unit)? = null
+        private fun answer(command: String): ExecResult {
+            run += command
+            if (broken) throw java.io.IOException("broken")
+            val read = screen
+            if ("'pane' 'read'" in command) onTheWay?.also { onTheWay = null }?.invoke()
+            return ExecResult(0, read, "")
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -499,6 +507,17 @@ class ProseQuestions2233Test {
         far.broken = false
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ProseQuestions.AGAIN_MS))
         list(listOf(pane())); idle()
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+    }
+
+    /** 2.3.5: the agent worked and finished again while its screen was on its way back: that screen is the turn before's. */
+    @Test fun aLookFromTheTurnBeforeIsThrownAway() = away(emptyList()) { vm, far, list ->
+        val main = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        far.screen = screen("claude", "The hose is mended.", 80)
+        far.onTheWay = { list(listOf(pane(status = Status.WORKING))); list(listOf(pane())); far.screen = screen("claude", question, 80) }
+        // Much less time than until a finished turn is looked at again.
+        repeat(12) { list(listOf(pane())); main.idleFor(java.time.Duration.ofSeconds(2)); Thread.sleep(50) }
+        assertNull("the look was made", far.onTheWay)
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
     }
 

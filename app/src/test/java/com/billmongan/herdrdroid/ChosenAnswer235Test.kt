@@ -274,4 +274,115 @@ class ChosenAnswer235Test {
         assertEquals(listOf("Delete", "Publish"), vm.prose.open().single().question.choices.map { it.label })
         assertEquals("nothing is left in the message box", "", vm.composerDraft("p1"))
     }
+
+    // ---- the review of the last look: what stands above the question, and the log that is read after the screen ----
+
+    /** "Which action should I take?" over the same list means something else when the sentence before it changed. */
+    @Test fun theSameQuestionAboutSomethingElseTakesNoAnswer() = adviceRig {
+        fun ask(before: String) = "The beds are dug.\n\n$before Which action should I take?\n\n1. Proceed\n2. Wait"
+        val w = waits(a, ask("I can preview the changes."))
+        val changed = null to ProseQuestions.CHANGED
+        for (all in listOf(false, true)) {
+            fun out(now: String) = out(w, "Proceed", now, all)
+            assertEquals("1. Proceed" to "", out(screen(ask("I can preview the changes."))))
+            assertEquals("another action", changed, out(screen(ask("I can destroy the database."))))
+            assertEquals("one more", changed, out(screen(ask("I can destroy the database. I can preview the changes."))))
+            assertEquals("its top is off the screen", "1. Proceed" to "",
+                out(screen("the changes. Which action should I take?\n\n1. Proceed\n2. Wait").replace("● ", "  ")))
+        }
+    }
+
+    /** The log has marks, links and a heading that the screen draws otherwise. That is no change. */
+    @Test fun theSameParagraphDrawnOtherwiseTakesItsAnswerWithOneTap() = adviceRig {
+        val list = "\n\n1. Proceed\n2. Wait"
+        for ((logged, drawn) in listOf(
+            "I can [preview](https://x.example/a) the **changes** in `main`. Which action should I take?" to "I can preview the changes in main. Which action should I take?",
+            "I can [preview](https://x.example/a) them. Which action should I take?" to "I can preview (https://x.example/a) them. Which action should I take?",
+            "## Next\nWhich action should I take?" to "Next\nWhich action should I take?",
+            "* Dig\n* Plant\n\nWhich action should I take?" to "- Dig\n- Plant\n\nWhich action should I take?",
+        )) assertEquals(logged, "1. Proceed" to "", out(waits(a, logged + list), "Proceed", screen(drawn + list)))
+    }
+
+    /** The card itself was read from a screen that began in the middle of the paragraph: the whole one is no change. */
+    @Test fun aCardWhoseTopWasOffTheScreenTakesTheWholeParagraph() = adviceRig {
+        fun ask(before: String) = "$before Which action should I take?\n\n1. Proceed\n2. Wait"
+        val q = checkNotNull(TextQuestion.onScreen(screen(ask("the changes in the long list of beds.")).replace("● ", "  "), "claude"))
+        vm.prose.note(a.server.id, a.pane, q, null)
+        val w = vm.prose.open().single()
+        assertEquals("1. Proceed" to "", out(w, "Proceed", screen(ask("I can preview the changes in the long list of beds."))))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, "Proceed", screen(ask("I can destroy the long list of beds."))))
+    }
+
+    /** Words added in front of a long question are a change, not a screen that shows more of it. */
+    @Test fun aLongQuestionWithMoreInFrontIsAnotherQuestion() = adviceRig {
+        val question = "Which backup should I restore for the next scheduled rehearsal?"
+        val w = waits(a, asks("Review", "Publish", question = question))
+        for (all in listOf(false, true)) {
+            assertEquals(null to ProseQuestions.CHANGED, out(w, "Review", screen(asks("Review", "Publish", question = "On production, $question")), all))
+            assertEquals("its top is off the screen", "1. Review" to "",
+                out(w, "Review", screen("should I restore for the next scheduled rehearsal?\n\n1. Review\n2. Publish").replace("● ", "  "), all))
+        }
+    }
+
+    @Test fun aTapUnderAnotherParagraphSendsNothingAndTheCardHasTheNewWords() = adviceRig {
+        for (side in listOf(a, b)) {
+            side.worker.frame = screen("I can destroy the database. Which action should I take?\n\n1. Proceed\n2. Wait")
+            val w = waits(side, "I can preview the changes. Which action should I take?\n\n1. Proceed\n2. Wait")
+            assertEquals(false, tap(side, w, "Proceed"))
+            assertEquals(emptyList<String>(), side.typed)
+            val now = vm.prose.open().single { it.serverId == side.server.id }
+            assertTrue(now.question.message, "destroy the database" in now.question.message)
+        }
+    }
+
+    private fun log(vararg said: Pair<String, String>) = org.json.JSONObject().put("ok", true).put("reset", true).put("cur", org.json.JSONObject().put("off", 1))
+        .put("items", org.json.JSONArray(said.mapIndexed { i, (kind, text) -> org.json.JSONObject().put("k", "k$i").put("t", kind).put("text", text) })).toString()
+
+    private val push = "Want me to push the branch?\n\n1. Yes\n2. No"
+    private val pushed = "Answer to your question \"Want me to push the branch?\": Yes"
+
+    /** A tap on [label] of [message]: the look sees the question, and the send's own screen is [then], with [now] in the log. */
+    private fun AdviceRig.overtaken(side: AdviceSide, message: String, label: String, then: String, now: String?): List<String> {
+        side.worker.frame = screen(message)
+        side.log = { if (side.worker.frame == then) now else log("user" to "dig the beds", "text" to message) }
+        side.logReads = 0
+        val w = waits(side, message)
+        side.onRead = { side.worker.frame = then }
+        tap(side, w, label)
+        settle { side.typed.isNotEmpty() || vm.prose.open().any { it.serverId == side.server.id && vm.prose.failed(it) != null } }
+        side.onRead = null
+        return side.typed
+    }
+
+    /** The agent went on after the look: what its log said before that no longer counts. */
+    @Test fun aRiskyAnswerIsLateWhenTheAgentWentOnAfterTheLook() = adviceRig {
+        val done = screen("The work is complete.")
+        for (side in listOf(a, b)) for (now in listOf(log("user" to "dig the beds", "text" to push, "text" to "The work is complete."), null)) {
+            assertEquals("the log now: $now", emptyList<String>(), overtaken(side, push, "Yes", done, now))
+            assertTrue(vm.prose.failed(vm.prose.open().single { it.serverId == side.server.id }).orEmpty().startsWith("Not sent: the agent has gone on"))
+        }
+    }
+
+    @Test fun aHarmlessAnswerStillGoesInWordsThen() = adviceRig {
+        val message = asks("Review", "Wait")
+        for (side in listOf(a, b)) assertEquals(listOf("Answer to your question \"Which one next?\": Review"),
+            overtaken(side, message, "Review", screen("The work is complete."), log("user" to "dig the beds", "text" to message, "text" to "The work is complete.")))
+    }
+
+    /** The question is open and only off the screen: one tap, whatever the answer is, for one more read of the log. */
+    @Test fun anOpenQuestionThatLeftTheScreenTakesItsRiskyAnswerForOneMoreRead() = adviceRig {
+        val message = push + "\n" + "  because the beds are not dug yet\n".repeat(60).trimEnd()
+        val tail = screen("because the beds are not dug yet\n".repeat(30).trimEnd()).replace("● ", "  ")
+        for (side in listOf(a, b)) {
+            assertEquals(listOf(pushed), overtaken(side, message, "Yes", tail, log("user" to "dig the beds", "text" to message)))
+            assertEquals("${side.server.id}: reads of the log", 2, side.logReads)
+        }
+    }
+
+    @Test fun aQuestionThatStaysOnTheScreenCostsNoFurtherRead() = adviceRig {
+        for (side in listOf(a, b)) {
+            assertEquals(listOf("1. Yes"), overtaken(side, push, "Yes", screen(push), log("user" to "dig the beds", "text" to push)))
+            assertEquals("${side.server.id}: reads of the log", 1, side.logReads)
+        }
+    }
 }

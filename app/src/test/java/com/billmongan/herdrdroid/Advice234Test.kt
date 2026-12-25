@@ -86,6 +86,9 @@ internal class AdviceSide(id: String) : AskSide(id) {
     var onGet: (() -> Unit)? = null
     /** Runs after each read of a screen: what it changes shows from the next read on. */
     var onRead: (() -> Unit)? = null
+    /** 2.3.5: what the agent's log reader prints; null: this computer has none. */
+    var log: (() -> String?)? = null
+    var logReads = 0
     private fun refused(): ExecResult? = if (noPlace <= 0) null else {
         noPlace--; askedForAPlace++; afterNoPlace?.invoke()
         ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
@@ -104,6 +107,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
         command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
         "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"${coordinator.label}","pane_id":"${coordinator.id}","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
+        log != null && "transcript.py" in command -> { logReads++; log?.invoke()?.let(::ok) ?: ExecResult(1, "", "the log can't be read") }
         " 'answer' " in command -> refused() ?: super.input(command, input, expectedConnection)
         else -> super.input(command, input, expectedConnection)
     }

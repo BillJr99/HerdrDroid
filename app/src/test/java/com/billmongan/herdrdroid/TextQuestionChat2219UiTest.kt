@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -441,6 +442,14 @@ class TextQuestionChat2219UiTest {
         assertTrue(tappedOver(picks("Docs", "Tests"), then = picks("Tests", "Docs")).single().endsWith("2. Docs"))
     @Test fun anAnswerThatGoesAfterTheTapSendsNothing() =
         assertEquals(emptyList<String>(), tappedOver(picks("Docs", "Tests"), then = picks("Delete", "Tests")))
+
+    /** 2.3.5: "Should I proceed?" says nothing without the sentence before it, which can be all that changed. */
+    @Test fun theCardInTheListShowsWhatTheQuestionIsAbout() {
+        val pane = com.billmongan.herdrdroid.herdr.Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/work")
+        val q = checkNotNull(TextQuestion.of("The beds are dug.\n\nI can **destroy** the database. Should I proceed?"))
+        rule.setContent { com.billmongan.herdrdroid.ui.ProseCard(com.billmongan.herdrdroid.ProseWait("s", "Far", pane, q, "m", 0L, false), 0L, {}, {}, {}) }
+        rule.onNodeWithTag("prose-about").assertTextEquals("I can destroy the database.")
+    }
 
     /** It waits for a draft at the computer, and the list changes meanwhile. */
     private val typing = picks("Docs", "Tests").replace("❯ ", "❯ half typed")

@@ -85,6 +85,17 @@ class FastSwitch2233Test {
         assertEquals(true, opened.get())
     }
 
+    /** 2.3.5: Robolectric has no key store, as some phones: the sign-in itself goes on, and the password is kept nowhere. */
+    @Test fun aPasswordThatCannotBeSavedStillSignsIn() {
+        assertTrue("this phone can't encrypt", runCatching { com.billmongan.herdrdroid.store.PasswordVault.encrypt("made-up-4711") }.isFailure)
+        vm.connect(far.server, "made-up-4711", remember = true, openAgent = true)
+        until("the first pane") { vm.current != null && vm.screen is Screen.Agent }
+        assertNull(vm.error)
+        assertNull(vm.current!!.passwordCipher)
+        assertTrue(vm.servers.none { it.passwordCipher != null })
+        assertTrue("in the log", "made-up-4711" !in DiagLog.text())
+    }
+
     @Test fun aStartShowsTheLastPaneBeforeTheServerAnswers() {
         open()
         restart()
