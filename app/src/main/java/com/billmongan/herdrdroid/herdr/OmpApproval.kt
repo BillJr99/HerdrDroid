@@ -148,13 +148,15 @@ internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
         val whole = "Command:" + bare(c.command)
         return if (!bars) from >= 0 && text.endsWith("…") &&
             ("Command:" + bare(c.command.trim().lineSequence().first())).startsWith(text.removeSuffix("…"))
-        else if (from >= 0) whole.contains(text) else text.length >= 40 && text in whole
+        else if (from >= 0) {
+            // The box is scrolled: its rows are consecutive lines of the command, cut at neither end here.
+            whole.contains(text) && text.length > 0
+        } else text.length >= 40 && text in whole
     }
     val fitting = calls.filter(::matches)
+    // Two waiting calls that both fit are not told apart here: no answer may go for either, so the card keeps what the
+    // box shows and says part of it is hidden. Only one fit names the command.
     val call = fitting.singleOrNull()
-        // Two calls that both fit a scrolled box are told apart by how much of the command each explains: the one the
-        // box's rows come from is the longer match. Equal fits stay ambiguous, so nothing is answered for either.
-        ?: fitting.filter { c -> fitting.count { other -> bare(other.command).length >= bare(c.command).length } == 1 }.singleOrNull()
     val parts = card.shownParts()
     if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_PART_NOTE))).withSpanOf(card)
     val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }
