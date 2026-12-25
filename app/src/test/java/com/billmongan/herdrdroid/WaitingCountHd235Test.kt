@@ -32,7 +32,7 @@ class WaitingCountHd235Test {
         HermesSession(sessionId, "Gateway conversation", "", 0.0, "telegram", true, null), false, 1L)
 
     private fun gateway(sessionId: String, promptId: String) =
-        com.billmongan.herdrdroid.hermes.GatewayPrompt(sessionId, "telegram", promptId, "clarify", 1)
+        com.billmongan.herdrdroid.hermes.GatewayPrompt(sessionId, "telegram", promptId, "clarify", 1, digest = "fixture")
 
     @Test fun theSamePromptInBothSourcesCountsOnce() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())

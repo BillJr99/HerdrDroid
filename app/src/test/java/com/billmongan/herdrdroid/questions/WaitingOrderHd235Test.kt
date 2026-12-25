@@ -12,7 +12,7 @@ class WaitingOrderHd235Test {
         Waiting.Hermes(HermesPromptCard("srv", GatewayPromptKey(sessionId, promptId, 0L), session(sessionId), false, since))
 
     private fun gateway(sessionId: String, promptId: String, since: Long = 2) =
-        Waiting.Gateway(com.billmongan.herdrdroid.hermes.GatewayPrompt(sessionId, "telegram", promptId, "clarify", 0), since)
+        Waiting.Gateway(com.billmongan.herdrdroid.hermes.GatewayPrompt(sessionId, "telegram", promptId, "clarify", 0, digest = "fixture"), since)
 
     @Test fun theSamePromptAsACardAndAGatewayRowIsOneRow() {
         val rows = waitingOrder(listOf(gateway("tg-one", "p1"), card("tg-one", "p1")))
@@ -29,7 +29,7 @@ class WaitingOrderHd235Test {
     @Test fun aRowWithoutAnIdKeepsItsOwnPlace() {
         // A gateway prompt with no prompt id is a summary; it must not swallow a named prompt, nor be swallowed.
         val blank = Waiting.Gateway(
-            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "", "clarify", 0), 1)
+            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "", "clarify", 0, digest = "fixture"), 1)
         val rows = waitingOrder(listOf(blank, card("tg-one", "p1")))
         assertEquals(2, rows.size)
     }

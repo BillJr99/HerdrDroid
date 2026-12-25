@@ -65,10 +65,10 @@ class PromptIdentityHd235Test {
     }
 
     @Test fun aCardCoveredByTheGatewayListIsLeftOut() {
-        val cards = listOf(HermesPromptCard("srv", GatewayPromptKey("tg-one", "p1", 0L), session("tg-one"), false))
+        val cards = listOf(HermesPromptCard("srv", GatewayPromptKey("tg-one", "p1", 0L), session("tg-one"), false, 1L))
         val prompts = listOf(
-            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "p1", "clarify", 0),
-            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "p2", "clarify", 0),
+            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "p1", "clarify", 0, digest = "fixture"),
+            com.billmongan.herdrdroid.hermes.GatewayPrompt("tg-one", "telegram", "p2", "clarify", 0, digest = "fixture"),
         )
         val left = gatewayPromptsNotInCards(prompts, cards)
         assertEquals(listOf("p2"), left.map { it.promptId })
