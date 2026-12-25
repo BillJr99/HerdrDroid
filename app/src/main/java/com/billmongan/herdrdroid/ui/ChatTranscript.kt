@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.material3.TextButton
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -451,7 +453,11 @@ fun TranscriptChat(
                     )
                     ReportButton(note)
                 }
-                AnimatedVisibility(pending.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                // A changing height above the answers would move them again after the guard restores their position.
+                AnimatedVisibility(pending.isNotEmpty(),
+                    enter = if (footerKey == null) fadeIn() + expandVertically() else EnterTransition.None,
+                    exit = if (footerKey == null) fadeOut() + shrinkVertically() else ExitTransition.None,
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (grokQueue || pending.size > 1 || working) {
                             Text(
@@ -489,7 +495,10 @@ fun TranscriptChat(
             if (!grokQueue) item(key = "_pending") { pendingMessages() }
             item(key = "_tail") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) {
+                    AnimatedVisibility(working,
+                        enter = if (footerKey == null) fadeIn() else EnterTransition.None,
+                        exit = if (footerKey == null) fadeOut() else ExitTransition.None,
+                    ) {
                         WorkingLine(workingLabel, agentName)
                     }
                     footer?.let { HeldInPlace(place, it) }
