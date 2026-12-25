@@ -87,7 +87,7 @@ internal fun AppViewModel.askTwoSend(question: String, a: AskTwoPick, b: AskTwoP
     if (listOf(a, b).any { askTwoPrivate(it.serverId, it.pane) != false }) return null
     val id = Challenges.newId()
     val text = "${question.trim()}\n\n${askTwoMarker(id)}"
-    fun side(p: AskTwoPick) = AskTwoSide(p.serverId, p.serverLabel, p.pane.id, p.pane.agentName)
+    fun side(p: AskTwoPick) = AskTwoSide(p.serverId, p.serverLabel, p.pane.id, p.pane.tabName)
     val session = AskTwoSession(id, question.trim(), System.currentTimeMillis(), listOf(side(a), side(b)))
     askTwoLive[id] = session
     askTwoEnsureHistory()
@@ -417,7 +417,7 @@ internal fun AppViewModel.askTwoCompare(session: AskTwoSession, pick: AskTwoPick
     if (a?.answer == null || b?.answer == null) return null
     if (pick.note != null || askTwoPrivate(pick.serverId, pick.pane) != false) return null
     cur.compare?.let { if (it.state != AskTwoSideState.FAILED) return it }
-    val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.agentName)
+    val c = AskTwoCompare(pick.serverId, pick.serverLabel, pick.pane.id, pick.pane.tabName)
     askTwoUpdate(cur.id) { live -> live.withCompare { c } }
     val text = askTwoCompareMessage(cur.id, cur.question, a.agentName, a.answer!!, b.agentName, b.answer!!)
     val started = paneOn(c.serverId, c.paneId)?.takeIf { it.agent != null }
