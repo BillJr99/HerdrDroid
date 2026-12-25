@@ -1618,6 +1618,8 @@ class AppViewModel internal constructor(
     /** 2.3.5: the key store was asked about the lock and has not answered yet ([askAppLock]). Nothing shows meanwhile. */
     internal var lockUnknown by mutableStateOf(false)
     internal var lockAsk: Job? = null
+    /** What [lockAsk] asked for is out of date: it asks once more. */
+    internal var lockAskAgain = false
 
     fun changeAppLock(on: Boolean) {
         appLock = on

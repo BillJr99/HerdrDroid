@@ -85,7 +85,7 @@ object KeyWorker {
         if (onMain()) {
             val at = Throwable("the key store was called on the main thread")
             if (mainCalls.size < 20) mainCalls += at.stackTraceToString()
-            DiagLog.log("vault", "key store called on the main thread: " + at.stackTrace.drop(1).take(6).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" })
+            DiagLog.log("vault", "key store called on the main thread: " + at.stackTrace.drop(1).joinToString(" < ", limit = 6) { "${it.fileName}:${it.lineNumber}" })
             if (BuildConfig.DEBUG) throw AssertionError(at.message, at)
         }
         val lane = open() ?: throw KeyStoreSilent()
