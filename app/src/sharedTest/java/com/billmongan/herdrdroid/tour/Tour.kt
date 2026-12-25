@@ -270,7 +270,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         at.performTouchInput { down(center) }
         repeat(8) { step() }
         settle(500)
-        runCatching { at.performTouchInput { up() } }
+        // The row may have moved away meanwhile. A finger that stays down would spoil every later hold.
+        runCatching { at.performTouchInput { up() } }.recoverCatching { rule.onAllNodes(androidx.compose.ui.test.isRoot())[0].performTouchInput { up() } }
         settle(700)
     }
     private fun holdable(label: String) = on(SemanticsMatcher("can be held: $label") { n ->
