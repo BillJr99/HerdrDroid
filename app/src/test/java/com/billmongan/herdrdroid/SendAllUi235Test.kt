@@ -17,15 +17,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
 
 /**
  * 2.3.5 (slice send-all): the ⋯ menu beside the message box offers
  * "Send all immediately (N)", and the queue shows "Sending all, 2 of 5" with
- * Stop — at normal letters and at the largest ones. Red first.
+ * Stop, at normal letters and at the largest ones. Red first.
  */
 @RunWith(AndroidJUnit4::class)
 class SendAllUi235Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     private fun scene(entry: String, tapped: (String) -> Unit) {

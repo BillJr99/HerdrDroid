@@ -31,7 +31,7 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * 2.3.5 (slice send-all): "Send all immediately" in the message box's ⋯ menu sends every queued
- * message of this chat, oldest first, through the single send-immediately path — no second way to
+ * message of this chat, oldest first, through the single send-immediately path, with no second way to
  * send, no extra question. Red first: the view model has no send-all yet, so all of these fail.
  */
 @RunWith(AndroidJUnit4::class)

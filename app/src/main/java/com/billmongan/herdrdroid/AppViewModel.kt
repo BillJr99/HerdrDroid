@@ -13394,32 +13394,6 @@ class AppViewModel internal constructor(
     var pushingSends by mutableStateOf<Set<Long>>(emptySet())
         private set
 
-    /**
-     * A send-all run (2.3.5): this chat's greyed messages oldest-first through the single
-     * send-immediately path, the ⋯ menu tap as the confirmation. [doneIds] are delivered
-     * in order; anything still queued and not done is (re)tried until the queue is empty.
-     */
-    data class SendAllProgress(val paneId: String, val doneIds: List<Long> = emptyList(), val stopped: Boolean = false)
-
-    /** Send-all runs by pane. */
-    var sendingAll by mutableStateOf(mapOf<String, SendAllProgress>())
-        private set
-
-    /** A push that never reports back is unknown (past the Backgrounder's own bounds). */
-    private val SEND_ALL_PUSH_TIMEOUT_MS = 150_000L
-    /** A Claude send-all message unconfirmed past the press retries is unknown, never repeated. */
-    private val SEND_ALL_CLAUDE_WAIT_MS = 150_000L
-
-    /** Delivered ids of this pane's send-all run, oldest first. */
-    fun sendAllDone(paneId: String): List<Long> = sendingAll[paneId]?.doneIds.orEmpty()
-
-    /** "Sending all, 2 of 5" for this pane's queue, or null when no run is going. */
-    fun sendAllProgressText(paneId: String): String? {
-        val st = sendingAll[paneId] ?: return null
-        val remaining = pendingSendsShown(paneId).count { it.id !in st.doneIds }
-        return "Sending all, ${st.doneIds.size} of ${st.doneIds.size + remaining}"
-    }
-
     /** Why Send immediately is off for [paneId]'s greyed messages now, or null when it can run. */
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
@@ -13441,136 +13415,19 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * "Send all immediately (N)" for the message box's ⋯ menu, or null when it must not show:
-     * only while this chat has greyed messages AND send immediately can run for its agent now.
-     */
-    fun sendAllMenuEntry(paneId: String): String? {
-        val p = pane(paneId) ?: return null
-        if (!com.billmongan.herdrdroid.herdr.sendImmediatelyOffered(p.agent)) return null
-        val shown = pendingSendsShown(paneId)
-        if (shown.isEmpty() || sendImmediatelyBlock(paneId) != null) return null
-        return "Send all immediately (${shown.size})"
-    }
-
-    /** A quota hold stops a send-all run: the agent is out of quota, so waiting cannot help. */
-    private fun sendAllQuotaHold(pane: Pane): Boolean =
-        (quotaFor(pane)?.tightest?.usedPercent ?: 0.0) >= 100.0
-
-    /** Start sending this chat's greyed messages oldest-first. The tap is the confirmation. */
-    fun sendAllImmediately(paneId: String) {
-        if (sendingAll.containsKey(paneId) || sendAllMenuEntry(paneId) == null) return
-        sendingAll = sendingAll + (paneId to SendAllProgress(paneId))
-        viewModelScope.launch { runSendAll(paneId) }
-    }
-
-    /** Stop this chat's send-all run after the message in flight. The rest stays queued. */
-    fun stopSendAll(paneId: String) {
-        val st = sendingAll[paneId] ?: return
-        sendingAll = sendingAll + (paneId to st.copy(stopped = true))
-    }
-
-    private fun markSendAllDone(paneId: String, id: Long) {
-        val st = sendingAll[paneId] ?: return
-        if (id !in st.doneIds) sendingAll = sendingAll + (paneId to st.copy(doneIds = st.doneIds + id))
-    }
-
-    /** One send-all pass: each message through the single send path, next only once delivered. */
-    private suspend fun runSendAll(paneId: String) {
-        try {
-            while (true) {
-                val st = sendingAll[paneId] ?: return
-                if (st.stopped) return
-                val target = pane(paneId)
-                if (target == null || link != Link.CONNECTED) { delay(1_000); continue }
-                if (sendAllQuotaHold(target)) {
-                    flash("Send all stopped: ${target.agentName} is out of quota.")
-                    return
-                }
-                if (sendImmediatelyBlock(paneId) != null) { delay(1_000); continue }
-                val remaining = pendingSendsShown(paneId).filter { it.id !in st.doneIds }.sortedBy { it.at }
-                if (remaining.isEmpty()) return
-                if (!deliverSendAllOnce(paneId, remaining.first())) return
-            }
-        } finally {
-            sendingAll = sendingAll - paneId
-        }
-    }
-
-    /**
-     * One send-all message through the single send-immediately path, true to go on.
-     * UNCERTAIN stops the run (never repeated by itself); anything else transient waits.
-     */
-    private suspend fun deliverSendAllOnce(paneId: String, ps: PendingSend): Boolean {
-        val target = pane(paneId) ?: return true
-        if (target.agent.equals("claude", true)) return deliverClaudeSendAllOnce(paneId, ps)
-        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        pushUntilTaken(paneId, ps.text, ps.id) { outcome ->
-            if (sendingAll[paneId]?.stopped == true) { done.complete(false); return@pushUntilTaken }
-            when (outcome) {
-                Backgrounder.Outcome.DONE -> {
-                    markSendAllDone(paneId, ps.id)
-                    if (!done.isCompleted) done.complete(true)
-                }
-                Backgrounder.Outcome.UNCERTAIN -> {
-                    flash("Send all stopped: the result is unknown for \"${ps.text.take(60)}\". " +
-                        "Check the pane; it was not sent again.")
-                    if (!done.isCompleted) done.complete(false)
-                }
-                else -> { /* transient: the re-loop waits on the block check */ }
-            }
-            if (outcome != Backgrounder.Outcome.DONE && outcome != Backgrounder.Outcome.UNCERTAIN &&
-                !done.isCompleted) {
-                viewModelScope.launch {
-                    delay(1_000)
-                    if (!done.isCompleted) done.complete(true)
-                }
-            }
-        }
-        val settled = withTimeoutOrNull(SEND_ALL_PUSH_TIMEOUT_MS) { done.await() } ?: false
-        if (!settled && pendingSendsShown(paneId).none { it.id == ps.id }) {
-            // Taken meanwhile (reconciled while the push raced it): delivered, not unknown.
-            markSendAllDone(paneId, ps.id)
-            return true
-        }
-        return settled
-    }
-
-    /**
-     * One send-all message for Claude: the same fresh read and offer as the single tap, but the
-     * send-all tap is the confirmation, so no per-message dialog. Delivery is the message leaving
-     * Claude's queue; a bound overrun is unknown, never a repeat.
-     */
-    private suspend fun deliverClaudeSendAllOnce(paneId: String, ps: PendingSend): Boolean {
-        askClaudeSendNowFresh(paneId, ps, authorizedSendAll = true)
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < SEND_ALL_CLAUDE_WAIT_MS) {
-            val st = sendingAll[paneId] ?: return false
-            if (st.stopped) return false
-            if (pendingSendsShown(paneId).none { it.id == ps.id }) {
-                markSendAllDone(paneId, ps.id)
-                return true
-            }
-            delay(1_000)
-        }
-        flash("Send all stopped: the result is unknown for \"${ps.text.take(60)}\". " +
-            "Check the pane; it was not sent again.")
-        return false
-    }
-
-    /**
      * Send immediately on a greyed message (2.2.8): it is already typed into the agent's own queue,
      * which the agent reads when its current step ends. A command running in the foreground holds
      * that step, so each time the screen shows one ([foregroundHint]) Ctrl+B moves it to the
      * background, until the message shows in the agent's log or the agent is idle. Never while a
      * question, approval or panel is open; never Esc or Ctrl+C. Bounded by [Backgrounder.Limits].
      */
-    fun sendPendingImmediately(text: String, at: Long, authorizedSendAll: Boolean = false) {
+    fun sendPendingImmediately(text: String, at: Long) {
         val ps = pendingSendsShown((screen as? Screen.Agent)?.paneId ?: return).firstOrNull { it.text == text && it.at == at } ?: return
         // A new tap: what the last one said no longer holds.
         pendingSends = pendingSends.map { if (it.id == ps.id) it.copy(said = null) else it }
         val target = pane(ps.paneId) ?: return sayOnRow(ps.id, PANE_NOT_LISTED)
         // For Claude, a fresh read decides, then it asks for confirmation instead of pushing until taken (2.2.19).
-        if (target.agent.equals("claude", true)) return askClaudeSendNowFresh(ps.paneId, ps, authorizedSendAll = authorizedSendAll)
+        if (target.agent.equals("claude", true)) return askClaudeSendNowFresh(ps.paneId, ps)
         sendImmediatelyBlock(ps.paneId)?.let { sayOnRow(ps.id, it); return }
         pushUntilTaken(ps.paneId, ps.text, ps.id)
     }
@@ -13712,8 +13569,7 @@ class AppViewModel internal constructor(
 
     internal var pushLimits = Backgrounder.Limits()
 
-    private fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null,
-                             onOutcome: ((Backgrounder.Outcome) -> Unit)? = null) {
+    internal fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null, onOutcome: ((Backgrounder.Outcome) -> Unit)? = null) {
         val target = pane(paneId) ?: return
         if (backgroundSupport(target.agent, target.agentName) != null) return
         val client = herdr ?: return
@@ -14075,7 +13931,7 @@ class AppViewModel internal constructor(
      * greyed Claude message reads the pane at the tap, so an old or missing screen or a stale blocked status never
      * keeps it off. A refusal says Claude's reason; the message stays in Claude's queue.
      */
-    private fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null, authorizedSendAll: Boolean = false) {
+    internal fun askClaudeSendNowFresh(paneId: String, greyed: PendingSend? = null, authorizedSendAll: Boolean = false) {
         val client = herdr
         val connection = client?.connectionIdentity
         val server = current?.id
@@ -14099,14 +13955,7 @@ class AppViewModel internal constructor(
             // message is not waiting in Claude. It is sent again, unless the log or the screen shows Claude has it.
             if (greyed != null && com.billmongan.herdrdroid.herdr.claudeQueuedMessages(s).isEmpty() &&
                 claudeBoxHold(p.id, s).let { it == null || isPaneDraftHold(it) } && !claudeDialogOn(p, s, fresh = true)) return@launch resendGreyed(greyed, paneId, s, client, connection, visit)
-            val offer = claudeSendNowOfferOn(p, s, fresh = true)
-            // 2.3.5 (send-all): the ⋯ menu tap is the confirmation, so a queued offer presses at once
-            // with every check the dialog path runs (fresh read, queue identity, occupant, connection).
-            if (authorizedSendAll && offer is ClaudeOffer.QueuedOnly) {
-                val queue = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(s)
-                if (queue == null) return@launch say("Not sent: Claude's queued messages couldn't be read whole. The message stays in its queue.")
-                pressClaudeSendNow(ClaudeSendNowAsk(paneId, server, connection, p, queue, offer.sendKey, offer.queued.size))
-            } else raiseClaudeSendNow(paneId, s, offer, say)
+            raiseOrPress(paneId, p, s, server, connection, claudeSendNowOfferOn(p, s, true), say, authorizedSendAll)
         }
     }
 
@@ -14185,7 +14034,7 @@ class AppViewModel internal constructor(
         sendOne(p, live.text, bound = untilLocked(BoundSend(p, live.text)))
     }
 
-    private fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer,
+    internal fun raiseClaudeSendNow(paneId: String, screen: String?, offer: ClaudeOffer,
                                    say: (String) -> Unit = { paneFlash(current?.id, paneId, it) }) {
         val p = pane(paneId)
         val queue = screen?.let { com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(it) }
