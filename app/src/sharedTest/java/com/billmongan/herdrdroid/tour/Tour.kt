@@ -210,8 +210,13 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** Taps the drawer's [entry]. Rows of agents that come in can push it away once. */
     fun fromDrawer(entry: String) {
+        // The page behind the drawer can mention the link in a note before the row has scrolled into view.
+        fun choose() {
+            reveal(entry, hasClickAction() and hasText(entry, substring = true))
+            tap(entry)
+        }
         drawer(); settle(1_500)
-        if (runCatching { go(entry) }.isFailure) { drawer(); go(entry) }
+        if (runCatching { choose() }.isFailure) { drawer(); choose() }
         settle(1_200)
     }
 
