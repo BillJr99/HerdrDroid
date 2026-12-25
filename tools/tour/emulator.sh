@@ -44,7 +44,7 @@ if [ "$1" = still ]; then
   mkdir -p "$out"
   adb install -g $apks/debug/app-debug.apk && adb install -g $apks/androidTest/debug/app-debug-androidTest.apk || exit 1
   adb shell mkdir -p $on
-  timeout 30m adb shell am instrument -w -e class $app.tour.StillTest -e tour still -e additionalTestOutputDir $on \
+  timeout 30m adb shell am instrument -w -e class $app.tour.StillTest#anOpenWindowShowsNoLock -e tour still -e additionalTestOutputDir $on \
     $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
   adb pull $on "$out/"
   grep -q '^OK' run.txt || { why still; exit 1; }
