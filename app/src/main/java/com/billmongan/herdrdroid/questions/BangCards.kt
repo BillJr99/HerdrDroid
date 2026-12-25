@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.away.over
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -411,7 +413,7 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     if (row != null) {
         pane(card.paneId)?.let { live ->
             if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
-            if (waiting.open().any { it.serverId == card.serverId && it.paneId == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
+            if (waiting.open().any { it.serverId == card.serverId && it.item.pane == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
         }
         if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
         val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
@@ -456,6 +458,16 @@ internal suspend fun AppViewModel.logHasCommand(pane: Pane, command: String): Bo
             runCatching { org.json.JSONObject((item as? com.billmongan.herdrdroid.transcript.ToolItem)?.input.orEmpty()) }
                 .getOrNull()?.optString("command")?.trim() == wanted
     }
+}
+
+/**
+ * hd235: whether a command row that has already tried must be checked against the log before it is typed. A row that
+ * waited (a draft, a question, a lost link) may have been typed at the computer meanwhile; one tap is one run.
+ */
+internal fun AppViewModel.waitedCommandNeedsTheLog(q: AppViewModel.QueuedPrompt, p: Pane): Boolean {
+    if (!q.command || q.tries == 0 || q.mayHaveSent) return false
+    withdrawIfAlreadyRun(q.id, p)
+    return true
 }
 
 /** Withdraws a waiting row whose command the log already has, so nothing is typed twice. Says what happened. */
