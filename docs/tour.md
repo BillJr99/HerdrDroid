@@ -21,6 +21,10 @@ screen, state, size, theme and letter size, and what failed.
 - `TourSizesTest` in `app/src/test` runs them under Robolectric in the dark theme, with larger letters, on a small phone
   and on a wide screen. The usual unit tests skip it.
 
+- `SpeedTest` in `app/src/androidTest` takes the time from a tap until its screen shows, for the chat, a question, the left
+  menu, **Waiting on you**, **Settings**, **Plugins** and **Usage**. Its artifact is `tour-emulator-speed`. The emulator is
+  slower than a phone, so compare two versions with each other and never with a phone.
+
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps
 screens with a code out of screenshots, so only the Robolectric pictures show those.
 
