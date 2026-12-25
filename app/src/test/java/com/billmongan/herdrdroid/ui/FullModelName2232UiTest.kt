@@ -25,7 +25,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -259,7 +259,7 @@ class FullModelName2232UiTest {
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
-    @Test fun drawerRowsShowTheWholeModelAtEverySize() {
+    @Test(timeout = 120_000) fun drawerRowsShowTheWholeModelAtEverySize() {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val models = mapOf("p1" to longest, "p2" to "Opus 5.6 (1M)", "p3" to "GLM 5.3 Flash (Mistral Hosted) · high")
         try {
@@ -271,8 +271,10 @@ class FullModelName2232UiTest {
             vm.screen = Screen.Agent("p1")
             vm.setChatAnswerDraft(server.id, "p1", AppViewModel.ChatAnswerDraft(null, Prompt("Continue?", emptyList()), null, "Yes"))
             everySize("drawer", { SessionDrawer(vm) }) { at ->
+                // Text search can keep paging at 320 dp and 2x font. Jump to the row, then check its text.
+                val drawer = nodes(hasTestTag("session-drawer-list"))[0]
                 for ((id, model) in models) {
-                    nodes(hasTestTag("session-drawer-list"))[0].performScrollToNode(hasText(model))
+                    drawer.performScrollToKey("${server.id}|$id")
                     whole(model, at)
                     if (id == "p1") {
                         beside(hasTestTag("drawer-pane-draft-${server.id}-p1"), "Draft", model, at)
@@ -282,7 +284,14 @@ class FullModelName2232UiTest {
                         beside(hasText("open"), "open", model, at)
                     }
                 }
-                nodes(hasTestTag("session-drawer-list"))[0].performScrollToNode(hasText(longest))
+                drawer.performScrollToKey("${server.id}|p1")
+                if (!dark && phone == 320 && scale == 2f) {
+                    // At the size where text search stalled, the row must settle after the jump.
+                    fun modelBounds() = nodes(hasText(longest))[0].fetchSemanticsNode().boundsInRoot
+                    val settled = modelBounds()
+                    repeat(100) { rule.mainClock.advanceTimeByFrame() }
+                    assertEquals(at, settled, modelBounds())
+                }
             }
         } finally {
             rule.runOnUiThread { vm.setChatAnswerDraft(server.id, "p1", null); vm.clearForTest() }
