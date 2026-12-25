@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  * One server's sign-in, looked up where the connection is made and not before. What was read is kept for the next reconnect;
  * what could not be read is asked for again then.
  */
-internal class SignIn(private val vm: AppViewModel, private val server: Server, private val typed: String?) {
+class SignIn internal constructor(private val vm: AppViewModel, private val server: Server, private val typed: String?) {
     /** What the last sign-in had to offer. */
     @Volatile var creds = Credentials(null, typed)
         private set
