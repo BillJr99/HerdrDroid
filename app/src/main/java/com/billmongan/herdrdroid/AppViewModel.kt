@@ -368,91 +368,50 @@ class AppViewModel internal constructor(
         prefs.agentMessagingEnabled = on
     }
 
-    /** 2.1.4: "Tell agents about cross-server messaging". It only acts while cross-server messaging is on. */
-    var crossServerNotice by mutableStateOf(prefs.crossServerNotice)
+    /** The notice settings below live in [com.billmongan.herdrdroid.NoticeSettings] (extracted from this
+     *  file when it reached its size budget); these members keep the names the screens and the plugins use. */
+    private val notices = com.billmongan.herdrdroid.NoticeSettings(prefs, ::updateNoticeLoop, ::updateAgentMessagingSession)
+
+    var crossServerNotice by notices.crossServerNotice
         private set
 
-    /** 2.1.4: "Skip agents at or above X% of quota" for the notice; 100 never skips. */
-    var crossServerNoticeQuota by mutableStateOf(
-        com.billmongan.herdrdroid.herdr.CrossServerNotice.clampThreshold(prefs.crossServerNoticeQuota))
+    fun changeCrossServerNotice(on: Boolean) = notices.changeCrossServerNotice(on)
+
+    var crossServerNoticeQuota by notices.crossServerNoticeQuota
         private set
 
-    fun changeCrossServerNotice(on: Boolean) {
-        crossServerNotice = on
-        prefs.crossServerNotice = on
-        updateNoticeLoop()
-    }
+    fun coordinatorAdvice(server: String): AdviceMode = notices.coordinatorAdvice(server)
 
-    private var coordinatorAdviceOff by mutableStateOf(prefs.coordinatorAdviceOff)
+    fun coordinatorAdviceEnabled(server: String): Boolean = notices.coordinatorAdviceEnabled(server)
 
-    private var coordinatorAdviceIdle by mutableStateOf(prefs.coordinatorAdviceIdle)
+    fun changeCoordinatorAdvice(server: String, mode: AdviceMode) = notices.changeCoordinatorAdvice(server, mode)
 
-    fun coordinatorAdvice(server: String): AdviceMode = when (server) {
-        in coordinatorAdviceOff -> AdviceMode.NEVER
-        in coordinatorAdviceIdle -> AdviceMode.IDLE
-        else -> AdviceMode.ALWAYS
-    }
-
-    fun coordinatorAdviceEnabled(server: String): Boolean = coordinatorAdvice(server) != AdviceMode.NEVER
-
-    fun changeCoordinatorAdvice(server: String, mode: AdviceMode) {
-        coordinatorAdviceOff = if (mode == AdviceMode.NEVER) coordinatorAdviceOff + server else coordinatorAdviceOff - server
-        coordinatorAdviceIdle = if (mode == AdviceMode.IDLE) coordinatorAdviceIdle + server else coordinatorAdviceIdle - server
-        prefs.coordinatorAdviceOff = coordinatorAdviceOff
-        prefs.coordinatorAdviceIdle = coordinatorAdviceIdle
-    }
-
-    /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
-    var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
+    var approvalNoticeServers by notices.approvalNoticeServers
         private set
 
-    fun changeApprovalNotice(server: String, on: Boolean) {
-        approvalNoticeServers = if (on) approvalNoticeServers + server else approvalNoticeServers - server
-        prefs.approvalNoticeServers = approvalNoticeServers
-        updateNoticeLoop()
-    }
+    fun changeApprovalNotice(server: String, on: Boolean) = notices.changeApprovalNotice(server, on)
 
-    var runAsMeServers by mutableStateOf(prefs.runAsMeServers)
-        private set
-    fun changeRunAsMe(server: String, on: Boolean) {
-        runAsMeServers = if (on) runAsMeServers + server else runAsMeServers - server
-        prefs.runAsMeServers = runAsMeServers
-    }
-
-    /** 2.2.33: how often each notice may be repeated in one session, in hours; 0: once. */
-    var crossServerNoticeHours by mutableStateOf(prefs.crossServerNoticeHours)
-        private set
-    var approvalNoticeHours by mutableStateOf(prefs.approvalNoticeHours)
-        private set
-    fun changeCrossServerNoticeHours(hours: Int) { crossServerNoticeHours = hours; prefs.crossServerNoticeHours = hours }
-    fun changeApprovalNoticeHours(hours: Int) { approvalNoticeHours = hours; prefs.approvalNoticeHours = hours }
-
-    /**
-     * 2.2.19: "Ask before
-     * delivering agent messages". Off by default: a checked agent message is delivered without a
-     * Yes/No question. On brings the 2.2.0 question back. Agents are told again either way.
-     */
-    var askBeforeAgentMessages by mutableStateOf(prefs.askBeforeAgentMessages)
+    var runAsMeServers by notices.runAsMeServers
         private set
 
-    /**
-     * 2.2.19: cross-server messaging was on before this version, whose default stops its Yes/No question, and
-     * the user hasn't been told: a banner says so, with no dialog, until it is answered or the setting is changed.
-     */
-    var agentMessagesDefaultUntold by mutableStateOf(prefs.agentMessagingEnabled && !prefs.askBeforeAgentMessagesChosen)
+    fun changeRunAsMe(server: String, on: Boolean) = notices.changeRunAsMe(server, on)
+
+    var crossServerNoticeHours by notices.crossServerNoticeHours
+        private set
+    var approvalNoticeHours by notices.approvalNoticeHours
+        private set
+    fun changeCrossServerNoticeHours(hours: Int) = notices.changeCrossServerNoticeHours(hours)
+    fun changeApprovalNoticeHours(hours: Int) = notices.changeApprovalNoticeHours(hours)
+
+    var askBeforeAgentMessages by notices.askBeforeAgentMessages
         private set
 
-    fun changeAskBeforeAgentMessages(on: Boolean) {
-        agentMessagesDefaultUntold = false
-        askBeforeAgentMessages = on
-        prefs.askBeforeAgentMessages = on
-    }
+    var agentMessagesDefaultUntold by notices.agentMessagesDefaultUntold
+        private set
 
-    fun changeCrossServerNoticeQuota(percent: Int) {
-        val v = com.billmongan.herdrdroid.herdr.CrossServerNotice.clampThreshold(percent)
-        crossServerNoticeQuota = v
-        prefs.crossServerNoticeQuota = v
-    }
+    fun changeAskBeforeAgentMessages(on: Boolean) = notices.changeAskBeforeAgentMessages(on)
+
+    fun changeCrossServerNoticeQuota(percent: Int) = notices.changeCrossServerNoticeQuota(percent)
 
     private val chatVisit = com.billmongan.herdrdroid.voice.SelectedChatVisit()
 
