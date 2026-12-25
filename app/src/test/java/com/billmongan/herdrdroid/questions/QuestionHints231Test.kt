@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import org.json.JSONArray
@@ -28,11 +29,13 @@ class QuestionHints231Test {
     @Test fun nextAdvisorWrapsSkipsUnavailablePanesAndMustSignTheReply() {
         val other = worker.copy(id = "p2", tabId = "t2", tabLabel = "second", status = Status.IDLE)
         val held = other.copy(id = "p3", tabId = "t3", tabLabel = "held")
-        val order = listOf("second", "builder", "missing", "held")
+        val file = CoordinatorFile(order = listOf("second", "builder", "missing", "held"))
         val panes = listOf(worker, other, held)
-        assertEquals(other, nextAdvisor(worker, order, panes) { it != held })
-        assertNull(nextAdvisor(worker, order, panes) { false })
-        assertNull(nextAdvisor(worker, order, panes + other) { it != held })
+        assertEquals(other, nextAdvisor(worker, file, panes) { it != held })
+        assertNull(nextAdvisor(worker, file.copy(publicOnly = listOf("second")), panes) { it != held })
+        assertEquals(other, nextAdvisor(worker, file.copy(publicOnly = listOf("held")), panes) { true })
+        assertNull(nextAdvisor(worker, file, panes) { false })
+        assertNull(nextAdvisor(worker, file, panes + other) { it != held })
         val line = reply(first, "Blue")
         assertTrue(readQuestionHints(line, listOf(first), "second").isEmpty())
         assertEquals("Blue", readQuestionHints(line.replace("lead", "second"), listOf(first), "second")[first]?.answer)

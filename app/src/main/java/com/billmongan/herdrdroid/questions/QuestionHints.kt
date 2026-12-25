@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.cogload.TypingHold
 import com.billmongan.herdrdroid.cogload.coordinatorFile
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
@@ -52,9 +53,11 @@ internal class AdviceClock {
 internal fun Set<String>.toAskAgain(late: Set<String>): Set<String> = late.filterTo(HashSet()) { it in this && "again $it" !in this }
 internal fun Set<String>.withAsked(keys: Set<String>): Set<String> = this + keys + keys.filter { it in this }.map { "again $it" }
 
-internal fun nextAdvisor(lead: Pane, order: List<String>, panes: List<Pane>, eligible: (Pane) -> Boolean): Pane? {
+internal fun nextAdvisor(lead: Pane, file: CoordinatorFile, panes: List<Pane>, eligible: (Pane) -> Boolean): Pane? {
+    val order = file.order
     val start = order.indexOf(lead.coordinatorTab) + 1
     for (name in order.drop(start) + order.take(start)) {
+        if (name in file.publicOnly) continue
         val pane = panes.singleOrNull { it.coordinatorTab == name } ?: continue
         if (pane.canShareAdvice(lead, false) && eligible(pane)) return pane
     }
@@ -157,8 +160,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
         vm.coordinatorAdviceEnabled(server) && vm.serverLive(server)
 
     private fun backup(server: String, lead: Pane, probe: TmpProbeResult?): Pane? {
-        val order = vm.coordinatorSync.files[server]?.order ?: return null
-        return nextAdvisor(lead, order, vm.sessions().filter { it.server.id == server }.map { it.pane }) { p ->
+        val file = vm.coordinatorSync.files[server] ?: return null
+        return nextAdvisor(lead, file, vm.sessions().filter { it.server.id == server }.map { it.pane }) { p ->
             vm.paneIsPrivate(server, p, probe) == false &&
                 vm.paneIsPrivate(server, p.copy(tabLabel = p.coordinatorTab), probe) == false &&
                 !vm.adviceQuotaHold(server, p) && vm.adviceReady(server, p, vm.promptTurnClear(server, p.id))
@@ -229,7 +232,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         open().map { it.key }.containsAll(batch.keys)
                     if (!allowed() || !vm.adviceReady(server, target, true)) return@launch
                     val fresh = client.coordinatorFile(connection, JSONObject()) ?: return@launch
-                    if (fresh.target(panes())?.id != lead.id || target.id != lead.id && fresh.order != vm.coordinatorSync.files[server]?.order) return@launch
+                    if (fresh.target(panes())?.id != lead.id || target.id != lead.id && fresh != vm.coordinatorSync.files[server]) return@launch
                     if (allowed() && vm.sendAdvice(server, batch, ::allowed)) {
                         val edit = prefs.edit().putStringSet(server, sent.withAsked(batch.keys))
                         if (target.id != lead.id) for (key in batch.keys) edit.putString("$server:$key", target.coordinatorTab)
