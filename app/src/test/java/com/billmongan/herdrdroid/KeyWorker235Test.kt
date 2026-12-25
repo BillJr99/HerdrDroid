@@ -95,6 +95,14 @@ class KeyWorker235Test {
         assertEquals(1, started.get())
     }
 
+    @Test fun aLongQueueOfHealthyCallsIsNoSilence() {
+        KeyWorker.before = { Thread.sleep(150) }
+        val got = java.util.concurrent.ConcurrentLinkedQueue<Result<Int>>()
+        List(60) { n -> kotlin.concurrent.thread { got += runCatching { KeyWorker.call { n } } } }.forEach { it.join(30_000) }
+        assertEquals("all have an answer", (0 until 60).toList(), got.map { it.getOrThrow() }.sorted())
+        assertFalse(KeyWorker.silent.value)
+    }
+
     @Test fun theMainThreadMayNotAsk() {
         assertThrows(AssertionError::class.java) { KeyWorker.call { 1 } }
         assertEquals(1, KeyWorker.mainCalls.size)
@@ -136,6 +144,27 @@ class KeyWorker235Test {
         assertEquals("nothing is written before the kept ones are read", kept, file["p"])
         answers.countDown()
         until("both") { late.of("p").map { it.text } == listOf("first", "second") }
+    }
+
+    @Test fun commentsThatCouldNotBeReadAreNeverWrittenOver() {
+        val prefs = app.getSharedPreferences("change-comments", Context.MODE_PRIVATE)
+        val one = LineComment("changed||notes.txt", "notes.txt", 1, false, "a", "first")
+        openChangeComments(app).put("p", one)
+        until("written") { prefs.contains("p") }
+        val kept = prefs.getString("p", null)
+        val open = DraftSeal.open
+        DraftSeal.open = { throw java.security.ProviderException("a passing failure") }
+        val late = openChangeComments(app)
+        late.put("p", one.copy(line = 2, text = "second"))
+        Thread.sleep(300); idle()
+        assertEquals("unread, so not written", kept, prefs.getString("p", null))
+        DraftSeal.open = open
+        until("both") { late.of("p").map { it.text } == listOf("first", "second") }
+        // Damaged for good: set aside, and the place is free again.
+        prefs.edit().putString("q", sealed("no list")).commit()
+        val next = openChangeComments(app)
+        next.put("q", one)
+        until("set aside") { prefs.getString("damaged|q", null) == sealed("no list") && prefs.contains("q") }
     }
 
     @Test fun theWordsOfASearchComeLaterAndNeverOverTypedOnes() {

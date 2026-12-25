@@ -1627,8 +1627,8 @@ class AppViewModel internal constructor(
         lockedNoticeSent.clear()
         // The first unlock after 1.3.0 re-seals the saved secrets and chats under the new keys.
         viewModelScope.launch(Dispatchers.IO) {
-            if (!runCatching { Vaults.migrationPending(getApplication()) }.getOrDefault(false)) return@launch
             val r = Vaults.migrate(getApplication(), store, java.io.File(getApplication<Application>().noBackupFilesDir, "chats"))
+            if (r == Vaults.MIGRATED) return@launch
             DiagLog.log("vault", "migration: $r")
             withContext(Dispatchers.Main) { reloadServers() }
         }
@@ -5367,7 +5367,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun publishHermesPromptAlerts() {
+    private fun publishHermesPromptAlerts() = Vaults.whenKnown(::publishHermesPromptAlertsNow)
+
+    private fun publishHermesPromptAlertsNow() {
         val app = getApplication<Application>()
         val pane = hermesPaneId()
         fun inPane(card: HermesPromptCard) = card.native != null && pane != null && paneOnScreen(card.serverId, pane)
@@ -11818,6 +11820,7 @@ class AppViewModel internal constructor(
                     val second = readAlertViewport(readAddress, origin) ?: continue
                     val settled = second.prompt() ?: continue
                     if (first.occupant != second.occupant || !cardAnswerStillFits(next, settled)) continue
+                    KeyWorker.off { Vaults.locked() }
                     if (!stillWanted()) return@launch
                     val token = registerAlertOrigin(server, second.pane, origin.client, origin.connection) ?: return@launch
                     val serverLabel = current?.takeIf { it.id == server }?.label

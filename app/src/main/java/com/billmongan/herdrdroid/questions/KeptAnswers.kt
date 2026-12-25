@@ -33,17 +33,19 @@ internal data class KeptAnswer(
         fun questionOf(p: Prompt) = alertIdentity(p) + "\n" + alertOptionsSig(p.choices)
 
         /** Throws only [VaultLocked]: they are there, and can't be read now. */
-        fun load(store: SharedPreferences): List<KeptAnswer> = try {
-            val sealed = store.getString(KEY, null) ?: return emptyList()
-            val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
-            if (System.currentTimeMillis() - json.optLong("at") > MAX_AGE_MS) return emptyList()
-            val rows = json.getJSONArray("rows")
-            (0 until rows.length()).map { i ->
-                val r = rows.getJSONObject(i)
-                KeptAnswer(r.getString("server"), r.getString("pane"), r.getString("occupant"), r.getString("question"),
-                    r.optString("choice").takeIf { r.has("choice") }, r.getString("text"))
-            }
-        } catch (e: VaultLocked) { throw e } catch (_: Exception) { emptyList() }
+        fun load(store: SharedPreferences): List<KeptAnswer> {
+            return try {
+                val sealed = store.getString(KEY, null) ?: return emptyList()
+                val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
+                if (System.currentTimeMillis() - json.optLong("at") > MAX_AGE_MS) return emptyList()
+                val rows = json.getJSONArray("rows")
+                (0 until rows.length()).map { i ->
+                    val r = rows.getJSONObject(i)
+                    KeptAnswer(r.getString("server"), r.getString("pane"), r.getString("occupant"), r.getString("question"),
+                        r.optString("choice").takeIf { r.has("choice") }, r.getString("text"))
+                }
+            } catch (e: VaultLocked) { throw e } catch (_: Exception) { emptyList() }
+        }
 
         /** Writes [rows] sealed; a phone that can't seal keeps nothing new. */
         fun save(store: SharedPreferences, rows: List<KeptAnswer>) {

@@ -118,24 +118,26 @@ internal fun SharedPreferences.storeDrafts(json: JSONObject) {
 }
 
 /** Only ordinary drafts expire. Return the pane keys of any lost secret paths once. */
-internal fun SharedPreferences.loadDrafts(drafts: MutableMap<String, String>): List<String> = try {
-    val sealed = getString("sealed", null) ?: return emptyList()
-    val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
-    if (System.currentTimeMillis() - json.optLong("at") > 6 * 60 * 60_000L) {
-        edit().remove("sealed").apply()
-        return emptyList()
+internal fun SharedPreferences.loadDrafts(drafts: MutableMap<String, String>): List<String> {
+    return try {
+        val sealed = getString("sealed", null) ?: return emptyList()
+        val json = JSONObject(String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))))
+        if (System.currentTimeMillis() - json.optLong("at") > 6 * 60 * 60_000L) {
+            edit().remove("sealed").apply()
+            return emptyList()
+        }
+        val saved = json.getJSONObject("drafts")
+        saved.keys().forEach { key -> saved.optString(key).takeIf { it.isNotEmpty() }?.let { drafts[key] = it } }
+        val paths = json.optJSONArray("paths")?.takeIf { it.length() > 0 } ?: return emptyList()
+        json.remove("paths")
+        storeDrafts(json)
+        List(paths.length()) { paths.getString(it) }
+    } catch (e: VaultLocked) {
+        // Not damaged and not empty: it is read again once the key store can be used.
+        throw e
+    } catch (_: Exception) {
+        emptyList()
     }
-    val saved = json.getJSONObject("drafts")
-    saved.keys().forEach { key -> saved.optString(key).takeIf { it.isNotEmpty() }?.let { drafts[key] = it } }
-    val paths = json.optJSONArray("paths")?.takeIf { it.length() > 0 } ?: return emptyList()
-    json.remove("paths")
-    storeDrafts(json)
-    List(paths.length()) { paths.getString(it) }
-} catch (e: VaultLocked) {
-    // Not damaged and not empty: it is read again once the key store can be used.
-    throw e
-} catch (_: Exception) {
-    emptyList()
 }
 
 /** Follow edits to a returned message, including an explicit clear from the closed-pane list. */

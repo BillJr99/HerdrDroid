@@ -206,6 +206,38 @@ class KeyStoreLock235Test {
         until("signed in") { v.current != null }
     }
 
+    private fun texts() = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications.joinToString("\n") {
+        listOf("android.text", "android.bigText", "android.title").joinToString(" ") { k -> it.notification.extras.getCharSequence(k)?.toString().orEmpty() } }
+
+    @Test fun behindWithTheWindowOpenAnAlertShowsItsText() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val f = SlowHerdr(10).also { far = it }
+        val v = AppViewModel(app).also { vm = it }
+        until("open") { !v.locked }
+        v.connect(f.server, "made-up-4711", remember = false, openAgent = true)
+        until("signed in") { v.current != null && v.panes.any { it.id == "w1:p4" } }
+        v.onBackground()
+        com.billmongan.herdrdroid.notify.Notify.done(app, "s", "Garden", "w1:p9", "Claude", "The beans are planted.")
+        until("the finished agent's words") { "The beans are planted." in texts() }
+        f.panes.first { it.id == "w1:p4" }.apply {
+            screen = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single/screen.ansi")).readText(); status = "blocked" }
+        Vaults.away()
+        val pane = v.panes.first { it.id == "w1:p4" }
+        // The first look at a pane only learns it; the second sees that it turned.
+        v.noticeChanges(f.server.id, "Garden", listOf(pane)) { v.clientFor(f.server.id) }
+        v.noticeChanges(f.server.id, "Garden", listOf(pane.copy(status = com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU))) { v.clientFor(f.server.id) }
+        val words = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(com.billmongan.herdrdroid.herdr.forPhone(f.panes.first { it.id == "w1:p4" }.screen), false, "claude", null)).question.take(20)
+        until("the question's words") { words in texts() }
+    }
+
+    @Test fun behindWithASilentKeyStoreAnAlertHidesItsText() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        silent()
+        com.billmongan.herdrdroid.notify.Notify.done(app, "s", "Garden", "w1:p9", "Claude", "The beans are planted.")
+        until("an alert") { com.billmongan.herdrdroid.notify.Notify.LOCKED_TEXT in texts() }
+        assertFalse("The beans are planted." in texts())
+    }
+
     @Test fun theKeyScreensGoOnWithoutIt() {
         val v = AppViewModel(app).also { vm = it }
         until("open") { !v.locked }
@@ -244,6 +276,15 @@ class KeyStoreLock235Test {
         s.save(server("a", "typed again"))
         assertEquals("typed again", s.pw("a"))
         assertTrue(s.retireOldKeys(s.all()))
+        assertEquals("typed again", s.pw("a"))
+    }
+
+    @Test fun aPhoneThatWasDoneBefore235LearnsThatTheOldKeysAreGone() {
+        val s = ServerStore(app)
+        s.save(server("a", "v2:a"))
+        assertEquals(Vaults.MIGRATED, aside { Vaults.migrate(app, s, java.io.File(app.cacheDir, "no-chats-235")) })
+        s.save(server("a", "old-a"))
+        assertEquals("v2:a", s.pw("a"))
     }
 
     @Test fun twoWritersLoseNoRecord() {
