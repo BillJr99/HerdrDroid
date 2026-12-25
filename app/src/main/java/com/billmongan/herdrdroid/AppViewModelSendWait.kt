@@ -121,7 +121,7 @@ internal fun queueRetryMs(tries: Int): Long = (15_000L * tries).coerceAtMost(120
 internal fun AppViewModel.QueuedPrompt.waitsAgain(why: String): AppViewModel.QueuedPrompt {
     val now = android.os.SystemClock.elapsedRealtime()
     val since = if (blockedAt == 0L) now else blockedAt
-    return copy(sending = false, leaving = false, needsTap = false, triedAt = now, tries = tries + 1, blockedAt = since,
+    return copy(sending = false, leaving = false, needsTap = false, triedAt = now, tries = tries + 1, blockedAt = since, recovering = why == LINK_HOLD,
         note = waitingToSend(why).takeIf { now - since >= typingWaitMs })
 }
 

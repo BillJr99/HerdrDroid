@@ -330,15 +330,18 @@ class SmallPacketFallbackVm226Test {
         vm.sendMessage(claude, "HD226_MESSAGE")
     }
 
-    /** Grok's re-review: the guard read succeeds, then the link goes before the write's exec: queued once, not undelivered. */
-    @Test fun aGuardReadThenADropBeforeTheWriteIsQueued() {
+    @Test fun aDropAfterTheGuardButBeforeTheWriteWaitsOnceForTheOriginalAgent() {
         val ep = Endpoint(a)
         ep.dropAfterStart = false
         sendTo(ep)
         idle(200)
         assertEquals(1, ep.sends.size)
-        assertEquals(1, vm.queuedCount)
-        assertFalse(vm.pendingSends.single().undelivered)
+        assertEquals(0, vm.queuedCount)
+        val row = vm.pendingSends.single()
+        assertTrue(row.waiting)
+        assertEquals(LINK_HOLD, row.held)
+        assertEquals(claude, row.bound?.occupant)
+        assertFalse(row.undelivered)
     }
 
     @Test fun aGuardReadThenADropAfterTheWriteIsUndeliveredNotQueued() {
