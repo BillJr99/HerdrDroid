@@ -80,17 +80,17 @@ private fun paceRank(word: String): Int = when (word) {
     else -> 1
 }
 
-private val FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
-private val WEEK = Regex("(?i)week")
-private val MONTH = Regex("(?i)month")
-private val DAY = Regex("(?i)day|24[ -]?hour|daily")
+private val FIVE_HOUR_RE = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+private val WEEK_RE = Regex("(?i)week")
+private val MONTH_RE = Regex("(?i)month")
+private val DAY_RE = Regex("(?i)day|24[ -]?hour|daily")
 
 /** "week", "5h", "month": the window's short name for the menu form. */
 internal fun paceWindow(label: String): String = when {
-    FIVE_HOUR.containsMatchIn(label) -> "5h"
-    WEEK.containsMatchIn(label) -> "week"
-    MONTH.containsMatchIn(label) -> "month"
-    DAY.containsMatchIn(label) -> "day"
+    FIVE_HOUR_RE.containsMatchIn(label) -> "5h"
+    WEEK_RE.containsMatchIn(label) -> "week"
+    MONTH_RE.containsMatchIn(label) -> "month"
+    DAY_RE.containsMatchIn(label) -> "day"
     else -> label
 }
 
