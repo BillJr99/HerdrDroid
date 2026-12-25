@@ -492,10 +492,10 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         title = { Text("New session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") })
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") }, modifier = Modifier.fillMaxWidth())
                 ServerAndAgentFields(reachable, server, { server = it }, agents, kind) { kind = it }
                 FolderField(vm, server?.id, folder) { folder = it }
-                OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4)
+                OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)
             }
         },
@@ -517,7 +517,7 @@ internal fun ServerAndAgentFields(
     var pickServer by remember { mutableStateOf(false) }
     var pickAgent by remember { mutableStateOf(false) }
     Box {
-        OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") },
+        OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
         DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
             reachable.forEach { s ->
@@ -529,7 +529,7 @@ internal fun ServerAndAgentFields(
     }
     Box {
         OutlinedTextField(
-            kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") },
+            kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
         )
         DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {
@@ -546,7 +546,7 @@ internal fun ServerAndAgentFields(
 @Composable
 internal fun FolderField(vm: AppViewModel, serverId: String?, folder: String, onFolder: (String) -> Unit) {
     val recent = vm.sessions().filter { it.server.id == serverId }.map { it.pane.cwd }.filter { it.isNotBlank() }.distinct().take(3)
-    OutlinedTextField(folder, onFolder, singleLine = true, label = { Text("Folder") })
+    OutlinedTextField(folder, onFolder, singleLine = true, label = { Text("Folder") }, modifier = Modifier.fillMaxWidth())
     if (recent.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         recent.forEach { r ->
             androidx.compose.runtime.key(serverId, r) {
