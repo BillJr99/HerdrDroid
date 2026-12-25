@@ -47,6 +47,9 @@ internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged |
  */
 class BoundState internal constructor() {
     @Volatile internal var denied = false
+    /** 2.3.5: what the last look at the screen made of the text, and whether it let nothing go. */
+    @Volatile internal var text: String? = null
+    @Volatile internal var over = false
     private val back = java.util.concurrent.atomic.AtomicBoolean()
     internal fun putBackOnce(): Boolean = back.compareAndSet(false, true)
 }

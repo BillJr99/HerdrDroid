@@ -5846,9 +5846,23 @@ class AppViewModel internal constructor(
         internal val keepRow: Boolean = false,
         /** 2.3.5: asked when [admitted] refused it. True: it was dealt with, so nothing goes back to the message box and no note is shown. */
         internal val onDenied: (() -> Boolean)? = null,
+        /**
+         * 2.3.5: given the pane's screen as the send has just read it, right before the write and after every wait: the text
+         * that goes over it, or null to send nothing ([onDenied]).
+         */
+        internal val atScreen: ((String, Pane) -> String?)? = null,
         internal val state: com.billmongan.herdrdroid.herdr.BoundState = com.billmongan.herdrdroid.herdr.BoundState(),
     ) {
-        internal fun admit(): Boolean = (admitted?.invoke() != false).also { state.denied = !it }
+        internal fun admit(): Boolean = (!state.over && admitted?.invoke() != false).also { state.denied = !it }
+        /** What to type for a row that has [row] over [screen]; null: nothing. A long text goes as a file, whose [row] stays as it is. */
+        internal fun over(row: String, screen: String, pane: Pane): String? {
+            val ask = atScreen ?: return row
+            val was = state.text ?: text
+            val now = ask(screen, pane)
+            val out = if (now == was) row else now.takeIf { row == was }
+            if (out == null) { state.over = true; state.denied = true } else state.text = now
+            return out
+        }
         internal val admission: (() -> Boolean)? get() = if (admitted == null) null else ::admit
         internal fun refusal(moved: String): String = if (state.denied) refusedNote ?: moved else moved
     }
@@ -5860,7 +5874,7 @@ class AppViewModel internal constructor(
      */
     internal fun refuseBound(bound: BoundSend, server: String?, pendingId: Long? = null) {
         val row = pendingId?.let { id -> pendingSends.firstOrNull { it.id == id } }
-        if (bound.keepRow && bound.state.denied && row != null) {
+        if (bound.keepRow && bound.state.denied && !bound.state.over && row != null) {
             val why = bound.refusal("it was not allowed to go")
             if (why == LOCKED_KEPT) return waitOn(row, LOCK_HOLD, bound)
             heldThen.putIfAbsent(row.id, row.onDelivered)
@@ -6042,6 +6056,8 @@ class AppViewModel internal constructor(
             var openCodeRead: OpenCodeSendRead? = null
             var clearBashMode = false
             var checkpoint: com.billmongan.herdrdroid.herdr.UndoMark? = null
+            // 2.3.5: a tapped answer can have another number by now ([BoundSend.atScreen]).
+            var typed = text
             // 2.1.4: a usage command opens a dialog that only Esc closes, so it goes only to an idle
             // agent with an empty input box, and never through a held retry that types it later.
             // 2.1.4: so does Claude's /btw, whose side answer is read into the chat and then closed.
@@ -6126,6 +6142,11 @@ class AppViewModel internal constructor(
                     if (pendingSends.any { it.id == pendingId }) holdRow(why)
                     return@act
                 }
+                typed = if (bound == null) text else bound.over(text, screenNow.orEmpty(), now) ?: return@act refuseBound(bound, serverId, pendingId)
+                if (typed != text) {
+                    markSent(serverId, pane.id, typed)
+                    pendingSends = pendingSends.map { if (it.id == pendingId) it.copy(text = typed) else it }
+                }
             }
             // The screen read can suspend while the user removes a reconnect-queued send.
             val pending = pendingSends.firstOrNull { it.id == pendingId } ?: return@act
@@ -6165,7 +6186,7 @@ class AppViewModel internal constructor(
                 if (bound != null && h.backend == Backend.TUI) {
                     // 2.2.8 (Codex's re-review 2): the occupant read again on the pinned connection, never
                     // from the app's list, then checked once more on the computer in the write's own command.
-                    if (!sendBound(h, bound, checked?.pane ?: pane, text, writeConnection, clearBashMode)) {
+                    if (!sendBound(h, bound, checked?.pane ?: pane, typed, writeConnection, clearBashMode)) {
                         if (usageRecord != null) saveOpenedUsage(openedUsage.filterNot { it === usageRecord })
                         if (retryOf != null) { keepRetry(bound.refusal("The original recipient changed.")); return@act }
                         refuseBound(bound, serverId, pendingId)
@@ -6179,7 +6200,7 @@ class AppViewModel internal constructor(
                     return@act
                 } else try {
                     withContext(com.billmongan.herdrdroid.ssh.ChannelNow.MARK) {
-                        h.sendMessage(checked?.pane ?: pane, text, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = bound?.admission)
+                        h.sendMessage(checked?.pane ?: pane, typed, expectedConnection = writeConnection, clearBashMode = clearBashMode, admission = bound?.admission)
                     }
                 } catch (e: WriteRevoked) {
                     // 2.2.19: only a bound send with its own check is refused here; nothing was typed.
@@ -6191,7 +6212,7 @@ class AppViewModel internal constructor(
                 acknowledge()
                 undoHere.sent(checkpoint)
                 // 2.2.15: herdr took it; a lost Enter (the text left in the box) is found and pressed once.
-                if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, text, h)
+                if (!opensUsage) watchLostEnter(serverId, checked?.pane ?: pane(pane.id) ?: pane, pendingId, typed, h)
             } catch (e: Exception) {
                 DiagLog.log("send", "to ${pane.id}: failed: ${e.javaClass.simpleName}", serverId)
                 // It may still have gone in; the close checks the screen and only presses Esc on the dialog.
@@ -6407,7 +6428,18 @@ class AppViewModel internal constructor(
     }
 
     /** Retries one held send until it goes, times out, or is cancelled (see [HeldSendRetry]). */
+    /** 2.3.5: held [p] as it goes over [screen], which was just read ([BoundSend.atScreen]), or null when nothing may go. */
+    private fun overScreen(p: PendingSend, screen: String, pane: Pane): PendingSend? {
+        val text = if (p.bound == null) p.text else p.bound.over(p.text, screen, pane) ?: return null
+        if (text == p.text) return p
+        markSent(p.serverId, p.paneId, text)
+        pendingSends = pendingSends.map { if (it.id == p.id) it.copy(text = text) else it }
+        return p.copy(text = text)
+    }
+
     private suspend fun retryHeld(p: PendingSend, server: String) {
+        // With the text that goes over the screen as it is now.
+        var typed = p
         val log = { m: String -> DiagLog.log("send", "to ${p.paneId}: $m", server) }
         val agentName = pane(p.paneId)?.agentName ?: "the agent"
         val closeKey = server to p.paneId
@@ -6439,7 +6471,7 @@ class AppViewModel internal constructor(
                     current?.id != server -> "the computer changed"
                     p.hermesTarget?.let { original -> pane(p.paneId)?.let { !original.sameCardOccupant(it) } } == true -> "the pane changed"
                     p.bound?.connection != null && herdr?.connectionIdentity !== p.bound.connection -> "the pane changed"
-                    p.bound != null && boundMoved(p.bound, p.paneId) && pane(p.paneId) != null && !(p.bound.keepRow && p.bound.state.denied) -> "the pane changed"
+                    p.bound != null && boundMoved(p.bound, p.paneId) && pane(p.paneId) != null && !(p.bound.keepRow && p.bound.state.denied && !p.bound.state.over) -> "the pane changed"
                     otherAgent >= 2 -> OTHER_AGENT_HOLD
                     closing() -> "its tab is being closed"
                     missingSince != 0L && clock - missingSince >= PANE_AWAY_MS -> "the pane closed"
@@ -6457,7 +6489,7 @@ class AppViewModel internal constructor(
                     // The log since the reconnect may show the first copy.
                     p.again && transcriptPane == p.paneId && transcriptState == TranscriptMode.ON && transcriptAppliedAt < panesFreshFrom &&
                         android.os.SystemClock.elapsedRealtime() - panesFreshFrom < 15_000L -> LINK_HOLD
-                    p.bound?.keepRow == true && !p.bound.admit() -> LOCK_HOLD
+                    p.bound?.keepRow == true && !p.bound.state.over && !p.bound.admit() -> LOCK_HOLD
                     pn == null -> UNLISTED_HOLD
                     // A question that came up since is answered first, never typed into (1.4.4); 2.2.14: judged after the
                     // read below ([checkedSendBlocked]), so a stale blocked status with the composer back no longer holds it.
@@ -6500,6 +6532,8 @@ class AppViewModel internal constructor(
                             checkedSendBlocked(after, screen, checked) -> "a question is open in it; answer it first"
                             pn.agent == "hermes" && com.billmongan.herdrdroid.herdr.inputLineOf(screen, "hermes") == null -> "Hermes's composer isn't visible yet"
                             else -> holdReason(p.paneId, screen) ?: run {
+                                // The cancel check gives it back.
+                                typed = overScreen(typed, screen, after) ?: return@run "that question changed"
                                 // 2.3.1: it would go now. A checkpoint that took a while makes the read above old, so the pane is read once more.
                                 val began = android.os.SystemClock.elapsedRealtime()
                                 if (checkpoint != null && began - checkpointAt < 10_000L) return@run null
@@ -6513,7 +6547,7 @@ class AppViewModel internal constructor(
             },
             send = {
                 busy = true
-                deliverHeld(p, clearBashMode)
+                deliverHeld(typed, clearBashMode)
                 undoHere.sent(checkpoint)
                 log("delivered to herdr (${herdr?.lastSendRoute})")
             },
@@ -6525,7 +6559,7 @@ class AppViewModel internal constructor(
             noteRecovery(server, p.paneId, null)
         }
         when (outcome) {
-            is HeldOutcome.Delivered -> markHeldDelivered(p, server, log)
+            is HeldOutcome.Delivered -> markHeldDelivered(typed, server, log)
             is HeldOutcome.TimedOut -> {
                 if (pendingSends.none { it.id == p.id && it.waiting }) { heldRounds.remove(p.id); noteRecovery(server, p.paneId, null); return }
                 // 2.2.17: a draft that has held the send for a whole window and been unchanged is stashed.
@@ -6541,7 +6575,7 @@ class AppViewModel internal constructor(
                     }
                 }
                 val stash = try {
-                    paneDispatch.run(server to p.paneId) { stashHeldDraft(p, server, outcome.why, observation) }
+                    paneDispatch.run(server to p.paneId) { stashHeldDraft(typed, server, outcome.why, observation) }
                 } catch (_: DeliveryUncertain) {
                     stopStashedSend(true)
                     return
@@ -6561,7 +6595,7 @@ class AppViewModel internal constructor(
                     if (stash.restored) noteRecovery(server, p.paneId, null)
                     else noteSendProblem(server, p.paneId,
                         "Sent to $agentName, but the draft could not be restored. Tap Copy saved draft to recover it.")
-                    markHeldDelivered(p, server, log)
+                    markHeldDelivered(typed, server, log)
                     return
                 }
                 if (stash is com.billmongan.herdrdroid.herdr.DraftStash.Outcome.Failed && stash.saved != null) {
@@ -6592,7 +6626,7 @@ class AppViewModel internal constructor(
                 noteSendProblem(server, p.paneId, "Not confirmed: the message to $agentName may have gone in (${outcome.error.message}). Check the agent before sending it again.")
                 if (p.bound?.restoreDraft == false) p.bound.onUncertain?.invoke()
                 // 2.2.15: if it went in without its Enter, the read proves it and Enter goes once; else it stays as is.
-                watchLostEnter(server, pane(p.paneId), p.id, p.text, herdr)
+                watchLostEnter(server, pane(p.paneId), p.id, typed.text, herdr)
             } else {
                 val why = "sending failed (${DiagLog.describe(outcome.error)})"
                 pendingSends = pendingSends.map { if (it.id == p.id) it.copy(waiting = false, undelivered = true, held = why) else it }
@@ -6748,6 +6782,7 @@ class AppViewModel internal constructor(
             !boundMoved(p.bound, p.paneId)
         val screen = quietly { it.readStyledViewport(p.paneId, connection) } ?: return null
         if (!currentTarget() || sendsWait(p) != null || !stashAllowed(p, server, screen)) return null
+        val p = overScreen(p, screen, pn) ?: return null
         val draft = paneDraftOf(screen, agent)
         val stableMs = observation.observe(draft?.text, connection)
         val port = HerdrDraftStashPort(h, p.paneId, agent, connection, { fresh, viewport ->

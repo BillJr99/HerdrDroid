@@ -77,7 +77,7 @@ internal class HeldAnswer(
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
-    /** The card said for a while that it would go, or there was no link at the tap. You may have looked away since. */
+    /** It waited for the connection, or for the app to be back in front, and its card said that it would go. You may have looked away since. */
     var promised = false
     /** What it waits for is a free channel on the computer. */
     var noPlace by mutableStateOf(false)
@@ -415,7 +415,10 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     val typed = a.act as? AnswerAct.Typed
     val draft = typed?.let { chatAnswerDraft(a.server, a.pane.id) }
     // 2.3.0: nothing is left to do, and no words would be lost: the answer and its card go, and a toast says why.
-    if (!a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed?.text)) {
+    // 2.3.5: but not one that waited for the connection, when another agent has the pane: its line stays until you have seen it.
+    val othersPane = a.promised && why == OCCUPANT_REFUSAL
+    if (othersPane) cardCache.drop(a.server, a.pane.id)
+    if (!othersPane && !a.mayHaveGone && (why in OVER_NOTES || a.closed && why == CURRENT_CARD_NOTE) && (draft == null || draft.text.trim() == typed?.text)) {
         noteFailure(a.server, a.pane.id, why, known = true)
         if (typed != null && draft == null) setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, typed.choice, typed.text))
         cardCache.drop(a.server, a.pane.id)
@@ -431,7 +434,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     // 2.3.1: not once their Enter went or may have gone, or the box would offer them for a second send.
-    (a.act as? AnswerAct.Typed)?.takeIf { !spent && (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
+    (a.act as? AnswerAct.Typed)?.takeIf { !spent && !othersPane && (a.fromQuestions && a.waited || why == ANSWER_MARKED) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(withChange(why, a.changed))
@@ -475,7 +478,8 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
         val target = if (first || foreground) heldTarget(a) else null
         if (first) link = target?.connection
         first = false
-        if (target == null || target.connection !== link || waited() > BRIEF_MS) { a.strict = true; a.promised = true }
+        if (target == null || target.connection !== link) a.promised = true
+        if (a.promised || waited() > BRIEF_MS) a.strict = true
         var pause = HELD_LOOK_MS
         var refused: String? = null
         if (target != null) {

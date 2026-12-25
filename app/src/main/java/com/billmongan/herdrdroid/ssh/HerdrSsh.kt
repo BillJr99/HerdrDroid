@@ -1109,7 +1109,9 @@ class HerdrSsh(
     fun close() = dropConnections(permanent = true)
 
     private fun dropConnections(permanent: Boolean) {
+        var halfOpen: SSHClient? = null
         val (clientsToClose, bridgesToClose) = synchronized(gate) {
+            halfOpen = opening
             if (permanent) closedForGood = true
             val clients = listOfNotNull(client, opening) + retiring.keys
             val bridges = listOfNotNull(bridge, openingBridge) + retiring.values.filterNotNull()
@@ -1124,6 +1126,8 @@ class HerdrSsh(
         }
         // Another open may start after a reset. Close only the resources detached above.
         fun close() {
+            // 2.3.5: a disconnect does not wake a key exchange. It then waited out its 30 s, and every new connection behind it.
+            halfOpen?.runCatching { transport.die(net.schmizz.sshj.transport.TransportException("The connection was reset")) }
             fun closing(what: String, act: () -> Unit) = runCatching(act).onFailure { DiagLog.log("ssh", "$what did not close cleanly: ${DiagLog.describe(it)}", diagServerId) }
             clientsToClose.forEach { c -> closing("a connection") { c.disconnect() } }
             bridgesToClose.forEach { b -> closing("a WebSocket bridge") { b.close() } }

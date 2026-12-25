@@ -88,7 +88,7 @@ class ChosenAnswer235Test {
         for (log in listOf(null, listOf<Item>(you, TextItem("t", message)))) {
             assertEquals("Answer to your question \"Which one next?\": Review" to "", out(w, "Review", bare, log = log))
             assertNull("Answer all", out(w, "Review", bare, all = true, log = log).first)
-            assertNull("it could do harm", out(w, "Publish", bare, log = log).first)
+            assertEquals("it is open, so nothing is late", "Answer to your question \"Which one next?\": Publish" to "", out(w, "Publish", bare, log = log))
         }
     }
 
@@ -145,6 +145,23 @@ class ChosenAnswer235Test {
         assertEquals("the log does not have the question yet", "1. Review" to "", out(w, "Review", screen(message), log = listOf(you, other)))
     }
 
+    /** A long answer list pushed the question off the screen. It is open, so its risky answer goes too, in words. */
+    @Test fun anOpenQuestionAboveTheScreenTakesItsAnswer() = adviceRig {
+        val message = "Want me to push the branch?\n\n1. Yes\n2. No\n" + "  because the beds are not dug yet\n".repeat(60).trimEnd()
+        val w = waits(a, message)
+        val you = UserItem("u", "dig the beds")
+        val shown = screen("because the beds are not dug yet\n".repeat(30).trimEnd()).replace("● ", "  ")
+        val open = listOf(you, TextItem("t", message))
+        val yes = "Answer to your question \"Want me to push the branch?\": Yes"
+        assertEquals(yes to "", out(w, "Yes", shown, log = open))
+        assertNull("not with Answer all", out(w, "Yes", shown, all = true, log = open).first)
+        val late = null to ProseQuestions.TOO_LATE
+        assertEquals("no log says that it is open", late, out(w, "Yes", shown))
+        assertEquals("it works again", late, out(w, "Yes", shown, pane = w.pane.copy(status = Status.WORKING), log = open))
+        assertEquals("it has gone on", late, out(w, "Yes", screen("The hose is mended."), log = open + TextItem("t2", "The hose is mended.")))
+        assertEquals("answered", null to ProseQuestions.CHANGED, out(w, "Yes", shown, log = open + UserItem("u2", "yes")))
+    }
+
     /** Every word for harm, in the answer or anywhere in the paragraph that asks. */
     @Test fun theWholeLastParagraphSaysWhetherALateAnswerCouldDoHarm() = adviceRig {
         val gone = screen("The hose is mended.")
@@ -170,7 +187,7 @@ class ChosenAnswer235Test {
             assertEquals(emptyList<String>(), side.typed)
             val still = vm.prose.open().single { it.serverId == side.server.id }
             assertEquals(listOf("Review", label), still.question.choices.map { it.label })
-            assertTrue(vm.prose.failed(still).orEmpty().startsWith("Not sent: the agent has gone on"))
+            assertTrue(vm.prose.failed(still).orEmpty().let { it.startsWith("Not sent: the agent has gone on") && "Open the chat to answer" in it })
         }
         val w = waits(a, asks("Yes", "No", question = "Which one is it for deleting the logs?")).copy(moved = true)
         assertEquals("the question says it", null to ProseQuestions.TOO_LATE, out(w, "Yes", gone))

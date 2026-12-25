@@ -223,11 +223,9 @@ class InstantCards2220UiTest {
 
     /** 2.3.2: a dropped tap with no words of his own goes by itself after a few seconds on the open question. */
     @Test fun aDroppedTapGoesByItselfAfterAWhile() = run {
-        show(); offline()
-        option("Yes").performClick()
-        rule.waitForIdle()
+        show()
         frame = otherApproval
-        rule.runOnUiThread { reconnected() }
+        option("Yes").performClick()
         drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
         ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
         rule.waitForIdle()

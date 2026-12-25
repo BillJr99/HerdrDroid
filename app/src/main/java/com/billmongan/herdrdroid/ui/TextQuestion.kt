@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.ProseQuestions
+import com.billmongan.herdrdroid.answerNow
 import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.BangCommands
@@ -77,6 +79,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
     val recommended: String? = null) {
     /** [full]: the label with the rows that go on under it in the message. */
     data class Choice(val label: String, val send: String, val full: String = label)
+
+    /** 2.3.5: its list is there from the first answer on: a list whose top is off the screen starts with a later number. */
+    val wholeList: Boolean get() = choices.firstOrNull()?.let { it.send == it.label || it.send.startsWith("1.") || it.send.startsWith("a.", true) } == true
 
     /** 2.2.33: the agent waits for you. "Anything else?" gets its card and nothing more; 2.3.5: "What next?" over its answers waits. */
     val waits: Boolean get() = !forAgent && (questions.any { !COURTESY.containsMatchIn(it) } || choices.size >= 2 && choices != YES_OR_NO)
@@ -421,22 +426,33 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return (rows.take(end) + rows.drop(box)).joinToString("\n")
         }
 
-        /** [text] as the screen and the log both have it: no spaces, marks or link addresses. What is left has to be the same, punctuation too. */
-        private fun evened(text: String): String = LINK.replace(text, "$1").filterNot { it.isWhitespace() || it in "*_~`\\" }
+        /** [text] as the screen and the log both have it: no spaces, link addresses or marks at the edge of a word. What is left has to be the same: "prod_backup" is not "prodbackup". */
+        private fun evened(text: String): String = MARKS.replace(ESCAPED.replace(LINK.replace(text, "$1"), "$1"), "").filterNot(Char::isWhitespace)
         private val LINK = Regex("""\[([^\]]+)]\([^)\s]+\)""")
+        private val ESCAPED = Regex("""\\([*_~`])""")
+        private val MARKS = Regex("""(?<![\p{L}\p{N}*_~`])[*_~`]+(?=\S)|(?<=\S)[*_~`]+(?![\p{L}\p{N}*_~`])""")
 
-        /** 2.3.5: the answer [pick] of [q] as [now] has it, whatever its number is there. Null: another question, or not exactly one such answer. */
-        internal fun same(q: TextQuestion, pick: Choice, now: TextQuestion?): Choice? =
-            now?.takeIf { it.questions.size == 1 && evened(it.question) == evened(q.question) }?.choices?.singleOrNull { evened(it.full) == evened(pick.full) }
+        /** 2.3.5: the same answer, as far as its words go. */
+        internal fun sameWords(a: String, b: String): Boolean = evened(a) == evened(b)
 
         /**
-         * 2.3.5: [pick] as [drawn], the question at the end of the screen, has it. Where the top of a long message is off the
-         * screen, [logged], the question the log ends with, has the list, as long as what is drawn is the end of it.
+         * Whether [now], the question at the end of a screen or a log, is [q]. The start of a long message can be above the
+         * screen, so it may show fewer questions, and never more. [exact]: punctuation counts too.
          */
-        internal fun offered(q: TextQuestion, pick: Choice, drawn: TextQuestion, logged: TextQuestion?): Choice? = same(q, pick, drawn) ?: same(q, pick, logged)?.takeIf {
-            evened(logged!!.question).endsWith(evened(drawn.question)) && drawn.choices.size < logged.choices.size &&
-                sameChoices(logged.copy(choices = logged.choices.takeLast(drawn.choices.size)), drawn)
-        }
+        internal fun asks(q: TextQuestion, now: TextQuestion, exact: Boolean): Boolean = now.questions.size <= q.questions.size &&
+            (now.questions zip q.questions.takeLast(now.questions.size)).plus(now.question to q.question).all { (a, b) ->
+                val x = if (exact) evened(a) else key(a)
+                val y = if (exact) evened(b) else key(b)
+                // The same words, or the end of a long question whose start one of the two does not show.
+                x == y || minOf(x.length, y.length) >= 40 && (x.endsWith(y) || y.endsWith(x))
+            }
+
+        /** 2.3.5: you wrote after the message that asks [q]. */
+        internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
+            items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
+
+        /** 2.3.5: the paragraph that asks [q], whole: what "Should I proceed?" is about stands before it. */
+        internal fun paragraphOf(q: TextQuestion): String = blocksOf(q.message).lastOrNull { it.options == null && asksIn(it.text, q) }?.text ?: q.question
 
         internal fun sameChoices(a: TextQuestion, b: TextQuestion): Boolean = a.choices.map { evened(it.send) to evened(it.full) } == b.choices.map { evened(it.send) to evened(it.full) }
 
@@ -453,7 +469,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return q.takeUnless { has(items, q) }
         }
 
-        internal fun has(items: List<Item>, q: TextQuestion): Boolean = key(q.question).takeLast(60).let { ask -> items.any { it is TextItem && ask in key(it.text) } }
+        internal fun has(items: List<Item>, q: TextQuestion): Boolean = items.any { it is TextItem && asksIn(it.text, q) }
+        private fun asksIn(text: String, q: TextQuestion): Boolean = key(q.question).takeLast(60) in key(text)
 
         /** A dialog on the pane always wins: no reply card next to its card, its raw keys or its rows. */
         fun allowed(card: Prompt?, promptLike: Boolean, rawKeys: Boolean): Boolean = card == null && !promptLike && !rawKeys
@@ -529,8 +546,9 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
                 sending = false
                 // 2.3.5: a tap that sent nothing leaves the card, which has what is asked now.
                 if (it || pick == null) repliedTo = q.message
-                // The list's row and the waiting mark go with the card.
-                if (it) vm.prose.answered(server, paneId)
+                else if (repliedTo == q.message) repliedTo = null
+                // The list's row and the waiting mark go with the card, and come back with it.
+                if (it) vm.prose.answered(server, paneId) else if (pick != null) vm.prose.unanswered(server, paneId)
             }
         }
     }
@@ -554,30 +572,37 @@ private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Bool
  * is sent and the reply waits in the message box it was typed beside. Text already in that box stays there either way.
  * [done] says whether the reply went to the send path.
  *
- * 2.3.5, [pick], for one tap on an answer: it goes with the number it has now. When the question or that answer is gone,
- * nothing goes, not to the message box either: the card shows what is asked now, and one short line says so.
+ * 2.3.5, [pick], for one tap on an answer: [answerNow] decides on the screen that the send itself reads, also after a wait.
+ * When it lets nothing go, the message box gets nothing either: the card shows what is asked now, and one short line says so.
+ * [done] is then told twice: true when the send began, and false once nothing went.
  */
 internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, pick: TextQuestion.Choice? = null, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
     val server = current?.id
     val agent = canonicalAgent(pane.agent.orEmpty())
     fun here(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id &&
         if (log) transcriptPane == pane.id else paneTextPane == pane.id && paneReadProblem == null
-    /** [pick] as the newest screen and log have it. A screen that shows no question leaves it to the log. */
-    fun offered(): TextQuestion.Choice? {
-        val drawn = if (paneTextPane == pane.id && paneReadProblem == null) TextQuestion.onScreen(paneText, agent) else null
-        val logged = if (log) TextQuestion.inLog(transcriptItems) else null
-        return if (drawn != null) TextQuestion.offered(q, pick!!, drawn, logged) else TextQuestion.same(q, pick!!, logged)
-    }
     if (pick != null) {
         viewModelScope.launch {
             val read = refresh() && here()
-            val now = if (read) offered() else null
-            if (read && now == null) { flashNote(TEXT_QUESTION_NEW); return@launch done(false) }
-            val out = now?.send ?: text
+            var no = ""
+            fun now(screen: String, p: Pane): String? = answerNow(q, pick, text, all = false, p, screen, if (log) transcriptItems else null).let { no = it.second; it.first }
+            // What the send read, what goes over it, and which read of the open pane was the newest then.
+            var seen: Triple<String, String, Long>? = null
             var changed = false
-            val bound = AppViewModel.BoundSend(pane, out, admitted = { here() && (offered()?.send == out).also { changed = !it } },
-                refusedNote = TEXT_QUESTION_CHANGED, onDenied = { if (changed) flashNote(TEXT_QUESTION_NEW); changed })
-            if (read) sendMessage(pane, out, bound = bound) else { bound.state.denied = true; refuseBound(bound, server) }
+            val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
+                atScreen = { screen, p -> now(screen, p).also { if (it == null) changed = true else seen = Triple(screen, it, lastAppliedPaneRead) } },
+                admitted = {
+                    // The log or a newer screen may say otherwise by the time it is written.
+                    here() && seen?.let { (screen, out, at) ->
+                        val newer = lastAppliedPaneRead > at && paneTextPane == pane.id && paneReadProblem == null
+                        (now(if (newer) paneText else screen, pane(pane.id) ?: pane) == out).also { changed = !it }
+                    } != false
+                },
+                onDenied = {
+                    if (changed) { flashNote(if (no.isEmpty() || no == ProseQuestions.CHANGED) TEXT_QUESTION_NEW else if (no == ProseQuestions.TOO_LATE) TEXT_QUESTION_LATE else "Not sent: $no."); done(false) }
+                    changed
+                })
+            if (read) sendMessage(pane, text, bound = bound) else { bound.state.denied = true; refuseBound(bound, server) }
             done(read)
         }
         return
@@ -606,6 +631,8 @@ private suspend fun AppViewModel.readScreenAnew(read: suspend () -> Unit): Boole
 }
 
 internal const val TEXT_QUESTION_NEW = "That question changed, so nothing was sent. The card shows what is asked now."
+/** 2.3.5: in the chat itself. */
+internal const val TEXT_QUESTION_LATE = "Not sent: the agent has gone on, and this answer could do harm. Write it in the message box if you still want it."
 internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm that question is still open. Your reply is in the message box."
 
 /** 2.2.33: the question card under the message, looking like the other question cards. [said]: the message, when the chat lacks it. */

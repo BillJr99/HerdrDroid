@@ -108,6 +108,34 @@ class CloseDuringOpen228Test {
         }
     }
 
+    /** 2.3.5: a reset in the middle of the key exchange. The next connection waits for the first one to end, which took 30 s. */
+    @Test fun aResetDuringTheKeyExchangeEndsItAtOnce() {
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val exchanging = CountDownLatch(1)
+            Thread {
+                runCatching {
+                    val s = server.accept()
+                    s.getOutputStream().apply { write("SSH-2.0-Quiet\r\n".toByteArray()); flush() }
+                    val input = s.getInputStream()
+                    // Its name, then its list of algorithms, which gets no reply.
+                    while (input.read() != '\n'.code) Unit
+                    input.read()
+                    exchanging.countDown()
+                    while (input.read() >= 0) Unit
+                }
+            }.apply { isDaemon = true }.start()
+            val ssh = HerdrSsh("127.0.0.1", server.localPort, "u", Credentials(null, "pw"), null, { null }, null, null, "reset-kex")
+            var failure: Throwable? = null
+            val opening = Thread { failure = runCatching { runBlocking { ssh.openOnly() } }.exceptionOrNull() }.apply { isDaemon = true; start() }
+            assertTrue(exchanging.await(10, TimeUnit.SECONDS))
+            ssh.reset()
+            opening.join(5_000)
+            assertFalse("it still waits for the key exchange", opening.isAlive)
+            assertTrue("$failure", failure is ConnectionChanged)
+            ssh.close()
+        }
+    }
+
     /** A connection opened before the close is counted, and the close takes the count back to zero. */
     @Test fun aCloseAfterTheOpenClosesWhatItHolds() {
         SshCounts.clear()

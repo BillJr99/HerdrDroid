@@ -212,6 +212,8 @@ internal class PromptRelay(
     suspend fun send(
         target: Target, text: String, authorizedWrite: WritePermit = WritePermit(),
         refused: (RelayRefusal) -> Unit = {}, force: Boolean = false, from: String? = null,
+        /** 2.3.5: given the screen read right before the write: what to type over it, or null for nothing. */
+        atScreen: ((String, Pane) -> String?)? = null,
         allowed: () -> Boolean,
     ): RelayResult {
         val key = target.server to target.pane.id
@@ -301,6 +303,7 @@ internal class PromptRelay(
             }
             invalid()?.let { return refuse(it) }
             screenRefusal(viewport, fresh.agent)?.let { return refuse(it) }
+            var last = viewport
             // This recheck narrows, but does not eliminate, the server-side read/write race.
             val ready = idlePane() ?: return refuse(notIdle)
             invalid()?.let { return refuse(it) }
@@ -310,10 +313,15 @@ internal class PromptRelay(
                 val again = port.viewport(ready.id, target.connection)
                 invalid()?.let { return refuse(it) }
                 screenRefusal(again, ready.agent)?.let { return refuse(it) }
-                if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = true)
-                else port.sendForced(ready, outgoing, target.connection, permit)
-            } else if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = false)
-            else port.send(ready, outgoing, target.connection, permit)
+                last = again
+            }
+            // A long text went as a file, whose one line stays as it is.
+            val typed = if (atScreen == null) outgoing else (atScreen(last, ready) ?: return refuse(RelayRefusal.STOPPED)).let { if (it == text) outgoing else it }
+            if (force) {
+                if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = true)
+                else port.sendForced(ready, typed, target.connection, permit)
+            } else if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = false)
+            else port.send(ready, typed, target.connection, permit)
             return RelayResult.SENT
         } catch (c: CancellationException) {
             // Cancelled after the write started: it may have arrived, so it is reported and never
