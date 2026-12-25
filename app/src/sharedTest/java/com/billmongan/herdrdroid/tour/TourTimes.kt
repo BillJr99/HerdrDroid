@@ -63,7 +63,7 @@ internal object TourTimes {
  * whose second agent-menu walk timed out on its last check). Every part computes the same answer from the same
  * list, so each item runs exactly once however many parts there are.
  */
-internal fun <T> spreadByTime(items: List<T>, at: Int, of: Int, seconds: (T) -> Int, scene: (T) -> Any? = { null }): List<T> {
+internal fun <T> spreadByTime(items: List<T>, at: Int, of: Int, scene: (T) -> Any? = { null }, seconds: (T) -> Int): List<T> {
     val where = IntArray(items.size)
     val load = IntArray(of)
     val held = List(of) { mutableSetOf<Any>() }
