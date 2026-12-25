@@ -469,6 +469,22 @@ class Advice234Test {
         assertTrue(a.decided.isEmpty())
     }
 
+    @Test fun aSingleMissingRoundDoesNotForgetTheBackupOrRepeatTheNotice() = adviceRig {
+        val server = a.server.id
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("question-advice", 0)
+        val key = "question:digest"
+        prefs.edit().putStringSet(server, setOf(key, "again $key")).putString("$server:$key", "worker").apply()
+        val hints = vm.waiting.batch.questionHints
+        hints.forgetClosed(server, emptySet())
+        hints.forgetClosed(server, setOf(key))
+        hints.forgetClosed(server, emptySet())
+        assertEquals("worker", prefs.getString("$server:$key", null))
+        assertEquals(setOf(key, "again $key"), prefs.getStringSet(server, null))
+        hints.forgetClosed(server, emptySet())
+        assertFalse(prefs.contains("$server:$key"))
+        assertTrue(prefs.getStringSet(server, null).orEmpty().isEmpty())
+    }
+
     @Test fun backupReplySurvivesHandoffOnlyForTheOpenQuestion() = adviceRig {
         a.settings = JSONObject("""{"order":["lead","worker"]}""")
         a.lead.status = "blocked"

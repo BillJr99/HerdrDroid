@@ -168,20 +168,25 @@ internal class QuestionHints(private val vm: AppViewModel) {
         }
     }
 
-    /** Keep the requested author's name only while the same question is open, including across a handoff. */
-    private fun forgetClosed(server: String, open: Set<String>) {
+    // An unreadable pane can hide an open question for one round.
+    private val missing = mutableMapOf<String, Set<String>>()
+
+    internal fun forgetClosed(server: String, open: Set<String>) {
         val sent = prefs.getStringSet(server, null).orEmpty()
-        val closed = sent.filter { !it.startsWith("again ") && it !in open && prefs.contains("$server:$it") }
+        val absent = sent.filterTo(mutableSetOf()) { !it.startsWith("again ") && it !in open && prefs.contains("$server:$it") }
+        val closed = absent.intersect(missing.remove(server).orEmpty())
+        absent.removeAll(closed)
+        if (absent.isNotEmpty()) missing[server] = absent
         if (closed.isEmpty()) return
         val edit = prefs.edit()
         for (key in closed) edit.remove("$server:$key")
-        edit.putStringSet(server, sent - closed.toSet() - closed.map { "again $it" }.toSet()).apply()
+        edit.putStringSet(server, sent - closed - closed.map { "again $it" }).apply()
     }
 
     fun tend() {
         val live = vm.servers.map { it.id }.filter { enabled(it) && vm.hasAdviceQuestions(it) }.toSet()
-        for (server in clocks.keys.toList() - live) {
-            if (enabled(server)) forgetClosed(server, emptySet())
+        for (server in (clocks.keys + missing.keys) - live) {
+            if (enabled(server)) forgetClosed(server, emptySet()) else missing.remove(server)
             clocks.remove(server)
             lateClocks.remove(server)
             known.remove(server)
