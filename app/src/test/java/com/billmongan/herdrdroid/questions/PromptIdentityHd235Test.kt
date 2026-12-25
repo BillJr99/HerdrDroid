@@ -57,11 +57,17 @@ class PromptIdentityHd235Test {
         assertEquals(2, out.size)
     }
 
-    @Test fun anAnsweredCopyIsNotCounted() {
-        // The caller drops answered entries before comparing; a copy whose id is already answered is not a wait.
-        val live = gateway("srv", "tg-one", "p1")
-        val gone = gateway("srv", "tg-one", "answered")
-        assertEquals(setOf("p1"), distinctWaits(listOf(live, gone)).map { it.promptId }.toSet())
+    @Test fun twoPromptsWithDifferentIdsStayTwoEvenWhenOneIsAnsweredElsewhere() {
+        // Answered state lives on the card, not here: two different ids are two questions whatever happened to them.
+        val a = gateway("srv", "tg-one", "p1")
+        val b = gateway("srv", "tg-two", "p2")
+        assertEquals(setOf("p1", "p2"), distinctWaits(listOf(a, b)).map { it.promptId }.toSet())
+    }
+
+    /** A words-only summary of the same conversation as an id-bearing copy is that prompt, not a second question. */
+    @Test fun aSummaryOfACoveredPromptIsNotASecondQuestion() {
+        val out = distinctWaits(listOf(gateway("srv", "tg-one", "p1"), PromptWait("srv", sessionId = "tg-one", words = "anything")))
+        assertEquals(1, out.size)
     }
 
     @Test fun aCardCoveredByTheGatewayListIsLeftOut() {

@@ -33,18 +33,25 @@ internal data class PromptWait(
 
 private fun fold(words: String): String = words.trim().lowercase().replace(Regex("\\s+"), " ")
 
-/** One entry per identity, keeping the copy that answers best. */
+/**
+ * One entry per identity, keeping the copy that answers best. A words-only summary belongs to an id-bearing copy of
+ * its own conversation, so it never becomes a second question; otherwise it stands on its folded words.
+ */
 internal fun distinctWaits(copies: List<PromptWait>): List<PromptWait> {
-    fun key(w: PromptWait): String =
-        if (w.sessionId != null && w.promptId != null) "id\u0000${w.serverId}\u0000${w.sessionId}\u0000${w.promptId}"
-        else "words\u0000${w.serverId}\u0000${w.kind}\u0000${fold(w.words)}"
+    val named = copies.filter { it.sessionId != null && it.promptId != null }
+    val covered = HashSet<String>()
+    for (w in named) covered.add("${w.serverId}\u0000${w.sessionId}")
     val out = LinkedHashMap<String, PromptWait>()
     for (copy in copies) {
-        val k = key(copy)
+        if (copy.sessionId != null && copy.promptId == null && "${copy.serverId}\u0000${copy.sessionId}" in covered) continue
+        val k = if (copy.sessionId != null && copy.promptId != null) {
+            "id\u0000${copy.serverId}\u0000${copy.sessionId}\u0000${copy.promptId}"
+        } else {
+            "words\u0000${copy.serverId}\u0000${copy.kind}\u0000${fold(copy.words)}"
+        }
         val best = out[k]
         // An id-bearing copy beats a words-only one; among two ids, the answerable one wins.
-        val take = best == null || (copy.sessionId != null && best.sessionId == null) ||
-            (copy.sessionId != null && best.sessionId != null && copy.answerable && !best.answerable)
+        val take = best == null || (copy.sessionId != null && copy.promptId != null && (best.sessionId == null || copy.answerable && !best.answerable))
         if (take) out[k] = copy
     }
     return out.values.toList()

@@ -95,15 +95,22 @@ internal sealed interface Waiting {
  * Summary, the bar, the tile, the notification and the badge all show the same single card.
  */
 internal fun waitingOrder(rows: List<Waiting>): List<Waiting> {
+    /** The server and prompt id a Hermes row stands for, or null for a row that is not one. */
+    fun idOf(row: Waiting): Pair<String, String>? = when (row) {
+        is Waiting.Hermes -> row.card.key.sessionId to row.card.key.promptId
+        is Waiting.Gateway -> row.prompt.sessionId to row.prompt.promptId
+        else -> null
+    }
+    // One prompt shows once: where both sources have it, keep the card, which can be answered.
+    val cards = rows.filter { it is Waiting.Hermes }.mapNotNull { idOf(it)?.let { id -> "$id" } }.toHashSet()
     val seen = HashSet<String>()
     return rows.filter { row ->
-        val id = when (row) {
-            is Waiting.Hermes -> row.card.key.sessionId to row.card.key.promptId
-            is Waiting.Gateway -> row.prompt.sessionId to row.prompt.promptId
-            else -> null
-        }
-        // A pair of ids from two different Hermes sources names one prompt; anything else keeps its own row.
-        if (id == null || id.first.isBlank() || id.second.isBlank()) true else seen.add("$id")
+        val id = idOf(row) ?: return@filter true
+        if (id.first.isBlank() || id.second.isBlank()) return@filter true
+        val key = "$id"
+        if (key in seen) return@filter false
+        if (row !is Waiting.Hermes && key in cards) return@filter false
+        seen.add(key)
     }.sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
 }
 
