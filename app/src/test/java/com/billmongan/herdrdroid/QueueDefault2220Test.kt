@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -385,12 +386,20 @@ class QueueDefault2220Test {
 
     @Test fun messagesSentDuringAQuestionWaitInOrderUntilTheTerminalClosesIt() =
         screen(status = Status.NEEDS_YOU, frame = question) {
+            rule.onNodeWithText("Send after the question").assertExists()
             tapBlue("first follow-up")
             tapBlue("second follow-up")
             passes()
             assertTrue("never typed into the prompt: $writes", writes.isEmpty())
             assertEquals("", vm.composerDraft("p1"))
             assertEquals(listOf("first follow-up", "second follow-up"), vm.queued.map { it.text })
+            rule.runOnUiThread {
+                val restored = AppViewModel(ApplicationProvider.getApplicationContext())
+                try {
+                    assertEquals(listOf("first follow-up", "second follow-up"), restored.queued.map { it.text })
+                    assertTrue(restored.queued.all { it.occupant?.terminalId == terminal && it.stuck })
+                } finally { restored.clearForTest() }
+            }
             becomes(Status.IDLE)
             until("both messages after the answer") { prompts().size >= 2 }
             passes()
@@ -405,12 +414,12 @@ class QueueDefault2220Test {
         // The queued bubble now scrolls with Chat. Bring it back above the open question before tapping.
         row("not into the dialog").performScrollTo().assertIsDisplayed()
         hold("not into the dialog")
-        menu("Send immediately").performClick()
+        menu("Answer the question first").assertIsNotEnabled()
+        menu("Copy").performClick()
         passes(1)
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
-        assertTrue(vm.queued.single().note.orEmpty(), vm.queued.single().note.orEmpty().contains("question"))
-        rule.onNodeWithText(vm.queued.single().note!!).assertExists()
+        rule.onNodeWithText("Waits behind the question").assertExists()
         becomes(Status.IDLE)
         until("after the answer") { prompts().isNotEmpty() }
         passes()

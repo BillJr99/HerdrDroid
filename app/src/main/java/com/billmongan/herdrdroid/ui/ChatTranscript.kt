@@ -138,6 +138,7 @@ class ChatActions(
      */
     val onSendPendingNow: ((String, Long) -> Unit)? = null,
     val sendPendingNowOff: String? = null,
+    val questionOpen: Boolean = false,
     /**
      * 2.2.18: Remove on a greyed message, taking it out of the agent's own queue (it asks first); null hides the
      * item. [removePendingOff] says why it is off for this agent (shown disabled with the reason).
@@ -482,6 +483,7 @@ fun TranscriptChat(
                                 androidx.compose.runtime.key(at, text) {
                                     Column {
                                         UserBubble(text, size, sending = true, onQuote = actions.onQuote,
+                                            questionOpen = actions.questionOpen,
                                             onSendNow = actions.onSendPendingNow?.let { f -> { f(text, at) } },
                                             sendNowOff = actions.sendPendingNowBusy?.invoke(text, at) ?: actions.sendPendingNowOff, sendNowNote = actions.sendPendingNowNote,
                                             onRemove = actions.onRemovePending?.let { f -> { f(text, at) } },
@@ -724,6 +726,7 @@ fun UserBubble(
     /** 2.3.0: "Find in chat" is on it, so it is shown whole. */
     found: Boolean = false,
     undo: UndoOffer? = null,
+    questionOpen: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -774,7 +777,7 @@ fun UserBubble(
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
                 expanded = if (cut == null && file == null) null else expanded, onExpand = { opened = it },
                 sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
-                sendNowNote = sendNowNote,
+                sendNowNote = sendNowNote, questionOpen = questionOpen,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff, undo = undo)
         }
     }
@@ -786,6 +789,7 @@ private fun MessageMenu(
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
     undo: UndoOffer? = null,
+    questionOpen: Boolean = false,
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
@@ -795,10 +799,11 @@ private fun MessageMenu(
             text = {
                 androidx.compose.foundation.layout.Column {
                     Text("Send immediately")
-                    Text(sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
+                    Text(if (questionOpen) ANSWER_FIRST else sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            // 2.2.19 (the user, 2026-12-17): never grey. The reason shows under it, and a tap reads the pane and says why if it can't go.
+            // Other holds still allow a tap to check the pane again.
+            enabled = !questionOpen,
             onClick = { sendNow(); onDismiss() },
         )
         if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)

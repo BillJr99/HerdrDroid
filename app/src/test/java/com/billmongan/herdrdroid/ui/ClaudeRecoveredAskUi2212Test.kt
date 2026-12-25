@@ -56,7 +56,7 @@ class ClaudeRecoveredAskUi2212Test {
 
         rule.onNodeWithText("Local SQLite file").assertExists()
         rule.onNodeWithText("Stores everything in one file", substring = true).assertExists()
-        rule.onNodeWithText("Type your answer").performScrollTo().assertExists()
+        rule.onNodeWithText("Type an answer or chat about this").performScrollTo().assertExists()
     }
 
     @Test fun singleLongQuestionRendersHeaderChipFullQuestionAndAllFourDescriptionsInChatCard() {
@@ -96,7 +96,7 @@ class ClaudeRecoveredAskUi2212Test {
         rule.onNodeWithText("Gradle dependency store", substring = true).assertExists()
         rule.onNodeWithText("94 GB of expired scratch directories", substring = true).assertExists()
         rule.onNodeWithText("next scheduled nightly job.", substring = true).assertExists()
-        rule.onNodeWithText("Type your answer").assertExists()
+        rule.onNodeWithText("Type an answer or chat about this").assertExists()
         rule.onAllNodesWithTag("choice-note", useUnmergedTree = true).assertCountEquals(4)
         rule.onNodeWithText("Scratch only").performScrollTo().performClick()
         assertEquals(listOf("3"), picked.map { it.keys })

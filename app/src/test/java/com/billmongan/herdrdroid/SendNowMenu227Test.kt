@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertCountEquals
@@ -396,7 +397,17 @@ class SendNowMenu227Test {
         }
     }
 
-    /** A greyed message in the agent's own queue: Send immediately stays tappable with its reason shown under it. */
+    @Test fun aQuestionDisablesImmediateSendInTheAgentQueue() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.UserBubble("after the card", 14f, sending = true, onQuote = {},
+                onSendNow = { error("sent into a question") }, questionOpen = true)
+        }
+        rule.onNodeWithText("after the card").performTouchInput { longClick() }
+        rule.onNodeWithText("Send immediately").assertIsNotEnabled()
+        rule.onNodeWithText("Answer the question first").assertExists()
+    }
+
+    /** Other holds still let the user ask for a fresh check. */
     @Test fun aGreyedMessagesSendImmediatelyIsNeverDisabled() {
         var tapped = 0
         rule.setContent {

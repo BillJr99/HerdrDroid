@@ -37,7 +37,7 @@ import org.robolectric.Shadows.shadowOf
 /**
  * 2.1.4, the user: "some question cards show type something and also chat about this as separate
  * options they seem redundant and if that's the case I'd like to merge them anytime that they
- * would appear". The card and the alert show one "Type your answer"; it answers through the
+ * would appear". The card and the alert show one "Type an answer or chat about this"; it answers through the
  * "Type something." row, found on the live screen; "Chat about this" is never sent from it.
  */
 @RunWith(AndroidJUnit4::class)

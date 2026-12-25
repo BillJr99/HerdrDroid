@@ -15178,34 +15178,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** 2.2.15 (Codex's review 3): the text each pane's message box is answering a question with, while in flight. */
-    private val composerAnswering: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+    internal enum class ComposerRoute { SENT, QUEUED, NONE }
 
-    /**
-     * 2.2.15 (Codex's review 3; PR #31 review 2): [text] is the answer the message box is already sending to
-     * [paneId] (still in flight): the same answer, not a new message. Every send of it stops here.
-     */
-    private fun holdsInFlightAnswer(paneId: String, text: String): Boolean {
-        if (!answerInFlight(paneId) || composerAnswering[draftKey(current?.id.orEmpty(), paneId)] != text) return false
-        flashNote(ANSWER_ALREADY_SENDING)
-        return true
-    }
-
-    /** 2.2.14: where [sendComposerText] put the message box's text. */
-    internal enum class ComposerRoute { SENT, QUEUED, ANSWERING, TERMINAL, NONE }
-
-    /**
-     * 2.2.14 ("HerdrDroid still says 'updated' and refuses input even though no question is active";
-     * the Terminal view refused him too): the message box's Send. Only a question card the reads confirmed
-     * ([liveQuestion], never the "Reading it..." or couldn't-read card) changes where the text goes:
-     * - Terminal view: sent as an ordinary message (typed, Enter, read-back) when no question shows; a question
-     *   with a typed-answer row is answered through it exactly as in Chat ([answerTyped], 2.2.15); otherwise (an
-     *   approval) queued behind it, never typed into (2.2.15).
-     * - Chat, a live question with a typed-answer row: the text answers through that row.
-     * - Chat, a live question without one (or [holdForAgent]): queued behind it, as before.
-     * - Otherwise an ordinary message. Its own send reads the pane first ([checkedSendBlocked]): a dialog
-     *   found there holds it (never typed into); a stale blocked status with the empty composer back does not.
-     */
+    /** Only a card can submit an answer. In either view an ordinary message waits for a confirmed question. */
     internal fun sendComposerText(
         pane: Pane, text: String, liveQuestion: Prompt?, target: CardTarget?, terminalView: Boolean,
         holdForAgent: Boolean = false, displayedServer: String? = current?.id, terminal: TerminalFrame? = null,
@@ -15213,8 +15188,6 @@ class AppViewModel internal constructor(
         preview: Boolean = false,
         /** 2.2.32: goes into a working agent's turn now instead of waiting here. */
         steer: Boolean = false,
-        /** 2.2.15: Terminal view only: called once a typed answer ([ComposerRoute.ANSWERING]) was delivered. */
-        terminalAnswered: (() -> Unit)? = null,
     ): ComposerRoute {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ComposerRoute.NONE
@@ -15224,73 +15197,18 @@ class AppViewModel internal constructor(
             flashNote(com.billmongan.herdrdroid.herdr.BangCommands.HIDDEN)
             return ComposerRoute.NONE
         }
-        val question = confirmedComposerQuestion(liveQuestion, preview)
+        if (confirmedComposerQuestion(liveQuestion, preview) != null || holdForAgent) {
+            if (!enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer))
+                return ComposerRoute.NONE
+            if (!terminalView) clearComposerDraft(pane.id)
+            return ComposerRoute.QUEUED
+        }
         if (terminalView) {
-            // 2.2.15: with no confirmed question, Terminal view's Send is the Chat view's send ([sendMessage]); its own
-            // fresh read still holds it for a dialog. The Terminal view keeps its own draft.
-            if (question == null && !holdForAgent) {
-                if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
-                if (goesBehind(pane) || !steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
-                sendMessage(pane, trimmed) { if (steer) steerClaude(pane, trimmed) }
-                if (!steer) handOver(pane)
-                return ComposerRoute.SENT
-            }
             if (refuseUnconfirmedSend(pane.id, trimmed)) return ComposerRoute.NONE
-            // A confirmed question with a typed-answer row: typed into it as at the keyboard, never Enter (the
-            // answer is the user's to submit), and the note says so. An approval or a question without such a row
-            // (or a Hermes pane not ready yet): never typed into, where a letter could pick an option; it waits
-            // behind the question, as in Chat.
-            // 2.2.15: a confirmed question with a typed-answer row is answered as in the Chat view ([answerTyped]: each
-            // harness's own write-in or Other sequence, the text read back, then one Enter), never typed without Enter.
-            // An approval (Oh My Pi's "type to deny and steer") is never answered from here: typed text there denies
-            // the tool, so the message waits behind it below, as the Terminal view did before.
-            if (question != null && !holdForAgent && !question.ompApproval && composerTypedRow(question)) {
-                if (holdsInFlightAnswer(pane.id, trimmed)) return ComposerRoute.ANSWERING
-                val t = target ?: cardTarget(pane.id)
-                val writeIn = composerClaudeWriteIn(question, preview)
-                val asked = writeIn?.first ?: question
-                val typed = writeIn?.second ?: composerTypedChoice(question)
-                if (t != null && !answerInFlight(pane.id) && (writeIn != null || !question.recoveredClaudeAsk) &&
-                    (typed != null || question.hermesTypedClarify)) {
-                    DiagLog.log("send", "to ${pane.id}: Terminal view Send answers the open question's typed row")
-                    val key = draftKey(current?.id.orEmpty(), pane.id)
-                    composerAnswering[key] = trimmed
-                    answerTyped(t, asked, typed, trimmed) {
-                        composerAnswering.remove(key, trimmed)
-                        terminalAnswered?.invoke()
-                    }
-                    return ComposerRoute.ANSWERING
-                }
-            }
-            if (enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
-                return ComposerRoute.QUEUED
-            }
-            return ComposerRoute.NONE
-        }
-        // 2.2.15 (Codex's review 3): a second Send of the text the message box is already answering with
-        // (still in flight) is the same answer, not a new message: never queued behind the question.
-        val answeringKey = draftKey(current?.id.orEmpty(), pane.id)
-        if (holdsInFlightAnswer(pane.id, trimmed)) return ComposerRoute.ANSWERING
-        if (question != null && !holdForAgent && target != null && !answerInFlight(pane.id) &&
-            !question.terminalReview && !question.recoveredClaudeAsk) {
-            val typed = composerTypedChoice(question)
-            if (typed != null || question.hermesTypedClarify) {
-                DiagLog.log("send", "to ${pane.id}: the message box answers the open question's typed row")
-                composerAnswering[answeringKey] = trimmed
-                answerTyped(target, question, typed, trimmed) {
-                    composerAnswering.remove(answeringKey, trimmed)
-                    if (composerDraft(pane.id).trim() == trimmed) clearComposerDraft(pane.id)
-                }
-                return ComposerRoute.ANSWERING
-            }
-        }
-        if (question != null || holdForAgent) {
-            // 2.2.8 (Codex's review 1): bound to the pane's occupant now; another one never gets it.
-            if (enqueue(pane.id, trimmed, behindQuestion = true, displayedPane = pane, displayedServer = displayedServer)) {
-                clearComposerDraft(pane.id)
-                return ComposerRoute.QUEUED
-            }
-            return ComposerRoute.NONE
+            if (goesBehind(pane) || !steer && sendWaits(pane)) return if (enqueue(pane.id, trimmed)) ComposerRoute.QUEUED else ComposerRoute.NONE
+            sendMessage(pane, trimmed) { if (steer) steerClaude(pane, trimmed) }
+            if (!steer) handOver(pane)
+            return ComposerRoute.SENT
         }
         if (goesBehind(pane) || !steer && sendWaits(pane))
             return if (queueComposerWhenIdle(pane, trimmed, null, preview, displayedServer)) ComposerRoute.QUEUED else ComposerRoute.NONE
@@ -15342,12 +15260,6 @@ class AppViewModel internal constructor(
             return ComposerRoute.NONE
         }
         val question = confirmedComposerQuestion(liveQuestion, preview)
-        if (question != null && !holdForAgent &&
-            (composerClaudeWriteIn(question, preview) != null || (!question.ompApproval && composerTypedRow(question)))
-        ) {
-            flashNote("Answer or dismiss the open question first before using Send as subagent.")
-            return ComposerRoute.NONE
-        }
         val wrapped = com.billmongan.herdrdroid.herdr.SubagentTemplates.wrap(pane.agent, rawText.trim())
         if (refuseUnconfirmedSend(pane.id, if (terminalView) null else rawText)) return ComposerRoute.NONE
         if (question == null && !holdForAgent && linkDown) {
@@ -15383,10 +15295,7 @@ class AppViewModel internal constructor(
     internal fun confirmedComposerQuestion(liveQuestion: Prompt?, preview: Boolean): Prompt? =
         confirmedComposerPrompt(liveQuestion, preview)
 
-    internal fun composerClaudeWriteIn(questionCard: Prompt?, preview: Boolean): Pair<Prompt, Choice>? =
-        composerClaudeWriteInChoice(questionCard, preview)
-
-        /**
+    /**
      * 2.2.15: The message waits for the pane to go idle; it also waits behind a question only when
      * [confirmedComposerQuestion] confirms one. A blocked status with no dialog on the fresh read
      * ([staleNeedsYouScreen]) does not hold it: the idle queue's own drain reads that.
@@ -15395,8 +15304,6 @@ class AppViewModel internal constructor(
         displayedServer: String? = current?.id): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
-        // PR #31 review 2: the same in-flight hold as Send: the answer already going is never queued a second time.
-        if (holdsInFlightAnswer(pane.id, trimmed)) return false
         val behindQuestion = confirmedComposerQuestion(liveQuestion, preview) != null
         if (!enqueue(pane.id, trimmed, behindQuestion = behindQuestion, displayedPane = pane, displayedServer = displayedServer)) return false
         clearComposerDraft(pane.id)

@@ -55,7 +55,7 @@ data class NotifyAction(
      */
     val identity: String = "",
     /**
-     * 2.1.4: a typed answer from the merged "Type your answer" button ([typedChatPair]): the keys of
+     * 2.1.4: a typed answer from the merged "Type an answer or chat about this" button ([typedChatPair]): the keys of
      * the typed row it answers through ([label] is that row's label). Empty for any other reply.
      */
     val typedRow: String = "",
@@ -238,7 +238,7 @@ internal const val MAX_ALERT_BUTTONS = 3
 
 /** One button of a "needs you" alert (2.1.2): an option, Esc, or Reply. */
 internal data class AlertButton(val title: String, val choice: Choice? = null, val esc: Boolean = false, val reply: Boolean = false,
-    /** 2.1.4: the merged "Type your answer" button, a reply typed through [choice]'s row. */
+    /** 2.1.4: the merged "Type an answer or chat about this" button, a reply typed through [choice]'s row. */
     val typed: Boolean = false)
 
 /**
@@ -272,7 +272,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // a prompt can earn the picker but never this button (see notificationRecommendedChoice).
     val recommended = com.billmongan.herdrdroid.questions.notificationRecommendedChoice(prompt)
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
-    // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
+    // 2.1.4: "Type something." and "Chat about this" are one "Type an answer or chat about this" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
     // 2.2.20: an option that changes files, and Junie's that last past this one request (their paths are too long for a
@@ -453,7 +453,7 @@ object Notify {
     }
 
     /**
-     * The merged "Type your answer" button (2.1.4): a reply whose text the app types through the
+     * The merged "Type an answer or chat about this" button (2.1.4): a reply whose text the app types through the
      * typed row [row] ("Type something."), after the same question, options and identity checks
      * as the other buttons. Its own slot (6), so it never shares extras with Reply or an option.
      */
@@ -1247,7 +1247,7 @@ class ActionReceiver : BroadcastReceiver() {
             val at = labels.indexOf(text)
             val typedRow = intent.getStringExtra("typedRow").orEmpty()
             val taken = if (typedRow.isNotEmpty()) {
-                // The merged "Type your answer" (2.1.4): typed through its row after the app's checks.
+                // The merged "Type an answer or chat about this" (2.1.4): typed through its row after the app's checks.
                 !text.isNullOrEmpty() && AppBus.emit(NotifyAction(server, pane, text, true, intent.getStringExtra("question").orEmpty(),
                     label = intent.getStringExtra("label").orEmpty(), agent = intent.getStringExtra("agent"), isReply = true,
                     options = intent.getStringExtra("options").orEmpty(), identity = intent.getStringExtra("identity").orEmpty(), typedRow = typedRow, origin = origin))
