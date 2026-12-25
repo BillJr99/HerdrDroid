@@ -89,6 +89,7 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent. Use the Type to deny and steer row to type into this approval.` | A-guard | Guard 3: typing into an approval goes through its steer row. |
 | `Not sent. Voice control stopped or the pane closed.` | A-guard | A-gone: voice control stopped or the pane closed. |
 | `Not sent: Claude no longer shows queued messages behind a running turn.` | A-guard | The target is gone: Claude has taken the messages, so a second copy would be sent. |
+| `Not sent: Claude no longer shows this message in its queue.` | A-guard | The key would send a different queue. Check the chat before sending again. |
 | `Not sent: Claude now runs a different command than the one you picked. Nothing was sent.` | A-guard | The command you picked is over; the key would move another one to the background. |
 | `Not sent: Claude's queued messages changed since you were asked. Nothing was sent.` | A-guard | The confirmation named other messages. The row offers Send now for the present ones. |
 | `Not sent: Claude's queued messages couldn't be read whole.` | A-guard | The confirmation must name what the key sends. The messages stay in Claude's queue, which Claude reads by itself. |
