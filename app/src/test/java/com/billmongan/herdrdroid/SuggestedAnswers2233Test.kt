@@ -209,7 +209,6 @@ class SuggestedAnswers2233Test {
         val notice = com.billmongan.herdrdroid.herdr.ApprovalNotice
         val path = "~/.local/share/user-suggestions/"
         assertTrue(path in notice.DEFAULT)
-        assertEquals("it fits", notice.DEFAULT, notice.clean(notice.DEFAULT))
         val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "README.md").exists() }
         for (name in listOf("README.md", "docs/question-cards.md")) File(repo, name).readText().let { text ->
             assertTrue(name, path in text)

@@ -69,7 +69,7 @@ private fun Tour.plugins() { dismiss(); at(Screen.Plugins(Screen.Home)); settle(
 
 /** The Plugins screen with one plugin unfolded, as after a tap on its card. */
 private fun Tour.plugin(key: String) {
-    dismiss(); rule.runOnUiThread { vm.drawerOpen = false; vm.showPlugin(AppPlugin.entries.first { it.key == key }) }; settle(3_500)
+    dismiss(); onScreen { vm.drawerOpen = false; vm.showPlugin(AppPlugin.entries.first { it.key == key }) }; settle(3_500)
 }
 
 /**
