@@ -44,7 +44,7 @@ class CrashReportOfferUiTest {
     @Test fun notNowKeepsTheReport() {
         one()
         rule.setContent { CrashReportOffer() }
-        rule.onNodeWithText("It is kept in Settings, Diagnostics.", substring = true).assertExists()
+        rule.onNodeWithText("It is kept in Diagnostics.", substring = true).assertExists()
         rule.onNodeWithText("Not now").performClick()
         rule.onNodeWithText("Report a problem").assertDoesNotExist()
         assertEquals(1, CrashReport.pending(app).size)

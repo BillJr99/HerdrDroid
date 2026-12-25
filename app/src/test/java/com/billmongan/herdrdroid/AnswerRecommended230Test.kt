@@ -202,7 +202,7 @@ class AnswerRecommended230Test {
         val drawn = vm.recommendations()
         assertEquals(2, drawn.picks.size)
         assertEquals(0, drawn.others)
-        assertTrue(drawn.picks.all { "(Recommended)" in it.answer && it.by == "claude".replaceFirstChar(Char::uppercase) })
+        assertTrue(drawn.picks.all { "(Recommended)" in it.answer && it.by == "claude" })
         answer(drawn.picks)
         settleBoth()
         assertTrue("${a.sent}", a.sent.isNotEmpty())
