@@ -15457,7 +15457,12 @@ class AppViewModel internal constructor(
         keptTyped.reading = true
         KeyWorker.fetch({ readKeptTyped(draftStore, queueStore) }) { got ->
             keptTyped.reading = false
-            val kept = got.getOrNull() ?: return@fetch
+            val retry = keptTyped.retry
+            keptTyped.retry = false
+            val kept = got.getOrNull() ?: run {
+                if (retry) readTyped()
+                return@fetch
+            }
             keptTyped.read = true
             keptTyped.stashes += kept.stashes; savedDraftRevision++
             sendNotices = sendNotices + kept.lostPaths.map { SendNotice(it.substringBefore('|'), it.substringAfter('|'), SECRET_PATH_LOST) }

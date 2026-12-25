@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.store.VaultLocked
 import com.billmongan.herdrdroid.store.Vaults
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // 2.3.5: what the view model does with the saved keys and passwords. Nothing here asks for one on the main thread (KeyWorker).
@@ -160,7 +161,8 @@ internal fun AppViewModel.askAppLock() {
 internal fun AppViewModel.watchKeyStore() {
     var said = false
     viewModelScope.launch {
-        KeyWorker.silent.collect { silent ->
+        // A returning call must interrupt the probe delay so the open chat can reload immediately.
+        KeyWorker.silent.collectLatest { silent ->
             if (silent) {
                 if (!said) { said = true; flash(KEYS_SILENT) }
                 while (KeyWorker.silent.value) {
@@ -168,7 +170,8 @@ internal fun AppViewModel.watchKeyStore() {
                     if (foreground) KeyWorker.save { SshKeyVault.exists("herdrdroid_ask") }
                 }
             } else if (said) {
-                readTyped()
+                // The failed startup read may still have its callback queued on the main thread.
+                if (keptTyped.reading) keptTyped.retry = true else readTyped()
                 refreshAppLock()
                 // The open chat's kept questions too, which were not read either.
                 (screen as? Screen.Agent)?.let { s -> current?.id?.let { loadedQuestions(it, s.paneId) } }

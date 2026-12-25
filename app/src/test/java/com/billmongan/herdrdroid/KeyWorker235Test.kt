@@ -115,10 +115,9 @@ class KeyWorker235Test {
         silent()
         val v = AppViewModel(app).also { vm = it }
         v.setComposerDraft("w1:p1", "and the peas")
-        idle(5_000); Thread.sleep(500); idle(5_000)
+        until("said once") { KeyWorker.silent.value && v.notice.orEmpty() == KEYS_SILENT }
         assertEquals("the file", kept, drafts.getString("sealed", null))
         assertEquals("and the peas", v.composerDrafts["|w1:p1"])
-        until("said once") { KeyWorker.silent.value && v.notice.orEmpty() == KEYS_SILENT }
         answers.countDown()
         until("both are there", advanceMs = 0) { v.composerDrafts["|w1:p1"] == "the beans\nand the peas" }
         until("and are kept") {

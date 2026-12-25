@@ -84,6 +84,7 @@ internal class QueuedPromptStore(private val store: SharedPreferences) {
 internal class KeptTyped {
     var read = false
     var reading = false
+    var retry = false
     /** The queue's newest save: a queued message is typed only after it. */
     var queueSave: kotlinx.coroutines.Deferred<Boolean>? = null
     /** Drafts set aside from an agent's own box, by their key. */
