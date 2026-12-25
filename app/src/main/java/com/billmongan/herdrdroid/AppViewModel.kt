@@ -710,44 +710,6 @@ class AppViewModel internal constructor(
         return serverHealth[serverId]
     }
 
-    /**
-     * After a read timed out and the fallback fired: reconnect [h]'s connection with small packets,
-     * but only once nothing is being sent on its send lane (pre-review M2), so a message or key
-     * press in flight is never cut off. A send that outlives [FALLBACK_SEND_WAIT_MS] has passed its
-     * own timeout and is treated as abandoned. Nothing happens if [h] is no longer the open server.
-     * 2.2.7 (Codex's review): nor once the socket that stalled was replaced (a newer one in the same
-     * client already uses small packets) or the phone's network changed while it waited (that
-     * ends the session's small packets), so a newer connection is never cut for an older stall.
-     */
-    internal fun reconnectForFallback(h: Herdr) {
-        val s = h.transport
-        val stalled = s.socketIdentity
-        val net = NetworkWatch.changes
-        viewModelScope.launch {
-            val start = System.currentTimeMillis()
-            var waited = false
-            while (s.sendsRunning > 0 && System.currentTimeMillis() - start < FALLBACK_SEND_WAIT_MS) {
-                waited = true
-                delay(100)
-            }
-            if (waited) DiagLog.log("link",
-                "server=${LinkDiag.serverTag(current?.id)} fallback-reconnect waited_for_send=" +
-                    (if (s.sendsRunning > 0) "abandoned" else "done") + " ms=${System.currentTimeMillis() - start}")
-            if (herdr !== h) return@launch
-            val skip = when {
-                s.socketIdentity !== stalled -> "connection-replaced"
-                NetworkWatch.changes != net -> "network-change"
-                else -> null
-            }
-            if (skip != null) {
-                DiagLog.log("link",
-                    "server=${LinkDiag.serverTag(current?.id)} fallback-reconnect skipped reason=$skip")
-                return@launch
-            }
-            linkLost(null, "small-packets-fallback")
-        }
-    }
-
     // ---- 2.2.6 link diagnostics ----------------------------------------------------------------
 
     /** 2.2.7: told on the main thread; the latest view model is the one listening. Kept for [onCleared]. */
@@ -5855,14 +5817,7 @@ class AppViewModel internal constructor(
     ) {
         internal fun admit(): Boolean = (!state.over && admitted?.invoke() != false).also { state.denied = !it }
         /** What to type for a row that has [row] over [screen]; null: nothing. A long text goes as a file, whose [row] stays as it is. */
-        internal fun over(row: String, screen: String, pane: Pane): String? {
-            val ask = atScreen ?: return row
-            val was = state.text ?: text
-            val now = ask(screen, pane)
-            val out = if (now == was) row else now.takeIf { row == was }
-            if (out == null) { state.over = true; state.denied = true } else state.text = now
-            return out
-        }
+        internal fun over(row: String, screen: String, pane: Pane): String? = if (atScreen == null) row else state.take(row, text, atScreen.invoke(screen, pane))
         internal val admission: (() -> Boolean)? get() = if (admitted == null) null else ::admit
         internal fun refusal(moved: String): String = if (state.denied) refusedNote ?: moved else moved
     }

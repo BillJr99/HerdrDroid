@@ -1,9 +1,13 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.diag.LinkDiag
+import com.billmongan.herdrdroid.diag.NetworkWatch
 import com.billmongan.herdrdroid.herdr.BUSY_HOLD
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Pane
@@ -246,4 +250,42 @@ internal suspend fun AppViewModel.waitWithDraft(lane: Pair<String, String>, clea
 /** Whether the pane's notice is [waitWithDraft]'s own, which goes when the draft's send or clear ends. */
 internal fun AppViewModel.lastWaitNote(lane: Pair<String, String>): Boolean = sendNotices.any {
     it.serverId == lane.first && it.paneId == lane.second && !it.passing && (it.text.startsWith("Waiting to send the draft") || it.text.startsWith("Waiting to clear the draft"))
+}
+
+/**
+ * After a read timed out and the fallback fired: reconnect [h]'s connection with small packets,
+ * but only once nothing is being sent on its send lane (pre-review M2), so a message or key
+ * press in flight is never cut off. A send that outlives [AppViewModel.FALLBACK_SEND_WAIT_MS] has passed its
+ * own timeout and is treated as abandoned. Nothing happens if [h] is no longer the open server.
+ * 2.2.7 (Codex's review): nor once the socket that stalled was replaced (a newer one in the same
+ * client already uses small packets) or the phone's network changed while it waited (that
+ * ends the session's small packets), so a newer connection is never cut for an older stall.
+ */
+internal fun AppViewModel.reconnectForFallback(h: Herdr) {
+    val s = h.transport
+    val stalled = s.socketIdentity
+    val net = NetworkWatch.changes
+    viewModelScope.launch {
+        val start = System.currentTimeMillis()
+        var waited = false
+        while (s.sendsRunning > 0 && System.currentTimeMillis() - start < AppViewModel.FALLBACK_SEND_WAIT_MS) {
+            waited = true
+            delay(100)
+        }
+        if (waited) DiagLog.log("link",
+            "server=${LinkDiag.serverTag(current?.id)} fallback-reconnect waited_for_send=" +
+                (if (s.sendsRunning > 0) "abandoned" else "done") + " ms=${System.currentTimeMillis() - start}")
+        if (herdr !== h) return@launch
+        val skip = when {
+            s.socketIdentity !== stalled -> "connection-replaced"
+            NetworkWatch.changes != net -> "network-change"
+            else -> null
+        }
+        if (skip != null) {
+            DiagLog.log("link",
+                "server=${LinkDiag.serverTag(current?.id)} fallback-reconnect skipped reason=$skip")
+            return@launch
+        }
+        linkLostForPaneRead(null, "small-packets-fallback")
+    }
 }

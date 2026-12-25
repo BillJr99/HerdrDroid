@@ -50,6 +50,13 @@ class BoundState internal constructor() {
     /** 2.3.5: what the last look at the screen made of the text, and whether it let nothing go. */
     @Volatile internal var text: String? = null
     @Volatile internal var over = false
+    /** [now] is what goes over the newest screen for the row [row], which had [first] to begin with. Null: nothing goes. */
+    internal fun take(row: String, first: String, now: String?): String? {
+        val was = text ?: first
+        val out = if (now == was) row else now.takeIf { row == was }
+        if (out == null) { over = true; denied = true } else text = now
+        return out
+    }
     private val back = java.util.concurrent.atomic.AtomicBoolean()
     internal fun putBackOnce(): Boolean = back.compareAndSet(false, true)
 }
