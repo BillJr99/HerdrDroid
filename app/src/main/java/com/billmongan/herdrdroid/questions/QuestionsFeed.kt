@@ -61,6 +61,7 @@ class QuestionsFeed(
         private set
 
     fun show() {
+        if (!visible) entries.forEach { aggregator.reread(it.key) }
         visible = true
         if (job?.isActive != true) job = scope.launch {
             // A previous visit can still be unwinding a cancelled read. This loop must
@@ -138,10 +139,14 @@ class QuestionsFeed(
     private suspend fun oneRound() {
         syncHolds()
         aggregator.update(sources())
-        publish()
-        val due = aggregator.due(REREAD_MS)
-        if (due.isEmpty()) return
         val agg = aggregator
+        val due = agg.due(REREAD_MS)
+        // A kept card can be drawn immediately. Opening the list or regaining a link still needs a live check this round.
+        if (visible) for (s in due) {
+            if (agg.entry(s.key)?.state == EntryState.READING) cached(s)?.let { agg.applyRead(s, it) }
+        }
+        publish()
+        if (due.isEmpty()) return
         coroutineScope {
             for (s in due) {
                 val token = agg.beginRead(s.key)
@@ -150,7 +155,7 @@ class QuestionsFeed(
                         try {
                             // 2.2.22: a card kept for an entry that is still new is drawn from memory; an entry
                             // already shown is read live, so a newer question in the same pane replaces it.
-                            val kept = if (agg.entry(s.key)?.state == EntryState.READING) cached(s) else null
+                            val kept = if (!visible && agg.entry(s.key)?.state == EntryState.READING) cached(s) else null
                             kept ?: withTimeoutOrNull(readTimeoutMs) { read(s) }
                         } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                     }
@@ -160,6 +165,7 @@ class QuestionsFeed(
                     // The list as it is now: a pane that stopped needing you during the read is settled, not re-filled.
                     agg.update(sources())
                     agg.applyRead(s, r, token)
+                    if (agg.entry(s.key)?.state == EntryState.ANSWERED) dropCached(s.key)
                     publish()
                 }
             }

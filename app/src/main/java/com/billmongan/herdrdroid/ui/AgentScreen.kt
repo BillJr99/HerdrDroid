@@ -2694,6 +2694,7 @@ internal fun PromptCard(
     held: HeldCard? = null,
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
+    sendingLabel: String = "Checking",
 ) {
     // Keep the question visible while checking delivery. Sending disables its controls.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
@@ -2719,7 +2720,7 @@ internal fun PromptCard(
                 if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
                 // 2.2.13 (the user: show agents' update prompts as their own card type): an update prompt says so.
-                Text(if (readOnlyPreview) "Preview" else if (sending) "Checking" else if (held?.title != null) held.title
+                Text(if (readOnlyPreview) "Preview" else if (sending) sendingLabel else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
                     else if (p.readingQuestion) "Reading the question"
                     else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer",
