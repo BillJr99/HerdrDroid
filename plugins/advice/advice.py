@@ -255,6 +255,19 @@ def request(row):
     return dict(fields, id=ident, digest=key, masked=masked, cut=row.get("cut") is not False)
 
 
+def public_request(row, panes, cfg, setup):
+    source = panes.get(row["pane"])
+    names = [row["agent"], row["tab"]]
+    if not source and not any(names):
+        return False
+    if source and not allowed(source, cfg, setup):
+        return False
+    if any(n and (not LABEL.fullmatch(n) or n.lower().startswith("probe-")) for n in names):
+        return False
+    return allowed(dict(agent=names[0], tab=names[1], label=row["pane"]), cfg, setup) if not source else not matches(
+        names + [row["pane"]], ["hermes", "copilot"] + cfg["private"] + setup.get("never_open", []))
+
+
 def notice(items, target):
     body = HEADER
     selected = []
@@ -422,8 +435,10 @@ class Worker:
             self.seen[pid] = event
         return True
 
-    def pending(self, now):
+    def pending(self, now, panes, cfg, setup):
         for item in list(self.requests.values()) + list(self.questions.values()):
+            if "question" not in item and not public_request(item, panes, cfg, setup):
+                continue
             key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
             if count < 2 and (not count or now - last >= 300) and not answered(item):
@@ -513,7 +528,7 @@ class Worker:
                 for key in old:
                     del self.sent[key]
                 save("sent", self.sent)
-        pending = dict(self.pending(now))
+        pending = dict(self.pending(now, panes, cfg, setup))
         if not pending:
             self.since = None
         elif self.since is None:

@@ -36,7 +36,8 @@ The phone supplies the recommendation mode and pane lists. The server also check
 matches the agent, pane label or tab, including a name followed by a hyphen and a
 suffix. Case does not matter. Unknown panes, Hermes, Copilot and probe tabs stay out.
 Without a usable setup file or a private list from the phone, the worker skips pane
-reads. Queue requests then require a guarded server sender.
+reads and recommendations for requests. A request needs a known public source.
+The worker checks the pane, agent and tab again before each notice.
 
 The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
 It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator

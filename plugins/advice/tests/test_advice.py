@@ -35,7 +35,7 @@ def put(path, obj):
 
 
 def row(i=1, **kw):
-    return dict(dict(id="R-" + str(i), digest="a" * 64, command="look", status="open", cut=False), **kw)
+    return dict(dict(pane="writer", id="R-" + str(i), digest="a" * 64, command="look", status="open", cut=False), **kw)
 
 
 class Advice(unittest.TestCase):
@@ -131,13 +131,26 @@ class Advice(unittest.TestCase):
         p = dict(self.panes[1], label="Private-a", tab="writer")
         self.assertFalse(self.a.allowed(p, self.cfg, self.a.read(self.a.STARTUP)))
 
-    def test_queue_only(self):
+    def test_requests_require_private_list(self):
         self.w.sender = self.install("user-pane-send.py")
         put(self.a.STATE / "config", {})
         self.queue(row())
         self.step(0, 3)
-        self.assertIn('"command":"look"', self.log())
+        self.assertFalse(self.log())
         self.assertEqual("", self.log("reads"))
+
+    def test_requests_private_pane_tab_or_agent(self):
+        self.a.execute("config", dict(private=["writer"]))
+        self.queue(row(), row(2, pane="lead", tab="WRITER-work"), row(3, pane="lead", agent="Hermes-x"),
+                   row(4, pane="lead", agent="copilot"), row(5, pane="lead", tab="restricted-job"))
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["restricted"]))
+        self.step(0, 3)
+        self.assertFalse(self.log())
+
+    def test_requests_missing_source(self):
+        self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
+        self.step(0, 3)
+        self.assertNotIn('"command"', self.log())
 
     def test_invalid_setup(self):
         for i, obj in enumerate(({}, {"agents": {}, "never_open": 1}, {"private": True, "agents": {"writer": {}}})):
