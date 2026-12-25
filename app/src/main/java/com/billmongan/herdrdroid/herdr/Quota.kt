@@ -382,7 +382,8 @@ fun museUsage(json: String): List<QuotaItem> {
         val used = w.optDouble("usedPercent")
         if (used.isNaN()) continue
         val resets = w.optLong("resetsAtMs", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() }
-        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets)
+        // The weekly allowance is a week; the other window's length is not in the JSON, so it carries none (2.3.5).
+        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = if (key == "weekly") 604_800L else null)
     }
     return out
 }

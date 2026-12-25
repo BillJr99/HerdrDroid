@@ -66,6 +66,14 @@ data class ManualLimit(
     /** The next reset after [nowMs]; null for a rolling limit, which frees up bit by bit. */
     fun resetsAt(nowMs: Long): Long? = window(nowMs).second?.toInstant()?.toEpochMilli()
 
+    /** The window's length in seconds, for pace (2.3.5): [every] [period]s, a month counted as 30 days. */
+    internal fun durationSeconds(): Long = every * when (period) {
+        LimitPeriod.HOURS -> 3_600L
+        LimitPeriod.DAYS -> 86_400L
+        LimitPeriod.WEEKS -> 604_800L
+        LimitPeriod.MONTHS -> 2_592_000L
+    }
+
     /** The latest a limit that was hit at [hitMs] can last. */
     fun freeAfter(hitMs: Long): Long = resetsAt(hitMs) ?: at(hitMs).plus(every.toLong(), period.unit).toInstant().toEpochMilli()
 
@@ -175,7 +183,8 @@ data class LimitUse(val limit: ManualLimit, val used: UseAmount?, val percent: D
      */
     fun item(nowMs: Long): QuotaItem? = percent?.let { p ->
         QuotaItem(limit.label, p, limit.resetsAt(nowMs)?.let { Instant.ofEpochMilli(it).toString() },
-            estimated = used?.estimated == true, realPercent = if (limit.hold) p else 0.0, manual = true)
+            estimated = used?.estimated == true, realPercent = if (limit.hold) p else 0.0, manual = true,
+            durationSeconds = limit.durationSeconds())
     }
 }
 
