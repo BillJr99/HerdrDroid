@@ -56,6 +56,19 @@ class SendNowVm227Test {
         /** The screen after Ctrl+B (null: unchanged). */
         var afterCtrlB: String? = null
         var failSends = false
+        var cutBeforeWrite = false
+        var cutAfterWrite = false
+        private fun replaceLink(): Nothing {
+            connection = Any()
+            throw com.billmongan.herdrdroid.ssh.ConnectionChanged()
+        }
+        override suspend fun beforeAdmit(command: String, expectedConnection: Any?) {
+            if (cutBeforeWrite && "'pane' 'run' 'p1'" in command) {
+                cutBeforeWrite = false
+                replaceLink()
+            }
+        }
+
         var dropAtCtrlB = false
         var statusNow = Status.WORKING
         var terminal = "t1"
@@ -133,7 +146,18 @@ class SendNowVm227Test {
             ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("'agent' 'prompt' 'p1'" in command) { prompting = true; promptGate?.await() }
+            val prompt = "'agent' 'prompt' 'p1'" in command
+            if (prompt && cutBeforeWrite) {
+                cutBeforeWrite = false
+                replaceLink()
+            }
+            if (cutAfterWrite && (prompt || "'pane' 'run' 'p1'" in command)) {
+                cutAfterWrite = false
+                kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.SendTrace]?.started = true
+                immediate(command, timeoutSeconds, expectedConnection)
+                replaceLink()
+            }
+            if (prompt) { prompting = true; promptGate?.await() }
             // 2.2.8: the occupant check before a bound write, run as the computer would, then each write it guards.
             Regex("""(?s)'p1' '([0-9a-f]{64})' '-'.*\) && (.*)$""").find(command)?.takeIf { "herdrdroid-check" in command }?.let { m ->
                 occupantChecks++
@@ -202,6 +226,48 @@ class SendNowVm227Test {
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+    }
+
+    @Test fun replacedLinkRechecksTheMessageAndTheAnswer() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            var checks = 0
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> checks++; "Review" }) else null
+            cutBeforeWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { vm.error != null || writes.isNotEmpty() }
+            assertNull(vm.error)
+            drain()
+            assertEquals(listOf("prompt:Review"), writes)
+            assertTrue(occupantChecks > 0)
+            if (answer) assertEquals(2, checks)
+        }
+    }
+
+    @Test fun replacedLinkRechecksTheSteer() = fixture("codex", codexBusy) {
+        cutBeforeWrite = true
+        vm.sendQueuedNow(queue("Review"))
+        vm.confirmSendNow()
+        drainUntil { vm.queued.isEmpty() }
+        assertNull(vm.error)
+        assertEquals(listOf("submit:Review"), writes)
+    }
+
+    @Test fun lostReplyDoesNotRetypeAMessageOrAnswer() {
+        for (answer in listOf(false, true)) fixture("claude", working.replace("esc to interrupt", "")) {
+            status(Status.IDLE)
+            shown()
+            val target = checkNotNull(vm.pane("p1"))
+            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            cutAfterWrite = true
+            vm.sendMessage(target, "Review", bound = bound)
+            drainUntil { writes.isNotEmpty() }
+            drain(200)
+            assertNull(vm.error)
+            assertEquals(listOf("prompt:Review"), writes)
+        }
     }
 
     @Test fun reconnectInBackgroundWaitsForForegroundOrWatching() = fixture("claude", working) {
