@@ -55,7 +55,6 @@ class ChosenAnswer235Test {
             assertEquals("there twice", changed, out(asks("Review", "Review")))
             assertEquals("only a part of it", changed, out(asks("Review and publish", "Wait")))
             assertEquals("another question", changed, out(asks("Review", "Publish", question = "Which one should go?")))
-            assertEquals("no list any more", changed, out("The beds are dug.\n\nWhich one next?"))
         }
         assertEquals("your own words need only the question", "1. Review", runBlocking { vm.prose.outgoing(w, w.pane, screen(asks("Delete", "Publish")), "1. Review") { null } }.first)
     }
@@ -66,8 +65,35 @@ class ChosenAnswer235Test {
         assertEquals("2. Keep the log" to "", out(w, w.question.choices[1].label, screen(asks("Delete it?", "Keep the log", question = "Which one is it?"))))
     }
 
+    /** A mark at the edge of a word is how it is drawn; inside a word it is part of a name. */
+    @Test fun marksInsideAWordCount() = adviceRig {
+        val w = waits(a, asks("Archive prod_backup", "Keep **all-of** it", "Use `v1.2`"))
+        fun out(now: String, label: String) = out(w, label, screen(asks(now, "Wait")))
+        val changed = null to ProseQuestions.CHANGED
+        assertEquals("1. Archive prod_backup" to "", out("Archive prod_backup", "Archive prod_backup"))
+        assertEquals("1. Archive *prod_backup*" to "", out("Archive *prod_backup*", "Archive prod_backup"))
+        for (other in listOf("Archive prodbackup", "Archive prod-backup", "Archive prod backup")) assertEquals(other, changed, out(other, "Archive prod_backup"))
+        assertEquals(changed, out("Keep allof it", "Keep all-of it"))
+        assertEquals(changed, out("Use v12", "Use v1.2"))
+        val asked = waits(a, asks("Yes, now", "Wait", question = "Which one is it for prod_backup?"))
+        assertEquals("another question", changed, out(asked, "Wait", screen(asks("Yes, now", "Wait", question = "Which one is it for prodbackup?"))))
+    }
+
+    /** The question without its list, or with a part of it: no number, and the log gives none either. */
+    @Test fun aListThatIsNotAllOnTheScreenGivesNoNumber() = adviceRig {
+        val you = UserItem("u", "dig the beds")
+        val message = asks("Review", "Publish")
+        val w = waits(a, message)
+        val bare = screen("The beds are dug.\n\nWhich one next?")
+        for (log in listOf(null, listOf<Item>(you, TextItem("t", message)))) {
+            assertEquals("Answer to your question \"Which one next?\": Review" to "", out(w, "Review", bare, log = log))
+            assertNull("Answer all", out(w, "Review", bare, all = true, log = log).first)
+            assertNull("it could do harm", out(w, "Publish", bare, log = log).first)
+        }
+    }
+
     /** The list stands above the question, and its first rows are off the screen. */
-    @Test fun aListThatIsNotAllOnTheScreenComesFromTheLogOnlyWhenItEndsWithThatQuestion() = adviceRig {
+    @Test fun aListWhoseTopIsOffTheScreenGivesTheNumbersThatShow() = adviceRig {
         fun list(vararg options: String) = options.mapIndexed { i, o -> "${i + 1}. $o" }.joinToString("\n") + "\n\nWhich one first?"
         val whole = list("Review", "Publish", "Wait")
         val w = waits(a, whole)
@@ -75,12 +101,11 @@ class ChosenAnswer235Test {
         val you = UserItem("u", "dig the beds")
         for (all in listOf(false, true)) {
             fun out(vararg log: Item) = out(w, "Review", shown, all, log = log.toList())
-            assertEquals("1. Review" to "", out(you, TextItem("t", whole)))
-            val changed = null to ProseQuestions.CHANGED
-            assertEquals("no log", changed, out(w, "Review", shown, all))
-            assertEquals("it went on since", changed, out(you, TextItem("t", whole), UserItem("u2", "[FROM:north] hi"), TextItem("t2", "Hello.")))
-            assertEquals("the log has another list than the screen", changed, out(you, TextItem("t", list("Review", "Delete", "Wait"))))
-            assertEquals("the end of its list is not on the screen", changed, out(you, TextItem("t", list("Review", "Publish", "Wait", "Burn"))))
+            val words = if (all) null else "Answer to your question \"Which one first?\": Review"
+            assertEquals(words, out(you, TextItem("t", whole)).first)
+            assertEquals("no log", words, out(w, "Review", shown, all).first)
+            assertEquals("the log has another list than the screen", words, out(you, TextItem("t", list("Review", "Delete", "Wait"))).first)
+            assertEquals("3. Wait" to "", out(w, "Wait", shown, all))
         }
     }
 
@@ -90,7 +115,7 @@ class ChosenAnswer235Test {
         val busy = w.pane.copy(status = Status.WORKING)
         assertEquals("Answer to your question \"Which one next?\": Review", out(w, "Review", screen("The hose is mended."), pane = busy).first)
         assertNull("not with Answer all", out(w, "Review", screen("The hose is mended."), all = true, pane = busy).first)
-        assertEquals("nothing shows it, and no log says so", null to ProseQuestions.CHANGED, out(w, "Review", screen("The hose is mended.")))
+        assertEquals("nothing is open any more", "Answer to your question \"Which one next?\": Review", out(w, "Review", screen("The hose is mended.")).first)
         assertEquals("Answer to your question \"Which one next?\": Review", out(w.copy(moved = true), "Review", screen("The hose is mended.")).first)
     }
 
@@ -104,6 +129,34 @@ class ChosenAnswer235Test {
             assertEquals("another question", changed, out(asks("Review", "Publish", question = "Which bed comes first?")))
             assertEquals("still open", "2. Review" to "", out(asks("Publish", "Review")))
         }
+    }
+
+    /** The log supplies no answer. It only forbids one: another question is open in it, or yours was answered. */
+    @Test fun anotherQuestionInTheLogForbidsTheAnswer() = adviceRig {
+        val message = asks("Review", "Publish")
+        val w = waits(a, message)
+        val you = UserItem("u", "dig the beds")
+        val other = TextItem("t2", "The shed is painted. Should I hang the door now?")
+        val changed = null to ProseQuestions.CHANGED
+        for (now in listOf(screen(message), screen("The hose is mended."), screen("The beds are dug.\n\nWhich one next?"))) for (all in listOf(false, true))
+            assertNull(now.take(40), out(w, "Review", now, all, log = listOf(you, TextItem("t", message), UserItem("m", "[FROM:north] paint the shed"), other)).first)
+        assertEquals("the log goes back no further than the other question", changed, out(w, "Review", screen("The hose is mended."), log = listOf(you, other)))
+        assertEquals("answered in the log", changed, out(w, "Review", screen("The hose is mended."), log = listOf(you, TextItem("t", message), UserItem("u2", "the first"), TextItem("t3", "Reviewed."))))
+        assertEquals("the log does not have the question yet", "1. Review" to "", out(w, "Review", screen(message), log = listOf(you, other)))
+    }
+
+    /** Every word for harm, in the answer or anywhere in the paragraph that asks. */
+    @Test fun theWholeLastParagraphSaysWhetherALateAnswerCouldDoHarm() = adviceRig {
+        val gone = screen("The hose is mended.")
+        for (label in listOf("Destroy the database", "Wipe the disk", "Erase it", "Drop the table", "Overwrite the file", "Reset the counter", "Format the card", "Purge the cache", "Revoke the key")) {
+            val w = waits(a, asks(label, "Wait"))
+            assertEquals(label, null to ProseQuestions.TOO_LATE, out(w, label, gone))
+            assertEquals("beside $label", "Answer to your question \"Which one next?\": Wait", out(w, "Wait", gone).first)
+        }
+        val yes = waits(a, "The beds are dug.\n\nI can delete the backups. Should I proceed?")
+        assertEquals("the sentence before it", null to ProseQuestions.TOO_LATE, out(yes, "Yes", gone))
+        val calm = waits(a, "The old backups were deleted.\n\nThe beds are dug. Should I proceed?")
+        assertEquals("another paragraph", "Answer to your question \"Should I proceed?\": Yes", out(calm, "Yes", gone).first)
     }
 
     @Test fun anAnswerThatCouldDoHarmNeverGoesLateAndItsCardStays() = adviceRig {
@@ -140,6 +193,8 @@ class ChosenAnswer235Test {
             settle { side.typed.isNotEmpty() }
             assertEquals(listOf("2. Review"), side.typed)
             assertTrue(vm.prose.open().none { it.serverId == side.server.id })
+            settle { answerHistory(vm.getApplication()).isNotEmpty() }
+            assertEquals("the history has what was sent", "2. Review", answerHistory(vm.getApplication()).first().answer)
         }
     }
 
@@ -156,6 +211,39 @@ class ChosenAnswer235Test {
             settle { vm.notice == null }
             assertNull("the line goes by itself", vm.notice)
         }
+    }
+
+    /** The list changes after the first look, and only the read of the send itself sees it. */
+    @Test fun theScreenThatTheSendReadsDecides() = adviceRig {
+        for (side in listOf(a, b)) for (case in 0..3) {
+            val ask = "Which bed is number $case?"
+            val then = when (case) {
+                0 -> asks("Publish", "Review", question = ask)
+                1 -> asks("Delete", "Publish", question = ask)
+                2 -> "The hose is mended."
+                else -> "The shed is painted. Should I hang the door now?"
+            }
+            val sent = when (case) { 0 -> listOf("2. Review"); 2 -> listOf("Answer to your question \"$ask\": Review"); else -> emptyList() }
+            side.worker.frame = screen(asks("Review", "Publish", question = ask))
+            val w = waits(side, asks("Review", "Publish", question = ask))
+            side.onRead = { side.worker.frame = screen(then) }
+            tap(side, w, "Review")
+            settle { if (sent.isEmpty()) vm.notice == TEXT_QUESTION_NEW else side.typed.isNotEmpty() }
+            side.onRead = null
+            assertEquals("${side.server.id}: $then", sent, side.typed)
+            if (sent.isEmpty()) assertTrue(vm.prose.open().single { it.serverId == side.server.id }.question.choices.none { it.label == "Review" })
+            settle { vm.notice == null }
+        }
+    }
+
+    /** A screen read after the look no longer has the question: no number goes, and the words do. */
+    @Test fun aQuestionThatIsGoneRightBeforeTheWriteTakesNoNumber() = adviceRig {
+        a.worker.frame = screen(asks("Review", "Publish"))
+        val w = waits(a, asks("Review", "Publish"))
+        a.onGet = { a.worker.frame = screen("The hose is mended."); runBlocking { vm.prose.read(a.server.id, w.pane, a.worker.frame) } }
+        tap(a, w, "Review")
+        settle { a.typed.isNotEmpty() }
+        assertEquals(listOf("Answer to your question \"Which one next?\": Review"), a.typed)
     }
 
     /** A screen that the app reads between its look and the write. */

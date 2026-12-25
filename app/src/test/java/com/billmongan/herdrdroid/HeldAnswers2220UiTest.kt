@@ -153,6 +153,24 @@ class HeldAnswers2220UiTest {
         assertTrue("the line stayed after the answer went", !shown("held-answer-note"))
     }
 
+    /** Another agent is in the pane by the time the connection is back: the line says so, and nothing offers it the answer. */
+    @Test fun anAnswerThatWaitedKeepsItsLineWhenAnotherAgentHasThePane() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        frame = askedAgain
+        terminal = "t2"
+        rule.runOnUiThread { swapConnection(); status(com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU); reconnected() }
+        drainWithTime { vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.DROPPED }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        rule.waitForIdle()
+        assertEquals(OCCUPANT_REFUSAL, vm.heldAnswer("fixture", "p1")?.note)
+        assertTrue("its line went away by itself", shown("held-answer-note"))
+        assertTrue("offered to the other agent", !shown("held-answer-again"))
+        assertNull(vm.chatAnswerDraft("fixture", "p1"))
+        assertEquals(emptyList<String>(), sent)
+    }
+
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
     @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = confirmMarked("held-answer-again")
     @Test fun tappingTheMarkedLineSendsOnceWithoutAnotherPrompt() = confirmMarked("held-answer-note")

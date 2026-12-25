@@ -411,8 +411,9 @@ class TextQuestionChat2219UiTest {
         staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Delete", "Tests"), "p1") }
     }
 
-    /** 2.3.5: a tap on an answer over the list that [now] shows: what goes out, and that the message box is left alone. */
-    private fun tappedOver(now: String): List<String> {
+    /** 2.3.5: a tap on an answer over the list that [now] shows: what goes out, and that the message box is left alone.
+     *  [then]: what the computer shows by the time the send reads it. [held]: what it shows once the message waits. */
+    private fun tappedOver(now: String, then: String = now, held: String? = null): List<String> {
         val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
         var sent = emptyList<String>()
         chat("● $ask\n\n$box", Status.IDLE, listOf(TextItem("t", ask))) { f ->
@@ -420,8 +421,9 @@ class TextQuestionChat2219UiTest {
             var took: Boolean? = null
             rule.runOnUiThread {
                 f.vm.setComposerDraft("p1", "half typed")
-                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, q.choices[0].send, log = false, pick = q.choices[0], refresh = { f.vm.recordPaneRead(now, "p1"); true }) { took = it }
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, q.choices[0].send, log = false, pick = q.choices[0], refresh = { f.frame = then; f.vm.recordPaneRead(now, "p1"); true }) { took = it }
             }
+            if (held != null) { f.drainWithTime { f.vm.pendingSends.any { it.waiting } }; f.frame = held }
             f.drainWithTime { took == false || f.sent.isNotEmpty() }
             assertEquals("half typed", f.vm.composerDrafts["fixture|p1"])
             if (took == false) assertEquals(com.billmongan.herdrdroid.ui.TEXT_QUESTION_NEW, f.vm.notice)
@@ -433,6 +435,19 @@ class TextQuestionChat2219UiTest {
     @Test fun aTappedAnswerGoesWithTheNumberItHasNow() = assertTrue(tappedOver(picks("Tests", "Docs")).single().endsWith("2. Docs"))
 
     @Test fun aTappedAnswerThatIsGoneSendsNothing() = assertEquals(emptyList<String>(), tappedOver(picks("Delete", "Tests")))
+
+    /** Only the read of the send itself sees the other list. */
+    @Test fun aListThatChangesAfterTheTapGoesByTheScreenTheSendReads() {
+        assertTrue(tappedOver(picks("Docs", "Tests"), then = picks("Tests", "Docs")).single().endsWith("2. Docs"))
+        assertEquals(emptyList<String>(), tappedOver(picks("Docs", "Tests"), then = picks("Delete", "Tests")))
+    }
+
+    /** It waits for a draft at the computer, and the list changes meanwhile. */
+    @Test fun aTappedAnswerThatWaitedGoesWithTheNumberItHasThen() {
+        val typing = picks("Docs", "Tests").replace("❯ ", "❯ half typed")
+        assertTrue(tappedOver(typing, held = picks("Tests", "Docs")).single().endsWith("2. Docs"))
+        assertEquals(emptyList<String>(), tappedOver(typing, held = picks("Delete", "Tests")))
+    }
 
     @Test fun aScreenThatCouldNotBeReadTakesNoReply() {
         val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))

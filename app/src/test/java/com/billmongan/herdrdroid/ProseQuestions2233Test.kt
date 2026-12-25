@@ -209,7 +209,7 @@ class ProseQuestions2233Test {
     private val server = Server(id = "far", name = "Far", host = "127.0.0.1", port = 3, user = "demo", herdrPath = "herdr")
 
     private class Far(server: Server) : Herdr.Commands {
-        override val connection: Any = Any()
+        override var connection: Any = Any()
         var screen = ""
         /** What its log reader answers; null: it can't be read. */
         var log: String? = null
@@ -364,6 +364,25 @@ class ProseQuestions2233Test {
         }
     }
 
+    /** The read for one finished turn waited behind others until the next turn had finished too: it is not read for that one. */
+    @Test fun aLogReadThatWaitedForItsSlotBelongsToItsOwnTurn() {
+        fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
+        val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
+        away(listOf(pane())) { vm, far, list ->
+            vm.herdr = far.client
+            vm.panes = listOf(pane())
+            (AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = server
+            far.log = org.json.JSONObject().put("ok", true).put("reset", true)
+                .put("items", org.json.JSONArray(listOf(item("user", "u", "mend the pump"), item("text", "t1", said)))).toString()
+            far.queued = { far.queued = {}; list(listOf(pane(status = Status.WORKING))); list(listOf(pane())) }
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals("not read for the turn before", 0, far.inputs)
+            assertTrue(vm.bangCards.cards.isEmpty())
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals("its own turn", 1, vm.bangCards.cards.size)
+        }
+    }
+
     @Test fun aNewerQuestionTakesTheOldOnesPlace() = away(listOf(pane())) { vm, _, list ->
         runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
         list(listOf(pane(status = Status.WORKING)))
@@ -481,6 +500,22 @@ class ProseQuestions2233Test {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ProseQuestions.AGAIN_MS))
         list(listOf(pane())); idle()
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+    }
+
+    /** The wait after failed looks is for one computer that can't be read now: a new connection or a new turn is looked at at once. */
+    @Test fun aNewConnectionOrTurnIsLookedAtAtOnceAfterFailedLooks() {
+        for (turn in listOf(false, true)) away(emptyList()) { vm, far, list ->
+            far.screen = screen("claude", question, 80)
+            val main = Shadows.shadowOf(android.os.Looper.getMainLooper())
+            far.broken = true
+            repeat(60) { list(listOf(pane())); main.idleFor(java.time.Duration.ofSeconds(5)) }
+            assertNull(vm.sessions().single().asks)
+            far.broken = false
+            if (turn) list(listOf(pane(status = Status.WORKING))) else far.connection = Any()
+            list(listOf(pane()))
+            repeat(4) { main.idleFor(java.time.Duration.ofSeconds(2)); Thread.sleep(50) }
+            assertEquals("a new turn: $turn", "Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
+        }
     }
 
     @Test fun dismissingClearsThatMessageOnlyAndAlsoAfterARestart() {

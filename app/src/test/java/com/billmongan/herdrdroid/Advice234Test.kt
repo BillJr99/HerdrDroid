@@ -84,6 +84,8 @@ internal class AdviceSide(id: String) : AskSide(id) {
     var afterNoPlace: (() -> Unit)? = null
     /** Runs before the pane is looked up, the last thing before an answer is written. */
     var onGet: (() -> Unit)? = null
+    /** Runs after each read of a screen: what it changes shows from the next read on. */
+    var onRead: (() -> Unit)? = null
     private fun refused(): ExecResult? = if (noPlace <= 0) null else {
         noPlace--; askedForAPlace++; afterNoPlace?.invoke()
         ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
@@ -125,7 +127,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
         return when {
             "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'"); ok("") }
             "'pane' 'get'" in command -> { onGet?.invoke(); ok("""{"result":{"pane":${json(r)}}}""") }
-            "'pane' 'read'" in command -> ok(r.frame)
+            "'pane' 'read'" in command -> ok(r.frame).also { onRead?.invoke() }
             "'pane' 'send-keys'" in command -> {
                 keys += command.substringAfter("'${r.id}' ").replace("'", "")
                 if ("enter" in keys.last()) { r.frame = "Done.\n❯ "; r.status = "idle" }

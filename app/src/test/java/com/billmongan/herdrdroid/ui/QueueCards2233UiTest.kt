@@ -538,7 +538,7 @@ class QueueCards2233UiTest {
         val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(got)
         val r = got.single()
-        assertTrue("cut", !r.hasVisualOverflow && (0 until r.lineCount).none(r::isLineEllipsized))
+        assertTrue("cut: ${r.size} of ${r.multiParagraph.width} x ${r.multiParagraph.height}, ${r.lineCount} lines, in ${r.layoutInput.constraints}", !r.hasVisualOverflow && (0 until r.lineCount).none(r::isLineEllipsized))
     }
 
     /** 2.3.5: it moves the answers down, never the question, and a tap that began before that sends nothing ([FormCard]). */
