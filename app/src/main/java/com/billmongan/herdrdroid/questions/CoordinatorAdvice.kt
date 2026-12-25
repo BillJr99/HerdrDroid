@@ -135,7 +135,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     }
 
     fun tend(server: String) {
-        fun enabled() = vm.agentMessagingForeground && !vm.locked && vm.coordinatorAdviceEnabled(server) &&
+        fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && !vm.pluginChecks.recommendations.handles(server) && vm.coordinatorAdviceEnabled(server) &&
             !CogloadPrefs.quiet(vm.getApplication()) && !TypingHold.held(System.currentTimeMillis()) &&
             vm.waiting.fresh(server)
         if (!enabled() || jobs[server]?.isActive == true) return

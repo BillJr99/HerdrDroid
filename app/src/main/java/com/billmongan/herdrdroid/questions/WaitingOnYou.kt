@@ -171,6 +171,7 @@ internal class WaitingPlace {
  * opened again, and no decision is ever repeated by itself.
  */
 internal class WaitingOnYou(private val vm: AppViewModel) {
+    internal val keptAdvice = KeptAdvice(vm)
     /** The same requests as cards in the chats. */
     val chat = QueueCards(vm, this)
     /** The answers marked in the list, and what came of them. */
@@ -186,7 +187,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val hints = mutableStateMapOf<String, AskHint>()
     /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
     fun hintOf(row: AskRow): AskHint? {
-        val hint = if (vm.locked) null else hints[row.key]
+        val hint = if (vm.locked) null else hints[row.key] ?: keptAdvice.request(row)
         if (hint?.coordinator != true) return hint
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return null
@@ -226,6 +227,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * open, or while the app is behind and watches, and once a minute and on a new connection otherwise.
      */
     fun watch() {
+        if (!vm.locked) vm.viewModelScope.launch { keptAdvice.load() }
         if (job?.isActive == true) return
         job = vm.viewModelScope.launch {
             while (isActive) {
@@ -298,6 +300,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
+        if (suggested != null) keptAdvice.requests(fresh.orEmpty(), hints)
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }
             if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }

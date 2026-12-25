@@ -67,6 +67,7 @@ internal enum class AppPlugin(
 ) {
     BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3.12 or newer and Git"),
     COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, "herdr and Python 3"),
+    ADVICE("advice", "herdrdroid.advice", "Coordinator recommendations", PluginHost.HERDR, "herdr and Python 3", keeps = "The recommendation history"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
         "herdr, Python 3 and Hermes"),
     APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, "herdr and Python 3"),
@@ -665,6 +666,10 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
     }
     // The tab that the install opened goes with it. Its program must be asked before herdr forgets the plugin; a tab that stays does no harm.
     val info = if (act == PluginAct.REMOVE && plugin.host == PluginHost.HERDR) herdr.pluginInfo(plugin.id, connection) else null
+    if (act == PluginAct.REMOVE && plugin == AppPlugin.ADVICE) {
+        val root = info?.root ?: return "Could not find the recommendation service to stop it."
+        if (herdr.adviceCall(root, "stop", connection).opt("running") != false) return "The recommendation service is still running."
+    }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }
     } catch (e: CancellationException) { throw e } catch (_: Exception) { }

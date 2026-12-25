@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.board.BoardDetail
 import com.billmongan.herdrdroid.board.BoardEndpoint
@@ -397,6 +398,7 @@ class AppViewModel internal constructor(
         coordinatorAdviceIdle = if (mode == AdviceMode.IDLE) coordinatorAdviceIdle + server else coordinatorAdviceIdle - server
         prefs.coordinatorAdviceOff = coordinatorAdviceOff
         prefs.coordinatorAdviceIdle = coordinatorAdviceIdle
+        pluginChecks.recommendations.refresh(server, true)
     }
 
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
