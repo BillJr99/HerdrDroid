@@ -52,7 +52,7 @@ class QuotaPaceTest {
     }
 
     @Test fun oldFigureSaysWhatWasSo() {
-        val old = PaneQuotaReading(35.0, now.minusSeconds(3_600))
+        val old = PaneQuotaReading(35.0, now.minusSeconds(3 * 3_600))
         val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
         val status = quotaStatus(old, reading, held = null, now = now)
         assertEquals("Was above pace", status)
