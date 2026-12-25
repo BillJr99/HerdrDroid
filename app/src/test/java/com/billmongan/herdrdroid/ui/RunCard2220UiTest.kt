@@ -221,11 +221,11 @@ class RunCard2220UiTest {
     @Test fun twoPanesInOneFolderHaveDifferentCards() {
         rule.setContent {
             Column {
-                for (id in listOf("p1", "p2")) BangCommandCard(BangCard("s", Pane(id, "tab", "w1", "claude", Status.IDLE, "", "/work"), BangCommands.plain("git push"), 1),
+                for (tab in listOf("north", "south")) BangCommandCard(BangCard("s", Pane("p-$tab", "tab", "w1", "claude", Status.IDLE, "", "/work", tabLabel = tab), BangCommands.plain("git push"), 1),
                     BangRun(BangState.READY), {}, {}, {})
             }
         }
-        for (id in listOf("p1", "p2")) rule.onNodeWithText(id, substring = true).assertExists()
+        for (tab in listOf("north", "south")) rule.onNodeWithText("Proposed by $tab").assertExists()
     }
 
     /** A pane whose session changes while the menu is open: nothing runs, and the menu says so. */
