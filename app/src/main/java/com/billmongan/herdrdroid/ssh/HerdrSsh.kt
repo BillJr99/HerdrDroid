@@ -114,6 +114,11 @@ private val CHANNEL_WAITS_MS = longArrayOf(150, 300, 600, 1_000, 2_000)
 
 /** At most six background sessions, leaving two for sends and the open pane. */
 private const val MOST_CHANNELS = 8
+
+internal val followClosers = java.util.concurrent.Executor { task ->
+    kotlin.concurrent.thread(isDaemon = true, name = "ssh-give-way") { task.run() }
+}
+
 /** A user's own action gets a new connection at most this often for one command. */
 private const val ACTION_REPLACES = 3
 
@@ -515,7 +520,7 @@ class HerdrSsh(
         } ?: return
         DiagLog.log("ssh", "no free channel; a follow gives way")
         // Closing waits for the computer.
-        kotlin.concurrent.thread(isDaemon = true, name = "ssh-give-way") { one.give() }
+        followClosers.execute { one.give() }
     }
 
     /**

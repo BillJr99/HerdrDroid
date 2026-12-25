@@ -5,6 +5,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.KeyPairGenerator
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -274,6 +276,25 @@ class ChannelRefused2220Test {
     // ---- 2.3.4: places are kept free for what the user does ----
 
     private fun CoroutineScope.follow(ssh: HerdrSsh, identity: Any) = async { ssh.execStream("follow", ByteArray(0), identity) {} }
+
+    @Test fun slowFollowClosesShareTwoWorkersAcrossServers() {
+        val workers = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val done = CountDownLatch(8)
+        try {
+            repeat(8) {
+                followClosers.execute {
+                    workers.add(Thread.currentThread())
+                    started.countDown()
+                    try { release.await(10, TimeUnit.SECONDS) } finally { done.countDown() }
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+        } finally { release.countDown() }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(2, workers.size)
+    }
 
     @Test fun aFollowGivesItsPlaceToAnAnswer() = with(limit = 10) { computer, ssh, identity ->
         val follow = follow(ssh, identity)
