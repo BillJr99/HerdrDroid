@@ -234,5 +234,5 @@ private fun com.billmongan.herdrdroid.AppViewModel.openPaneId() = (screen as? Sc
 
 internal fun Tour.at(screen: Screen) = onScreen { vm.drawerOpen = false; vm.screen = screen }
 
-/** The computer's connections break, again and again for [seconds]. */
-private fun Tour.outage(seconds: Int) { atComputer(HARBOR, "setsid bash -c 'for i in $(seq ${seconds * 2}); do pkill -u harbor sshd; sleep 0.5; done' >/dev/null 2>&1 </dev/null & sleep 0.1") }
+/** The computer's connections break, again and again for [seconds]; a second later, so that this command itself still ends well. */
+private fun Tour.outage(seconds: Int) { atComputer(HARBOR, "setsid bash -c 'sleep 1; for i in $(seq ${seconds * 2}); do pkill -u harbor sshd; sleep 0.5; done' >/dev/null 2>&1 </dev/null & sleep 0.1") }

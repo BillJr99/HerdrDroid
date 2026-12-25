@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,9 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -106,16 +108,26 @@ internal fun String.withoutRecommendation(): String {
     return if (endsWith(suffix, ignoreCase = true)) dropLast(suffix.length).trimEnd().ifEmpty { this } else this
 }
 
-/** Reserve the label inside the button. PressGuard clips anything drawn beyond the button's edge. */
+/**
+ * [content] under its label, inside the button: PressGuard clips anything drawn beyond the button's edge. The label's
+ * height is kept while there is none, half above and half under [content], so a label that comes later moves no button.
+ */
 @Composable
-internal fun AdviceLabel(marked: Boolean, agent: Boolean, focused: Boolean = false) {
-    if (LocalQuestionAdvice.current == null) return
-    val label = if (marked) "Coordinator recommends" else if (agent) "(Recommended)" else " "
+internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = false, content: @Composable () -> Unit) {
+    if (LocalQuestionAdvice.current == null) return content()
+    if (!marked && !agent) {
+        val half = Modifier.height(with(LocalDensity.current) { (LABEL_LINE / 2).sp.toDp() })
+        Spacer(half); content(); Spacer(half)
+        return
+    }
+    val label = if (marked) "Coordinator recommends" else "(Recommended)"
     val ink = if (focused) Palette.OnBlue else if (marked) Palette.Green else Palette.Muted
-    Text(label, color = ink, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        fontWeight = if (marked) FontWeight.Bold else FontWeight.Normal,
-        modifier = if (marked || agent) Modifier else Modifier.clearAndSetSemantics {})
+    Text(label, color = ink, fontSize = 13.sp, lineHeight = LABEL_LINE.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontWeight = if (marked) FontWeight.Bold else FontWeight.Normal)
+    content()
 }
+
+private const val LABEL_LINE = 16
 
 private val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
 

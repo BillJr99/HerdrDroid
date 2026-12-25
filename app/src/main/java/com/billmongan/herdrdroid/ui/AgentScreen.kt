@@ -1615,6 +1615,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 else if (waitingForHermes) "Send when Hermes is ready"
                 else if (questionCard?.claudeAsk == true && questionCard.choices.any { questionCard.isClaudeWriteInChoice(it) }) "Type your answer"
                 else if (questionCard != null) "Send after answer"
+                else if (vm.link != Link.CONNECTED) "Send when connected again"
                 else if (pane != null && vm.sendWaits(pane) && !steers) "Send when ${pane.agentName} is ready"
                 else "Message ${pane?.agentName ?: "this pane"}",
                 // 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it
@@ -2941,29 +2942,30 @@ internal fun PromptCard(
                     val selectedBox = nativeBox?.let { it != "[ ]" }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
-                            AdviceLabel(advice.marks(c.label), option != shownLabel, first)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (selectedBox != null) {
-                                    val ink = if (first) Palette.OnBlue else Palette.Ink
-                                    Checkbox(checked = selectedBox, onCheckedChange = null,
-                                        modifier = Modifier.testTag("claude-choice-checkbox"),
-                                        colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
-                                            checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
+                            AdviceLabeled(advice.marks(c.label), option != shownLabel, first) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (selectedBox != null) {
+                                        val ink = if (first) Palette.OnBlue else Palette.Ink
+                                        Checkbox(checked = selectedBox, onCheckedChange = null,
+                                            modifier = Modifier.testTag("claude-choice-checkbox"),
+                                            colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
+                                                checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
+                                    }
+                                    Text(optionLabel(if (nativeBox == null) option else option.drop(3).trimStart(),
+                                        if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
+                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
+                                        color = if (first) Palette.OnBlue else Palette.Ink,
+                                        modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
                                 }
-                                Text(optionLabel(if (nativeBox == null) option else option.drop(3).trimStart(),
-                                    if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
-                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
-                                    color = if (first) Palette.OnBlue else Palette.Ink,
-                                    modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
+                                (c.description ?: optionNotes[c.keys])?.let { note ->
+                                    // 2.2.2: the description under its label, smaller and quieter, one paragraph.
+                                    OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
+                                }
+                                Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
+                                // Standing permission (1.4.0): say so before it is tapped.
+                                if (caution != null) Text(caution, fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold, color = if (first) Palette.OnBlue else Palette.OrangeInk)
                             }
-                            (c.description ?: optionNotes[c.keys])?.let { note ->
-                                // 2.2.2: the description under its label, smaller and quieter, one paragraph.
-                                OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
-                            }
-                            Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
-                            // Standing permission (1.4.0): say so before it is tapped.
-                            if (caution != null) Text(caution, fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, color = if (first) Palette.OnBlue else Palette.OrangeInk)
                         }
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)

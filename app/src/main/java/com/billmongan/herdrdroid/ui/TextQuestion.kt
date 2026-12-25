@@ -91,6 +91,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val ASIDE = Regex("""(?<=\?)\s*\([^()]*\)$""")
         /** Asks to pick, so a list next to it holds the answers. */
         private val PICKS = Regex("""\b(?:which|pick|choose|option|options|prefer|would you like|do you want|want me to|should i|shall i|how should)\b""", RegexOption.IGNORE_CASE)
+        /** 2.3.5: "What next?" over a list. "What's next:" is a plan and stays out. */
+        private val NEXT = Regex("""^\**(?:so,? |and |ok(?:ay)?,? )?(?:(?:what|where) (?:next|now)|(?:what|where|when|how) (?:should|shall|do|would) (?:we|you)\b[^?]*)\?\**$""", RegexOption.IGNORE_CASE)
+        private fun picks(ask: String) = PICKS.containsMatchIn(ask) || NEXT.matches(ask)
         private val YES_NO = Regex("""^(?:so|then|and|also|or|ok|okay)?,?\s*(?:do you )?(?:want me to|want to|want|should (?:i|we)|shall (?:i|we)|would you like (?:me )?to|ok(?:ay)? (?:to|if)|is (?:that|this|it) ok|can i|may i|ready (?:to|for)|does (?:that|this) (?:look|sound|work)|sounds? good|go ahead|proceed)\b""", RegexOption.IGNORE_CASE)
         /** 2.2.33: any other question that opens with its verb ("Is it fine to ..."), also after a clause ("Once it is dry, should ..."). */
         private val VERB_FIRST = Regex("""^(?:(?!(?:why|what|which|who|whose|when|where|how)\b)[^,:;?]{1,80}[,:;]\s*)?(?!(?:can|could|will|would) you (?!like\b)|do you (?:have|know|remember|recall)\b)""" +
@@ -141,7 +144,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 val ways = OPTIONS_HEAD.matches(ask.said)
                 val options = last.options.filter { LETTERED.containsMatchIn(it.label) }.takeIf { ways && it.size >= 2 } ?: last.options
                 if (options.size !in 2..9 || AGENT_MAIL.containsMatchIn(lead.text) || GIVEN_AWAY.containsMatchIn(ask.said) ||
-                    !(ways || PICKS.containsMatchIn(ask.said)) || !(ask.said.endsWith("?") || ask.said.endsWith(":") || ways)) return null
+                    !(ways || picks(ask.said)) || !(ask.said.endsWith("?") || ask.said.endsWith(":") || ways)) return null
                 return TextQuestion(message, ask.text, options)
             }
             if (AGENT_MAIL.containsMatchIn(last.text)) return null
@@ -154,7 +157,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val yesNo = (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
             val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
             // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
-            val listed = above != null && PICKS.containsMatchIn(ask.said) &&
+            val listed = above != null && picks(ask.said) &&
                 (REFERS.containsMatchIn(ask.said) || above.first().send != above.first().label && !EITHER_OR.containsMatchIn(ask.said))
             val choices = when {
                 // One tap can't answer two questions.
@@ -622,8 +625,9 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
                     Column(Modifier.fillMaxWidth()) {
                         val source = LocalQuestionAdvice.current != null
                         val option = if (source) c.label.withoutRecommendation() else c.label
-                        AdviceLabel(advice.marks(c.label), c.label == q.recommended || option != c.label)
-                        Text(if (!source && c.label == q.recommended) "$option (recommended)" else option, color = Palette.Ink)
+                        AdviceLabeled(advice.marks(c.label), c.label == q.recommended || option != c.label) {
+                            Text(if (!source && c.label == q.recommended) "$option (recommended)" else option, color = Palette.Ink)
+                        }
                     }
                 }
             }

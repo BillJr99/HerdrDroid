@@ -54,6 +54,8 @@ internal open class AskSide(id: String) : Herdr.Commands {
     var downAfterBreak = false
     var lists = 0
     var listFails = false
+    /** So many of the next lists fail, and then they come again. */
+    var listFailsFor = 0
     var listExit = 0
     val decided = mutableListOf<List<String>>()
 
@@ -170,7 +172,7 @@ internal open class AskSide(id: String) : Herdr.Commands {
         check(expectedConnection === connection) { "a queue command on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
         val now = System.currentTimeMillis() / 1000
-        if (args.first() == "list") { lists++; if (listFails) throw java.io.IOException("broken pipe") }
+        if (args.first() == "list") { lists++; if (listFails || listFailsFor-- > 0) throw java.io.IOException("broken pipe") }
         if (!hasTool) return ExecResult(127, "", "")
         return when (args.first()) {
             "list" -> if (listExit != 0) ExecResult(listExit, "", "the queue has a problem") else ExecResult(0, if (garbage) "Welcome to builder\n{" else JSONObject().put("v", 1).put("now", now).put("items", JSONArray(items.values)).toString(), "")

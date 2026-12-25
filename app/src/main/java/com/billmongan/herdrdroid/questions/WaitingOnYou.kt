@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.recordAnswer
 import com.billmongan.herdrdroid.updateNoticeLoop
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.ssh.ExecResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -268,8 +269,16 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A server without the tool is asked once on each connection.
         if (last != null && (last.without || !now && !chat.near(serverId) && clock() - last.at < QUIET_MS)) return
         val asOf = decisions[serverId] ?: 0
-        val r = try { client.askQueueList(connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        val list = r?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
+        suspend fun ask() = try { client.askQueueList(connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        fun ExecResult?.list() = this?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
+        var r = ask()
+        // 2.3.5: one look that failed must not take the cards off the screen or refuse an answer that is on its way.
+        for (again in 1..RESENDS) {
+            if (r.list() != null || r?.exit == NO_ASK_QUEUE || !vm.serverLive(serverId) || client.connectionIdentity !== connection) break
+            delay(REREAD_MS)
+            r = ask()
+        }
+        val list = r.list()
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // A decision went out meanwhile: this list may still have its row.
@@ -572,6 +581,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         private const val RESENDS = 2
         private const val RESEND_MS = 5_000L
         private const val PLACE_MS = 2_000L
+        private const val REREAD_MS = 1_000L
         /** How often one tap in a chat is sent, each time only after a list that still has the same request. */
         private const val TRIES = 3
         private const val OPEN_MS = 5_000L

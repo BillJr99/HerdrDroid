@@ -70,22 +70,23 @@ def pane_of(state, pane):
     raise Refused("pane not found: " + pane)
 
 
-def idle(last):
-    """Claude at its prompt under the end of its chat, as the app's own tests draw it: simulated, not a recording."""
+def idle(last, shell=False):
+    """Claude at its prompt under the end of its chat, as the app's own tests draw it: simulated, not a recording. [shell]: in its shell mode."""
     rows = []
     for who, text in last:
         for i, line in enumerate(text.split("\n")):
-            mark = ("\u276f " if who == "user" else "\u25cf ") if i == 0 else "  "
+            mark = {"user": "\u276f ", "shell": "! "}.get(who, "\u25cf ") if i == 0 else "  "
             rows += textwrap.wrap(line, 90, initial_indent=mark, subsequent_indent="  ", break_long_words=False) or [""]
         rows.append("")
     rule = "\u2500" * 90
-    return "\n".join(rows + ["\u273b Baked for 41s", "", rule, "\u276f ", rule, "  \u23f5\u23f5 auto mode on"])
+    box = ["! ", rule, "  ! for shell mode"] if shell else ["\u276f ", rule, "  \u23f5\u23f5 auto mode on"]
+    return "\n".join(rows + ["\u273b Baked for 41s", "", rule] + box)
 
 
 def screen_of(p):
     text = p.get("screen", "")
     if text == "claude/idle.ansi":
-        return idle(p.get("last", []))
+        return idle(p.get("last", []), p.get("shell", False))
     if text.endswith((".ansi", ".txt")) and "\n" not in text:
         with open(SCREENS + text, encoding="utf-8") as f:
             text = f.read()
@@ -161,7 +162,13 @@ def arrived(pane, kind, text):
                     p["later"]["at"] = time.time() + p["later"].pop("after", 2)
                 say(p, step.get("say", []))
                 return
-        if kind == "message" and p.get("agent"):
+        claude = p.get("agent") == "claude" and p.get("screen") == "claude/idle.ansi"
+        if claude and kind == "text" and text == "!":
+            p["shell"] = True
+        elif claude and p.pop("shell", False) and kind == "message":
+            # Claude runs it itself: the command and what it printed are on the screen at once.
+            p["last"] = p.get("last", []) + [["shell", text + "\n\u23bf  (made-up output)"]]
+        elif kind == "message" and p.get("agent"):
             # Any other message gets a short turn and an answer.
             say(p, [["user", text]])
             p["later"] = {"at": time.time() + p.get("turn", 3), "status": "idle", "say": [["text", p.get("reply", "Done. The change is in place and the tests pass.")]]}

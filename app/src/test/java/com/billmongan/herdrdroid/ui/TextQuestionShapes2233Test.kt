@@ -52,6 +52,13 @@ class TextQuestionShapes2233Test {
         assertNull(of("The soil test came back.", "I've given the gardener two options on the note:\n- **A:** they lime the bed.\n- **B:** they leave it for spring.", "Until then the bed stays bare."))
     }
 
+    @Test fun `what next over a list are buttons, and a plan is none`() {
+        assertEquals(listOf("Number them", "Water them"), labels(of("There are 12 trees.", "What next?", "1. Number them\n2. Water them")))
+        assertEquals(listOf("Dig", "Rest"), labels(of("Done.", "So, what should we do now?", "1. Dig\n2. Rest")))
+        assertNull(of("Done.", "What's next:", "1. Dig\n2. Rest"))
+        assertNull(of("Done.", "What changed?", "1. The gate\n2. The path"))
+    }
+
     @Test fun `ways forward are buttons`() {
         val q = of("The gate was locked.", "**Ways forward:**\n- **A:** you leave the key by the door.\n- **B:** the neighbour opens it.\n- **Either way:** please tell the driver.")
         assertEquals(listOf("A: you leave the key by the door.", "B: the neighbour opens it."), labels(q))

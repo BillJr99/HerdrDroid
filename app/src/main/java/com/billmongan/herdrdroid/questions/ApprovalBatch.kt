@@ -46,6 +46,8 @@ internal const val ASK_NO_PLACE = "Nothing was sent: the computer took no comman
 /** How long a long wait stays away once its place was needed. */
 private const val PLACE_AGAIN_MS = 30_000L
 private const val KEPT = " Your answers are kept."
+private val NOT_SENT = setOf(ASK_OFFLINE, ASK_STALE, ASK_NO_PLACE)
+internal const val CODE_NOT_SENT = "The computer could not be reached just now, so nothing was sent. Type a code again.$KEPT"
 internal const val ASK_ON_ITS_WAY = "An answer to it is already on its way."
 internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this computer takes no code from the app. The Approvals plugin can send one there; the Plugins screen has it."
 
@@ -223,6 +225,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, code) ?: throughPlugin(server, go, code)
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
             if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
+            // 2.3.5: the code never left the phone, so the answers still wait for one, and its box stays open.
+            else if (go.all { came[it.row.key] in NOT_SENT }) codeNote = CODE_NOT_SENT
             else {
                 pending = without(go)
                 keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })

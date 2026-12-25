@@ -109,6 +109,28 @@ class ApprovalForm2233Test {
         assertEquals(tried to 1, a.decided.size to form.pending.size)
     }
 
+    /** 2.3.5: the list is read once more right before the code goes, and that one look can fail. */
+    @Test fun aListThatFailsOnceDoesNotLoseTheCode() = rig {
+        a.ask("Q-1"); a.decideExit = 5; read()
+        choose(YES); a.listFailsFor = 1
+        code("123456"); later(3_000)
+        assertEquals("the same code went, once", listOf("123456\n"), a.stdin)
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+    }
+
+    @Test fun whileTheListCantBeReadTheCodeBoxStaysAndNothingIsSent() = rig {
+        a.ask("Q-1"); a.decideExit = 5; read()
+        choose(YES); a.listFails = true
+        code("123456"); later(5_000)
+        assertEquals(emptyList<String>(), a.stdin)
+        assertEquals("the answer still waits for a code", listOf("Q-1" to true), form.pendingAt(place).map { it.row.item.id to it.approve })
+        assertEquals(com.billmongan.herdrdroid.questions.CODE_NOT_SENT, form.codeNote)
+        a.listFails = false
+        code("123456"); later(3_000)
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        assertEquals(0 to null, form.pending.size to form.codeNote)
+    }
+
     @Test fun leavingKeepsTheChoicesAndNotTheWaitForACode() = rig {
         a.ask("Q-1"); a.decideExit = 5; read()
         choose(NO); code("999999")
