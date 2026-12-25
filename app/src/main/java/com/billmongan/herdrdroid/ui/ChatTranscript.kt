@@ -802,8 +802,7 @@ private fun MessageMenu(
                     Text(if (questionOpen) ANSWER_FIRST else sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
-            // Other holds still allow a tap to check the pane again.
-            enabled = !questionOpen,
+            // A tap checks the pane again even when the last read showed a question.
             onClick = { sendNow(); onDismiss() },
         )
         if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)

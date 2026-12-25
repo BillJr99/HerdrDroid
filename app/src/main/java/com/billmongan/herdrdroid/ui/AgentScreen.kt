@@ -1238,7 +1238,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         val (connecting, heldSends) = unsent.partition { inChat && it.reconnecting() }
         val pendingRow: @Composable (AppViewModel.PendingSend) -> Unit = { p ->
             androidx.compose.runtime.key(p.id) {
-                // A question disables immediate sends. Other holds explain the delay on tap.
+                // Keep the action enabled. A fresh pane read on tap can clear a stale question.
                 val forceWhy = when {
                     usageBlocksInput -> "Close the usage panel before sending."
                     waitingForHermes -> "Waiting for Hermes to return to its composer after Usage."
@@ -1262,7 +1262,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     onEdit = if (p.canResend || p.bound?.restoreDraft == false || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(p.text)) null
                         else ({ vm.editHeld(p.id)?.let(::backToBox) }),
                     sendLabel = when {
-                        questionOpen -> ANSWER_FIRST
                         overdue -> "Send now"
                         p.canResend -> "Resend"
                         p.awaitingLink -> "Send immediately"
@@ -1274,8 +1273,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         p.canResend -> ({ forceWhy?.let { vm.flashNote(it) } ?: vm.askPendingResend(p.id) })
                         else -> ({ forceWhy?.let { vm.sayOnRow(p.id, it) } ?: vm.forceSendPending(p.id) })
                     },
-                    menuSendLabel = if (questionOpen) ANSWER_FIRST else if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
-                    sendEnabled = !questionOpen,
+                    menuSendLabel = if (p.canResend) "Resend" else if (p.awaitingLink) "Send immediately" else "Force send immediately",
+                    sendEnabled = true,
+                    questionHint = questionOpen,
                     forceSendMenu = true,
                 )
             }
@@ -1293,13 +1293,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     }
                     val steerNow = pane != null && vm.canRequestSteering(q, pane)
                     val immediate = steerNow || vm.queuedSendAvailable(pane, status, liveScreenText)
-                    val wait = !steerNow && inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
+                    val wait = !questionOpen && !steerNow && inChat && pane?.agent == "codex" && !q.command && !q.mayHaveSent &&
                         (q.steerWhenReady || !immediate || status == Status.WORKING &&
                             !com.billmongan.herdrdroid.herdr.codexSteeringText(q.text))
                     val recovering = !q.stuck && (vm.linkDown || q.recovering)
                     val overdue = recovering && recoveryOverdue(q.sendingSince.takeIf { it > 0L }
                         ?: (System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - q.askedAt)))
-                    val label = if (questionOpen) ANSWER_FIRST else if (overdue) "Send now" else if (wait) "Send when ready" else "Send immediately"
+                    val label = if (overdue) "Send now" else if (wait) "Send when ready" else "Send immediately"
                     val sendRow: () -> Unit = {
                         when {
                             overdue && vm.linkDown -> vm.retryNow()
@@ -1322,17 +1322,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         report = com.billmongan.herdrdroid.rowFailure(q),
                         note = if (overdue) "Still waiting for the connection."
                             else if (!q.stuck && !q.inFlight() && (idleQueue.take(i).any { it.stuck } || vm.heldNeedsTap(q.paneId))) QUEUED_BEHIND
-                            else if (questionOpen && !q.stuck && !q.inFlight()) QUEUED_FOR_QUESTION
+                            else if (questionOpen && !q.stuck && !q.inFlight()) q.note ?: QUEUED_FOR_QUESTION
                             else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                         onEdit = if (q.inFlight() || q.mayHaveSent || com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)) null
                             else ({ vm.editQueued(q)?.let(::backToBox) }),
                         onRemove = { vm.cancelQueued(q) },
                         sendLabel = label,
                         onSend = sendRow,
-                        sendEnabled = !questionOpen,
+                        sendEnabled = true,
+                        questionHint = questionOpen,
                         // 2.2.7: long-press for the same send, with Edit, Copy, Share and Remove.
                         forceSendMenu = true,
-                        menuSendLabel = if (questionOpen) ANSWER_FIRST else if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else label,
+                        menuSendLabel = if (backgroundSupport(pane?.agent, pane?.agentName ?: "") == null) "Send immediately (background running tasks)" else label,
                         onMenuSend = if (questionOpen || inChat || immediate) sendRow else null,
                     )
                 }
@@ -2135,6 +2136,7 @@ internal fun PendingMessageRow(
     chatBubble: Boolean = false,
     /** 2.2.33: what failed, once the message is not going by itself ([com.billmongan.herdrdroid.rowFailure]). */
     report: String? = null,
+    questionHint: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     // 2.2.20: the open menu keeps the items it opened with, so none moves under a finger; one that no longer applies is grey.
@@ -2164,6 +2166,7 @@ internal fun PendingMessageRow(
                 Text(text, color = if (chatBubble && !needsTap) Palette.Muted else Palette.Ink,
                     fontSize = 13.sp, maxLines = if (chatBubble) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 note?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+                if (questionHint) Text(ANSWER_FIRST, color = Palette.Muted, fontSize = 12.sp)
             }
             if (forceSendMenu) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
