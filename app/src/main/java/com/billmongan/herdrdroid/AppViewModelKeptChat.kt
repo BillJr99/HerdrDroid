@@ -1,14 +1,24 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.LiveSession
+import com.billmongan.herdrdroid.transcript.QuestionItem
 import com.billmongan.herdrdroid.transcript.TranscriptRead
 import com.billmongan.herdrdroid.transcript.thisSession
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -164,3 +174,55 @@ internal fun sealedChatStore(app: Application): ChatStore? = runCatching {
         { b, ad -> com.billmongan.herdrdroid.store.ChatVault.seal(b, ad) }, { b, ad -> com.billmongan.herdrdroid.store.ChatVault.open(b, ad) },
         { com.billmongan.herdrdroid.store.ChatVault.isBound(it) })
 }.getOrNull()
+
+/**
+ * What the main thread reads of the kept files. The phone's key store can take long over one file, or never answer (seen on
+ * Android 11), and a save that waits for it holds the store. Then the whole app stood still at the next chat that was opened
+ * (2.3.5). The main thread waits [MOST_MS] for the first such read, and for no other until that one has come.
+ */
+internal class KeptReads {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val lane = Dispatchers.IO.limitedParallelism(1).asExecutor()
+    /** Main thread only. */
+    private val overdue = HashSet<String>()
+
+    /** What [read] gives; null when it takes too long, and then [late] gets it on the main thread once it is there. */
+    fun <T> read(key: String, late: (T) -> Unit = {}, read: () -> T?): T? {
+        if (Looper.myLooper() !== Looper.getMainLooper()) return read()
+        if (key in overdue) return null
+        val task = FutureTask<T?>(read)
+        lane.execute(task)
+        if (overdue.isEmpty()) try { return task.get(MOST_MS, TimeUnit.MILLISECONDS) } catch (e: ExecutionException) { return null } catch (e: TimeoutException) {
+            DiagLog.log("chat", "a kept file is not read after $MOST_MS ms; the app goes on without it")
+        }
+        overdue += key
+        lane.execute {
+            val got = runCatching { task.get() }.getOrNull()
+            Handler(Looper.getMainLooper()).post { overdue -= key; got?.let(late) }
+        }
+        return null
+    }
+
+    private companion object {
+        const val MOST_MS = 1_000L
+    }
+}
+
+/** The chat kept on the phone for [paneId]; null when there is none or it can't be read now. */
+internal fun AppViewModel.keptChat(serverId: String, paneId: String): CachedChat? =
+    keptReads.read("chat|$serverId|$paneId") { chatStore?.load(serverId, paneId) }
+
+/**
+ * The pane's question history as it is on the phone: loaded (and kept in memory) when it opens,
+ * an empty one when there is none yet, and null when a history exists but can't be opened now
+ * (locked, a Keystore or disk error, or it takes too long). Null is never cached, so an empty list is
+ * never saved over a real history (1.3.2, from a code review: a stale lock check let that happen).
+ */
+internal fun AppViewModel.loadedQuestions(serverId: String, paneId: String): List<QuestionItem>? {
+    val k = "$serverId|$paneId"
+    questionLogs[k]?.let { return it }
+    val store = chatStore ?: return null
+    return keptReads.read(k, late = { if (k !in questionLogs && serverId !in deletedServers) questionLogs[k] = it }) {
+        store.loadQuestions(serverId, paneId) ?: emptyList<QuestionItem>().takeUnless { store.hasQuestions(serverId, paneId) }
+    }?.also { questionLogs[k] = it }
+}

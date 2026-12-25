@@ -3874,7 +3874,7 @@ class AppViewModel internal constructor(
         val sid = current?.id ?: return
         if (msgs.isEmpty()) return
         val held = screenSeen["$sid|$paneId"]
-        val before = held ?: runCatching { chatStore?.load(sid, screenPane(paneId))?.shown }.getOrNull().orEmpty()
+        val before = held ?: keptChat(sid, screenPane(paneId))?.shown.orEmpty()
         val next = com.billmongan.herdrdroid.herdr.ScreenTimes.stamp(before, msgs, System.currentTimeMillis())
         if (held == null || next !== before) screenSeen["$sid|$paneId"] = next
         if (next === before) return
@@ -3926,7 +3926,8 @@ class AppViewModel internal constructor(
     // ---- Question history (1.3.0) -----------------------------------------------------------------
 
     /** Each pane's questions, "server|pane" to oldest first; kept on the phone beside its chat. */
-    private val questionLogs = androidx.compose.runtime.mutableStateMapOf<String, List<QuestionItem>>()
+    internal val questionLogs = androidx.compose.runtime.mutableStateMapOf<String, List<QuestionItem>>()
+    internal val keptReads = KeptReads()
     /** Reads in a row that showed no question while one was open (one miss can be the screen redrawing). */
     private val questionMisses = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -3937,21 +3938,6 @@ class AppViewModel internal constructor(
     /** The pane's question history, loaded from the phone the first time. */
     private fun questions(serverId: String, paneId: String): List<QuestionItem> =
         loadedQuestions(serverId, paneId) ?: emptyList()
-
-    /**
-     * The pane's question history as it is on the phone: loaded (and kept in memory) when it opens,
-     * an empty one when there is none yet, and null when a history exists but can't be opened now
-     * (locked, or a Keystore or disk error). Null is never cached, so an empty list is never saved
-     * over a real history (1.3.2, from a code review: a stale lock check let that happen).
-     */
-    internal fun loadedQuestions(serverId: String, paneId: String): List<QuestionItem>? {
-        val k = "$serverId|$paneId"
-        questionLogs[k]?.let { return it }
-        val store = chatStore ?: return null
-        val got = store.loadQuestions(serverId, paneId)
-        if (got == null && store.hasQuestions(serverId, paneId)) return null
-        return (got ?: emptyList()).also { questionLogs[k] = it }
-    }
 
     internal fun putQuestions(serverId: String, paneId: String, qs: List<QuestionItem>) {
         if (serverId in deletedServers) return
@@ -4013,7 +3999,7 @@ class AppViewModel internal constructor(
         val evictBefore = chatDiskEvictEpoch[ckKey]
         val c = transcriptCache[ckKey]
             ?: if (chatDiskEvicting.containsKey(ckKey)) null
-            else chatStore?.load(sid, paneId)
+            else keptChat(sid, paneId)
                 ?.takeUnless { chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore }
                 ?.also { transcriptCache[ckKey] = it }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
