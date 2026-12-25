@@ -162,7 +162,6 @@ import com.billmongan.herdrdroid.hermes.readOnly
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.waitingBangCard
-import com.billmongan.herdrdroid.questions.waitedCommandNeedsTheLog
 import com.billmongan.herdrdroid.questions.readBangCards
 import com.billmongan.herdrdroid.questions.GatewayPrompt
 import com.billmongan.herdrdroid.questions.HERMES_PROMPT_ACTIVITY_MAX
@@ -13124,7 +13123,6 @@ class AppViewModel internal constructor(
      */
     private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
         val h = herdr ?: return
-        if (waitedCommandNeedsTheLog(q, p)) return
         val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
         updateQueued(q.id) {
@@ -13176,6 +13174,19 @@ class AppViewModel internal constructor(
                 else -> back(com.billmongan.herdrdroid.questions.bangNoShellMode(p.agentName), tap = true)
             }
         }, queuedId = q.id) { t, allowed ->
+            // Someone may have pasted the command while the row waited for this pane.
+            val card = bangCards.ofRow(q.id)
+            if (card != null && !card.several && card.request.item != null) {
+                val read = t.client.transcript(paneForLogRead(t.pane), "", transcriptScript)
+                if (!allowed() || queuedById(q.id) == null || bangCards.ofRow(q.id) != card) return@runGuardedPaneWrite false
+                if (read?.ok != true) return@runGuardedPaneWrite false
+                if (com.billmongan.herdrdroid.herdr.BangCommands.ranSince(Transcript.merge(emptyList(), read.items, true), card.request)) {
+                    bangCards.endRow(q.id, ran = true)
+                    leaveQueue(q.id)
+                    flashNote("Already in ${p.agentName}'s chat, so nothing was sent again.")
+                    return@runGuardedPaneWrite false
+                }
+            }
             bangCards.beginRow(q.id)
             why = try { t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },

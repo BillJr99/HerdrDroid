@@ -227,7 +227,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
 
     fun put(card: BangCard, run: BangRun?) { runs = if (run == null) runs - card.key else runs + (card.key to run) }
 
-    private fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id || id in it.value.rows }?.key?.let { k -> cards.firstOrNull { it.key == k } }
+    fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id || id in it.value.rows }?.key?.let { k -> cards.firstOrNull { it.key == k } }
 
     /** The queue row [id] is about to be typed, so from here on a lost link means "it may have run". */
     fun beginRow(id: Long) { ofRow(id)?.let(::begin) }
@@ -307,7 +307,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
     for (card in bangCards.cards.filter { it.serverId == serverId && it.paneId == pane.id && it.sameOccupant(pane) }) {
         val run = bangRun(card)
         // A list is settled command by command, by its rows below.
-        if (card.several || run.state != BangState.MAYBE && run.state != BangState.READY) continue
+        if (card.several || run.state !in listOf(BangState.MAYBE, BangState.READY, BangState.QUEUED)) continue
         val uncertain = run.state == BangState.MAYBE || bangCards.begun(card)
         val row = queued.firstOrNull { it.id == run.rowId }?.takeIf { it.sentAt > 0 }
         val at = row?.let(::typedAt) ?: -1
@@ -437,51 +437,6 @@ private val LOG_LOOKS = listOf(1_000L, 2_000, 4_000, 8_000, 15_000, 30_000, 60_0
  * at once, output that scrolled the line away). Reads [pane]'s log until row [rowId] is settled by it or the looks are
  * over. Nothing is ever sent from here.
  */
-/**
- * hd235: whether [pane]'s log already holds [command], whoever typed it. A row that waited (a draft, a question, a lost
- * link) must not be typed when the command is already there: one card is one run.
- */
-internal suspend fun AppViewModel.logHasCommand(pane: Pane, command: String): Boolean {
-    val client = herdr ?: return false
-    val wanted = command.trim()
-    if (wanted.isEmpty()) return false
-    val read = try {
-        client.transcript(paneForLogRead(pane), "", transcriptScript)
-    } catch (c: kotlinx.coroutines.CancellationException) {
-        throw c
-    } catch (_: Exception) {
-        null
-    } ?: return false
-    if (!read.ok) return false
-    return Transcript.merge(emptyList(), read.items, true).any { item ->
-        (item as? com.billmongan.herdrdroid.transcript.UserItem)?.text?.trim() == wanted ||
-            runCatching { org.json.JSONObject((item as? com.billmongan.herdrdroid.transcript.ToolItem)?.input.orEmpty()) }
-                .getOrNull()?.optString("command")?.trim() == wanted
-    }
-}
-
-/**
- * hd235: whether a command row that was held back must be checked against the log before it is typed again. A row whose
- * send typed nothing and went on waiting ([blockedAt]) may have been typed at the computer meanwhile, so the log decides
- * first: one card is one run. A row that simply failed or was never tried goes as it always did.
- */
-internal fun AppViewModel.waitedCommandNeedsTheLog(q: AppViewModel.QueuedPrompt, p: Pane): Boolean {
-    if (!q.command || q.blockedAt == 0L || q.mayHaveSent) return false
-    withdrawIfAlreadyRun(q.id, p)
-    return true
-}
-
-/** Withdraws a waiting row whose command the log already has, so nothing is typed twice. Says what happened. */
-internal fun AppViewModel.withdrawIfAlreadyRun(rowId: Long, pane: Pane) {
-    viewModelScope.launch {
-        val row = queuedById(rowId) ?: return@launch
-        if (row.mayHaveSent || !logHasCommand(pane, row.text)) return@launch
-        bangCards.endRow(row.id, ran = true)
-        leaveQueue(row.id)
-        flashNote("Already in ${pane.agentName}'s chat, so nothing was sent again.")
-    }
-}
-
 internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
     val server = queued.firstOrNull { it.id == rowId && it.paneId == pane.id }?.serverId ?: return
     fun row() = queued.firstOrNull { it.id == rowId && it.serverId == server && it.mayHaveSent }

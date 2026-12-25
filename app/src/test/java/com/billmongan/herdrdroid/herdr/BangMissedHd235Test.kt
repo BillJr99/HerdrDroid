@@ -36,7 +36,7 @@ class BangMissedHd235Test {
             UserItem("u1", "first thing"),
             TextItem("a1", reply, ends = true),
             UserItem("u2", "second thing"),
-            TextItem("a2", "Try this:\n\n```\n! make test\n```"),
+            TextItem("a2", "Try this:\n\n```\n! make test\n```", ends = true),
         )
         assertEquals(listOf("make test"), BangCommands.requests(items, finished = false).map { it.command })
     }
@@ -47,10 +47,9 @@ class BangMissedHd235Test {
         assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
     }
 
-    /** The reported case: the reply ended, herdr still says working, so a finished=false read must still open the card. */
-    @Test fun anEndedTurnIsItsOwnProofWhenHerdrStillSaysWorking() {
-        val items = listOf(UserItem("u", "go on"), TextItem("a", reply, ends = true))
-        assertEquals(listOf(command), BangCommands.requests(items, finished = false).map { it.command })
+    @Test fun anEarlierEndDoesNotFinishANewerReply() {
+        val items = listOf(UserItem("u", "go on"), TextItem("a", "Looking.", ends = true), TextItem("b", reply))
+        assertTrue(BangCommands.requests(items, finished = false).isEmpty())
     }
 
     /** Without an ended reply, finished=false hides the newest turn exactly as before. */

@@ -78,12 +78,9 @@ internal object BangCommands {
      */
     fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false },
                  finished: Boolean = true): List<BangRequest> {
-        // hd235 point 1: the newest turn is still the newest user line, and that does not change. A Claude turn can end
-        // (stop_reason end_turn, kept as TextItem.ends) while herdr still calls the pane working through a background
-        // shell, so its requests were hidden by a finished=false read. An ended agent text after the newest user turn is
-        // therefore its own fact: the card may open on it.
         val newestTurn = items.indexOfLast { it is UserItem }
-        val turnedOver = items.drop(newestTurn + 1).filterIsInstance<com.billmongan.herdrdroid.transcript.TextItem>().any { it.ends }
+        // Background jobs can keep the pane busy after Claude ends its reply.
+        val turnedOver = (items.asReversed().takeWhile { it !is UserItem }.firstOrNull { it is TextItem } as? TextItem)?.ends == true
         val note = BooleanArray(items.size)
         var tool = false
         for (i in items.indices.reversed()) when (items[i]) {
@@ -114,10 +111,7 @@ internal object BangCommands {
                 if (ids.count(settled) > 0) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
                 if (r.command in answered && !r.fenced && !r.alone && !AGAIN.containsMatchIn(item.text) && !pleased(item.text, r.command)) continue
-                // hd235 point 1: the newest user turn closes every earlier one. A request before it is a card this read
-                // no longer opens, whatever earlier reply had ended; an ended agent text inside the newest turn is its
-                // own proof that the turn is over, so a finished=false read does not hide that one.
-                if ((i <= typed || i < newestTurn || !finished && i > newestTurn && !turnedOver) && ids.none(open)) continue
+                if ((i <= typed || !finished && i > newestTurn && !turnedOver) && ids.none(open)) continue
                 live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key, blank = blankIn(r.command, item.text))
             }
         }

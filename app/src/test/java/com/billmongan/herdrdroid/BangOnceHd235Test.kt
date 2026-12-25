@@ -59,12 +59,26 @@ class BangOnceHd235Test {
     @Test fun aCommandAlreadyInTheLogIsNotTypedAgain() = phone {
         val card = holdForLink()
         // Bill pastes it himself meanwhile; the log now has it.
-        log = chat("make test", "make test")
+        log = chat("make test") + UserItem("manual", "! make test")
         passes()
         val after = vm.bangRun(card)
         assertTrue("the row must be withdrawn, not typed again: $after",
             vm.queued.none { it.text.contains("make test") })
-        assertTrue("writes ${writes().size}", writes().size <= 1)
+        assertTrue("writes ${writes().size}", writes().isEmpty())
+    }
+
+    @Test fun anOldRunBeforeTheRequestDoesNotBlockTheWaitingCommand() = phone {
+        holdForLink()
+        log = listOf(UserItem("old", "! make test")) + chat("make test")
+        passes()
+        assertTrue("the waiting row never reached the pane", writes().isNotEmpty())
+    }
+
+    @Test fun aManualRunSettlesTheWaitingCardOnTheNextRead() = phone {
+        holdForLink()
+        cards(chat("make test") + UserItem("manual", "! make test"))
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(writes().isEmpty())
     }
 
     /** A row that waits for the link says what it waits for, and never sits silent. */
@@ -88,7 +102,7 @@ class BangOnceHd235Test {
     /** A command already typed at the computer while its row waits never goes a second time. */
     @Test fun aBlockedRowWhoseCommandIsAlreadyThereIsWithdrawn() = phone {
         val card = holdForLink()
-        log = chat("make test", "make test")
+        log = chat("make test") + UserItem("manual", "! make test")
         passes()
         assertTrue("row left: ${vm.queued.map { it.text }}", vm.queued.none { it.text.contains("make test") })
     }
@@ -158,7 +172,7 @@ class BangOnceHd235Test {
             repeat(20) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)) }
         }
 
-        fun writes() = commands.filter { "'pane' 'run'" in it }
+        fun writes() = commands.filter { "'pane' 'run'" in it || "'send-keys'" in it || "'send-text'" in it }
 
         private val paneJson get() = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"claude","agent_status":"$status",
             "agent_session":{"kind":"id","agent":"claude","value":"${pane.sessionId}"},"cwd":"/fixture","terminal_id":"terminal-1",
