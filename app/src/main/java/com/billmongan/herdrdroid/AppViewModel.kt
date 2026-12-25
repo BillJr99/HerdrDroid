@@ -8238,15 +8238,6 @@ class AppViewModel internal constructor(
      */
     internal val claudeAskTail = ClaudeAskTail()
 
-    internal fun pendingClaudeAsk(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedAsk? {
-        cachedClaudeAskTail(serverId, paneId)?.let { return it }
-        val items = cardItems(serverId, paneId) ?: return null
-        val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
-            as? ToolItem ?: return null
-        if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
-        return com.billmongan.herdrdroid.herdr.LoggedAsk.parse(call.input)
-    }
-
     /** The log items a pane's card may be made from: never an earlier session's (2.2.32). */
     internal fun cardItems(serverId: String?, paneId: String): List<Item>? =
         if (serverId == current?.id && transcriptPane == paneId) liveItems else transcriptCache["$serverId|$paneId"]?.items?.thisSession()

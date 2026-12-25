@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.LoggedAsk
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.transcript.ToolItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -23,6 +24,15 @@ internal class ClaudeAskTail {
     }
 
     val entries = mutableMapOf<Pair<String, String>, Entry>()
+}
+
+internal fun AppViewModel.pendingClaudeAsk(serverId: String?, paneId: String): LoggedAsk? {
+    cachedClaudeAskTail(serverId, paneId)?.let { return it }
+    val items = cardItems(serverId, paneId) ?: return null
+    val call = items.lastOrNull { it is ToolItem && it.name == "AskUserQuestion" }
+        as? ToolItem ?: return null
+    if (call.state != com.billmongan.herdrdroid.transcript.ToolState.RUNNING) return null
+    return LoggedAsk.parse(call.input)
 }
 
 internal fun AppViewModel.clearClaudeAskTail(serverId: String?, paneId: String) {
