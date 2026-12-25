@@ -131,7 +131,7 @@ class KeyWorker235Test {
         val file = HashMap<String, String?>()
         val one = LineComment("changed||notes.txt", "notes.txt", 1, false, "a", "first")
         val two = LineComment("changed||notes.txt", "notes.txt", 2, false, "b", "second")
-        fun book() = ChangeComments({ p -> KeyWorker.call { file[p] } }, { p, t -> KeyWorker.call { file[p] = t } }, aside = true)
+        fun book() = ChangeComments({ p -> KeyWorker.call { file[p] } }, aside = true) { p, t -> KeyWorker.call { file[p] = t } }
         book().put("p", one)
         until("written") { file["p"] != null }
         val kept = file["p"]

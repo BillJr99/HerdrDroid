@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.store.PasswordVault
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.store.ServerStore
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,7 +27,7 @@ class UnsavedPassword235Test {
         val vm = AppViewModel(app)
         try {
             val server = Server(id = "far", name = "Far", host = "127.0.0.1", port = 3, user = "demo", herdrPath = "herdr")
-            val saved = vm.withPassword(server, word)
+            val saved = runBlocking { vm.withPassword(server, word) }
             assertEquals("signs in with the server as it was", server, saved)
             ServerStore(app).save(saved)
             assertTrue(vm.notice.orEmpty().contains("couldn't save the password") || vm.toast.orEmpty().contains("couldn't save the password"))

@@ -159,7 +159,7 @@ object Changes {
 }
 
 /** The comments not sent yet, by server, pane and folder. They stay on the phone until they are sent or deleted. */
-class ChangeComments(read: (String) -> String?, write: (String, String?) -> Unit, aside: Boolean = false) {
+class ChangeComments(read: (String) -> String?, aside: Boolean = false, write: (String, String?) -> Unit) {
     private val kept = KeptLists<LineComment>({ read(it)?.let(Changes::fromJson).orEmpty() },
         { place, all -> write(place, if (all.isEmpty()) null else Changes.toJson(all)) }, aside)
 

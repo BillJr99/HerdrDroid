@@ -265,7 +265,7 @@ object Challenges {
 }
 
 /** What was sent and checked, by server and pane, oldest first. */
-class DoneWhenBook(read: (String) -> String?, write: (String, String?) -> Unit, aside: Boolean = false) {
+class DoneWhenBook(read: (String) -> String?, aside: Boolean = false, write: (String, String?) -> Unit) {
     private val kept = KeptLists<DoneWhen>({ read(it)?.let(Challenges::fromJson).orEmpty() }, { place, all -> write(place, Challenges.toJson(all)) }, aside)
 
     fun of(place: String): List<DoneWhen> = kept.of(place)
