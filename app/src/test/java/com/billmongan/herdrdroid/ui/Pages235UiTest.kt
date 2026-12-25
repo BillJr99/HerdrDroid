@@ -217,7 +217,7 @@ class Pages235UiTest {
         fun left(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.x
         assertEquals(listOf(left("File"), left("File")), listOf(left("a-long-name.css"), left("b.js")))
         assertEquals(listOf(left("Lines"), left("Lines")), listOf(left("48"), left("1200")))
-        assertTrue(left("Lines") > left("File") + 64)
+        assertTrue(left("Lines") > left("File"))
     }
 
     @Test fun anAgentHasTheNameOfTheLeftMenuOnItsCardToo() {

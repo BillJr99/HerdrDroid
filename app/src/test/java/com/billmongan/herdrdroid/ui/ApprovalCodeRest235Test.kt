@@ -57,7 +57,7 @@ class ApprovalCodeRest235Test {
 
     private fun frames(n: Int) = repeat(n) { rule.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
 
-    private fun watch(frames: Int): Drawn {
+    private fun watch(frames: Int, first: () -> Unit = {}): Drawn {
         val app = sortedMapOf<String, Int>()
         var others = 0
         var layouts = 0
@@ -69,7 +69,7 @@ class ApprovalCodeRest235Test {
             override fun traceEventEnd() {}
             override fun isTraceInProgress() = true
         })
-        try { frames(frames) } finally { Composer.setTracer(Quiet); if (tree.isAlive) tree.removeOnGlobalLayoutListener(seen) }
+        try { first(); frames(frames) } finally { Composer.setTracer(Quiet); if (tree.isAlive) tree.removeOnGlobalLayoutListener(seen) }
         return Drawn(app, others, layouts)
     }
 
@@ -99,6 +99,10 @@ class ApprovalCodeRest235Test {
             assertEquals("nothing more is asked", before, asked())
             assertTrue("the same setup stands", setup === code.setup)
             assertTrue("drawn again without a cause: ${drawn.app}", drawn.app.values.sum() <= 10)
+            // The count works: closing the setup draws the app again.
+            val closed = watch(20) { rule.runOnUiThread { code.close() } }
+            println("setup closed: ${closed.app.values.sum()} of the app, ${closed.others} others")
+            assertTrue("nothing was counted", closed.app.isNotEmpty())
         } finally { rule.runOnUiThread { code.close(); rig.close() }; frames(5) }
     }
 

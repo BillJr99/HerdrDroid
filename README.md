@@ -1064,7 +1064,7 @@ HDMSG2 <code>
 HDTO <destination>
 HD> <standard padded Base64 of your UTF-8 message, chunks of at most 40 characters, each with its own HD> prefix>
 HDEND <code>
-<code> is a new code you pick for each frame: 6 characters from ABCDEFGHIJKLMNPQRSTUVWXYZ23456789. <destination> is one name from the list below, exactly as written. The message must be nonblank, at most 1024 UTF-8 bytes, with no controls except line feeds and no secrets. Do not run a remote command.
+<code> is a new code you pick for each frame: 6 characters from ABCDEFGHJKMNPQRSTUVWXYZ23456789. <destination> is one name from the list below, exactly as written. The message must be nonblank, at most 1024 UTF-8 bytes, with no controls except line feeds and no secrets. Do not run a remote command.
 Agents on other servers: claude on labbox, codex on labbox. The phone checks your message and delivers it without asking the user; you will not see a reply about it.
 ```
 

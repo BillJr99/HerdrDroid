@@ -22,8 +22,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "speed" times the ways to a screen; the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed]
+        # "old" walks the chat with the usual test rule. "speed" times the ways to a screen; the others are the parts of the tour.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, old]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,7 +70,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ matrix.shard == 'speed' && 'speed' || format('{0}/10', matrix.shard) }}
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains('speed old', matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
 
       - name: Made-up computers' log
         if: always()

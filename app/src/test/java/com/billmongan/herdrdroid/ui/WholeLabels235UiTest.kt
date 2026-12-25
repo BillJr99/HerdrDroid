@@ -19,14 +19,17 @@ import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** 2.3.5: a small phone cut the terminal keys to "Es", "Ta" and "Spa", and larger letters broke "New session" in two. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w320dp-h800dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // Real letter widths.
 class WholeLabels235UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
@@ -39,7 +42,7 @@ class WholeLabels235UiTest {
         val l = out.single()
         assertEquals("$label at $letters: lines", 1, l.lineCount)
         assertEquals("$label at $letters: letters shown", label.length, l.getLineEnd(0, visibleEnd = true))
-        assertEquals("$label at $letters: runs over its key", false, l.didOverflowWidth)
+        assertTrue("$label at $letters: runs over its key", l.getLineRight(0) <= l.size.width + 1)
     }
 
     private fun each(vararg labels: String) = listOf(1f, 1.3f, 2f).forEach { size ->
@@ -71,6 +74,8 @@ class WholeLabels235UiTest {
         rule.setContent { Box(Modifier.width(250.dp)) { SendRecommended("Approve it for this once", true, 1) {} } }
         val out = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
-        assertEquals(false, out.single().hasVisualOverflow)
+        val l = out.single()
+        assertEquals("letters shown", label.length, l.getLineEnd(l.lineCount - 1, visibleEnd = true))
+        assertTrue("cut", !l.isLineEllipsized(l.lineCount - 1) && !l.didOverflowHeight)
     }
 }
