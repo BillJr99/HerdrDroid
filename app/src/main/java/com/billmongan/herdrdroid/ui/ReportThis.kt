@@ -115,17 +115,18 @@ internal fun ReportButton(reason: String?, modifier: Modifier = Modifier, known:
     }
 }
 
-/** A question card's own menu, for a card that shows the wrong thing. */
+/** A question card's own menu: the keys that each answer sends, and a report of a card that shows the wrong thing. */
 @Composable
-internal fun CardReportMenu(p: Prompt) {
-    val report = LocalReportThis.current ?: return
+internal fun CardMenu(p: Prompt, keys: Boolean, onKeys: () -> Unit) {
+    val report = LocalReportThis.current
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("card-menu")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Card options", tint = Palette.Muted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Report this card") }, onClick = { open = false; report.openCard(p) })
+            DropdownMenuItem(text = { Text(if (keys) "Hide keys" else "Show keys") }, onClick = { open = false; onKeys() }, modifier = Modifier.testTag("card-keys"))
+            if (report != null) DropdownMenuItem(text = { Text("Report this card") }, onClick = { open = false; report.openCard(p) })
         }
     }
 }

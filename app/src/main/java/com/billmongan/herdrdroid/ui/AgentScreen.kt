@@ -2686,6 +2686,7 @@ internal fun PromptCard(
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
     val guard = rememberPressGuard(identity, LocalKeptGuard.current)
+    var showKeys by rememberSaveable { mutableStateOf(false) }
     val ownKey = onKey
     @Suppress("NAME_SHADOWING") val sending = sending || held?.answer?.phase == AnswerPhase.SENDING
     // 2.2.20: only a tap that began on this very card, standing still, does anything ([PressGuard]).
@@ -2716,9 +2717,9 @@ internal fun PromptCard(
                     modifier = Modifier.testTag("card-updated"))
                 if (checking && !sending && held?.title == null) Text("Checking", color = Palette.Muted, fontSize = 12.sp, maxLines = 1,
                     modifier = Modifier.testTag("card-checking"))
-                if (!p.readingQuestion && !readOnlyPreview && LocalReportThis.current != null) {
+                if (!p.readingQuestion && !readOnlyPreview) {
                     Spacer(Modifier.weight(1f))
-                    CardReportMenu(p)
+                    CardMenu(p, showKeys) { showKeys = !showKeys }
                 }
             }
             if (readOnlyPreview) {
@@ -2915,7 +2916,7 @@ internal fun PromptCard(
                         p.compactAsk != null -> "moves to it and checks the screen before " +
                             (if (p.multi && c != p.claudeCheckboxAction) "turning it on or off" else "pressing Enter")
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
-                        else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c)
+                        else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c).takeIf { showKeys }
                     }
                     val pick = { if (typed) onTypedChoice(c) else onChoice(c) }
                     val caution = when {
@@ -2935,7 +2936,7 @@ internal fun PromptCard(
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
                     val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
                     val nativeBox = shownLabel.take(3).takeIf {
-                        p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
+                        p.claudeCheckboxAction != null && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
                     }
                     // The native viewport owns the check state. Taps use the same guarded action
                     // as the other answer rows, and the refreshed viewport shows the outcome.
@@ -2957,11 +2958,12 @@ internal fun PromptCard(
                                         color = if (first) Palette.OnBlue else Palette.Ink,
                                         modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
                                 }
-                                (c.description ?: optionNotes[c.keys])?.let { note ->
+                                // The button under a row to type in is no description of it.
+                                (c.description ?: optionNotes[c.keys])?.takeUnless { typed && it.trim() == p.claudeCheckboxAction?.label }?.let { note ->
                                     // 2.2.2: the description under its label, smaller and quieter, one paragraph.
                                     OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
                                 }
-                                Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
+                                if (what != null) Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
                                 // Standing permission (1.4.0): say so before it is tapped.
                                 if (caution != null) Text(caution, fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold, color = if (first) Palette.OnBlue else Palette.OrangeInk)

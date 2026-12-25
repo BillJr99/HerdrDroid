@@ -35,11 +35,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -54,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,7 +110,7 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
     } } else if (batch.putOff(row)) Text("Not now: ${inertLine(row.item.summary)}", color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Answer it after all") { batch.askAgain(listOf(row)) }
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp).testTag("ask-put-off"))
-    else FormCard(row.key) {
+    else FormCard(row.key to vm.waiting.hintOf(row)) {
         // Of another text under the same id only the newest word counts.
         QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text) { batch.choose(place, row, it) }
     }
@@ -140,49 +136,19 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
 private fun FormCard(identity: Any?, content: @Composable () -> Unit) = Surface(
     shape = RoundedCornerShape(18.dp), color = Palette.Card, border = if (identity == null) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
     modifier = Modifier.fillMaxWidth().sameCardTaps(identity ?: Unit),
-) { FitColumn(formRoom() - CARD_EDGES, content) }
+) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } }
 
 /** How tall the form may be, so that a question and its answers are on the screen at once. */
 @Composable
 internal fun formRoom(): Dp = (LocalConfiguration.current.screenHeightDp.dp - SCREEN_EDGES).coerceAtLeast(MIN_ROOM)
 
-/**
- * A column in which the part tagged [DETAILS] gets the height that the others leave of [room], but never less than
- * [MIN_DETAILS]; it scrolls inside that. Where the others are too tall for it, the column is taller than [room].
- */
-@Composable
-private fun FitColumn(room: Dp, content: @Composable () -> Unit) = Layout(content, Modifier.fillMaxWidth().padding(16.dp)) { parts, limits ->
-    val free = limits.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
-    val gap = 8.dp.roundToPx()
-    val fixed = parts.map { if (it.layoutId == DETAILS) null else it.measure(free) }
-    val left = room.roundToPx() - fixed.sumOf { it?.height ?: 0 } - gap * (parts.size - 1)
-    val placed = parts.mapIndexed { i, part -> fixed[i] ?: part.measure(free.copy(maxHeight = maxOf(left, MIN_DETAILS.roundToPx()))) }
-    layout(limits.maxWidth, placed.sumOf { it.height } + gap * maxOf(placed.size - 1, 0)) {
-        var y = 0
-        placed.forEach { it.placeRelative(0, y); y += it.height + gap }
-    }
-}
-
 @Composable
 private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
 
-/** The scroll hint shares the height reserved for details, so a late recommendation cannot move the answers. */
-@Composable
-private fun RequestDetails(modifier: Modifier, content: @Composable () -> Unit) {
-    val scroll = rememberScrollState()
-    Column(modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).testTag("ask-details"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-        if (scroll.maxValue in 1 until Int.MAX_VALUE) {
-            Text(if (scroll.canScrollForward) "Scroll down for more details" else "Scroll up for earlier details",
-                color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-scroll"))
-        }
-    }
-}
-
 /**
- * One request as a question. The question comes first. Under it the details scroll: what it does, why it asks, what is
- * recommended, and the command. The three answers stay where they are. [failed]: why the last answer to it did not go.
+ * One request as a question: the question, what it does and why it asks, the command, whether it can be undone, what is
+ * recommended, and the answers. 2.3.5: nothing on the card scrolls by itself, so no answer is reached without passing the
+ * command and the line about undoing it. [failed]: why the last answer to it did not go.
  */
 @Composable
 private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick: (AskPick) -> Unit) {
@@ -202,10 +168,6 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     val suggested = hint?.let { suggestedText(it, item, name) }
     val advice = com.billmongan.herdrdroid.questions.onCard(waiting.batch.advice.note(row))
     var open by remember { mutableStateOf(false) }
-    /** A recommendation that changes while the card is open scrolls in the room the details had: the answers don't move. */
-    val atFirst = remember(open, whole) { hint to advice }
-    val height = remember { intArrayOf(0) }
-    val held = if (hint to advice == atFirst || height[0] == 0) Modifier else with(LocalDensity.current) { Modifier.height(height[0].toDp()) }
     /** The tool takes a yes only in a terminal. */
     val terminal = hidden
     val odd = listOfNotNull(item.command, whole).any { it.isNotBlank() && !BangCommands.valid(it) }
@@ -218,30 +180,27 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
     if (below == true) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
     failed?.let { ResultText(it) } ?: note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
-    RequestDetails(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }) {
-        Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
-        if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        if (hint != null) {
-            RecommendLine(hint.approve, hint.by, hint.reason, hint.coordinator, own)
-            if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
-            Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
-        }
-        if (private) Text("The command is not shown, because the pane is private.", color = Palette.Muted, fontSize = 13.sp)
-        else {
-            val all = !long || open
-            // Until the whole one is read, or when the computer doesn't give it, the start that the list had.
-            if (all && whole == null && note != ASK_NO_WHOLE)
-                Text(if (note == null) "Reading the whole command…" else "Only the start of the command is known here.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
-            else CommandText(whole?.takeIf { all } ?: item.command, if (all) Int.MAX_VALUE else SHORT_LINES)
-            if (long) TextButton(onClick = { if (open) open = false else show() }, modifier = Modifier.testTag("ask-show")) { Text(if (open) "Show less" else "Show the whole command") }
-        }
-        undoText(item.undo)?.let { Text(it, color = if (item.undo == Undo.YES) Palette.Green else Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-undo")) }
-        if (hidden) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
-        if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
+    Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
+    if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
+    if (private) Text("The command is not shown, because the pane is private.", color = Palette.Muted, fontSize = 13.sp)
+    else {
+        val all = !long || open
+        // Until the whole one is read, or when the computer doesn't give it, the start that the list had.
+        if (all && whole == null && note != ASK_NO_WHOLE)
+            Text(if (note == null) "Reading the whole command…" else "Only the start of the command is known here.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
+        else CommandText(whole?.takeIf { all } ?: item.command, if (all) Int.MAX_VALUE else SHORT_LINES)
+        if (long) TextButton(onClick = { if (open) open = false else show() }, modifier = Modifier.testTag("ask-show")) { Text(if (open) "Show less" else "Show the whole command") }
     }
+    undoText(item.undo)?.let { Text(it, color = if (item.undo == Undo.YES) Palette.Green else Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-undo")) }
+    if (hidden) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
+    if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
     WhereText(row, "ask-where")
-    // Outside what scrolls, so it is in view with such a command. It blocks nothing.
+    // It blocks nothing.
     if (odd) Text(ODD_COMMAND, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-odd"))
+    // Its room is there while the advice is on its way, so the answers stay where they are when it comes.
+    if (hint != null) Recommendation(hint, own) else advice?.let {
+        Box(Modifier.fillMaxWidth().heightIn(min = adviceRoom()), contentAlignment = Alignment.CenterStart) { AdviceNote(it, "ask-advice") { vm.openAdviceSettings(row.serverId) } }
+    }
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     // Only their lower edge counts, and nothing changes while none of them is in view: that line moves them down, so if it also
     // came when their upper edge is cut off, it would come and go with every frame.
@@ -260,12 +219,11 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
         AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
-        // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
-        val recommended = hint?.takeIf { lead && !it.odd && !(it.approve && terminal) }
-        if (recommended != null || advice != null) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
-            else advice?.let { AdviceNote(it, "ask-advice") { vm.openAdviceSettings(row.serverId) } }
-        }
+    }
+    // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
+    val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
+    if (recommended != null || hint == null && advice != null && advice !in SETTING_NOTES) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     }
 }
 
@@ -289,16 +247,28 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/** What is recommended for the request on screen, by whom and why. */
+/** Two lines of [Recommendation], or a note that can be tapped. */
 @Composable
-private fun RecommendLine(approve: Boolean, by: String, reason: String, coordinator: Boolean, own: Boolean) {
-    val answer = if (approve) "Approve" else "Deny"
-    val line = if (coordinator) {
-        val who = if (own) "${quoted(by)}, the agent that asks," else quoted(by)
-        "$COORDINATOR_MARK: $answer.\n$who says: ${quoted(reason)}"
-    } else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}"
-    Text(line, color = if (coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.testTag("ask-recommend"))
+private fun adviceRoom(): Dp = maxOf(48.dp, with(LocalDensity.current) { (ADVICE_LINE * 2).sp.toDp() })
+
+/**
+ * Why an answer is recommended, and by whom. The coordinator's answer itself is marked on its button, so here is only the
+ * reason, two lines of it until it is tapped.
+ */
+@Composable
+private fun Recommendation(hint: AskHint, own: Boolean) {
+    var all by remember(hint) { mutableStateOf(false) }
+    var cut by remember(hint) { mutableStateOf(false) }
+    val lead = hint.coordinator
+    val line = if (lead) "${quoted(hint.reason)} (coordinator${if (own) ", the agent that asks" else ""})"
+        else "Recommended: ${if (hint.approve) "Approve" else "Deny"}. ${recommender(hint.by, false, own)}: ${quoted(hint.reason)}"
+    Column(Modifier.fillMaxWidth().heightIn(min = adviceRoom()), verticalArrangement = Arrangement.Center) {
+        Text(line, color = if (lead) Palette.Green else Palette.Blue, fontSize = 13.sp, lineHeight = ADVICE_LINE.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = if (all) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!all) cut = it.hasVisualOverflow },
+            modifier = (if (cut || all || lead) Modifier.clickable(role = Role.Button, onClickLabel = if (all) "Show less" else "Show the whole reason") { all = !all } else Modifier).polite().testTag("ask-recommend"))
+        if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
+        if (!lead || all) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
+    }
 }
 
 /**
@@ -371,12 +341,9 @@ internal fun CommandText(text: String, lines: Int, tag: String = "ask-command") 
 }
 
 private const val CODE_DIGITS = 6
-private const val SHORT_LINES = 6
+private const val SHORT_LINES = 3
+private const val ADVICE_LINE = 18
 private const val NAME_MOST = 40
-private const val DETAILS = "details"
-private val MIN_DETAILS = 96.dp
 /** The title bar, the message box and the system's bars, roughly. */
 private val SCREEN_EDGES = 160.dp
 private val MIN_ROOM = 320.dp
-/** The card's own padding and the space around it. */
-private val CARD_EDGES = 40.dp

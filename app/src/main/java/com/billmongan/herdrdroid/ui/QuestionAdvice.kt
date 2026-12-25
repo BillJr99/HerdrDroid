@@ -129,7 +129,7 @@ internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = f
 
 private const val LABEL_LINE = 16
 
-private val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
+internal val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
 
 /** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
 @Composable
