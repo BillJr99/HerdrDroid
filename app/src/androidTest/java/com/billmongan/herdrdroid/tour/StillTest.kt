@@ -151,7 +151,7 @@ class StillTest : RealTime() {
             shell("wm dismiss-keyguard"); Thread.sleep(2_000)
             shell("input text 1111"); shell("input keyevent KEYCODE_ENTER")
             until("the phone's own unlock") { guard.isDeviceSecure && !guard.isKeyguardLocked }
-            connected(scene(pane("w1:p1", "garden", chat = listOf(user("Is the bed dug?"), says("It is dug."))))) {
+            connected(scene(pane("w1:p1", "garden", chat = listOf(user("Is the bed dug?"), says("It is dug.")))), sealedServer()) {
                 // The first unlock after a phone got its lock makes the keys that need it.
                 tests.runOnMainSync { vm.unlocked() }
                 // Asked of the key store itself: until everything is under them, a new start rightly asks for an unlock again.
@@ -160,6 +160,7 @@ class StillTest : RealTime() {
                     check(SystemClock.uptimeMillis() < end) { "the new keys did not come\n" + vaultLines() }
                     Thread.sleep(200)
                 }
+                checkSavedPassword()
                 shell("input keyevent KEYCODE_BACK")
             }
             val open = android.content.Intent(app, com.billmongan.herdrdroid.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

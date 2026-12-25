@@ -6,6 +6,8 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.ui.showPlugin
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
@@ -177,11 +179,37 @@ private val APPROVAL_SCENES = listOf(
     recommendations("recommendations-while-busy", busy = true),
     Scene("advice-setting", mapOf(HARBOR to scene(WEBSITE,
         coordinator(busy = true, then = listOf(after("wake", "claude/idle.ansi", "idle"), after("work", "claude/working.ansi", "working"))),
-        files = COORDINATOR_FILE, run = listOf(WITH_QUEUE, PUBLISH)))) {
+        files = COORDINATOR_FILE, run = listOf(WITH_QUEUE)))) {
         fun choose(mode: String) { fromDrawer("Coordinator"); settle(2_000); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
         fun stays(asked: Int) { fromDrawer("Waiting on you"); settle(60_000); picture("a minute later"); check(notices().size == asked) { "the coordinator got ${notices().size} notices, not $asked" } }
         part("sign in") { signIn() }
-        part("never") { choose("never"); stays(0) }
+        part("never") {
+            onScreen { check(!vm.coordinatorAdviceEnabled(HARBOR)) }
+            atComputer(HARBOR, PUBLISH)
+            stays(0)
+        }
+        part("never while a write waits") {
+            val waiting = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val resumed = CountDownLatch(1)
+            val advice = vm.waiting.batch.advice
+            advice.beforeWriteForTest = {
+                waiting.countDown()
+                check(release.await(60, TimeUnit.SECONDS))
+                resumed.countDown()
+            }
+            try {
+                choose("always")
+                until("the advice write on SSH") { waiting.count == 0L }
+                goTag("coordinator-advice-never-harbor")
+                onScreen { check(!vm.coordinatorAdviceEnabled(HARBOR)) }
+            } finally {
+                advice.beforeWriteForTest = null
+                release.countDown()
+            }
+            until("the waiting write to resume") { resumed.count == 0L }
+            stays(0)
+        }
         part("only when it isn't busy, and it is") { choose("idle"); stays(0) }
         part("only when it isn't busy, and it is free") { atComputer(HARBOR, "herdr pane send-keys w1:p9 wake"); asked(1); picture("asked") }
         part("always, while it works") {
