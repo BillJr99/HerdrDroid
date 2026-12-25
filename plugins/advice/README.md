@@ -10,9 +10,12 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-The worker checks the queue folder at most once every five seconds and reads the list
-when the folder changes. It watches Herdr for blocked panes and completed turns.
-It reads the visible question once per change. It recognizes a question ending in a
+The worker lists open requests every ten seconds while a pane works or requests
+are open, and every thirty seconds otherwise. If the list fails, it keeps the last
+result and still checks panes. It reads a pane when a turn ends or a dialog opens.
+A dialog that is still drawing gets another look after one, three and ten seconds.
+Once a dialog appears the worker checks it every fifteen seconds for a new question.
+It recognizes a question ending in a
 question mark and common numbered or bulleted choices. It can miss a question above
 the visible screen or in an unfamiliar dialog.
 
@@ -22,7 +25,9 @@ details the queue supplies. It skips questions and choices that look sensitive a
 omits sensitive context. The coordinator writes suggestions in
 `~/.local/share/user-suggestions/coordinator/`. The worker checks for a matching
 ID and digest before asking again. After five minutes without an answer it can ask
-once more. A delivery whose outcome is uncertain counts as an attempt.
+once more. A delivery whose outcome is uncertain counts as an attempt. A sender
+that refuses before delivery gets another try after thirty seconds. The plugin leaves
+a sender running if it takes longer than two minutes.
 
 ## Privacy and availability
 
@@ -58,6 +63,9 @@ for questions and one for requests.
 Stop the worker before unlinking the plugin. Its settings, lock, process identity,
 status and retry hashes are in `~/.local/state/herdr-advice`. The worker keeps question
 and command text out of these files. Removing that folder clears the retry history.
+The worker discards entries for closed items after seven days. A damaged history
+starts over with a warning in the status. Starting an updated version asks the old
+worker to stop first.
 
 ## Tests
 

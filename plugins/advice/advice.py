@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 
+VERSION = "1.0.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -70,13 +71,33 @@ def tool(*names, pattern=None):
     return next((p for p in paths if p.is_file() and os.access(p, os.X_OK)), None)
 
 
-def call(*args, timeout=6):
+def environment():
     env = {"HOME": str(HOME), "PATH": os.pathsep.join(map(str, SYSTEM + BINS)), "LANG": "C.UTF-8"}
-    for key in ("HERDR_SOCKET", "HERDR_SESSION", "XDG_RUNTIME_DIR"):
+    for key in ("HERDR_SOCKET_PATH", "HERDR_BIN_PATH", "HERDR_ENV", "HERDR_SESSION", "XDG_RUNTIME_DIR"):
         if key in os.environ:
             env[key] = os.environ[key]
+    return env
+
+
+def call(*args, timeout=6):
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          timeout=timeout, env=env, check=True).stdout.decode()
+                          timeout=timeout, env=environment(), check=True).stdout.decode()
+
+
+def submit(args, heartbeat):
+    """A started sender may still be typing. Never terminate it on timeout."""
+    try:
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, env=environment(), start_new_session=True)
+    except OSError:
+        return False
+    for _ in range(6):
+        try:
+            result = child.wait(timeout=20)
+            return result in (0, 5)
+        except subprocess.TimeoutExpired:
+            heartbeat()
+    return True
 
 
 def labels(value):
@@ -136,38 +157,83 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-OPTION = re.compile(r"^\s*[❯›>]?\s*(?:\d+[.)]|[a-zA-Z][.)]|[-•]|\[[ xX]\])\s+(.+)")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
+OPTION = re.compile(r"^\s*[❯›>→]?\s*(?:\d+\s*\([○◉]\)|\d+[.)]|[a-zA-Z][.)]|[-•○◉]|\[[ xX]\])\s+(.+)")
 BOX = re.compile(r"^\s*[❯›>]\s*(.*)$")
 LIMIT = re.compile(r"(?i)usage limit|rate limit|quota exceeded|out of credits|limit reached|context left: 0%")
+FOOT = re.compile(r"(?i)^(?:[✻✽✢✶✳✦✧✹✷]\s+.*\bfor\s+\d|worked for \d|↳ recap:|"
+                  r"(?:\d+ )?tasks?(?:\s*[:·]|\s*\()|[☐☒✔◯]\s|[↑↓]\d|[⎋❓]|"
+                  r"(?:build|plan)\s+·|.*\b(?:tokens? (?:left|used)|tok/s|ctrl\+p commands)\b)")
+EDGE = re.compile(r"^[╭╰┌└─━═╹▀]{2,}|^[╭╰┌└]─|^Question \d+/\d+ \(")
+SKIP = re.compile(r"(?i)^(?:type (?:something|your)|write-in|chat about this|other: type|submit$)")
+NAV = re.compile(r"(?i)^(?:↑|↓|esc |enter |tab:|option \d+/|[⎋❓])")
+
+
+def content(line):
+    return line.strip().strip("┃│").strip()
 
 
 def question(p, text):
     if not text or len(text) > 65536:
         return None
-    rows = text.splitlines()
+    rows = ANSI.sub("", text).splitlines()
     blocked = p["agent_status"] == "blocked"
+    agent = p["agent"].lower()
+    width = max((len(line.rstrip()) for line in rows), default=0)
     if not blocked:
         boxes = [i for i, row in enumerate(rows) if BOX.match(row) and not OPTION.match(row)]
         if boxes:
             rows = rows[:boxes[-1]]
-        while rows and not rows[-1].strip(" ─━"):
-            rows.pop()
-    ask = next((i for i in reversed(range(len(rows))) if rows[i].rstrip().endswith("?") and not OPTION.match(rows[i])), None)
-    if ask is None:
+    lines = [content(line) for line in rows]
+    if not blocked:
+        # A recap or task list can have its own questions. Stop before those rows.
+        boundary = next((i for i in reversed(range(len(lines))) if lines[i].startswith(("● ", "• ", "⏺ "))), 0)
+        end = next((i for i in range(boundary, len(lines)) if FOOT.match(lines[i])), len(lines))
+        lines = lines[:end]
+        while lines and (not lines[-1] or EDGE.match(lines[-1]) or lines[-1] == "[home]"):
+            lines.pop()
+    for i, line in enumerate(lines):
+        lines[i] = re.sub(r"^Question \d+/\d+:\s*| \(You can also type your own answer.*$", "", line)
+    end = next((i for i in reversed(range(len(lines))) if lines[i].endswith("?") and not OPTION.match(lines[i])), None)
+    if end is None:
         if not blocked:
             return None
-        ask = next((i - 1 for i, row in enumerate(rows) if OPTION.match(row) and i), None)
-        if ask is None:
+        end = next((i-1 for i, line in enumerate(lines) if i and OPTION.match(line)), None)
+        if end is None:
             return None
-    tail = rows[ask+1:]
-    choices = [m[1].strip() for row in tail if (m := OPTION.match(row))]
-    if not blocked and any(row.strip() and not OPTION.match(row) for row in tail):
+    start = end
+    while start and not lines[start].startswith(("● ", "• ", "⏺ ")):
+        prev = lines[start-1]
+        if not prev or EDGE.match(prev) or OPTION.match(prev) or prev in ("Questions", "Question"):
+            break
+        start -= 1
+    words = " ".join(lines[start:end+1]).lstrip(" ●⏺•")
+    if not words or SENSITIVE.search("\n".join(lines[start:])):
         return None
-    words = rows[ask].strip(" ●⏺•")
-    if not words or SENSITIVE.search("\n".join(rows[ask:])):
-        return None
-    context = "\n".join(rows[:ask]).strip()
-    key = digest(p["pane_id"] + "\n".join(rows[ask:]))
+    choices = []
+    following = False
+    for i in range(end+1, len(lines)):
+        line = lines[i]
+        if NAV.match(line) or EDGE.match(line):
+            break
+        if not line:
+            following = False
+            continue
+        match = OPTION.match(line)
+        if match or blocked and agent == "pi":
+            value = match[1] if match else line.lstrip("→ ")
+            if SKIP.match(value):
+                break
+            choices.append(re.split(r"\s{2,}", value)[0])
+            following = True
+        elif following and len(rows[i-1].rstrip(" │┃")) >= width-2:
+            choices[-1] += " " + line
+        elif not blocked:
+            return None
+        else:
+            following = False
+    context = "\n".join(lines[:start]).strip()
+    key = digest(p["pane_id"] + "\n".join(lines[start:]))
     return dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=words, options=choices,
                 context="" if SENSITIVE.search(context) else context[-640:])
 
@@ -181,14 +247,11 @@ def request(row):
     if not all(isinstance(v, str) for v in fields.values()) or not fields["command"].strip():
         return None
     masked = row.get("masked", False) is not False
-    for k, value in fields.items():
-        if SENSITIVE.search(value):
-            if k == "command":
-                if not masked:
-                    return None
-                fields[k] = "[masked]"
-            else:
-                fields[k] = ""
+    for k in ("reason", "summary"):
+        if SENSITIVE.search(fields[k]):
+            fields[k] = ""
+    if len(fields["command"]) > 8192:
+        return None
     return dict(fields, id=ident, digest=key, masked=masked, cut=row.get("cut") is not False)
 
 
@@ -279,13 +342,21 @@ def answered(item):
 class Worker:
     def __init__(self):
         self.sent = read(STATE / "sent", {})
-        if self.sent is None:
-            raise ValueError
+        self.warning = ""
+        if self.sent is None or any(not isinstance(v, list) or len(v) != 2 or not all(type(n) is int for n in v)
+                                    for v in self.sent.values()):
+            self.sent = {}
+            save("sent", {})
+            self.warning = "The retry history was unreadable and has been reset."
         self.queue = tool("user-ask-queue", "ask-queue", pattern="*-ask-queue")
         self.sender = tool("user-pane-send.py", pattern="*-pane-send.py")
         self.herdr = tool("herdr")
-        self.marker = None
-        self.next_list = 0
+        self.listed_at = None
+        self.retry_at = 0
+        self.list_error = ""
+        self.rechecks = {}
+        self.confirmed = set()
+        self.send_error = ""
         self.requests = {}
         self.seen = {}
         self.questions = {}
@@ -295,30 +366,29 @@ class Worker:
         self.wait_for = None
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
-    def refresh_queue(self, now):
-        if not self.queue or now < self.next_list:
-            return
-        self.next_list = now + 5
-        markers = []
-        for name in {self.queue.name, "user-ask-queue"}:
-            try:
-                markers.append((name, (HOME / ".local/state" / name).stat().st_mtime_ns))
-            except FileNotFoundError:
-                pass
-        if markers == self.marker:
-            return
-        self.requests.clear()
-        rows = json.loads(call(self.queue, "list", "--json"))["items"]
-        for row in rows:
-            item = request(row)
-            if item:
-                self.requests[item["id"]] = item
-        self.marker = markers
+    def list_requests(self):
+        return json.loads(call(self.queue, "list", "--json"))["items"]
 
-    def scan(self, panes, cfg, setup):
+    def refresh_queue(self, now, working):
+        delay = 10 if working or self.requests else 30
+        if not self.queue or self.listed_at is not None and now - self.listed_at < delay:
+            return
+        self.listed_at = now
+        try:
+            rows = self.list_requests()
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                raise ValueError
+            self.requests = {item["id"]: item for row in rows if (item := request(row))}
+            self.list_error = ""
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            self.list_error = "The queue list is unavailable."
+
+    def scan(self, panes, cfg, setup, now):
         live = {pid: p for pid, p in panes.items() if allowed(p, cfg, setup)}
         self.wait_for = next((pid for pid, p in live.items() if p["agent_status"] == "working"), None)
         for pid in self.seen.keys() - live.keys():
+            self.rechecks.pop(pid, None)
+            self.confirmed.discard(pid)
             self.seen.pop(pid)
             self.questions.pop(pid, None)
         began = time.monotonic()
@@ -327,14 +397,28 @@ class Worker:
                 return False
             status = p["agent_status"]
             event = (p.get("terminal_id"), p["agent"], p["tab"], status, p.get("completion_seq"), p.get("state_change_seq"))
-            if self.seen.get(pid) == event:
-                continue
+            same = self.seen.get(pid) == event
+            if same:
+                checks = self.rechecks.get(pid, [])
+                if not checks or now < checks[0]:
+                    continue
+                checks.pop(0)
+            else:
+                self.rechecks[pid] = [now + n for n in (1, 3, 10)] if status == "blocked" else []
             self.questions.pop(pid, None)
             if status in ("blocked", "done") or status == "idle" and p.get("completion_seq") is not None:
                 text = screen(self.herdr, pid)
                 q = question(p, text)
                 if q:
                     self.questions[pid] = q
+                    if status == "blocked":
+                        self.rechecks[pid] = [now + 15]
+                elif same and not self.rechecks[pid] and status == "blocked" and pid in self.confirmed:
+                    self.rechecks[pid] = [now + 1, now + 3, now + 10]
+                if q:
+                    self.confirmed.add(pid)
+                else:
+                    self.confirmed.discard(pid)
             self.seen[pid] = event
         return True
 
@@ -346,6 +430,8 @@ class Worker:
                 yield key, item
 
     def deliver(self, panes, cfg, setup, pending, now):
+        if now < self.retry_at:
+            return
         doc = read(COORD)
         mode = cfg.get("mode", "always")
         for p in advisors(panes, doc, read(HOLDS, {}), mode):
@@ -374,33 +460,59 @@ class Worker:
                 return
             if p not in advisors(panes, doc, read(HOLDS, {}), mode):
                 return
-            # Reserve before submission. A timeout or crash may follow a successful write.
+            # Commit before starting the sender. Undo only when nothing was submitted.
+            previous = self.sent.copy()
             for key, row in pending.items():
                 if row in batch:
                     self.sent[key] = [self.sent.get(key, [0])[0] + 1, now]
-                    if working:
-                        self.busy["question" in row] = now
             save("sent", self.sent)
+            args = [self.herdr, "agent", "prompt", pid, body]
             if self.sender:
-                call(self.sender, p["tab"], "--no-queue", "--no-wait", "--no-keep-going", "--text", body)
-            else:
-                call(self.herdr, "agent", "prompt", pid, body)
+                args = [self.sender, p["tab"], "--no-queue", "--no-wait", "--no-keep-going"]
+                if working:
+                    args.append("--allow-busy")
+                args.extend(["--text", body])
+            if not submit(args, self.heartbeat):
+                self.sent = previous
+                save("sent", previous)
+                self.retry_at = now + 30
+                self.send_error = "The sender refused the notice. Waiting to try again."
+                return
+            if working:
+                for row in batch:
+                    self.busy["question" in row] = now
+            self.send_error = ""
             self.counts["notices"] += 1
             return
+
+    def heartbeat(self, error=""):
+        save("status", dict(last_round=int(time.time()), last_error=error or self.list_error or self.send_error or self.warning,
+                            counts=self.counts))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
         if cfg.get("mode") == "never":
             self.questions.clear()
+            self.requests.clear()
+            self.listed_at = None
             self.seen.clear()
+            self.rechecks.clear()
             self.wait_for = None
             return
         setup = read(STARTUP)
-        self.refresh_queue(now)
         panes = snapshot(self.herdr)
-        if not self.scan(panes, cfg, setup):
+        self.refresh_queue(now, any(p["agent_status"] == "working" for p in panes.values()))
+        if not self.scan(panes, cfg, setup, now):
             return
         self.counts.update(requests=len(self.requests), questions=len(self.questions))
+        old = {key for key, (_, last) in self.sent.items() if now - last > 7 * 86400}
+        if old:
+            for item in list(self.requests.values()) + list(self.questions.values()):
+                old.discard(digest(item["id"] + ":" + item["digest"]))
+            if old:
+                for key in old:
+                    del self.sent[key]
+                save("sent", self.sent)
         pending = dict(self.pending(now))
         if not pending:
             self.since = None
@@ -411,14 +523,16 @@ class Worker:
             self.since = None
 
     def wait(self):
-        if self.wait_for:
+        due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
+        pause = max(.1, min(3 if self.since is not None else 5, due-time.time()))
+        if self.wait_for and pause >= 3:
             try:
                 call(self.herdr, "agent", "wait", self.wait_for, "--until", "blocked", "--until", "done",
                      "--until", "idle", "--timeout", "3000", timeout=4)
                 return
             except (OSError, subprocess.SubprocessError):
-                pass
-        time.sleep(1 if self.wait_for else 3 if self.since is not None else 5)
+                pause = 1
+        time.sleep(pause)
 
 
 def lock():
@@ -444,26 +558,38 @@ def info():
     status = read(STATE / "status", {}) or {}
     cfg = settings(read(STATE / "config", {}))
     return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice",
-                version="1.0.0", running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
+                version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 counts=status.get("counts", {}))
 
 
+def runner_lock():
+    for _ in range(40):
+        fd = lock()
+        if fd is not None:
+            return fd
+        time.sleep(.05)
+    return lock()
+
+
 def run():
-    fd = lock()
+    fd = runner_lock()
     if fd is None:
         return info()
     try:
-        me = dict(pid=os.getpid(), start=time.time_ns())
+        me = dict(pid=os.getpid(), start=time.time_ns(), version=VERSION)
         worker = Worker()
         save("owner", me)
-        while read(STATE / "stop") != me:
+        while True:
+            stop = read(STATE / "stop") or {}
+            if stop.get("pid") == me["pid"] and stop.get("start") == me["start"]:
+                break
             error = ""
             try:
                 worker.step(int(time.time()))
             except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError, subprocess.SubprocessError):
                 error = "Could not check requests, contact Herdr or send the notice."
-            save("status", dict(last_round=int(time.time()), last_error=error, counts=worker.counts))
+            worker.heartbeat(error)
             if read(STATE / "stop") != me:
                 worker.wait()
     finally:
@@ -489,6 +615,9 @@ def execute(command, data):
         return info()
     current = owner()
     if command == "start":
+        if current and current.get("version") != VERSION:
+            execute("stop", {})
+            current = owner()
         if current:
             return info()
         child = subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "run"],
@@ -505,7 +634,7 @@ def execute(command, data):
             return info()
         # Only the lock holder consumes its own request. Never signal a PID from disk.
         save("stop", current)
-        for _ in range(240):
+        for _ in range(2800):
             if owner() != current:
                 return info()
             time.sleep(.05)
