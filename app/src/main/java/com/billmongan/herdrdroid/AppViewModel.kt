@@ -13061,7 +13061,10 @@ class AppViewModel internal constructor(
      */
     private fun waitsForLink(id: Long): Boolean {
         if (!linkDown) return false
-        updateQueued(id) { it.copy(needsTap = false, note = null) }
+        // hd235: nothing was typed, so this is the same state as a refused write (blockedAt). A row held here can later be
+        // typed while the user has pasted it himself; the send path checks the log first for exactly that.
+        val since = android.os.SystemClock.elapsedRealtime()
+        updateQueued(id) { it.copy(needsTap = false, note = null, blockedAt = if (it.blockedAt == 0L) since else it.blockedAt) }
         return true
     }
 
