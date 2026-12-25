@@ -129,14 +129,16 @@ class StillCard235UiTest {
         rule.waitForIdle(); rule.mainClock.advanceTimeBy(2_000); rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         val tops = mutableListOf<Float>()
+        fun look() { rule.onAllNodesWithText("Reply number 14", substring = true).fetchSemanticsNodes().singleOrNull()?.let { tops += it.positionInRoot.y } }
+        look()
         rule.runOnUiThread { replies++; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
         repeat(150) {
             rule.mainClock.advanceTimeByFrame()
-            rule.onAllNodesWithText("Reply number 14", substring = true).fetchSemanticsNodes().singleOrNull()?.let { tops += it.positionInRoot.y }
+            look()
         }
         val bottom = with(rule.density) { rule.onNodeWithTag("the-card").getUnclippedBoundsInRoot().bottom.toPx() }
         assertTrue("the end is at $bottom", bottom in with(rule.density) { 540.dp.toPx()..600.dp.toPx() })
-        assertTrue("the message before went up: ${tops.first()} to ${tops.last()}", tops.last() < tops.first() || tops.size < 150)
+        assertTrue("the message before went up: ${tops.first()} to ${tops.last()}", tops.last() < tops.first() || tops.size < 151)
         assertEquals("only up: $tops", tops.sortedDescending(), tops)
     }
     @Test fun aNewMessageBringsTheChatDownOnce() = aNewMessage {}
