@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.HerdrError
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.RelayRefusal
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.promptTargetNotFound
 import com.billmongan.herdrdroid.herdr.refusedBeforeInput
 import com.billmongan.herdrdroid.herdr.sameHarness
