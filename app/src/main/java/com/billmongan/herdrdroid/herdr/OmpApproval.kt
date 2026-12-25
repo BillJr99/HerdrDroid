@@ -141,22 +141,14 @@ internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
     val seen = bare(rows.joinToString(""))
     val from = seen.indexOf("Command:")
     val text = if (from >= 0) seen.substring(from) else seen
-    // Which call the box is showing. A long box is scrolled, so its rows are the command's middle: the call whose whole
-    // command contains them is the waiting one, and finished calls that begin the same way do not hide it. With a short
-    // box the rows are a prefix (or its width-cut first line), which can fit several calls; then only one is taken.
-    fun matches(c: com.billmongan.herdrdroid.herdr.PiCall): Boolean {
+    val call = calls.filter { c ->
         val whole = "Command:" + bare(c.command)
-        return if (!bars) from >= 0 && text.endsWith("…") &&
-            ("Command:" + bare(c.command.trim().lineSequence().first())).startsWith(text.removeSuffix("…"))
-        else if (from >= 0) {
-            // The box is scrolled: its rows are consecutive lines of the command, cut at neither end here.
-            whole.contains(text) && text.length > 0
-        } else text.length >= 40 && text in whole
+        // One row is the first line, cut by the box's width too. Its start alone can fit two calls, and then neither is taken.
+        if (!bars) from >= 0 && text.endsWith("…") && ("Command:" + bare(c.command.trim().lineSequence().first())).startsWith(text.removeSuffix("…"))
+        else if (from >= 0) whole.startsWith(text) else text.length >= 40 && text in whole
+    }.takeIf { card.dialogRows!!.rows[0].contains("Allow tool: bash ") }?.singleOrNull()?.takeIf {
+        bars || text.length > "Command:".length + 24 || text.removeSuffix("…") == "Command:" + bare(it.command.trim().lineSequence().first())
     }
-    val fitting = calls.filter(::matches)
-    // Two waiting calls that both fit are not told apart here: no answer may go for either, so the card keeps what the
-    // box shows and says part of it is hidden. Only one fit names the command.
-    val call = fitting.singleOrNull()
     val parts = card.shownParts()
     if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_PART_NOTE))).withSpanOf(card)
     val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }

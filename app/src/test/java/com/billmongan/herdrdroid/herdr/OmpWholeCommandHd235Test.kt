@@ -18,7 +18,7 @@ class OmpWholeCommandHd235Test {
             (rows + "❯ Approve" + "  Approve bash for this session" + "  Deny").joinToString("\n") { "│ " + it.padEnd(w) + " │" } +
             "\n├" + "─".repeat(w + 2) + "┤\n│ " + "↑/↓ choose · ⏎ select · ⎋ deny · type to deny and steer".padEnd(w) + " │\n╰" + "─".repeat(w + 2) + "╯\n\n ❓ 2m > ◑ example__model > 📁 ~/work/apps ▶──────50%───┃────1M─\n╰─\n"
 
-    private fun scrolled(from: Int) =
+    private fun scrolled(from: Int, command: String = this.command) =
         box((("Command: $command").lines().drop(from).take(8)).mapIndexed { i, r -> r.padEnd(59) + if (i == 2) "█" else "│" })
 
     private fun item(id: String, c: String, state: ToolState) = ToolItem(id, id, "bash", "bash", "execute",
@@ -36,7 +36,7 @@ class OmpWholeCommandHd235Test {
 
     @Test fun aThreeHundredLineCommandIsShownWhole() {
         val long = "cd /srv/garden && python3 - <<'PY'\n" + (1..300).joinToString("\n") { "value $it" } + "\nPY"
-        val screen = scrolled(0)
+        val screen = scrolled(0, long)
         val p = withOmpLog(checkNotNull(detectPrompt(screen, true, "omp")), listOf(PiCall("c", long)))!!
         assertEquals(long, p.parts!!.command)
     }
@@ -45,16 +45,17 @@ class OmpWholeCommandHd235Test {
         val edit = "replace /srv/garden/plan.txt\n-old-\nspring peas\n+new+\nwinter wheat"
         val screen = box(listOf("Command: replace /srv/garden/plan.txt …"), 60)
         val p = withOmpLog(checkNotNull(detectPrompt(screen, true, "omp")), listOf(PiCall("e", edit)))
-        if (p != null && p.ompFromLog) assertEquals(edit, p.parts!!.command)
-        else assertFalse("a tool call is not an approval; nothing to recover", false)
+        assertTrue(checkNotNull(p).ompFromLog)
+        assertEquals(edit, p.parts!!.command)
     }
 
     @Test fun twoWaitingCallsThatBothFitAreNotAnsweredForOneOfThem() {
-        val other = command.replace("planting", "harvesting")
+        val other = command.replace("row 40", "row forty")
         val screen = scrolled(0)
         val p = withOmpLog(checkNotNull(detectPrompt(screen, true, "omp")),
             listOf(PiCall("a", command), PiCall("b", other)))
         // Ambiguous: no answer may be sent for either, so the card keeps only what the box shows.
-        assertFalse(p?.ompFromLog ?: false)
+        assertFalse(checkNotNull(p).ompFromLog)
+        assertEquals(OMP_PART_NOTE, p.parts!!.blocks.last().text)
     }
 }
