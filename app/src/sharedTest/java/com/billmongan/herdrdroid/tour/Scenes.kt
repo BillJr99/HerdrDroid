@@ -87,7 +87,7 @@ internal val SCENES: List<Scene> = listOf(
             draft("Thank you. Add a test too."); picture("typed"); pressSend(); picture("sent")
             arrived("the message", test = message("w1:p1", "Add a test too.")); see("the tests pass"); picture("answered")
         }
-        part("message options") { hold("The dark theme is in"); picture("menu"); back() }
+        part("message options") { hold("Thank you. Add a test too."); picture("menu"); back() }
         part("terminal view") { openTerminal(); settle(1_500); picture("terminal"); more("Chat view"); picture("chat again") }
         part("a working agent") { openPane("w1:p2"); picture("working"); draft("And then the notes."); picture("typed while it works") }
         part("a shell") { openPane("w1:p5"); picture("shell") }

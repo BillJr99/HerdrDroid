@@ -158,7 +158,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** Waits until the computer got what [test] looks for, and then a little longer: it has to come [times] times and no more. */
     fun arrived(what: String, user: String = HARBOR, times: Int = 1, test: (JSONObject) -> Boolean) {
-        fun got() = "The computer got:\n" + received(user).filter { it.optString("kind") != "refused" }.takeLast(10).joinToString("\n") { it.toString().take(300) } + "\n" + report()
+        fun got() = "The computer got:\n" + runCatching { received(user) }.getOrElse { listOf(JSONObject().put("no answer", "$it")) }.filter { it.optString("kind") != "refused" }.takeLast(10).joinToString("\n") { it.toString().take(300) } + "\n" + report()
         val end = System.currentTimeMillis() + 30_000
         // While the connection is broken on purpose, a look can fail too.
         while (runCatching { received(user).count(test) }.getOrDefault(0) < times) {

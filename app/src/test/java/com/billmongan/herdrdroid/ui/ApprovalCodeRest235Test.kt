@@ -4,16 +4,11 @@ import android.os.Looper
 import android.view.ViewTreeObserver
 import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,7 +32,7 @@ import org.robolectric.annotation.Config
 /**
  * 2.3.5: the setup of an approval code draws once and then waits. No state change of it starts itself again, and it asks the
  * server nothing more. Counted for four seconds of frames, so an endless loop fails here with a number and not with a full
- * memory. Nothing here waits for the screen to be idle: at 360 dp Robolectric itself never is (robolectric#8460).
+ * memory. Nothing here waits for the screen to be idle.
  */
 @RunWith(AndroidJUnit4::class)
 @OptIn(InternalComposeTracingApi::class)
@@ -109,19 +104,4 @@ class ApprovalCodeRest235Test {
     @Test @Config(qualifiers = "w320dp-h1600dp") fun theSetupComesToRest() = setupRests()
 
     @Test @Config(qualifiers = "w360dp-h1600dp") fun theSetupComesToRestInAWiderWindow() = setupRests()
-
-    /** The control: a plain dialog with one text field and nothing of the app in it. */
-    private fun plain(): Drawn {
-        // It opens afterwards: setContent waits for rest, which is what this one may never come to.
-        val open = mutableStateOf(false)
-        rule.setContent { if (open.value) AlertDialog({}, {}, text = { OutlinedTextField("", {}, label = { Text("Name") }, modifier = Modifier.fillMaxWidth()) }) }
-        rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { open.value = true }
-        frames(60)
-        return watch(250).also { println("plain dialog: ${it.app.values.sum()} of the app, ${it.others} others, ${it.layouts} layouts") }
-    }
-    @Test @Config(qualifiers = "w320dp-h1600dp") fun aPlainDialogRestsInANarrowWindow() = plain().let { assertTrue("${it.layouts} layouts", it.layouts <= 10) }
-
-    /** Why the classes with a text field in a dialog stay narrow. When this fails, Robolectric was mended, and they can be wider. */
-    @Test @Config(qualifiers = "w360dp-h1600dp") fun robolectricNeverRestsWithAPlainDialogThisWide() = plain().let { assertTrue("${it.layouts} layouts", it.layouts > 100) }
 }

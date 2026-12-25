@@ -80,7 +80,7 @@ private fun Tour.pastPhoneLock(tag: String, next: () -> Unit) { goTag(tag); sett
 
 /** Makes a code on Harbor as a person does, and gives its made-up key. */
 private fun Tour.makeCode(): String {
-    plugins()
+    plugin(CODE)
     goTag("code-create"); picture("start")
     val code = vm.waiting.code
     pastPhoneLock("code-make") { code.create(code.typed) }
