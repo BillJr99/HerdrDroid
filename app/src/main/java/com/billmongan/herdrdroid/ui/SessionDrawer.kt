@@ -37,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +76,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
     }
     var filter by remember { mutableStateOf("") }
     var onlyServer by remember { mutableStateOf<String?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     // The server captured at tap time, not a Boolean over the live current server: the sheet's target
     // must not silently retarget if the current server changes while it is open.
     var creatingTmp by remember { mutableStateOf<Server?>(null) }
@@ -475,17 +477,21 @@ private fun RenameDialog(s: AppViewModel.Session, onDismiss: () -> Unit, onSave:
  * and an optional first message.
  */
 @Composable
-internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> List<String> = vm::installedAgents, onDismiss: () -> Unit) {
     val reachable = vm.serverStates().filter { it.reachable == true }.map { it.server }
-    var server by remember { mutableStateOf<Server?>(reachable.firstOrNull { it.id == vm.current?.id } ?: reachable.firstOrNull()) }
+    // The first one that is there is kept, also one that connects while this is open. It never changes to another by itself.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val offered = reachable.firstOrNull { it.id == vm.current?.id } ?: reachable.firstOrNull()
+    LaunchedEffect(offered?.id) { if (picked == null) picked = offered?.id }
+    val server = reachable.firstOrNull { it.id == picked }
     var agents by remember { mutableStateOf<List<String>?>(null) }
     var kind by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf("~") }
-    var first by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var folder by rememberSaveable { mutableStateOf("~") }
+    var first by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(server?.id) {
         agents = null; kind = null
-        server?.let { s -> agents = vm.installedAgents(s.id).also { kind = it.firstOrNull() } }
+        server?.let { s -> agents = installed(s.id).also { kind = it.firstOrNull() } }
     }
     FieldDialog(
         onDismissRequest = onDismiss,
@@ -493,7 +499,7 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") }, modifier = Modifier.fillMaxWidth())
-                ServerAndAgentFields(reachable, server, { server = it }, agents, kind) { kind = it }
+                ServerAndAgentFields(reachable, server, { picked = it.id }, agents, kind) { kind = it }
                 FolderField(vm, server?.id, folder) { folder = it }
                 OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)
@@ -501,7 +507,7 @@ internal fun NewSessionDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Button(enabled = server != null && kind != null && name.isNotBlank() && vm.sessionBusy == null, onClick = {
-                vm.newSession(server!!.id, kind!!, folder.trim(), name.trim(), first.trim().ifBlank { null })
+                vm.newSession(checkNotNull(server).id, kind!!, folder.trim(), name.trim(), first.trim().ifBlank { null })
                 onDismiss()
             }) { Text("Create") }
         },
