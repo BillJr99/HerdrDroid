@@ -83,7 +83,9 @@ private fun Tour.makeCode(): String {
     return key
 }
 
-private val COORDINATOR_FILE = mapOf("~/.herdrdroid/coordinator.json" to """{"version":1,"coordinator":"coordinator","pane_id":"w1:p9","paused":false,"settings":{}}""")
+/** Who coordinates, and that no agent of the computer is private: without the second the app asks nothing about questions in a message. */
+private val COORDINATOR_FILE = mapOf("~/.config/herdr/agent-startup.json" to """{"agents":{},"never_open":[]}""", "~/.config/herdr/agent-startup.py" to "",
+    "~/.herdrdroid/coordinator.json" to """{"version":1,"coordinator":"coordinator","pane_id":"w1:p9","paused":false,"settings":{}}""")
 
 private fun coordinator(busy: Boolean, then: List<JSONObject> = emptyList()) = pane("w1:p9", "coordinator", status = if (busy) "working" else "idle",
     screen = if (busy) "claude/working.ansi" else "claude/idle.ansi", chat = listOf(user("You coordinate the others."), says("Ready.")), then = then, more = { put("reply", "Noted.") })

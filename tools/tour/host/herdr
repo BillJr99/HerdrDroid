@@ -157,6 +157,11 @@ def reset():
         if d not in (".ssh", ".profile", ".bashrc", ".config"):
             path = HOME + "/" + d
             shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+    # What an earlier scene left beside the socket: plugin settings and the pane setup file.
+    for d in os.listdir(os.path.dirname(SOCKET)):
+        path = os.path.dirname(SOCKET) + "/" + d
+        if path != SOCKET:
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
     subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "tour-child"], check=False)
     os.makedirs(HERE)
     os.makedirs(HOME + "/.local/bin")
@@ -266,6 +271,10 @@ def main(args):
     elif two == ["pane", "get"]:
         with changing() as state:
             result(pane=public(shown(pane_of(state, rest[0]))))
+    elif two == ["pane", "process-info"]:
+        pane = option(rest, "--pane")
+        pane_of(load(), pane)
+        result(process_info={"pane_id": pane, "shell_pid": 1, "foreground_process_group_id": 1})
     elif two == ["pane", "read"]:
         with changing() as state:
             text = screen_of(shown(pane_of(state, rest[0])))
@@ -349,6 +358,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except Refused as why:
-        if sys.argv[1:2] != ["agent"] or sys.argv[2:3] != ["wait"]:
+        if str(why) != "timed out":
             record(kind="refused", text=" ".join(sys.argv[1:4]))
         sys.exit("herdr: %s" % why)

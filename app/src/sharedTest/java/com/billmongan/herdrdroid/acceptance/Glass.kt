@@ -312,8 +312,8 @@ internal abstract class Glass(protected val rule: ComposeTestRule, private val p
     }
 
     /** Types [text] in the message box and presses Send, as a person does. */
-    fun send(text: String) {
-        draft(text)
+    fun send(text: String) { draft(text); pressSend() }
+    fun pressSend() {
         untilShown("the Send button") { rule.onNode(SEND).assertIsEnabled() }
         press { rule.onNode(SEND) } // the keyboard moves the button
     }

@@ -1,6 +1,10 @@
 package com.billmongan.herdrdroid.tour
 
 import android.content.Context
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -12,8 +16,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -25,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.MainActivity
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.acceptance.Glass
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -32,6 +37,8 @@ import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.store.ServerStore
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
@@ -48,6 +55,8 @@ internal interface Phone {
     fun picture(to: File)
     fun back(scenario: ActivityScenario<MainActivity>)
     fun pump() {}
+    /** Ends a run that nothing else can end. */
+    fun end() {}
 }
 
 /** One walk through a part of the app. [servers] is what each made-up computer shows at the start ([scene]). */
@@ -71,7 +80,34 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     private var part = "start"
     private val failed = mutableListOf<String>()
 
+    /** When the part that runs now began, for [watch]. */
+    @Volatile private var began = 0L
+
+    /** A part that never ends would hold the whole run: this writes down what the app does, then ends the part, and at last the run. */
+    private fun watch(): Thread {
+        val walk = Thread.currentThread()
+        return thread(isDaemon = true, name = "tour-watch") {
+            var told = 0L
+            try {
+                while (true) {
+                    Thread.sleep(5_000)
+                    val since = began
+                    val ms = System.currentTimeMillis() - since
+                    if (since == 0L || ms < SLOW_MS) continue
+                    if (told != since) {
+                        told = since
+                        for (t in listOf(Looper.getMainLooper().thread, walk).distinct()) write("hung", "${t.name} ${t.state}\n" + t.stackTrace.take(60).joinToString("\n"))
+                    }
+                    if (ms > SLOW_MS * 2) phone.end() else if (ms > SLOW_MS * 3 / 2) walk.interrupt()
+                }
+            } catch (_: InterruptedException) { } // the walk is over
+        }
+    }
+
     fun run() {
+        // An idle screen is waited for before each look at it. One that never rests has to say so soon, not after a minute each time.
+        Class.forName("androidx.test.espresso.IdlingPolicies").getMethod("setMasterPolicyTimeout", Long::class.javaPrimitiveType, TimeUnit::class.java).invoke(null, 15L, TimeUnit.SECONDS)
+        val watcher = watch()
         try {
             part("start") {
                 scene.servers.forEach { (user, state) -> reset(user, state) }
@@ -84,7 +120,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
                 val odd = received(user).filter { it.optString("kind") == "refused" }.map { it.optString("text") }.distinct()
                 if (odd.isNotEmpty()) write("note", "the made-up herdr of $user did not know: $odd")
             }
-        } finally { runCatching { close() } }
+        } finally { watcher.interrupt(); runCatching { close() } }
         if (failed.isNotEmpty()) throw AssertionError("${failed.size} parts failed:\n" + failed.joinToString("\n") { it.take(1500) })
     }
 
@@ -96,6 +132,9 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** The app as it is after an install: nothing saved, and no look for a newer version, which would leave the made-up network. */
     private fun forget() {
+        val left = ServerStore(app).all()
+        if (left.isNotEmpty()) write("note", "servers were left over: ${left.map { it.id }}")
+        app.getSharedPreferences("servers", Context.MODE_PRIVATE).edit().clear().commit()
         File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().forEach {
             app.getSharedPreferences(it.name.removeSuffix(".xml"), Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -118,14 +157,15 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** Waits until the computer got what [test] looks for, and then a little longer: it has to come [times] times and no more. */
     fun arrived(what: String, user: String = HARBOR, times: Int = 1, test: (JSONObject) -> Boolean) {
+        fun got() = "The computer got:\n" + received(user).filter { it.optString("kind") != "refused" }.takeLast(10).joinToString("\n") { it.toString().take(300) } + "\n" + report()
         val end = System.currentTimeMillis() + 30_000
         while (received(user).count(test) < times) {
-            check(System.currentTimeMillis() < end) { "$what did not arrive. The computer got:\n" + received(user).takeLast(15).joinToString("\n") }
+            check(System.currentTimeMillis() < end) { "$what did not arrive. " + got() }
             settle(400)
         }
         settle(1_500)
-        val got = received(user).count(test)
-        check(got == times) { "$what arrived $got times instead of $times. The computer got:\n" + received(user).takeLast(15).joinToString("\n") }
+        val count = received(user).count(test)
+        check(count == times) { "$what arrived $count times instead of $times. " + got() }
         write("arrived", what)
     }
 
@@ -156,15 +196,21 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     // What a person does ----------------------------------------------------------------------------
 
-    /** Opens the drawer from wherever the app is. */
+    /** Opens the drawer from wherever the app is. A page that has none is left for the chat first. */
     fun drawer() {
-        if (!rule.runOnUiThread { vm.drawerOpen }) rule.runOnUiThread { vm.drawerOpen = true }
-        untilShown("the drawer") { check(on(hasTestTag("session-drawer-list")).isNotEmpty()) }
+        dismiss()
+        onScreen { if (vm.screen !is Screen.Agent && vm.screen !in setOf(Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload)) vm.screen = Screen.Home }
+        // A page that opens closes the drawer, so one tap can come too early.
+        untilShown("the drawer") { onScreen { if (!vm.drawerOpen) vm.drawerOpen = true }; check(on(hasTestTag("session-drawer-list")).isNotEmpty()) }
         settle(600)
     }
 
-    /** Taps the drawer's [entry]. */
-    fun fromDrawer(entry: String) { drawer(); go(entry); settle(1_200) }
+    /** Taps the drawer's [entry]. Rows of agents that come in can push it away once. */
+    fun fromDrawer(entry: String) {
+        drawer(); settle(1_500)
+        if (runCatching { go(entry) }.isFailure) { drawer(); go(entry) }
+        settle(1_200)
+    }
 
     fun openPane(pane: String) {
         rule.runOnUiThread { vm.drawerOpen = false; vm.openPane(pane) }
@@ -191,17 +237,17 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
 
     /** Goes back until no window lies over the app's own screen. */
     fun dismiss() {
-        repeat(4) { if (rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes(false).size > 1) back() }
+        repeat(4) { if (rule.onAllNodes(isRoot()).fetchSemanticsNodes(false).size > 1) back() }
     }
 
-    /** Scrolls a list that draws only its visible rows until [text] is there. */
-    fun reveal(text: String, want: SemanticsMatcher = hasText(text, substring = true)) {
-        repeat(8) {
-            if (on(want).isNotEmpty() || on(SemanticsMatcher("says $text") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { text in it } }).isNotEmpty()) return
-            val lists = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
-            for (i in lists.fetchSemanticsNodes(false).indices) if (runCatching { lists[i].performScrollToNode(want) }.isSuccess) { settle(500); return }
-            settle(500)
-        }
+    /** Scrolls the list in front, which can draw only its visible rows, down to its end and then from its top until [text] is there. */
+    fun reveal(text: String, want: SemanticsMatcher = hasText(text, substring = true) or SemanticsMatcher("says $text") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { text in it } }) {
+        fun there() = on(want).isNotEmpty()
+        settle(300)
+        while (!there() && scrollDown()) Unit
+        if (there()) return
+        front()?.let { scrollBy(it, -100_000f) }
+        while (!there() && scrollDown()) Unit
     }
 
     fun type(field: String, text: String, replace: Boolean = false) {
@@ -236,7 +282,10 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun back() { phone.back(scenario); settle(900) }
 
     /** The nodes of [matcher] that are on the screen and not in the closed drawer. */
-    fun on(matcher: SemanticsMatcher): List<SemanticsNode> = rule.onAllNodes(matcher).fetchSemanticsNodes(false).filter { it.positionInRoot.x >= 0 && it.size.width > 0 }
+    fun on(matcher: SemanticsMatcher): List<SemanticsNode> = rule.onAllNodes(matcher).fetchSemanticsNodes(false).let { all ->
+        // Places are read on the app's own thread, where nothing moves meanwhile.
+        rule.runOnUiThread { all.filter { it.positionInRoot.x >= 0 && it.size.width > 0 } }
+    }
 
     fun see(vararg texts: String) = texts.forEach { t -> untilShown("\"$t\"") { check(shows(t) || on(hasTestTag(t)).isNotEmpty()) { "not on the screen" } } }
 
@@ -246,11 +295,14 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun part(name: String, block: () -> Unit) {
         part = name
         val t = System.currentTimeMillis()
+        began = t
         try { block(); write("passed", "${System.currentTimeMillis() - t} ms") } catch (e: Throwable) {
             failed += "$name: ${e.message}"
-            write("failed", e.message.orEmpty().lineSequence().take(12).joinToString("\n").take(1200))
+            write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
+            if ("idle" in e.message.orEmpty()) write("windows", windows())
+            began = System.currentTimeMillis()
             runCatching { picture("failed") }
-        }
+        } finally { began = 0 }
     }
 
     /** A picture of the whole screen, with what a script can say of its looks: small targets, cut text and what can be tapped. */
@@ -258,7 +310,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         settle(500)
         val name = "%s-%02d-%s-%s-%s%s-%s.png".format(scene.name, ++shots, plain(part), plain(state), phone.size, if (phone.dark) "-dark" else "", phone.font)
         phone.picture(File(phone.folder, name))
-        val looks = runCatching(::looks).getOrElse { listOf("not read: ${it.message}") }
+        val looks = runCatching(::looks).getOrElse { listOf("not read: " + it.stackTraceToString().take(3000)) }
         write("picture", state) { put("file", name).put("looks", org.json.JSONArray(looks)).put("taps", org.json.JSONArray(taps())) }
     }
 
@@ -271,34 +323,55 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         }
     }
 
-    /** Moves the tallest list on by most of its height; false at its end. */
+    /** The list in front: the drawer's while it is open, else the largest of the window on top. */
+    private fun front(): SemanticsNode? {
+        val all = on(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).filter { SemanticsActions.ScrollBy in it.config }
+        val top = rule.onAllNodes(isRoot()).fetchSemanticsNodes(false).lastOrNull()?.root
+        val here = all.filter { it.root === top }.ifEmpty { all }
+        return here.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == "session-drawer-list" }?.takeIf { vm.drawerOpen }
+            ?: rule.runOnUiThread { here.maxByOrNull { it.boundsInRoot.height * it.boundsInRoot.width } }
+    }
+
+    private fun scrollBy(list: SemanticsNode, by: Float) {
+        rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        settle(800)
+    }
+
+    /** Moves the list in front on by most of its height; false at its end. */
     fun scrollDown(): Boolean {
-        val list = on(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).filter { SemanticsActions.ScrollBy in it.config }
-            .maxByOrNull { it.boundsInRoot.height * it.boundsInRoot.width } ?: return false
+        val list = front() ?: return false
         val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
         val before = range.value()
         if (before >= range.maxValue()) return false
-        rule.onNode(SemanticsMatcher("the list") { it.id == list.id }).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, list.boundsInRoot.height * 0.85f) }
-        settle(800)
+        scrollBy(list, rule.runOnUiThread { list.boundsInRoot.height } * 0.85f)
         return range.value() != before
     }
 
+    /** Each window of the app, and which of its views still ask to be laid out. */
+    private fun windows(): String = rule.runOnUiThread {
+        fun asking(v: View): List<String> = (if (v.isLayoutRequested) listOf(v.javaClass.name.substringAfterLast('.')) else emptyList()) +
+            ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { asking(g.getChildAt(it)) } } ?: emptyList())
+        WindowInspector.getGlobalWindowViews().joinToString("\n") { v ->
+            "${v.javaClass.simpleName} ${v.width}x${v.height} measured ${v.measuredWidth}x${v.measuredHeight} shown=${v.isShown} attached=${v.isAttachedToWindow} asks to be laid out: ${asking(v)}"
+        }
+    }
+
     private fun looks(): List<String> {
-        val out = mutableListOf<String>()
-        val seen = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false).filter { it.positionInRoot.x >= 0 && whole(it) }
-        for (n in seen) {
-            val d = n.layoutInfo.density.density
-            val box = n.touchBoundsInRoot
-            if (box.width / d < 47.5f || box.height / d < 47.5f) out += "target %.0fx%.0f dp: %s".format(box.width / d, box.height / d, nameOf(n))
+        val buttons = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false)
+        val texts = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes(false)
+        return rule.runOnUiThread {
+            val small = buttons.filter { it.positionInRoot.x >= 0 && whole(it) }.mapNotNull { n ->
+                val d = n.layoutInfo.density.density
+                val box = n.touchBoundsInRoot
+                if (box.width / d < 47.5f || box.height / d < 47.5f) "target %.0fx%.0f dp: %s".format(box.width / d, box.height / d, nameOf(n)) else null
+            }
+            val cut = texts.filter { it.positionInRoot.x >= 0 && whole(it) }.mapNotNull { n ->
+                val got = mutableListOf<TextLayoutResult>()
+                n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(got)
+                got.firstOrNull()?.takeIf { r -> r.hasVisualOverflow || (0 until r.lineCount).any(r::isLineEllipsized) }?.let { "text cut: " + it.layoutInput.text.text.take(90) }
+            }
+            (small + cut).distinct()
         }
-        for (n in rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes(false)) {
-            if (n.positionInRoot.x < 0 || !whole(n)) continue
-            val got = mutableListOf<TextLayoutResult>()
-            rule.runOnUiThread { n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(got) }
-            val r = got.firstOrNull() ?: continue
-            if (r.hasVisualOverflow || (0 until r.lineCount).any(r::isLineEllipsized)) out += "text cut: " + r.layoutInput.text.text.take(90)
-        }
-        return out.distinct()
     }
 
     /** Whether all of [n] is in view: one that is scrolled half away is no fault. */
@@ -308,7 +381,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     }
     private fun nameOf(n: SemanticsNode) = (n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text })
         .joinToString(" ").ifBlank { n.config.getOrNull(SemanticsProperties.TestTag) ?: "no name" }.take(80)
-    private fun taps() = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes(false).filter { it.positionInRoot.x >= 0 && it.size.width > 0 }.map(::nameOf).distinct().take(80)
+    private fun taps() = on(hasClickAction()).map(::nameOf).distinct().take(80)
 
     private fun plain(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
     private fun write(kind: String, text: String, more: JSONObject.() -> Unit = {}) = lines.appendText(
@@ -326,6 +399,8 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     private companion object {
         /** The made-up computers' own (tools/tour/host/Dockerfile). */
         const val PASSWORD = "made-up"
+        /** Longer than any part takes that ends. */
+        const val SLOW_MS = 240_000L
         var seen: String? = null
     }
 }

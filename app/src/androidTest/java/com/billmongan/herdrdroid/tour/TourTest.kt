@@ -39,6 +39,7 @@ class TourTest(private val name: String) {
             shot.recycle()
         }
         override fun back(scenario: ActivityScenario<MainActivity>) { tests.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+        override fun end() = android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     companion object {

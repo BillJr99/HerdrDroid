@@ -84,8 +84,8 @@ internal val SCENES: List<Scene> = listOf(
         part("drawer") { drawer(); pages("open", 4); onScreen { vm.drawerOpen = false }; settle(600) }
         part("a chat") { openPane("w1:p1"); see("The dark theme is in"); picture("latest"); more(); picture("menu"); back() }
         part("send") {
-            draft("Thank you. Add a test too."); picture("typed"); send(" Now."); picture("sent")
-            arrived("the message", test = message("w1:p1", "Add a test too. Now.")); see("the tests pass"); picture("answered")
+            draft("Thank you. Add a test too."); picture("typed"); pressSend(); picture("sent")
+            arrived("the message", test = message("w1:p1", "Add a test too.")); see("the tests pass"); picture("answered")
         }
         part("message options") { hold("The dark theme is in"); picture("menu"); back() }
         part("terminal view") { openTerminal(); settle(1_500); picture("terminal"); more("Chat view"); picture("chat again") }
@@ -122,16 +122,16 @@ internal val SCENES: List<Scene> = listOf(
             pane("w1:p4", "approver", status = "blocked", screen = "claude/captured-2.1.332-bash-approval/screen.ansi", chat = listOf(user("Show the folder.")),
                 then = listOf(after("enter", "claude/idle.ansi", "idle", says("The folder is empty.")))),
             files = mapOf("~/demo/notes.txt" to "beans\n")),
-        MEADOW to scene(pane("w1:p1", "orchard", chat = listOf(user("Count the trees."), says("There are 12 trees. Do you want me to number them?")))),
+        MEADOW to scene(pane("w1:p1", "orchard", chat = listOf(user("Count the trees."), says("There are 12 trees.\n\nWhat next?\n\n1. Number them\n2. Water them")))),
     )) {
         part("sign in") { signIn() }
         part("the list") { fromDrawer("Waiting on you"); settle(5_000); pages("waiting", 5) }
-        part("remind me later") { goTag("remind-later"); picture("when"); goTag("remind-cancel") }
+        part("remind me later") { goTag("remind-later"); picture("when"); goTag("remind-hour"); picture("set"); goTag("remind-cancel"); picture("cancelled") }
         part("report a card") { goTag("card-menu"); picture("menu"); go("Report this card"); settle(1_500); pages("report", 3); dismiss() }
         part("answer a question in a message") { at(Screen.Questions); settle(1_000); go("Yes, plant them"); picture("tapped"); arrived("the answer", test = message("w1:p1", "Yes")); settle(1_500); picture("answered") }
-        part("answer on the other server") { go("Yes"); arrived("the answer", MEADOW, test = message("w1:p1", "Yes")) }
-        part("your answers") { goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
-        part("run a command") { goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
+        part("answer on the other server") { at(Screen.Questions); go("Number them"); arrived("the answer", MEADOW, test = message("w1:p1", "Number them")); picture("answered") }
+        part("your answers") { at(Screen.Questions); goTag("answer-history-open"); settle(800); picture("history"); goTag("history-close") }
+        part("run a command") { at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
         part("in the chat") { openPane("w1:p1"); picture("garden"); openPane("w1:p2"); picture("kitchen") }
     },
     Scene("start-work", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
@@ -143,7 +143,7 @@ internal val SCENES: List<Scene> = listOf(
         part("new task") { fromDrawer("New task"); pages("empty", 3); type("Goal", "Write the planting calendar"); type("Done when", "The calendar has all twelve months"); pages("filled in", 3) }
         part("check the task") { go("Review"); settle(5_000); pages("plan", 3) }
         part("start the task") {
-            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" }); settle(6_000); pages("running", 3)
+            go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("pane") == "w1:n2" }); settle(6_000); pages("running", 3)
             arrived("the goal", test = { it.optString("kind") in setOf("message", "text") && "planting calendar" in it.optString("text") }); picture("started")
         }
     },
@@ -194,7 +194,7 @@ internal val SCENES: List<Scene> = listOf(
         part("a server without agents") { drawer(); picture("drawer") }
         part("a question it can't read") { openPane("w1:p6"); picture("chat"); at(Screen.Questions); settle(3_000); picture("waiting") }
         part("the connection breaks") {
-            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); draft("Written while it was away."); send(" Go."); picture("sent while offline")
+            openPane("w1:p1"); outage(25); settle(6_000); picture("offline"); send("Written while it was away."); picture("sent while offline")
             arrived("the message, once", test = message("w1:p1", "Written while it was away.")); picture("back")
         }
     },

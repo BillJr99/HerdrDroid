@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.tour
 
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import com.billmongan.herdrdroid.IdleMainLooperRule
@@ -55,6 +57,12 @@ class TourSizesTest(private val name: String, private val look: Look?) {
         @OptIn(ExperimentalRoborazziApi::class)
         override fun picture(to: File) = captureScreenRoboImage(to.path, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         override fun back(scenario: ActivityScenario<MainActivity>) {
+            // A menu is a window without a dialog: it closes by the Back key itself.
+            val top = WindowInspector.getGlobalWindowViews().last()
+            if (top.javaClass.simpleName == "PopupLayout") {
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) top.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+                return
+            }
             val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
             @Suppress("DEPRECATION")
             if (dialog != null) dialog.onBackPressed() else scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -64,7 +72,7 @@ class TourSizesTest(private val name: String, private val look: Look?) {
 
     companion object {
         private val LOOKS = listOf(
-            Look("411dp", "w411dp-h891dp-night-xhdpi", dark = true),
+            Look("412dp", "w412dp-h916dp-night-xhdpi", dark = true),
             Look("411dp", "w411dp-h891dp-xhdpi", font = 1.3f),
             Look("411dp", "w411dp-h891dp-xhdpi", font = 2f),
             Look("320dp", "w320dp-h640dp-xhdpi"),

@@ -18,7 +18,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +54,10 @@ jobs:
 
       # Built before the emulator starts, so that the two do not share the runner's processors.
       - name: Build
-        run: ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest
+        run: |
+          build() { ./gradlew --no-daemon --console=plain assembleDebug assembleDebugAndroidTest 2>&1 | tee build.log; }
+          # Many parts start at once, and the library server can refuse one of them.
+          build || { grep -q "Too Many Requests" build.log && sleep 90 && build; }
 
       # A phone of 411 by 891 dp, at a density that keeps the pictures small.
       - name: Tour
