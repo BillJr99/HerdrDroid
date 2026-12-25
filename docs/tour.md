@@ -20,6 +20,8 @@ screen, state, size, theme and letter size, and what failed.
 - `TourTest` in `app/src/androidTest` runs the scenes on the emulator. The usual emulator tests skip it.
 - `TourSizesTest` in `app/src/test` runs them under Robolectric in the dark theme, with larger letters, on a small phone
   and on a wide screen. The usual unit tests skip it.
+  Robolectric never finishes laying out a dialog with a text field on a wide phone, so the scenes that type in dialogs
+  (`SMALL` in the test) run at 320 dp only. On other sizes the emulator is the only check for them.
 
 - `SpeedTest` in `app/src/androidTest` takes the time from a tap until its screen shows, for the chat, a question, the left
   menu, **Waiting on you**, **Settings**, **Plugins** and **Usage**. Its artifact is `tour-emulator-speed`. The emulator is
