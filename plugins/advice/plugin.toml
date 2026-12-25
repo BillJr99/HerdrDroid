@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "9881bee438c4b57be7318bb925fbfac3357b5384e51462541d912f1218c067ce"
+sha256 = "fca863fcaac21bfb5868bc751d870fab58c7aee64bd5487bb72fca7375585fc9"
 
 [[files]]
 path = "herdr-plugin.toml"
@@ -26,7 +26,7 @@ sha256 = "3c17ec4cb43ce718b11cb53c085dde9d5629a4aaf8ea6c1453d6cf443e398cfd"
 
 [[files]]
 path = "README.md"
-sha256 = "b54f92468186dd3f161c574ddc1eaede71e4e27abd15496b8ebd921a1e491456"
+sha256 = "6696500e872e3eca1f6d8ad0ad9f8ec5c0f7ed2a99cf9c89bdc57b5590e05030"
 
 [[leaves]]
 path = ".local/share/herdrdroid/plugins/advice"

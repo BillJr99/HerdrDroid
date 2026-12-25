@@ -1201,9 +1201,11 @@ internal suspend fun AppViewModel.sendAdvice(
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }
         if (!allowed()) return false
+        val outgoing = if (coordinatorAdvice(server) == com.billmongan.herdrdroid.questions.AdviceMode.ALWAYS) batch.prioritized() else batch
+        if (outgoing.notice.length > 8192) return false
         val sent = if (paneOn(server, s.pane.id)?.status != Status.WORKING)
-            sendNotice(s, batch.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
-        else adviceWhileItWorks(s, batch, ::allowed)
+            sendNotice(s, outgoing.notice, cards = true, advice = ::allowed).outcome == NoticeOutcome.POSSIBLY_SENT
+        else adviceWhileItWorks(s, outgoing, ::allowed)
         if (sent) adviceSentAt[server to batch.requests] = android.os.SystemClock.elapsedRealtime()
         return sent
     } finally {
@@ -1218,7 +1220,7 @@ internal suspend fun AppViewModel.sendAdvice(
 private suspend fun AppViewModel.adviceWhileItWorks(s: Session, batch: com.billmongan.herdrdroid.questions.AdviceBatch, allowed: () -> Boolean): Boolean {
     val server = s.server.id
     val last = adviceSentAt[server to batch.requests]
-    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 60_000L) return false
+    if (last != null && android.os.SystemClock.elapsedRealtime() - last < 10_000L) return false
     // The relay reaches the servers that are watched. The open one has the same port on its own connection.
     val relay = if (!s.current) promptRelay else com.billmongan.herdrdroid.herdr.PromptRelay(paneDispatch,
         { id -> herdr?.takeIf { id == current?.id && link == Link.CONNECTED && it.backend != Backend.CORE }?.relayPort(transcriptScript) },

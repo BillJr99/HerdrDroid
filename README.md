@@ -916,6 +916,9 @@ The text is the app's own. Before 2.3.5 you could change it on the phone; such a
 
 **While the phone is off (2.3.5).** Install **Coordinator recommendations** on the Plugins screen. Start and Stop control the current server process. It starts again when herdr restarts. Choose **Never** to keep it from asking. The app fetches suggestions while the server handles requests. If the process stops or stops checking in, the phone can ask as described below. A suggestion for a pane must match the pane, the question and the exact options. The phone keeps suggestions encrypted for the next time you open the card. You still decide what to send.
 
+With **Always**, the server checks for new items every four seconds. If the coordinator cannot take a message or a minute passes without a suggestion, the worker can ask another eligible adviser. The first valid suggestion on a card stays there. Diagnostics records when the worker saw each item, asked and received an answer. A notice can include a short script from a work folder when the full command is visible.
+
+
 On the **Coordinator** screen, choose for each server when the coordinator is asked about questions, approval requests and permission dialogs. The choices are new in 2.3.4:
 
 - **Always**, the default. A Claude Code that is working is asked too.

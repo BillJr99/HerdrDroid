@@ -40,6 +40,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
+    private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
@@ -53,6 +54,20 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         running(server) -> "Running. Waiting for a recent check."
         busy(server) -> "Checking recommendations."
         else -> "Stopped."
+    }
+
+    private fun key(info: JSONObject, source: String) = info.optJSONObject("keys")?.optString(adviceHash(source)).orEmpty()
+
+    fun progress(server: String, source: String): String? {
+        val info = status(server)?.info ?: return null
+        val t = info.optJSONObject("times")?.optJSONArray(key(info, source)) ?: return null
+        return adviceProgress(t.optLong(1), System.currentTimeMillis() / 1000)
+    }
+
+    fun asked(server: String, source: String, author: String): Boolean {
+        val info = status(server)?.info ?: return false
+        val names = info.optJSONObject("routes")?.optJSONArray(key(info, source)) ?: return false
+        return (0 until names.length()).any { names.optString(it) == adviceHash(author) }
     }
 
     private fun config(server: String, probe: TmpProbeResult?, panes: List<Pane>): JSONObject {
@@ -69,7 +84,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
         val old = status(server)
-        if (!force && (busy(server) || old != null && SystemClock.elapsedRealtime() - old.at < 30_000)) return
+        if (!force && (busy(server) || old != null && SystemClock.elapsedRealtime() - old.at < (if (old.info != null && vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) 4_000L else 30_000L))) return
         if (busy(server)) {
             if (force) {
                 jobs[server]?.invokeOnCompletion { vm.viewModelScope.launch { refresh(server, true, command) } }
@@ -84,14 +99,17 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
                 val root = plugin?.takeIf { it.installed && it.enabled }?.root ?: return@launch
                 info = client.adviceCall(root, "info", connection)
-                if (command != "stop") {
+                logAdvice(old?.info, info, server)
+                if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
+                        SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
                     val probe = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)
                     saved = body.toString()
-                }
+                    configured[server] = SystemClock.elapsedRealtime()
+                } else saved = old?.config
                 if (command != "info") {
                     info = client.adviceCall(root, command, connection)
                     check(info.opt("running") == (command == "start"))
@@ -106,5 +124,34 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 jobs.remove(server)
             }
         }
+    }
+}
+
+internal fun adviceHash(value: String) = com.billmongan.herdrdroid.herdr.sha256Hex(value.toByteArray())
+
+internal fun adviceProgress(asked: Long, now: Long): String =
+    if (asked <= 0) "Recommendation on its way"
+    else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
+
+private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
+    val times = info.optJSONObject("times") ?: return
+    val previous = old?.optJSONObject("times")
+    val elapsed = mutableListOf<Long>()
+    var changed = false
+    for (key in times.keys()) {
+        val t = times.optJSONArray(key) ?: continue
+        val seen = t.optLong(0)
+        val asked = t.optLong(1)
+        val answered = t.optLong(2)
+        if (answered >= seen && seen > 0) elapsed += answered - seen
+        if (previous?.optJSONArray(key)?.toString() == t.toString()) continue
+        changed = true
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "seen=$seen asked=$asked answered=$answered", server)
+    }
+    if (changed && elapsed.isNotEmpty()) {
+        elapsed.sort()
+        fun percentile(p: Int) = elapsed[(elapsed.size * p + 99) / 100 - 1]
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice",
+            "answered=${elapsed.size} p50=${percentile(50)}s p90=${percentile(90)}s", server)
     }
 }

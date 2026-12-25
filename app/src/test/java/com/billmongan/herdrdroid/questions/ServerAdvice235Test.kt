@@ -12,6 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServerAdvice235Test {
+    @Test fun progressShowsOnlyElapsedSeconds() {
+        assertEquals("Recommendation on its way (coordinator asked 20 s ago)", com.billmongan.herdrdroid.plugins.adviceProgress(100, 120))
+    }
+
     private val pane = Pane("p", "t", "w", "agent", Status.NEEDS_YOU, "", "", tabLabel = "worker")
     private val q = AdviceQuestion("local", "localhash", pane, "Which color?", listOf("Red", "Blue"), "")
     private val digest = "a".repeat(64)

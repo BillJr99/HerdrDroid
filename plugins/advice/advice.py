@@ -7,6 +7,7 @@ from pathlib import Path
 import pwd
 import re
 import stat
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -268,18 +269,72 @@ def public_request(row, panes, cfg, setup):
         names + [row["pane"]], ["hermes", "copilot"] + cfg["private"] + setup.get("never_open", []))
 
 
-def notice(items, target):
-    body = HEADER
+PRIORITY = "Answer this first, before you go on with your work.\n"
+
+
+def script_text(row):
+    """Only a direct invocation in a work folder. Never expand or run shell syntax."""
+    if row.get("masked", True) or row.get("cut", True) or not row.get("cwd"):
+        return None
+    try:
+        parts = shlex.split(row["command"])
+        if parts and parts[0] in ("python", "python3", "sh", "bash", "node"):
+            parts = parts[1:]
+        if not parts or parts[0].startswith("-"):
+            return None
+        path = Path(row["cwd"]) / parts[0]
+        roots = (HOME / "Documents/workspace/active", HOME / "Documents/workspace/agent-wt",
+                 HOME / "Documents/repos", HOME / "oracle/agent-wt")
+        if not any(root in path.parents for root in roots) or path.suffix not in (".py", ".sh", ".js"):
+            return None
+        names = path.relative_to(HOME).parts
+        if any(n.startswith(".") or re.search(r"(?i)private|credential|secret|token|keyring|keystore", n) for n in names):
+            return None
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        directory = os.open(HOME, flags | os.O_DIRECTORY)
+        try:
+            for name in names[:-1]:
+                child = os.open(name, flags | os.O_DIRECTORY, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            with os.fdopen(os.open(names[-1], flags, dir_fd=directory), "rb") as f:
+                meta = os.fstat(f.fileno())
+                if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_uid != os.getuid():
+                    return None
+                data = f.read(8193)
+        finally:
+            os.close(directory)
+        if len(data) <= 8192 and b"\0" not in data:
+            text = data.decode()
+            if not SENSITIVE.search(text):
+                return text
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def notice(items, target, priority=False):
+    body = (PRIORITY if priority else "") + HEADER
     selected = []
+    if priority:
+        items = sorted(items, key=lambda r: 0 if r.get("options") else 1 if "command" in r else 2)
     for item in items:
         row = item.copy()
         if target["pane_id"] == row["pane"] or target["tab"] in (row["pane"], row.get("tab")):
             row["source" if "question" in row else "note"] = "This is your own request"
-        line = json.dumps(row, separators=(",", ":")).replace(chr(96), r"\u0060")
-        line = re.sub(r"(?i)\[(?=from:)", r"\\u005b", line) + "\n"
-        if len(body) + len(line) + 3 <= 8192:
-            body += line
-            selected.append(item)
+        if priority and "command" in row:
+            script = script_text(row)
+            if script:
+                row["script"] = script
+        while True:
+            line = json.dumps(row, separators=(",", ":")).replace(chr(96), r"\u0060")
+            line = re.sub(r"(?i)\[(?=from:)", r"\\u005b", line) + "\n"
+            if len(body) + len(line) + 3 <= 8192:
+                body += line
+                selected.append(item)
+                break
+            if not row.pop("script", None):
+                break
     return body + FENCE, selected
 
 
@@ -338,12 +393,21 @@ def clear(text, p, mode, own):
             or q is not None and q["digest"] in own)
 
 
-def answered(item):
+def advice_key(item):
+    if "question" in item:
+        return digest(item["pane"] + ":" + " ".join(item["question"].split()))
+    return digest(item["id"] + ":" + item["digest"])
+
+
+def answered(item, routes=None):
     obj = read(SUGGESTIONS / (item["id"] + ".json"))
     if not obj or obj.get("id") != item["id"] or obj.get("digest") != item["digest"]:
         return False
+    if routes and (not isinstance(obj.get("by"), str) or digest(obj["by"]) not in routes
+                   or not isinstance(obj.get("reason"), str) or not 0 < len(obj["reason"].strip()) <= 200):
+        return False
     if "question" not in item:
-        return obj.get("answer") in ("yes", "no")
+        return obj.get("v") == 1 and obj.get("answer") in ("yes", "no")
     answer = obj.get("answer")
     picks = answer if isinstance(answer, list) else [answer]
     return (obj.get("v") == 2 and obj.get("pane") == item["pane"]
@@ -355,6 +419,10 @@ def answered(item):
 class Worker:
     def __init__(self):
         self.sent = read(STATE / "sent", {})
+        self.times = read(STATE / "times", {}) or {}
+        self.routes = read(STATE / "routes", {}) or {}
+        self.keys = {}
+        self.priority = False
         self.warning = ""
         if self.sent is None or any(not isinstance(v, list) or len(v) != 2 or not all(type(n) is int for n in v)
                                     for v in self.sent.values()):
@@ -383,7 +451,7 @@ class Worker:
         return json.loads(call(self.queue, "list", "--json"))["items"]
 
     def refresh_queue(self, now, working):
-        delay = 10 if working or self.requests else 30
+        delay = 4 if self.priority else 10 if working or self.requests else 30
         if not self.queue or self.listed_at is not None and now - self.listed_at < delay:
             return
         self.listed_at = now
@@ -425,7 +493,7 @@ class Worker:
                 if q:
                     self.questions[pid] = q
                     if status == "blocked":
-                        self.rechecks[pid] = [now + 15]
+                        self.rechecks[pid] = [now + (4 if self.priority else 15)]
                 elif same and not self.rechecks[pid] and status == "blocked" and pid in self.confirmed:
                     self.rechecks[pid] = [now + 1, now + 3, now + 10]
                 if q:
@@ -441,7 +509,14 @@ class Worker:
                 continue
             key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
-            if count < 2 and (not count or now - last >= 300) and not answered(item):
+            self.keys[advice_key(item)] = key
+            times = self.times.setdefault(key, [now, last, 0])
+            if times[2]:
+                continue
+            if answered(item, self.routes.get(key)):
+                times[2] = now
+                continue
+            if count < 2 and (not count or now - last >= (60 if self.priority else 300)):
                 yield key, item
 
     def deliver(self, panes, cfg, setup, pending, now):
@@ -449,37 +524,44 @@ class Worker:
             return
         doc = read(COORD)
         mode = cfg.get("mode", "always")
-        for p in advisors(panes, doc, read(HOLDS, {}), mode):
+        choices = list(advisors(panes, doc, read(HOLDS, {}), mode))
+        if self.priority:
+            choices.sort(key=lambda p: (p["tab"] != doc["coordinator"],
+                                        bool(p.get("background_busy") or p["agent_status"] == "working")))
+        for p in choices:
             pid = p["pane_id"]
-            known = allowed(p, cfg, setup)
-            # Without a privacy list only a guarded server sender may check the designated recipient.
-            if not known and (not self.sender or self.questions or not doc or p["tab"] != doc["coordinator"]
-                              or matches([p["agent"], p["tab"], p["label"]], ["hermes", "copilot"] + cfg.get("private", []))
-                              or setup and (setup.get("private", False) is not False or
-                                            matches([p["agent"], p["tab"], p["label"]], setup.get("never_open", [])))):
+            if not allowed(p, cfg, setup):
                 continue
             working = p["agent_status"] == "working"
-            items = [r for r in pending.values() if not working or now - self.busy.get("question" in r, 0) >= 60]
-            body, batch = notice(items, p)
+            items = []
+            for key, row in pending.items():
+                if self.priority and (digest(p["tab"]) in self.routes.get(key, []) or answered(row, self.routes.get(key))):
+                    continue
+                if working and now - self.busy.get("question" in row, -60) < (10 if self.priority else 60):
+                    continue
+                items.append(row)
+            body, batch = notice(items, p, self.priority)
             if not batch:
                 continue
-            if known:
-                token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))
-                if self.refused.get(pid) == token:
-                    continue
-                if not clear(screen(self.herdr, pid), p, mode, {r["digest"] for r in batch if "question" in r}):
-                    self.refused[pid] = token
-                    continue
-                self.refused.pop(pid, None)
+            token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))
+            if self.refused.get(pid) == token:
+                continue
+            if not clear(screen(self.herdr, pid), p, mode, {r["digest"] for r in batch if "question" in r}):
+                self.refused[pid] = token
+                continue
+            self.refused.pop(pid, None)
             if cfg != read(STATE / "config", {}) or setup != read(STARTUP) or doc != read(COORD):
                 return
             if p not in advisors(panes, doc, read(HOLDS, {}), mode):
                 return
             # Commit before starting the sender. Undo only when nothing was submitted.
             previous = self.sent.copy()
+            routes = self.routes.copy()
             for key, row in pending.items():
                 if row in batch:
                     self.sent[key] = [self.sent.get(key, [0])[0] + 1, now]
+                    self.routes[key] = self.routes.get(key, []) + [digest(p["tab"])]
+            save("routes", self.routes)
             save("sent", self.sent)
             args = [self.herdr, "agent", "prompt", pid, body]
             if self.sender:
@@ -488,11 +570,18 @@ class Worker:
                     args.append("--allow-busy")
                 args.extend(["--text", body])
             if not submit(args, self.heartbeat):
+                self.routes = routes
+                save("routes", routes)
                 self.sent = previous
                 save("sent", previous)
-                self.retry_at = now + 30
+                self.retry_at = now + (4 if self.priority else 30)
                 self.send_error = "The sender refused the notice. Waiting to try again."
+                if self.priority:
+                    continue
                 return
+            for key, row in pending.items():
+                if row in batch and not self.times[key][1]:
+                    self.times[key][1] = now
             if working:
                 for row in batch:
                     self.busy["question" in row] = now
@@ -502,10 +591,11 @@ class Worker:
 
     def heartbeat(self, error=""):
         save("status", dict(last_round=int(time.time()), last_error=error or self.list_error or self.send_error or self.warning,
-                            counts=self.counts))
+                            counts=self.counts, keys=self.keys))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
+        self.priority = cfg.get("mode", "always") == "always"
         if cfg.get("mode") == "never":
             self.questions.clear()
             self.requests.clear()
@@ -527,19 +617,29 @@ class Worker:
             if old:
                 for key in old:
                     del self.sent[key]
+                    self.routes.pop(key, None)
+                save("routes", self.routes)
                 save("sent", self.sent)
+        before = {key: list(t) for key, t in self.times.items()}
+        self.times = {key: t for key, t in self.times.items() if now - t[0] <= 7 * 86400}
+        self.keys.clear()
         pending = dict(self.pending(now, panes, cfg, setup))
         if not pending:
             self.since = None
+        elif self.priority:
+            self.deliver(panes, cfg, setup, pending, now)
         elif self.since is None:
             self.since = now
         elif now - self.since >= 3:
             self.deliver(panes, cfg, setup, pending, now)
             self.since = None
 
+        if self.times != before:
+            save("times", dict(list(self.times.items())[-512:]))
+
     def wait(self):
         due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
-        pause = max(.1, min(3 if self.since is not None else 5, due-time.time()))
+        pause = max(.1, min(4 if self.priority else 3 if self.since is not None else 5, due-time.time()))
         if self.wait_for and pause >= 3:
             try:
                 call(self.herdr, "agent", "wait", self.wait_for, "--until", "blocked", "--until", "done",
@@ -575,7 +675,8 @@ def info():
     return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice",
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
-                counts=status.get("counts", {}))
+                counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
+                routes=read(STATE / "routes", {}) or {})
 
 
 def runner_lock():

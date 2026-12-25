@@ -10,6 +10,12 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
+With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. It asks a second eligible adviser after a minute without an answer, or immediately when the coordinator cannot take a message. It prefers an idle adviser and leaves out private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+
+For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
+
+With **Only when idle**, the following timing applies.
+
 The worker lists open requests every ten seconds while a pane works or requests
 are open, and every thirty seconds otherwise. If the list fails, it keeps the last
 result and still checks panes. It reads a pane when a turn ends or a dialog opens.
@@ -58,7 +64,7 @@ For example, this setting allows advice while the coordinator is idle.
 ```
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages
-during a turn can receive them while working. The limit then is one notice per minute
+during a turn can receive them while working. The limit then is one notice every ten seconds
 for questions and one for requests.
 
 Stop the worker before unlinking the plugin. Its settings, lock, process identity,

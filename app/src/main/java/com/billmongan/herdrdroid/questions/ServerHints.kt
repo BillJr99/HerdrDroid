@@ -31,6 +31,8 @@ for _, path in heapq.nlargest(80, files()):
 """.trimIndent())
 
 private val hash = Regex("[a-f0-9]{64}")
+internal val AdviceQuestion.sourceKey get() = pane.id + ":" + question.foldSpaces()
+
 private fun String.foldSpaces() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 
 internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuestion>): AdviceQuestion? {

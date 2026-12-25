@@ -28,6 +28,7 @@ import org.json.JSONObject
 
 /** [requests]: it is about requests of the approval queue, not about questions. */
 internal data class AdviceBatch(val target: Pane, val keys: Set<String>, val notice: String, val requests: Boolean = false) {
+    fun prioritized() = copy(notice = "Answer this first, before you go on with your work.\n" + notice)
     fun current(open: List<AskRow>) = keys.all { key -> open.any { it.key == key } }
 }
 
@@ -123,6 +124,9 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     /** The one line for a request with no advice of the coordinator: why there is none yet. */
     fun note(row: AskRow): String? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
+        val service = vm.pluginChecks.recommendations
+        if (service.active(row.serverId) && vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS)
+            return service.progress(row.serverId, row.sourceKey)
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         return when {
@@ -146,8 +150,9 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)
+        val priority = vm.coordinatorAdvice(server) == AdviceMode.ALWAYS
         val pending = clocks.getOrPut(server) { AdviceClock() }
-            .ready(unadvised.filter { it.key !in sent || it.key in again }, SystemClock.elapsedRealtime()) { it.key }.take(50)
+            .ready(unadvised.filter { it.key !in sent || it.key in again }, SystemClock.elapsedRealtime(), if (priority) 0L else 20_000L) { it.key }.take(50)
         if (pending.isEmpty()) return
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return

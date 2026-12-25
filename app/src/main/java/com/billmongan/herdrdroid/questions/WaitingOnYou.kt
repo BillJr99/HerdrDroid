@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.cogload.coordinatorTab
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long) {
     /** Another text under the same id is another row: nothing opened or tapped on the old one counts for it. */
     val key: String get() = "$serverId|${item.id}|${item.digest}"
+    val sourceKey get() = item.id + ":" + item.digest
     val agentName: String get() = item.pane.ifBlank { item.agent.ifBlank { "An agent" } }
     /** The request itself, whatever its text is now. */
     val noteKey: String get() = "$serverId|${item.id}"
@@ -201,7 +203,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private fun fromCoordinator(row: AskRow, hint: AskHint): Boolean {
         val panes = vm.sessions().filter { it.server.id == row.serverId }.map { it.pane }
         val lead = vm.coordinatorSync.files[row.serverId]?.target(panes) ?: return false
-        return hint.by == lead.coordinatorTab
+        if (hint.by == lead.coordinatorTab) return true
+        val file = vm.coordinatorSync.files[row.serverId] ?: return false
+        return vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS && hint.by in file.order && hint.by !in file.publicOnly &&
+            vm.pluginChecks.recommendations.asked(row.serverId, row.sourceKey, hint.by)
     }
     /** Requests with a decision on its way, by [AskRow.noteKey]. */
     private val deciding = mutableStateMapOf<String, Boolean>()
@@ -296,7 +301,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (r == null || !live || fresh == null && r.exit != NO_ASK_QUEUE) return
         val before = rows[serverId].orEmpty()
         if (suggested != null) for (row in fresh.orEmpty()) {
-            val hint = suggested[row.item.id]?.takeIf { it.digest == row.item.digest }
+            val first = if (vm.coordinatorAdvice(serverId) == AdviceMode.ALWAYS) hints[row.key] ?: keptAdvice.request(row) else null
+            val hint = first?.takeIf { it.coordinator && !it.odd && fromCoordinator(row, it) }
+                ?: suggested[row.item.id]?.takeIf { it.digest == row.item.digest }
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)

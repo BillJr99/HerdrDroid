@@ -96,6 +96,7 @@ class Advice(unittest.TestCase):
             self.w.step(1000 + t)
 
     def test_batch_and_dedup(self):
+        self.a.execute("config", dict(mode="idle"))
         self.queue(*(row(i) for i in range(20)))
         self.step(0, 2)
         self.assertFalse(self.log())
@@ -108,15 +109,70 @@ class Advice(unittest.TestCase):
         self.assertNotIn("Which next", repr([p.read_text() for p in self.a.STATE.iterdir()]))
 
     def test_retry_and_restart(self):
+        self.a.execute("config", dict(mode="idle"))
         self.step(0, 3)
         self.w = self.a.Worker()
         self.step(4, 302, 303, 306, 609, 620)
         self.assertEqual(self.log("targets").split(), ["lead", "lead"])
 
+    def test_priority_second_adviser_and_times(self):
+        self.panes.append(self.pane("other"))
+        self.publish()
+        self.screen("other", "❯")
+        self.step(0, 2, 4)
+        self.assertEqual(["lead"], self.log("targets").split())
+        self.assertTrue(self.log().startswith("Answer this first, before you go on with your work.\n"))
+        self.step(59)
+        self.assertEqual(["lead"], self.log("targets").split())
+        self.step(60, 64, 360)
+        self.assertEqual(["lead", "other"], self.log("targets").split())
+        q = self.w.questions["writer"]
+        put(self.a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="other", reason="Yes.", answer="Read"))
+        self.step(361)
+        t = next(iter(self.a.info()["times"].values()))
+        self.assertEqual([1000, 1000, 1361], t[:3])
+        self.step(400)
+        self.assertEqual(t, next(iter(self.a.info()["times"].values())))
+
+    def test_priority_never_private_or_public_only(self):
+        self.panes[0]["draft"] = True
+        self.panes.append(self.pane("other"))
+        self.publish()
+        self.screen("other", "❯")
+        self.a.execute("config", dict(private=["other"]))
+        self.step(0, 4)
+        doc = self.a.read(self.a.COORD)
+        doc["settings"]["public_only"] = ["other"]
+        put(self.a.COORD, doc)
+        self.a.execute("config", dict(private=[]))
+        self.step(8, 70)
+        self.assertFalse(self.log())
+
+    def test_priority_order_and_script(self):
+        folder = self.root / "Documents/workspace/active/project"
+        folder.mkdir(parents=True)
+        script = folder / "report.py"
+        script.write_text("print('short report')")
+        req = self.a.request(row(cwd=str(folder), command="python3 report.py"))
+        dialog = dict(id="Dialog", question="Which?", pane="p", options=["Left"])
+        prose = dict(id="Prose", question="When?", pane="q", options=[])
+        body, batch = self.a.notice([prose, req, dialog], dict(self.panes[0], tab="lead"), priority=True)
+        self.assertEqual([dialog, req, prose], batch)
+        self.assertIn("short report", body)
+        self.assertLessEqual(len(body), 8192)
+        for text in ("password = 'fake'", "x"*9000):
+            script.write_text(text)
+            body, _ = self.a.notice([req], dict(self.panes[0], tab="lead"), priority=True)
+            self.assertNotIn(text, body)
+        script.write_text("print('masked text')")
+        for change in (dict(masked=True), dict(cut=True), dict(command="python3 ../project/report.py")):
+            body, _ = self.a.notice([dict(req, **change)], dict(self.panes[0], tab="lead"), priority=True)
+            self.assertNotIn("masked text", body)
+
     def test_answer_stops_retry(self):
         self.step(0, 3)
         q = self.w.questions["writer"]
-        put(self.a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, answer="Read"))
+        put(self.a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Read"))
         self.step(304, 309)
         self.assertEqual(self.log("targets"), "lead\n")
 
@@ -261,7 +317,7 @@ class Advice(unittest.TestCase):
         self.panes[1]["revision"] = 3
         self.publish()
         self.step(1, 2)
-        self.assertEqual(["writer"], self.log("reads").split())
+        self.assertEqual(["writer", "lead"], self.log("reads").split())
         self.panes[1].update(agent_status="done", completion_seq=4)
         self.publish()
         self.step(3, 4)
@@ -305,9 +361,9 @@ class Advice(unittest.TestCase):
         self.publish()
         self.step(12, 15)
         self.screen("writer", "What now?\n1. New\n2. Done")
-        self.step(26)
+        self.step(15)
         self.assertEqual("Which next?", self.w.questions["writer"]["question"])
-        self.step(27)
+        self.step(16)
         self.assertEqual("What now?", self.w.questions["writer"]["question"])
 
     def test_named_session(self):
@@ -335,11 +391,11 @@ class Advice(unittest.TestCase):
         self.publish()
         self.w.sender = "simulated"
         with patch.object(self.a, "submit", side_effect=[False, True]) as send:
-            self.step(0, 3, 7, 10, 28, 31)
+            self.step(0, 3)
             self.assertEqual(1, send.call_count)
             self.assertIn("--allow-busy", send.call_args.args[0])
             self.assertEqual({}, self.w.sent)
-            self.step(33, 36)
+            self.step(4, 36)
             self.assertEqual(2, send.call_count)
             self.assertEqual(1, next(iter(self.w.sent.values()))[0])
 

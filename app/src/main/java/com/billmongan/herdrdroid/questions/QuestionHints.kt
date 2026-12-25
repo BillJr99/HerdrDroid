@@ -146,6 +146,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
+            if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
+                return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
             return when {
                 awaited[server].orEmpty().none(matches) && vm.adviceWaitsForIdle(server, lead) -> ADVICE_BUSY
                 q.key in late[server].orEmpty() -> ADVICE_LATE
@@ -225,10 +227,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     val questions = open().filterNot { it.dialogOfLead() && it.alreadyMarked }
                     if (vm.paneIsPrivate(server, lead, probe) == false) forgetClosed(server, questions.mapTo(mutableSetOf()) { it.key })
                     val alternate = backup(server, lead, probe)
-                    val ready = clock.ready(questions, SystemClock.elapsedRealtime())
+                    val priority = vm.coordinatorAdvice(server) == AdviceMode.ALWAYS
+                    val ready = if (priority) questions.sortedBy { it.isProse } else clock.ready(questions, SystemClock.elapsedRealtime())
                     val sent = prefs.getStringSet(server, null).orEmpty()
                     val asked = questions.filter { it.key in sent }
                     val found = mutableMapOf<AdviceQuestion, QuestionAdvice>()
+                    if (priority) for (q in questions) {
+                        val first = replies[server]?.get(q) ?: vm.waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
+                        if (first != null) found[q] = first
+                    }
                     for ((author, rows) in asked.groupBy { q ->
                         prefs.getString("$server:${q.key}", null) ?: lead.coordinatorTab.takeUnless { q.dialogOfLead() }
                     }) for (group in rows.chunked(50)) {
@@ -237,7 +244,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val r = client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
                         if (!current() || r.exit != 0) return@launch
                         for ((q, reply) in readQuestionHints(r.out, group, author)) {
-                            found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
+                            if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
                     val service = vm.pluginChecks.recommendations
@@ -245,10 +252,14 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val r = client.commands?.immediate(serverHintsCommand, 5L, connection)
                             ?: client.ssh.execNow(serverHintsCommand, 5L, connection)
                         if (!current()) return@launch
-                        if (r.exit == 0) for ((author, rows) in questions.groupBy {
-                            if (it.dialogOfLead()) alternate?.coordinatorTab else lead.coordinatorTab
-                        }) {
-                            if (author == null) continue
+                        val order = vm.coordinatorSync.files[server]
+                        val authors = listOf(lead.coordinatorTab) + order?.order.orEmpty().filterNot { it in order?.publicOnly.orEmpty() }
+                        if (r.exit == 0) for (author in authors.distinct()) {
+                            val rows = questions.filter { q ->
+                                q !in found && (if (q.dialogOfLead()) author == alternate?.coordinatorTab || priority && service.asked(server, q.sourceKey, author) else author == lead.coordinatorTab ||
+                                    priority && service.asked(server, q.sourceKey, author))
+                            }
+                            if (rows.isEmpty()) continue
                             for ((q, reply) in readQuestionHints(r.out, rows, author)) {
                                 found[q] = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
                             }
@@ -326,8 +337,8 @@ internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordin
 internal const val ADVICE_QUOTA = "The coordinator is on a quota hold, so it isn't asked now."
 internal const val ADVICE_UNSURE = "The server doesn't say which panes are private, so the coordinator isn't asked. Tap to see what to do."
 internal const val ADVICE_LATE = "The coordinator has not answered yet."
-internal const val ADVICE_WAITING = "Waiting for the coordinator's advice."
-internal const val ADVICE_SOON = "The coordinator is asked as soon as it can take a message."
+internal const val ADVICE_WAITING = "Recommendation on its way"
+internal const val ADVICE_SOON = "Recommendation on its way"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
 internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
