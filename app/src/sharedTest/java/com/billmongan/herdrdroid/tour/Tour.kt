@@ -316,7 +316,9 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
             if ("idle" in e.message.orEmpty()) write("windows", windows())
-            write("log", com.billmongan.herdrdroid.diag.DiagLog.text().lines().takeLast(40).joinToString("\n"))
+            // A line that comes twice a second would leave no room for what the connection did.
+            val log = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
+            write("log", (log.filter { "[link]" in it }.takeLast(40) + log.takeLast(20)).distinct().joinToString("\n"))
             began = System.currentTimeMillis()
             runCatching { picture("failed") }
             // A window that this part left open would fail every part after it.
