@@ -10,7 +10,7 @@ class TourTimesTest {
     @Test fun everyItemRunsExactlyOnce() {
         val items = listOf(500, 100, 100, 100, 100, 60)
         val all = parts(items, 3).flatten()
-        assertEquals(items, all.sorted())
+        assertEquals(items.sorted(), all.sorted())
     }
 
     @Test fun theHeaviestGoesToTheLeastBusyPart() {
