@@ -93,6 +93,16 @@ class SendAllVm235Test {
             return p
         }
 
+        /** The agent takes one queued message, as a Ctrl+B press does: it leaves the queue. */
+        fun take(id: Long) {
+            state("pendingSends", vm.pendingSends.filter { it.id != id })
+        }
+
+        /** The agent takes this chat's oldest queued message, as a Ctrl+B press does. */
+        fun takeOldest(paneId: String = "p1") {
+            vm.pendingSendsShown(paneId).minByOrNull { it.at }?.let { take(it.id) }
+        }
+
         fun drain(ms: Long = 30, rounds: Int = 60) = repeat(rounds) {
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
             shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
@@ -123,7 +133,7 @@ class SendAllVm235Test {
                 keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '")
                     .joinToString(" ") { it.trim('\'') }
                 afterCtrlB?.let { frame = it }
-                afterKey?.also { afterKey = null }?.invoke()
+                afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
             }
             return when {
@@ -184,7 +194,7 @@ class SendAllVm235Test {
         pending(1, "first")
         pending(2, "second")
         pending(3, "third")
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
@@ -192,7 +202,7 @@ class SendAllVm235Test {
         }
         assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
         assertNull("the run ends when the queue is empty", vm.sendingAll["p1"])
-        assertTrue("three pushes went", keys.size >= 3)
+        assertEquals("one press per message", 3, keys.size)
     }
 
     @Test fun questionAfterFirstWaitsThenResumes() = fixture("grok", grokRunning) {
@@ -200,8 +210,9 @@ class SendAllVm235Test {
         pending(2, "second")
         var delivered = 0
         afterKey = {
+            takeOldest()
             delivered++
-            if (delivered == 1) status(Status.NEEDS_YOU) else statusNow = Status.IDLE
+            if (delivered == 1) status(Status.NEEDS_YOU)
         }
         vm.sendAllImmediately("p1")
         for (i in 0 until 200) {
@@ -214,7 +225,7 @@ class SendAllVm235Test {
         drain(rounds = 30)
         assertEquals("nothing sent while blocked", keysWhileBlocked, keys.size)
         status(Status.WORKING)
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { takeOldest() }
         for (i in 0 until 400) {
             drain(10, 2)
             if (vm.sendAllDone("p1") == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
@@ -230,7 +241,7 @@ class SendAllVm235Test {
         var pushes = 0
         afterKey = {
             pushes++
-            if (pushes == 1) statusNow = Status.IDLE else uncertainWrites = true
+            if (pushes == 1) takeOldest() else uncertainWrites = true
         }
         vm.sendAllImmediately("p1")
         for (i in 0 until 100) {
@@ -245,7 +256,7 @@ class SendAllVm235Test {
     @Test fun messageAddedMeanwhileIsSentToo() = fixture("grok", grokRunning) {
         pending(1, "first")
         pending(2, "second")
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
         for (i in 0 until 200) {
             drain(10, 2)
@@ -263,7 +274,7 @@ class SendAllVm235Test {
     @Test fun stopEndsTheRun() = fixture("grok", grokRunning) {
         pending(1, "first")
         pending(2, "second")
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { take(1L) }
         vm.sendAllImmediately("p1")
         for (i in 0 until 200) {
             drain(10, 2)
@@ -274,7 +285,7 @@ class SendAllVm235Test {
         drain(rounds = 60)
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])
-        assertEquals("the second stays queued", 2, vm.pendingSendsShown("p1").size)
+        assertEquals("the first left, the second stays queued", listOf(2L), vm.pendingSendsShown("p1").map { it.id })
     }
 
     // -- Guards ---------------------------------------------------------------------------------
@@ -287,9 +298,12 @@ class SendAllVm235Test {
         state("quotas", mapOf(key to reading))
         pending(1, "first")
         pending(2, "second")
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
-        drain(rounds = 120)
+        for (i in 0 until 200) {
+            drain(10, 2)
+            if (vm.sendingAll["p1"] == null) break
+        }
         assertEquals(emptyList<Long>(), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])
         assertEquals("nothing sent on a quota hold", 2, vm.pendingSendsShown("p1").size)
@@ -298,9 +312,12 @@ class SendAllVm235Test {
     @Test fun twoChatsRunAlone() = fixture("grok", grokRunning) {
         pending(1, "one-a", "p1")
         pending(2, "one-b", "p1")
-        afterKey = { statusNow = Status.IDLE }
+        afterKey = { takeOldest() }
         vm.sendAllImmediately("p1")
-        drain(rounds = 120)
+        for (i in 0 until 400) {
+            drain(10, 2)
+            if (vm.sendAllDone("p1") == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
+        }
         assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
         assertNull(vm.sendingAll["p1"])
         assertNull("no run leaks into another chat", vm.sendingAll["p2"])

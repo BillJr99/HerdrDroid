@@ -118,41 +118,49 @@ private suspend fun AppViewModel.runSendAll(paneId: String) {
 
 /**
  * One send-all message through the single send-immediately path, true to go on.
- * UNCERTAIN stops the run (never repeated by itself); anything else transient waits.
+ * Only the message leaving the queue counts as delivered: a DONE whose message is still
+ * queued (reconcile lag, or an idle agent with nothing to take) waits and re-pushes, never
+ * marks. UNCERTAIN stops the run (never repeated by itself); anything else transient waits.
  */
 private suspend fun AppViewModel.deliverSendAllOnce(paneId: String, ps: AppViewModel.PendingSend): Boolean {
     val target = pane(paneId) ?: return true
     if (target.agent.equals("claude", true)) return deliverClaudeSendAllOnce(paneId, ps)
-    val done = CompletableDeferred<Boolean>()
-    pushUntilTaken(paneId, ps.text, ps.id) { outcome ->
-        if (sendAllRuns[paneId]?.stopped == true) { done.complete(false); return@pushUntilTaken }
-        when (outcome) {
+    val deadline = System.currentTimeMillis() + SEND_ALL_PUSH_TIMEOUT_MS
+    while (true) {
+        if (sendAllRuns[paneId]?.stopped == true) return false
+        if (pendingSendsShown(paneId).none { it.id == ps.id }) {
+            markSendAllDone(paneId, ps.id)
+            return true
+        }
+        if (System.currentTimeMillis() > deadline) {
+            flash("Send all stopped: the result is unknown for \"${ps.text.take(60)}\". " +
+                "Check the pane; it was not sent again.")
+            return false
+        }
+        if (sendImmediatelyBlock(paneId) != null) { delay(1_000); continue }
+        val done = CompletableDeferred<Backgrounder.Outcome?>()
+        pushUntilTaken(paneId, ps.text, ps.id) { outcome ->
+            if (!done.isCompleted) done.complete(outcome)
+        }
+        when (withTimeoutOrNull(60_000) { done.await() }) {
             Backgrounder.Outcome.DONE -> {
-                markSendAllDone(paneId, ps.id)
-                if (!done.isCompleted) done.complete(true)
+                // The key went; the queue shows it taken once reconcile catches up.
+                // Still there below means re-push, never mark.
+                var waited = 0
+                while (pendingSendsShown(paneId).any { it.id == ps.id } &&
+                    sendAllRuns[paneId]?.stopped != true && waited < 30) {
+                    delay(1_000)
+                    waited++
+                }
             }
             Backgrounder.Outcome.UNCERTAIN -> {
                 flash("Send all stopped: the result is unknown for \"${ps.text.take(60)}\". " +
                     "Check the pane; it was not sent again.")
-                if (!done.isCompleted) done.complete(false)
+                return false
             }
-            else -> { /* transient: the re-loop waits on the block check */ }
-        }
-        if (outcome != Backgrounder.Outcome.DONE && outcome != Backgrounder.Outcome.UNCERTAIN &&
-            !done.isCompleted) {
-            viewModelScope.launch {
-                delay(1_000)
-                if (!done.isCompleted) done.complete(true)
-            }
+            else -> delay(1_000) // BLOCKED/STUCK/TIMED_OUT/a push that never launched: wait, re-check, re-push.
         }
     }
-    val settled = withTimeoutOrNull(SEND_ALL_PUSH_TIMEOUT_MS) { done.await() } ?: false
-    if (!settled && pendingSendsShown(paneId).none { it.id == ps.id }) {
-        // Taken meanwhile (reconciled while the push raced it): delivered, not unknown.
-        markSendAllDone(paneId, ps.id)
-        return true
-    }
-    return settled
 }
 
 /**
