@@ -127,10 +127,10 @@ class SendAllVm235Test {
             if (BACKGROUND_REFUSED_MARK in command) {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(
                     org.json.JSONObject(paneOn("t1")))
-                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'"""").find(command)?.groupValues?.get(1)
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'""").find(command)?.groupValues?.get(1)
                 if (now != occupant) return ExecResult(1, "OCCUPANT_REFUSED\n", "")
                 val step = BackgroundStep.entries.single {
-                    Regex("""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """").containsMatchIn(command)
+                    Regex("""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """).containsMatchIn(command)
                 }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(1, "BACKGROUND_REFUSED\n", "")
                 keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '")
