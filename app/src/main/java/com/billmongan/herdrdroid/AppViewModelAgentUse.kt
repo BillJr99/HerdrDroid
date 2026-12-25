@@ -69,7 +69,7 @@ internal fun AppViewModel.agentUseSummary(serverId: String, agent: String, cwd: 
 /** One folder's agent tokens, for the Usage screen's agent list. */
 internal data class AgentUseEntry(val serverId: String, val agent: String, val cwd: String, val summary: AgentUseSummary)
 
-/** Every folder the reader has answered, newest read first. */
+/** Every folder the reader has answered, by agent. */
 internal fun AppViewModel.agentUseEntries(): List<AgentUseEntry> =
     agentUse.use.flatMap { (serverId, map) ->
         map.map { (key, use) ->

@@ -68,10 +68,6 @@ def save_state(agent, cwd, st):
     os.replace(tmp, path)
 
 
-def today():
-    return time.strftime("%Y-%m-%d", time.localtime())
-
-
 def old_day(day, days=DAYS_KEPT):
     """Whether a "YYYY-MM-DD" day is before the days the app shows."""
     try:
