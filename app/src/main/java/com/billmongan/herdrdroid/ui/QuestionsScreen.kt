@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -519,9 +520,12 @@ internal fun QuestionsList(
     val alone = (rows.singleOrNull() as? Waiting.Question)?.entry?.prompt?.let(::chatFooterKey)
     LaunchedEffect(alone) { if (alone != null && place.key == null && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
     KeepWaitingPlace(place, listState, slots.map { it.key })
+    LaunchedEffect(slots.map { it.key }) { println("PLACE keys ${slots.map { it.key.take(40) }}") }
+    val mode = androidx.compose.ui.platform.LocalInputModeManager.current
+    LaunchedEffect(listState) { androidx.compose.runtime.snapshotFlow { Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress) }.collect { println("PLACE list $it mode ${mode.inputMode}") } }
     // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
     val cards = rememberCardPlace(listState)
-    HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).watchAdvicePress(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).watchAdvicePress(cards).onFocusEvent { println("PLACE list focus $it") }.testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(slots, key = { it.key }) { slot ->
             Column {
                 slot.content()
@@ -547,7 +551,7 @@ private fun KeepWaitingPlace(place: WaitingPlace, state: androidx.compose.founda
         val at = place.key ?: return@LaunchedEffect
         if (state.isScrollInProgress) { place.key = null; return@LaunchedEffect }
         val index = keys.indexOf(at)
-        if (index >= 0) { place.key = null; state.scrollToItem(index, place.offset) }
+        if (index >= 0) { println("PLACE restore $index ${place.offset}"); place.key = null; state.scrollToItem(index, place.offset) }
     }
     LaunchedEffect(Unit) { delay(5_000); place.key = null }
     DisposableEffect(state) { onDispose {
