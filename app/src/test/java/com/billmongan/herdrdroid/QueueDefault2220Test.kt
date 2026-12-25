@@ -383,6 +383,20 @@ class QueueDefault2220Test {
         assertEquals(1, prompts().size)
     }
 
+    @Test fun messagesSentDuringAQuestionWaitInOrderUntilTheTerminalClosesIt() =
+        screen(status = Status.NEEDS_YOU, frame = question) {
+            tapBlue("first follow-up")
+            tapBlue("second follow-up")
+            passes()
+            assertTrue("never typed into the prompt: $writes", writes.isEmpty())
+            assertEquals("", vm.composerDraft("p1"))
+            assertEquals(listOf("first follow-up", "second follow-up"), vm.queued.map { it.text })
+            becomes(Status.IDLE)
+            until("both messages after the answer") { prompts().size >= 2 }
+            passes()
+            assertEquals(listOf("prompt:first follow-up", "prompt:second follow-up"), prompts())
+        }
+
     @Test fun aQuestionHoldsTheMessageAndSendImmediatelySaysWhyOnTheRow() = screen {
         send("not into the dialog")
         becomes(Status.NEEDS_YOU, question)

@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.unreadQuestionCard
+import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -160,14 +161,24 @@ class Composer2215Test {
         assertEquals(emptyList<String>(), sent)
     }
 
+    @Test fun aClaudeQuestionWithTheTopOffScreenStillHoldsTheMessage() = fixture("claude", liveAsk) {
+        readSelectedPane()
+        val card = displayed().copy(topOffScreen = true)
+        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "hello", card, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(ComposerRoute.QUEUED, route)
+        assertEquals("hello", vm.queued.single().text)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.isEmpty())
+    }
+
     // PR #31 review 5: the Send path during the opening preview, with a cached Claude Other card and the live pane
     // cleared: no answer draft, no write-in answer; the ordinary message goes as a message.
     @Test fun p5PreviewCardWithAClaudeWriteInIsNotAnswered() = fixture("claude", afterCancel) {
         readSelectedPane()
         val cached = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(liveAsk, true, "claude")).forCard()
-        assertNotNull("the cached card does have a write-in", vm.composerClaudeWriteIn(cached, preview = false))
-        assertNull("from the opening preview it is not confirmed", vm.composerClaudeWriteIn(cached, preview = true))
-        assertNull(vm.composerClaudeWriteIn(cached.copy(topOffScreen = true), preview = false))
+        assertTrue(cached.choices.any { cached.isClaudeWriteInChoice(it) })
+        assertEquals(cached, vm.confirmedComposerQuestion(cached, preview = false))
+        assertNull(vm.confirmedComposerQuestion(cached, preview = true))
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "hello", cached, vm.cardTarget("p1"),
             terminalView = false, preview = true)
         assertEquals(ComposerRoute.SENT, route)

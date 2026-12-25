@@ -217,32 +217,22 @@ class CodexQueuedQuestion2215Test {
         assertTrue(sent.isEmpty())
     }
 
-    /**
-     * HD2217 blue-Send no-op (preflight): the shown card is still the collapsed queued question,
-     * but the live pane already shows the open picker, so the guarded fresh read refuses. The
-     * blue Send must flash CURRENT_CARD_NOTE, send zero keys, and keep the message-box draft.
-     */
-    @Test fun staleQueuedCardWithOpenPickerFlashesCurrentCardAndKeepsDraft() = withFixture {
+    @Test fun messageWithThePickerAlreadyOpenQueuesWithoutAnswering() = withFixture {
         val card = chat()
         val line = "purple"
         vm.setComposerDraft("p1", line)
-        // The next reads (styled viewport included) see the open picker, not the collapsed card.
         frame = res("picker.txt")
         ansiOverride = frame
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
-        assertEquals(ComposerRoute.ANSWERING, route)
-        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(ComposerRoute.QUEUED, route)
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue("no key may be sent: $sent", sent.isEmpty())
         assertNull(vm.error)
-        assertEquals(CURRENT_CARD_NOTE, vm.notice)
-        assertEquals(line, vm.composerDraft("p1"))
-        assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
-        // A second tap of the same line repeats the refusal, still with no keys.
-        val again = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
-        assertEquals(ComposerRoute.ANSWERING, again)
-        drainWithTime { !vm.answerInFlight("p1") }
-        assertTrue("no key may be sent on the repeat tap: $sent", sent.isEmpty())
-        assertEquals(line, vm.composerDraft("p1"))
+        assertNull(vm.notice)
+        assertEquals(line, vm.queued.single().text)
+        assertNotNull(vm.queued.single().occupant)
+        assertEquals("", vm.composerDraft("p1"))
+        assertNull(vm.chatAnswerDraft(vm.current?.id, "p1"))
     }
 
     /**
@@ -252,15 +242,16 @@ class CodexQueuedQuestion2215Test {
     @Test fun staleQueuedCardScrolledBackFlashesCurrentCardAndKeepsDraft() = withFixture {
         val card = chat()
         val line = "purple"
-        vm.setComposerDraft("p1", line)
+        val target = checkNotNull(vm.paneTextTarget)
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices[2], line)
+        vm.setChatAnswerDraft(target.server, "p1", draft)
         status(Status.NEEDS_YOU, scrollOffset = 1)
-        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
-        assertEquals(ComposerRoute.ANSWERING, route)
+        vm.sendChatAnswerDraft(target, card, draft) {}
         drainWithTime { !vm.answerInFlight("p1") }
         assertTrue("no key may be sent: $sent", sent.isEmpty())
         assertNull(vm.error)
         assertEquals(CURRENT_CARD_NOTE, vm.notice)
-        assertEquals(line, vm.composerDraft("p1"))
+        assertEquals(draft, vm.chatAnswerDraft(target.server, "p1"))
         assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
     }
 
@@ -273,7 +264,9 @@ class CodexQueuedQuestion2215Test {
         // The typed fixture's last option is this exact text (picker-other-typed.txt:45); the
         // verify-then-Enter step requires the read-back to normalize to it, so it must match.
         val line = "Rotate it but keep a copy"
-        vm.setComposerDraft("p1", line)
+        val target = checkNotNull(vm.paneTextTarget)
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices[2], line)
+        vm.setChatAnswerDraft(target.server, "p1", draft)
         // The exact Other sequence otherTypesOnItsRowThenVerifiesThenEnter locks, through Send.
         afterKeys = { keys -> when (keys) {
             "shift+left" -> res("picker.txt")
@@ -282,11 +275,10 @@ class CodexQueuedQuestion2215Test {
             else -> null
         } }
         afterText = res("picker-other-typed.txt")
-        val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), line, card, vm.cardTarget("p1"), terminalView = false)
-        assertEquals(ComposerRoute.ANSWERING, route)
+        vm.sendChatAnswerDraft(target, card, draft) {}
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("shift+left", "down down", "text:Rotate it but keep a copy", "enter"), sent)
-        assertEquals("", vm.composerDraft("p1"))
+        assertNull(vm.chatAnswerDraft(target.server, "p1"))
     }
 
     /**
@@ -309,6 +301,10 @@ class CodexQueuedQuestion2215Test {
         assertEquals(CURRENT_CARD_NOTE, vm.notice)
         assertEquals(line, vm.chatAnswerDraft(target.server, "p1")?.text)
         assertTrue("cardUpdatedAt must be marked", vm.cardUpdatedAt != null)
+        vm.sendChatAnswerDraft(target, card, checkNotNull(vm.chatAnswerDraft(target.server, "p1"))) {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue("no key may be sent on the repeat tap: $sent", sent.isEmpty())
+        assertEquals(line, vm.chatAnswerDraft(target.server, "p1")?.text)
     }
 
     @Test fun backgroundingDuringThePickerStopsBeforeTheAnswer() = withFixture {
