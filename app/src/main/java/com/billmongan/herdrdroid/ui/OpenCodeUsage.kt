@@ -101,10 +101,10 @@ private fun Title(text: String) = Text(text, color = Palette.Ink, fontWeight = F
 internal fun unreadReason(agent: String): String {
     val profile = QuotaProfiles.forAgent(agent)
     return when {
+        profile == null && QuotaProfiles.noPlan(agent) -> "A free route: no usage limit, and its token totals are not read here."
         profile == null -> "No usage source is known for this agent yet."
-        QuotaProfiles.noPlan(agent) -> "A free route: no usage limit, and its token totals are not read here."
-        profile.hasPassiveSource -> "No reading yet from its usage source."
-        else -> "The server has no saved quota report for this agent."
+        profile.reportOnly -> "The server has no saved quota report for this agent."
+        else -> "No reading yet from its usage source."
     }
 }
 

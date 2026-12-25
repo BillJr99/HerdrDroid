@@ -94,17 +94,23 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
     val last = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
     val realPercent = if (figure?.estimated == true && last != null) minOf(last, figure.usedPercent) else last
     held?.let { return it }
-    if (figure == null) return quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
+    if (figure == null) {
+        // A free route has no plan at all: the reason alone, with no hold note (2.2.32).
+        if (QuotaProfiles.noPlan(agent)) return quotaMissing(reading, agent)
+        return quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
+    }
     // 2.3.1: the user's own limit warns; a hold on it would have come first, as held.
     if (figure.manual && figure.usedPercent >= QUOTA_HOLD_PERCENT) {
         return (if (figure.usedPercent > 100) "Over" else "At") + " the limit you set"
     }
     // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
-    if (reading?.from != null && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) {
-        return "At limit on ${reading.from} · ${unheld(hold)}"
+    if (reading?.from != null) {
+        return if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
     }
     if (reading?.plan == null) return unheld(hold)
     val old = quotaAge(figure, now) != null
+    // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
+    if (old && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) return "Was at limit"
     val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated)
     if (pace == null) {
         // No reset or no duration: no word on pace, only the figure (2.3.5).
@@ -112,7 +118,13 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
         return if (old) "Was $pct used" else "$pct used"
     }
     val est = if (pace.estimated) " (estimated)" else ""
-    if (old) return "Was ${pace.word}".replace("Above pace", "above pace").replace("On pace", "on pace") + est
+    if (old) {
+        return when (pace.word) {
+            "At limit" -> "Was at limit"
+            "Above pace" -> "Was above pace"
+            else -> "Was on pace"
+        } + est
+    }
     return when (pace.word) {
         "At limit" -> "At limit" + est
         "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
