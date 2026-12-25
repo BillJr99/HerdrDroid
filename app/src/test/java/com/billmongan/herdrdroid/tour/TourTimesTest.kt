@@ -42,7 +42,7 @@ class TourTimesTest {
         assertEquals(listOf("agent-menu" to 113, "chat" to 46), part2)
         // Every item still runs exactly once, and a walk without a scene key spreads as before.
         assertEquals(items.sortedBy { it.second }, (part1 + part2).sortedBy { it.second })
-        assertEquals(listOf(165), spreadByTime(listOf(113, 165), 1, 2, scene = { 113 }, seconds = { 165 }))
+        assertEquals(listOf(165), spreadByTime(listOf(113, 165), 1, 2, scene = { 113 }, seconds = { it }))
     }
 
     @Test fun theMeasuredTimesAreTheOnesOfTheRun() {
