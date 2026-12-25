@@ -51,7 +51,7 @@ internal class Recommended(
 /** Why a waiting one needs its own answer, in the words shown under the button. */
 internal enum class OwnWhy(val said: String) {
     NONE("no recommendation"), VIEW("not all in view"), TICKS("boxes or words to fill in"),
-    PERMISSION("permission"), LASTING("lasting or unnamed permission"), RISKY("risky yes"), BLOCKED("choice not available"),
+    PERMISSION("permission"), LASTING("lasting or unnamed permission"), RISKY("can't be undone, or could do harm"), BLOCKED("choice not available"),
     HIDDEN("hidden or look-alike text"), PRIVATE("private pane"), BUSY("already chosen or on its way"),
 }
 

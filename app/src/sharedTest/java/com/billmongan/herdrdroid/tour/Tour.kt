@@ -71,7 +71,7 @@ internal const val MEADOW = "meadow"
  * written down with its picture, and the walk goes on, so that one run shows everything. docs/tour.md has the rest.
  */
 internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: Scene) : Glass(rule, phone::pump) {
-    override lateinit var scenario: ActivityScenario<MainActivity>
+    public override lateinit var scenario: ActivityScenario<MainActivity>
         private set
     lateinit var vm: AppViewModel
         private set

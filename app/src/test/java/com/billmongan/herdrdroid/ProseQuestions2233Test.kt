@@ -213,12 +213,13 @@ class ProseQuestions2233Test {
         var screen = ""
         /** What its log reader answers; null: it can't be read. */
         var log: String? = null
+        var inputs = 0
         val run = mutableListOf<String>()
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
         override suspend fun bulk(command: String) = answer(command)
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(if (log == null) 1 else 0, log.orEmpty(), "")
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult { inputs++; return ExecResult(if (log == null) 1 else 0, log.orEmpty(), "") }
         private fun answer(command: String): ExecResult { run += command; return ExecResult(0, screen, "") }
     }
 
@@ -289,6 +290,34 @@ class ProseQuestions2233Test {
         away(listOf(pane())) { vm, _, _ ->
             runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)); vm.prose.read(server.id, pane(), hidden) }
             assertTrue("no log to ask", vm.prose.open().single().moved)
+        }
+    }
+
+    /** 2.3.5: "Run ! ..." was listed only once the chat had been open. The log is read for it once a turn, and only then. */
+    @Test fun aCommandToRunIsListedWithoutItsChatHavingBeenOpen() {
+        fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
+        fun set(vm: AppViewModel, far: Far) {
+            vm.herdr = far.client
+            (AppViewModel::class.java.getDeclaredField("current\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = server
+        }
+        val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
+        val log = org.json.JSONObject().put("ok", true).put("reset", true)
+            .put("items", org.json.JSONArray(listOf(item("user", "u", "mend the pump"), item("text", "t1", said)))).toString()
+        away(listOf(pane())) { vm, far, _ ->
+            set(vm, far)
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertTrue("no log: asked again at the next look", vm.bangCards.cards.isEmpty())
+            far.log = log
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals(listOf("touch pump.txt"), vm.bangCards.cards.map { it.request.command })
+            far.inputs = 0
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals("once for each finished turn", 0, far.inputs)
+        }
+        away(listOf(pane())) { vm, far, _ ->
+            set(vm, far); far.log = log
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", "The pump is mended.", 80)) }
+            assertEquals("nothing on the screen looks like a command", 0, far.inputs)
         }
     }
 

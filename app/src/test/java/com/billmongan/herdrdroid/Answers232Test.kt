@@ -115,8 +115,8 @@ class Answers232Test {
         assertEquals(listOf(OwnWhy.NONE, OwnWhy.RISKY), vm.recommendations().why.sorted())
         bar()
         rule.onNodeWithTag("recommended-others")
-            .assertTextContains("2 need your own answer:", substring = true)
-            .assertTextContains("Makes Q-3. (no recommendation)", substring = true).assertTextContains("Makes Q-2. (risky yes)", substring = true)
+            .assertTextContains("2 left for you:", substring = true)
+            .assertTextContains("Makes Q-3. (no recommendation)", substring = true).assertTextContains("Makes Q-2. (can't be undone, or could do harm)", substring = true)
     }
 
     @Test fun theButtonSaysWhenNoCoordinatorCanBeReached() = rig {

@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.questions.readBangCards
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.transcript.thisSession
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ToolItem
@@ -291,6 +293,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     suspend fun read(serverId: String, p: Pane, screen: String) {
         if (!p.atPrompt || p.agent == null) return
         looked[Follows.key(serverId, p)] = clock()
+        readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
         if (q?.waits == true) return note(serverId, p, q, item)
@@ -306,6 +309,25 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         }
         // The open server's logs are read after each change of status as it is ([AppViewModel.catchUp]), but for the chat left last.
         if (left(serverId, p)) readLog(serverId, p)
+    }
+
+    /** Finished turns whose log was read for a command. */
+    private val commandsRead = HashSet<String>()
+
+    /**
+     * 2.3.5: an agent that asks you to run a command is listed without its chat having been open. Its log is read for that
+     * once for each finished turn, and only when [screen] looks like it. Commands are listed for the open server alone.
+     */
+    private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
+        val who = Follows.key(serverId, p)
+        if (serverId != vm.current?.id || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen)) || !commandsRead.add(who)) return
+        val h = vm.clientFor(serverId) ?: return
+        val log = log(serverId, p, h)
+        // Asked again at the next look.
+        if (log == null) { commandsRead.remove(who); return }
+        if (vm.clientFor(serverId) !== h || vm.paneOnScreen(serverId, p.id)) return
+        val dayAgo = System.currentTimeMillis() - 86_400_000L
+        vm.readBangCards(serverId, p, log.items.thisSession(), log.times) { r -> (log.times[r.item] ?: 0L) + log.offset > dayAgo }
     }
 
     /** Whether the log of [p], read now or already in this turn, has what [w] asks: [logged] then said what became of it. */
@@ -358,6 +380,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             answeredMarks[key(serverId, p.id)]?.worked = true
             if (!atWork.add(who)) continue
             logRead.remove(who)
+            commandsRead.remove(who)
             if (!vm.locked && vm.inFront && p.agent != null && left(serverId, p)) vm.viewModelScope.launch { readLog(serverId, p) }
         }
         if (complete) panes.mapTo(HashSet()) { Follows.key(serverId, it) }.let { now -> logs.keys.removeAll { it.startsWith("$serverId|") && it !in now } }
@@ -406,6 +429,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val HIDDEN = "its screen does not show the question now, so answer it here or in its chat"
         const val CHANGED = "that question changed or was answered"
         const val AGAIN_MS = 120_000L
+        private val ASKS_TO_RUN = Regex("""(?im)^\W*! |\brun\b""")
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 
         /** The words of the questions as a hash, and the log's name for the message when it has one: the same words asked later are another question. */

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -88,6 +90,25 @@ class ReportThis2233UiTest {
         rule.onNodeWithContentDescription("Card options").performClick()
         rule.onNodeWithText("Report this card").performClick()
         rule.runOnIdle { assertEquals(listOf("Delete it?"), cards.map { it.question }) }
+    }
+
+    /** 2.3.5: what an answer sends is one tap away, and a row to type in has its box like the others. */
+    @Test fun aCardShowsTheKeysOnlyWhenAskedAndEveryRowWithABoxHasOne() {
+        val screen = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-multiselect/screen.ansi")).readText()
+        val card = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(screen, blocked = true, agent = "claude"))
+        rule.setContent { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            PromptCard(card, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+        } }
+        assertEquals(3, rule.onAllNodesWithTag("claude-choice-checkbox", useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("[ ] Type", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        fun sends() = rule.onAllNodesWithText("Send", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
+        val quiet = sends()
+        for (shown in listOf(true, false)) {
+            rule.onNodeWithTag("card-menu").performScrollTo().performClick()
+            rule.onNodeWithText("Report this card").assertDoesNotExist()
+            rule.onNodeWithTag("card-keys").performClick(); rule.waitForIdle()
+            assertEquals(shown, sends() > quiet)
+        }
     }
 
     private fun review(r: FailureReport, leftOut: List<String>? = null, saved: MutableList<Pair<List<String>, String>> = mutableListOf()):

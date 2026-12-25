@@ -203,21 +203,41 @@ class QueueCards2233UiTest {
         gone("ask-read-first")
     }
 
-    @Test @Config(qualifiers = SHORT) fun longCommandKeepsTheFolderAndScrollHintInView() = chat {
+    /** 2.3.5: the whole command is on the card itself, which scrolls as one. */
+    @Test @Config(qualifiers = SHORT) fun aLongCommandIsOnTheCardWithNothingThatScrollsInside() = chat {
         a.ask("Q-1", command = long)
         height = 640.dp
         show()
-        tap("ask-show")
-        rule.onNodeWithTag("ask-summary").performScrollTo()
-        rest()
-        inside("ask-scroll", "ask-where", "ask-approve")
-        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll down for more details")
-        val folder = rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot()
-        rule.onNodeWithTag("ask-undo").performScrollTo()
-        rest()
-        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll up for earlier details")
-        assertEquals(folder, rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot())
+        tap("ask-show"); rest()
+        passedInOrder()
         assertTrue(a.decided.isEmpty())
+    }
+
+    /** Nothing on the card scrolls by itself, and the command and the undo line are above every answer. */
+    private fun passedInOrder() {
+        val inForm = androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("ask-form"))
+        assertEquals("only the form scrolls", 1, rule.onAllNodes(inForm).fetchSemanticsNodes().size)
+        fun at(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        val order = listOf("ask-command", "ask-undo", "ask-approve") + listOf("send-recommended").filter { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        for ((above, under) in order.zipWithNext()) assertTrue("$above is above $under", at(above).bottom <= at(under).top)
+    }
+
+    /** Finding 54: with advice, "Send recommended: Approve" was in view and what it approves was not. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun adviceHidesNoCommandAt320() = adviceHidesNoCommand()
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun adviceHidesNoCommandAt411() = adviceHidesNoCommand()
+    private fun adviceHidesNoCommand() = chat {
+        coordinator("codex")
+        a.ask("Q-1", command = "git push origin main", undo = "no", summary = "Publishes the website.")
+        a.suggest("Q-1", by = "codex", reason = "The build is green and the plan asks for it. ".repeat(4))
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        show()
+        for (s in listOf(1f, 2f)) {
+            rule.runOnIdle { scale = s }; rest()
+            rule.onNodeWithText("Send recommended: Approve", useUnmergedTree = true).assertExists()
+            passedInOrder()
+            rule.onNodeWithTag("ask-undo").assertTextEquals("This can't be undone.")
+        }
     }
 
     @Test @Config(qualifiers = SHORT) fun oneTapApprovesALongUnreadCommandOnASmallScreen() = chat {
@@ -451,7 +471,7 @@ class QueueCards2233UiTest {
         }
     }
 
-    /** The question, the recommendation and the three answers are all on a 360 x 640 screen, without a swipe. */
+    /** 2.3.5: on a 360 x 640 screen the question is in view and a line leads to the answers that are not. */
     private fun AskRig.allOnAShortPhone(inList: Boolean, command: String, masked: Boolean, suggestion: String?, by: String = "helper") {
         a.ask("Q-1", command = if (command == long) "echo line 1" else command, cut = command == long, summary = "Prints lines.")
         if (command == long) a.whole["Q-1"] = long
@@ -464,9 +484,11 @@ class QueueCards2233UiTest {
             rule.setContent { Box(Modifier.width(360.dp).height(640.dp).testTag("phone")) { QuestionsScreen(vm) } }
             rest()
         } else show()
-        if (suggestion != null) inside("ask-recommend") else gone("ask-recommend")
-        inside("ask-question", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
-        gone("ask-answers-below")
+        if (suggestion == null) gone("ask-recommend")
+        inside("ask-question")
+        if (rule.onAllNodesWithTag("ask-answers-below").fetchSemanticsNodes().isNotEmpty()) { rule.onNodeWithTag("ask-answers-below").performClick(); rest() }
+        inside(if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
+        if (suggestion != null) rule.onNodeWithTag("ask-recommend").assertExists()
         if (inList) {
             rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("recommended-advice"))
             rule.onNodeWithTag("recommended-advice").assertTextEquals(com.billmongan.herdrdroid.questions.NONE_SET)
@@ -509,34 +531,31 @@ class QueueCards2233UiTest {
         assertEquals("nothing went out by itself", 0, a.decided.size)
     }
 
-    @Test fun aRecommendationThatComesOrChangesLaterMovesNoAnswer() = chat {
+    /** 2.3.5: it moves the answers down, never the question, and a tap that began before that sends nothing ([FormCard]). */
+    @Test fun aRecommendationThatChangesLaterStaysAboveTheAnswers() = chat {
         a.ask("Q-1"); show()
-        fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
-        val before = places()
         for ((answer, reason) in listOf("no" to "It deletes a file. ".repeat(10), "yes" to "Fine.")) {
             a.suggest("Q-1", answer = answer, reason = reason); look(); rest()
             rule.onNodeWithTag("ask-recommend").assertTextContains("Recommended:", substring = true)
-            assertEquals(before, places())
+            passedInOrder()
         }
+        assertEquals(0, a.decided.size)
     }
 
-    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutMovingButtonsOrSending() = chat {
+    @Test fun coordinatorAdviceReplacesTheAskingAgentsSuggestionWithoutSending() = chat {
         coordinator("codex")
         a.ask("Q-1"); a.suggest("Q-1", by = "worker")
         show()
-        fun places() = listOf("ask-approve", "ask-deny", "ask-later").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
-        val before = places()
         a.suggest("Q-1", "no", by = "codex", reason = "It deletes a file.")
         val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
         a.suggest("Q-1", by = "worker")
         look(); rest()
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("Coordinator recommends: Deny.\n“codex” says: “It deletes a file.”")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("“It deletes a file.” (coordinator)")
         rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Coordinator recommends (“codex”)", substring = true)
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         rule.onNodeWithTag("ask-deny").assertIsSelected()
         rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Coordinator recommends")
-        assertEquals(before, places())
         a.suggest("Q-1", by = "worker")
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)
         look(); rest()
@@ -553,7 +572,7 @@ class QueueCards2233UiTest {
         val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
         show()
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("Coordinator recommends: Deny.\n“worker”, the agent that asks, says: “Check first.”")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("“Check first.” (coordinator, the agent that asks)")
         rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Coordinator recommends (“worker”, the agent that asks)", substring = true)
         rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Coordinator recommends")
         assertEquals(0, a.decided.size)

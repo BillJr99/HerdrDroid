@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.questions.AskPick.NO
 import com.billmongan.herdrdroid.questions.AskPick.YES
 import com.billmongan.herdrdroid.questions.AskRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -129,6 +130,36 @@ class ApprovalForm2233Test {
         code("123456"); later(3_000)
         assertEquals("approved", a.items.getValue("Q-1").getString("status"))
         assertEquals(0 to null, form.pending.size to form.codeNote)
+    }
+
+    /** The code left the phone, so the app never says that nothing was sent, and never sends that code again. */
+    @Test fun aListThatFailsAfterTheCodeWentOutOffersNoSecondSend() = rig {
+        for (breaks in listOf(false, true)) {
+            a.ask("Q-1"); a.decideExit = 5; read()
+            choose(YES); a.answerBreaks = breaks; a.downAfterCode = true
+            code("123456"); later(5_000)
+            assertEquals(listOf("123456\n"), a.stdin)
+            assertEquals("it waits for no code", 0 to null, form.pending.size to form.codeNote)
+            assertTrue(form.resultsAt(place).none { "othing was sent" in it.text })
+            if (breaks) assertTrue(form.resultsAt(place).single().text.startsWith("The code was sent, but no answer to it came back."))
+            assertEquals("", form.digits(a.server.id))
+            a.downAfterCode = false; a.listFails = false; later(5_000)
+            assertEquals("nothing goes a second time", 1, a.stdin.size)
+            a.stdin.clear(); a.answerBreaks = false; a.items.clear(); read(); form.leave(place)
+        }
+    }
+
+    @Test fun aHalfTypedCodeGoesWhenItIsClosedAndWhenTheAppIsLeft() = rig {
+        a.ask("Q-1"); a.decideExit = 5; read()
+        choose(YES); form.type(a.server.id, "123")
+        assertEquals("123", form.digits(a.server.id))
+        form.stopCode(); assertEquals("closed", "", form.digits(a.server.id))
+        choose(YES); form.type(a.server.id, "123")
+        vm.onBackground(); assertEquals("left", "", form.digits(a.server.id))
+        vm.onForeground()
+        choose(YES); form.type(a.server.id, "123456")
+        assertEquals("sent", "", form.digits(a.server.id))
+        assertFalse("in no message", form.results.any { "123456" in it.text } || "123456" in form.codeNote.orEmpty())
     }
 
     @Test fun leavingKeepsTheChoicesAndNotTheWaitForACode() = rig {

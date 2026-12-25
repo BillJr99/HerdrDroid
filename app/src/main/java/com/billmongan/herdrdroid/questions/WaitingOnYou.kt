@@ -439,7 +439,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
                     pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = r?.let { answeredText(it, pick.first.item.id) }) }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
-                r == null || r.exit < 0 -> all("The app couldn't tell whether your answers arrived. The list is read again. Use a new code for what is still here.")
+                r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.")
                 r.exit == CODE_EXIT -> all("The $CODE_REFUSED" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
                     .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed.")
                 r.exit == 2 || r.exit == NO_ASK_QUEUE -> null

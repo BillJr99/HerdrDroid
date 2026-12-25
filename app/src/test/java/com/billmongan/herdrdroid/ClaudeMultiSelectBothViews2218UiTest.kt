@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
@@ -54,6 +55,12 @@ class ClaudeMultiSelectBothViews2218UiTest {
         rule.setContent { AgentScreen(f.vm, "p1", readScreen = {}) }
         rule.waitForIdle()
         rule.runOnIdle { f.reconnected() }
+    }
+
+    /** 2.3.5: what each answer sends is one tap away. */
+    private fun showKeys() {
+        rule.onNodeWithTag("card-menu").performScrollTo().performClick()
+        rule.onNodeWithTag("card-keys").performClick(); rule.waitForIdle()
     }
 
     @Test fun chatViewCheckboxToggleSendsArrowsAndSpace() {
@@ -102,6 +109,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f1)
             f1.afterSend = tabThree
             rule.runOnIdle { f1.reconnected() }
+            showKeys()
             rule.onNode(hasText("Send: ↓ ↓ Enter -> Next", substring = true) and hasClickAction()).performClick()
             f1.drainWithTime { !f1.vm.answerInFlight("p1") }
             assertEquals("notice=${f1.vm.notice}", listOf("down down enter"), f1.sent)
@@ -120,6 +128,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = tabThree
             rule.runOnIdle { f.reconnected() }
+            showKeys()
             rule.onNode(hasText("Send: Enter -> Next", substring = true) and hasClickAction()).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("enter"), f.sent)

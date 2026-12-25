@@ -68,7 +68,7 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
         }
     }
     // 2.3.5 (the tour): Copy and Share side by side; the rest opens under one More tools line.
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = paneId != null, modifier = Modifier.weight(1f), onClick = {
             val id = paneId ?: return@OutlinedButton
             val text = vm.debugBundle(id)

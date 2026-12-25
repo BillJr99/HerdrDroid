@@ -113,6 +113,8 @@ internal open class AskSide(id: String) : Herdr.Commands {
     val stdin = mutableListOf<String>()
     val answers = mutableListOf<List<String>>()
     var answerBreaks = false
+    /** Whether the lists fail once a code has arrived. */
+    var downAfterCode = false
     /** Every other command, such as one that types into a pane. */
     val others = mutableListOf<String>()
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -132,6 +134,7 @@ internal open class AskSide(id: String) : Herdr.Commands {
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
         stdin += input.decodeToString()
         answers += args
+        if (downAfterCode) listFails = true
         if (answerBreaks) throw java.io.IOException("broken pipe")
         val now = code ?: return ExecResult(2, "", "usage: demo-ask-queue")
         check(args.take(2) == listOf("answer", "-"))

@@ -44,8 +44,8 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             @Composable
             fun others() {
                 if (r.others == 0) return
-                Text((if (r.others == 1) "1 needs your own answer:" else "${r.others} need your own answer:") +
-                    r.left.sortedBy { it.why }.joinToString("") { "\n${it.name} (${it.why.said})" },
+                val left = r.left.sortedBy { it.why }.map { "${it.name} (${it.why.said})" }
+                Text("${r.others} left for you:" + if (left.size == 1) " ${left[0]}" else left.joinToString("") { "\n$it" },
                     color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("recommended-others"))
             }
             @Composable
@@ -54,7 +54,8 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             }
             // Keep the button steady while advice is pending. Without a coordinator only the explanation is needed.
             if (coordinator.isEmpty() && r.note == NONE_SET) advice()
-            else if (r.total > 0) {
+            // With no advice and none on its way there is nothing to send.
+            else if (coordinator.isNotEmpty() || r.total > 0 && r.note != null) {
                 Button(onClick = { vm.answerRecommended(coordinator, place) }, enabled = coordinator.isNotEmpty(), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue, disabledContainerColor = Palette.Line, disabledContentColor = Palette.Muted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
@@ -64,8 +65,7 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                     if (coordinator.isNotEmpty()) Text("The coordinator recommends an answer to ${kinds(coordinator)}.", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.polite().testTag("recommended-count"))
-                    else if (r.note != null) advice()
-                    else Text("None of them can go with one tap.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag("recommended-none"))
+                    else advice()
                 }
             }
             coordinator.forEach { PickRow(it) }

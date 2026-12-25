@@ -1,5 +1,10 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.layout.wrapContentHeight
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -150,6 +155,7 @@ private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize
  * recommended, and the answers. 2.3.5: nothing on the card scrolls by itself, so no answer is reached without passing the
  * command and the line about undoing it. [failed]: why the last answer to it did not go.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick: (AskPick) -> Unit) {
     val waiting = vm.waiting
@@ -178,7 +184,10 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     // An agent's name can come from the request itself, so it is kept short here.
     Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
-    if (below == true) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
+    val answers = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    if (below == true) Text("3 answers below", color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Go to the answers") { scope.launch { answers.bringIntoView() } }.heightIn(min = 48.dp).wrapContentHeight().testTag("ask-answers-below"))
     failed?.let { ResultText(it) } ?: note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
     Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
     if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
@@ -204,7 +213,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
     // Only their lower edge counts, and nothing changes while none of them is in view: that line moves them down, so if it also
     // came when their upper edge is cut off, it would come and go with every frame.
-    Column(Modifier.fillMaxWidth().onGloballyPositioned {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(answers).onGloballyPositioned {
         val seen = it.boundsInWindow()
         below = if (seen.isEmpty) below ?: true else seen.bottom < it.positionInWindow().y + it.size.height - 1f
     }, verticalArrangement = Arrangement.spacedBy(6.dp)) {

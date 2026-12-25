@@ -44,8 +44,13 @@ internal class KeptPane {
 internal fun AppViewModel.forgetTyped() {
     keptPane.clear()
     askTwoQuestion = ""
+    forgetCodes()
+    waiting.chat.terminal?.line = ""
+}
+
+/** 2.3.5: half typed codes go as soon as the app is left. */
+internal fun AppViewModel.forgetCodes() {
     waiting.batch.forgetDigits()
     waiting.code.typed = ""
     bangCards.shellCode.value = ""
-    waiting.chat.terminal?.line = ""
 }

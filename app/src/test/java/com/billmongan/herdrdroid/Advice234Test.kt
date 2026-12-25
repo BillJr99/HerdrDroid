@@ -208,7 +208,7 @@ class Advice234Test {
         later()
         val drawn = vm.recommendations()
         assertEquals(listOf("Yes, plant them"), drawn.coordinator.map { it.answer })
-        assertEquals(listOf("risky yes"), drawn.left.map { it.why.said })
+        assertEquals(listOf("can't be undone, or could do harm"), drawn.left.map { it.why.said })
         vm.answerRecommended(drawn.coordinator)
         settle { vm.recommendedRun.line != null }
         assertEquals(listOf(a.server.id to beans.choices.first().send), sent)

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
@@ -97,16 +99,17 @@ class Looks235UiTest {
                 val bounds = node.getUnclippedBoundsInRoot()
                 assertTrue("$name $bounds is not 48 dp", bounds.width >= 48.dp && bounds.height >= 48.dp)
             }
-            // The switch in the same row does not move, and the text opens and closes with the (i).
-            val before = rule.runOnIdle { vm.watching }
-            rule.onNodeWithContentDescription("About Tell me when an agent needs me").performScrollTo().performClick()
-            rule.waitForIdle()
-            assertTrue("the info text opened", said().any { "Agents are checked every 3 seconds." in it })
-            assertEquals("the switch did not move", before, rule.runOnIdle { vm.watching })
-            rule.onNodeWithContentDescription("About Tell me when an agent needs me").performClick()
-            rule.waitForIdle()
-            assertTrue("the info text closed", said().none { "Agents are checked every 3 seconds." in it })
         }
+        show(Screen.Part(SettingsPart.NOTIFICATIONS, Screen.Home))
+        // The switch in the same row does not move, and the text opens and closes with the (i).
+        val before = rule.runOnIdle { vm.watching }
+        rule.onNodeWithContentDescription("About Tell me when an agent needs me").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTrue("the info text opened", said().any { "Agents are checked every 3 seconds." in it })
+        assertEquals("the switch did not move", before, rule.runOnIdle { vm.watching })
+        rule.onNodeWithContentDescription("About Tell me when an agent needs me").performClick()
+        rule.waitForIdle()
+        assertTrue("the info text closed", said().none { "Agents are checked every 3 seconds." in it })
     }
 
     /** Nothing that was reachable before is lost: every folded sentence still opens from its (i). */
