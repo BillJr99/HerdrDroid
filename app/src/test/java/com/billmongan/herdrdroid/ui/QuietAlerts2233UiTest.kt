@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -75,7 +76,7 @@ class QuietAlerts2233UiTest {
         }
         DayOfWeek.entries.forEach { rule.onNodeWithTag("quiet-day-${it.value}").performScrollTo().assertIsDisplayed() }
         listOf("quiet-start", "quiet-end", "quiet-needs-you").forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
-        rule.onNodeWithContentDescription("Still sound when an agent needs me").assertExists()
+        rule.onNodeWithTag("quiet-needs-you").assertIsOn().assertTextEquals("Still sound when an agent needs me")
         rule.onNodeWithText("No day is chosen, so quiet hours never start.").performScrollTo().assertIsDisplayed()
     }
 
