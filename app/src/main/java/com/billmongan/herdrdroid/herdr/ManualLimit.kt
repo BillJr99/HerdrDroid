@@ -92,7 +92,7 @@ data class ModelPrice(
     val ref: ModelRef get() = ModelRef(store, provider, model)
 
     /** The four rates for one [UseRow], with its above-threshold prices when its tier is high. */
-    fun rates(row: UseRow): Rates {
+    internal fun rates(row: UseRow): Rates {
         val high = above != null && row.tier >= above
         fun rate(usual: Double, long: Double?) = if (high) long ?: usual else usual
         return Rates(rate(input, inputAbove), rate(cacheRead, cacheReadAbove), rate(cacheWrite, cacheWriteAbove), rate(output, outputAbove))
@@ -100,8 +100,8 @@ data class ModelPrice(
 
     /** OpenCode counts reasoning beside the output, and it costs the same. */
     fun cost(row: UseRow): Double = rates(row).let {
-        (row.input * it.input + row.cacheRead * it.cachedInput + row.cacheWrite * it.cacheWrite +
-            (row.output + row.reasoning) * it.output) / 1_000_000.0
+        (row.input * (it.input ?: 0.0) + row.cacheRead * (it.cachedInput ?: 0.0) + row.cacheWrite * (it.cacheWrite ?: 0.0) +
+            (row.output + row.reasoning) * (it.output ?: 0.0)) / 1_000_000.0
     }
 }
 
