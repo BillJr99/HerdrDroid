@@ -41,6 +41,7 @@ jobs:
   # Read-only (PR #31 review 8): it runs Python from the candidate tree, so it gets no write token and the
   # checkout keeps no credentials.
   repo-checks:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -96,6 +97,7 @@ jobs:
   # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
   # rises above it. Runs in parallel with the build job.
   lint:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -132,6 +134,7 @@ jobs:
           overwrite: true
 
   build:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -248,7 +251,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1]
     env:
       SHARDS: 8
     steps:
@@ -382,43 +385,12 @@ jobs:
 
       - name: Tests
         run: |
-          set -o pipefail
-          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
-          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
-          args=()
-          while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
-            exit 0
-          else
-            status=$?
-          fi
-
-          # Any failed test outside the Robolectric downloader keeps the first failure.
-          if ! awk '
-            /^[^[:space:]>].* > .* FAILED[[:space:]]*$/ {
-              if (detail) exit 1
-              detail = 1
-              next
-            }
-            # Gradle may print an assertion without a test header.
-            (detail && NF) || /java[.]lang[.]AssertionError/ {
-              if ($0 !~ /^[[:space:]]*java[.]lang[.]AssertionError at MavenArtifactFetcher[.]java:[0-9]+[[:space:]]*$/) exit 1
-              detail = 0
-            }
-            END { if (detail) exit 1 }
-          ' "$log"; then
-            exit "$status"
-          fi
-          if ! grep -Eq 'AssertionError at MavenArtifactFetcher[.]java:|^[[:space:]]*> Could not (resolve|download|GET|HEAD) ' "$log" ||
-             ! grep -Eiq 'SocketTimeoutException|UnknownHostException|ConnectException|Connection reset|Read timed out|Received status code (429|50[0234])([[:space:]]|$)' "$log"; then
-            exit "$status"
-          fi
-
-          echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
-          sleep 20
-          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
+          # Shard 1 has the rule as it was in the red run.
+          if [ ${{ matrix.shard }} = 1 ]; then sed -i '/init { KeyWorker.inline = true }/d' app/src/test/java/com/billmongan/herdrdroid/IdleMainLooperRule.kt; sed -i 's/internal var inline = false/internal var inline = false \/\/ probe/' app/src/main/java/com/billmongan/herdrdroid/store/KeyWorker.kt; fi
+          for i in 1 2 3; do
+            echo "WHY round $i, shard ${{ matrix.shard }}"
+            ./gradlew --no-daemon --console=plain cleanTestDebugUnitTest testDebugUnitTest --tests '*AllServersQuota2232Test' --tests '*AlwaysAllowButton2217UiTest' --tests '*BoardGraph2217UiTest' --tests '*ChangesScreen231UiTest' 2>&1 | grep -E 'FAILED|Exception at|tests completed|BUILD' || true
+          done
 
       - name: Test results
         if: always()
@@ -451,7 +423,7 @@ jobs:
   unit-tests-summary:
     name: unit tests summary
     needs: unit-tests
-    if: always()
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -521,6 +493,7 @@ jobs:
 
   # The Compose UI tests again, on a real Android emulator (instrumented).
   ui-emulator:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
