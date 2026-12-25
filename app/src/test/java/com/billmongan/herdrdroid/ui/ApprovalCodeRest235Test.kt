@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -107,8 +108,11 @@ class ApprovalCodeRest235Test {
 
     /** The control: a plain dialog with one text field and nothing of the app in it. */
     private fun plain(): Drawn {
+        // It opens afterwards: setContent waits for rest, which is what this one may never come to.
+        val open = mutableStateOf(false)
+        rule.setContent { if (open.value) AlertDialog({}, {}, text = { OutlinedTextField("", {}, label = { Text("Name") }, modifier = Modifier.fillMaxWidth()) }) }
         rule.mainClock.autoAdvance = false
-        rule.setContent { AlertDialog({}, {}, text = { OutlinedTextField("", {}, label = { Text("Name") }, modifier = Modifier.fillMaxWidth()) }) }
+        rule.runOnUiThread { open.value = true }
         frames(60)
         return watch(250).also { println("plain dialog: ${it.app.values.sum()} of the app, ${it.others} others, ${it.layouts} layouts") }
     }
