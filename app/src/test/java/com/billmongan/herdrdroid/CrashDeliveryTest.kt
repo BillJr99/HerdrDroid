@@ -64,7 +64,7 @@ class CrashDeliveryTest {
 
     private fun fixture() = SendNowVm227Test.Fixture("claude", "").also { f ->
         models += f.vm
-        f.state("panes", listOf(pane.copy(status = Status.WORKING)))
+        f.state("panes", f.vm.panes.map { it.copy(tabLabel = "lead") })
         f.vm.coordinatorSync.files["fixture"] = file
     }
 
@@ -103,7 +103,22 @@ class CrashDeliveryTest {
         assertFalse(store.load().single().needsTap)
         assertTrue(store.save(listOf(row.copy(leaving = true))))
         assertTrue(store.load().single().mayHaveSent)
-        vm.leaveQueue(row.id, delivered = true)
+        val idle = checkNotNull(javaClass.getResource("/screens/claude/derived-2.1.330-shells/working-3-shells.ansi"))
+            .readText().replace("\r", "").replace("esc to interrupt", "")
+        next.status(Status.IDLE)
+        next.state("panes", vm.panes.map { it.copy(tabLabel = "lead") })
+        next.frame = com.billmongan.herdrdroid.herdr.stripAnsi(idle).lines()
+            .joinToString("\n") { if (it.trimStart().startsWith("❯")) "❯ half typed" else it }
+        next.shown()
+        vm.queuePass()
+        next.drain()
+        assertTrue(next.writes.isEmpty())
+        assertEquals(1, vm.queued.size)
+        next.frame = idle
+        next.shown()
+        vm.queuePass()
+        next.drainUntil { vm.queued.isEmpty() }
+        assertEquals(1, next.writes.count { "made up trace" in it })
         again.resume()
         assertTrue(vm.queued.isEmpty())
         assertTrue(CrashDelivery(vm).status(report.name)!!.startsWith("Sent to lead "))

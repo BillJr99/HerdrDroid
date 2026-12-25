@@ -12913,7 +12913,7 @@ class AppViewModel internal constructor(
     private fun returnToBox(rows: List<QueuedPrompt>): String {
         val first = rows.first()
         val key = draftKey(first.serverId, first.paneId)
-        val text = rows.map { it.text }.filterNot { it.lines().any(SecretDrop::isSecretPath) }.joinToString("\n")
+        val text = rows.filter { it.report == null }.map { it.text }.filterNot { it.lines().any(SecretDrop::isSecretPath) }.joinToString("\n")
         rows.forEach { it.report?.let { name -> crashDelivery.finish(name, "The pane changed.") } }
         queued = queued - rows.toSet()
         if (text.isNotEmpty()) {
@@ -13274,7 +13274,11 @@ class AppViewModel internal constructor(
         if (occupantChanged(now, target)) return
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
         val bound = if (item.report == null) item.bound() else item.bound()?.copy(
-            admitted = { crashDelivery.permits(item, target) }, restoreDraft = false)
+            admitted = { crashDelivery.permits(item, target) },
+            onDenied = {
+                updateQueued(item.id) { it.copy(leaving = false, sending = false) }
+                true
+            })
         sendMessage(target, item.text, bound = bound,
             onHold = if (automatic) ({ updateQueued(item.id) { it.copy(sending = false, leaving = false) } }) else null,
             delivered = {

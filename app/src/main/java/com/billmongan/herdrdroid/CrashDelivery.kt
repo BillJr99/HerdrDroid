@@ -3,7 +3,9 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
+import com.billmongan.herdrdroid.cogload.coordinatorTarget
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
@@ -64,6 +66,19 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         }
     }
 
+    private fun saved(id: String, panes: List<Pane>): ReportTarget {
+        val prefs = app.getSharedPreferences("cogload", 0)
+        if (!prefs.contains("coordinator_server_$id") && !prefs.contains("coordinator"))
+            return ReportTarget(id, "", "", "No coordinator is known.")
+        val name = CogloadPrefs.coordinator(app, id)
+        val pane = coordinatorTarget(panes, name)
+        return when {
+            pane != null -> ReportTarget(id, "", pane.coordinatorTab.ifBlank { pane.agent.orEmpty() })
+            panes.isEmpty() && !name.startsWith("#") -> ReportTarget(id, "", name)
+            else -> ReportTarget(id, "", "", "The coordinator pane is gone.")
+        }
+    }
+
     fun targets(): List<ReportTarget> = (listOfNotNull(vm.current) + vm.servers).distinctBy { it.id }.map { server ->
         val id = server.id
         val panes = if (id == vm.current?.id) vm.panes else vm.serverPanes[id].orEmpty()
@@ -71,16 +86,13 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         when {
             file != null && panes.isNotEmpty() -> reportTarget(id, server.label, file, panes)
             known[id] != null -> known.getValue(id).copy(label = server.label)
-            else -> {
-                val pane = vm.coordinatorSync.markedPane(id, panes)?.let { key -> panes.find { it.id == key } }
-                ReportTarget(id, server.label, pane?.coordinatorTab.orEmpty(), if (pane == null) "No coordinator is known." else null)
-            }
+            else -> saved(id, panes).copy(label = server.label)
         }
     }
 
     fun checked(id: String, panes: List<Pane>, file: CoordinatorFile?, connection: Any) {
         checked[id] = connection
-        val target = reportTarget(id, "", file, panes)
+        val target = if (file == null) saved(id, panes) else reportTarget(id, "", file, panes)
         if (known[id] != target) {
             known[id] = target
             prefs.edit().putString("target:$id", JSONObject().put("agent", target.agent).put("problem", target.problem).toString()).apply()
@@ -96,6 +108,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     fun request(report: PendingCrashReport, target: ReportTarget) {
         if (target.problem != null || report.name in tickets || target !in targets()) return
         record(report.name, JSONObject().put("server", target.server).put("agent", target.agent))
+        if (vm.current?.id != target.server && !vm.locked && !vm.lockUnknown && vm.serverLive(target.server))
+            vm.switchTo(target.server, null)
         resume()
     }
 
@@ -116,7 +130,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
 
     fun finish(name: String, error: String? = null) {
         val old = tickets[name] ?: return
-        if (old.has("sent")) return
+        if (old.has("sent") || error != null && old.has("error")) return
         val data = JSONObject(old.toString())
         if (error == null) data.put("sent", System.currentTimeMillis()) else data.put("error", error)
         record(name, data)
@@ -125,17 +139,23 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     private fun ready(id: String) = vm.current?.id == id && !vm.locked && !vm.lockUnknown && vm.link == Link.CONNECTED &&
         checked[id] != null && checked[id] === vm.herdr?.connectionIdentity && vm.keptTyped.read
 
+    private fun currentFile(id: String): CoordinatorFile? {
+        vm.coordinatorSync.files[id]?.let { return it }
+        val target = saved(id, vm.panes)
+        if (target.problem != null) return null
+        val pane = coordinatorTarget(vm.panes, CogloadPrefs.coordinator(app, id)) ?: return null
+        return CoordinatorFile(target.agent, pane.id)
+    }
+
     fun permits(row: AppViewModel.QueuedPrompt, pane: Pane): Boolean {
         val name = row.report ?: return true
         val ticket = tickets[name] ?: return false
         if (!ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
-        val target = reportTarget(row.serverId, "", vm.coordinatorSync.files[row.serverId], vm.panes)
-        if (target.problem != null || target.agent != ticket.getString("agent") ||
-            vm.coordinatorSync.files[row.serverId]?.target(vm.panes)?.id != pane.id) {
-            finish(name, target.problem ?: "The coordinator changed.")
-            return false
-        }
-        return pane.status == Status.IDLE || pane.status == Status.DONE
+        val file = currentFile(row.serverId) ?: return false
+        val target = reportTarget(row.serverId, "", file, vm.panes)
+        val current = file.target(vm.panes) ?: return false
+        return target.problem == null && target.agent == ticket.getString("agent") &&
+            current.id == pane.id && (current.status == Status.IDLE || current.status == Status.DONE)
     }
 
     fun resume() {
@@ -143,24 +163,26 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val id = vm.current?.id ?: return
         if (!ready(id)) return
         val client = vm.herdr ?: return
-        val file = vm.coordinatorSync.files[id]
+        val file = currentFile(id)
         val target = reportTarget(id, "", file, vm.panes)
         for ((name, data) in tickets.toMap()) {
-            if (data.has("sent") || data.has("error") || data.getString("server") != id ||
-                vm.queued.any { it.report == name } || !preparing.add(name)) continue
+            if (data.has("sent") || data.has("error") || data.getString("server") != id) continue
+            if (target.problem != null || data.getString("agent") != target.agent) {
+                finish(name, target.problem ?: "The coordinator changed.")
+                vm.queued.firstOrNull { it.report == name && !it.inFlight() }?.let { vm.leaveQueue(it.id) }
+                continue
+            }
+            if (vm.queued.any { it.report == name } || !preparing.add(name)) continue
             vm.viewModelScope.launch {
                 try {
                     val pane = file?.target(vm.panes)
-                    if (pane == null || target.problem != null || data.getString("agent") != target.agent) {
-                        finish(name, target.problem ?: "The coordinator changed.")
-                        return@launch
-                    }
+                    if (pane == null) return@launch
                     val message = withContext(Dispatchers.IO) {
                         val report = CrashReport.pending(app).first { it.name == name }
                         reportMessage(report.kind, report.text) { client.uploadVerified(name, it.toByteArray()).path }
                     }
-                    if (!ready(id) || vm.herdr !== client) return@launch
-                    if (vm.coordinatorSync.files[id]?.target(vm.panes)?.id != pane.id ||
+                    if (!ready(id) || vm.herdr !== client || tickets[name] !== data) return@launch
+                    if (currentFile(id)?.target(vm.panes)?.id != pane.id ||
                         !vm.enqueue(pane.id, message, onServer = id, startedPane = pane, report = name))
                         finish(name, "The coordinator is no longer available.")
                 } catch (e: CancellationException) {
