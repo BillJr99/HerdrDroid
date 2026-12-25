@@ -75,7 +75,7 @@ class BenchMode2220UiTest {
 
     @Test fun runBenchTestsRunsSafeDiagnosticsOnlyAndKeepsManualPending() {
         openBench()
-        rule.onNodeWithTag("bench-run").performClick()
+        rule.onNodeWithTag("bench-run").performScrollTo().performClick()
         rule.waitForIdle()
         // Manual pending release checks remain unrun.
         for (id in listOf("B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10")) {
@@ -111,7 +111,7 @@ class BenchMode2220UiTest {
         openBench()
         rule.onNodeWithTag("bench-B01-PASS").performScrollTo().performClick()
         rule.onNodeWithTag("bench-B02-FAIL").performScrollTo().performClick()
-        rule.onNodeWithTag("bench-share").performClick()
+        rule.onNodeWithTag("bench-share").performScrollTo().performClick()
         val started = rule.runOnIdle { shadowOf(app).nextStartedActivity }
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         @Suppress("DEPRECATION") val send = started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
