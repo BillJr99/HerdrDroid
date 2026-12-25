@@ -136,12 +136,21 @@ class HeldAnswers2220UiTest {
         rule.waitForIdle()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
         frame = askedAgain
+        afterSend = "● Done.\n\n❯ "
         rule.runOnUiThread { swapConnection(); reconnected() }
         drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
+        readSelectedPane(); readSelectedPane()
+        rule.waitForIdle()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
         rule.waitForIdle()
         assertTrue("its line went away by itself", shown("held-answer-note"))
         assertEquals(emptyList<String>(), sent)
+        // One more tap sends it, once, and the line goes.
+        rule.onNodeWithTag("held-answer-note").performScrollTo().performClick()
+        drainWithTime { sent.isNotEmpty() }
+        settle()
+        assertEquals(listOf("enter"), sent)
+        assertTrue("the line stayed after the answer went", !shown("held-answer-note"))
     }
 
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */

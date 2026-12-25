@@ -1,5 +1,7 @@
 # Earlier releases
 
+Menu names are those of that release; the README has today's.
+
 The history of 2.2.31 and older. Newer versions are in the [README](../README.md#version-history).
 
 ## 2.2.31

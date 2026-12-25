@@ -30,7 +30,8 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Plugins fold, and one check looks for updates on all servers.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("All settings of the coordinator are on its own screen.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("A tapped answer is found by its words, also when the list of answers changed.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Notices to agents use the app's own text again. The README has it."),
+            WhatsNewItem("Public work only keeps the coordinator's own questions away from an agent you mark.", WhatsNewTarget.COORDINATOR),
+            WhatsNewItem("What the app tells your agents is fixed and shown in the README."),
         ),
     ),
     WhatsNewVersion(

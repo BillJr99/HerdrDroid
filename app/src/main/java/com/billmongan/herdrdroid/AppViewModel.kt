@@ -1231,6 +1231,13 @@ class AppViewModel internal constructor(
     fun savedPassword(server: Server): String? =
         server.passwordCipher?.let { c -> runCatching { openPassword(c) }.onFailure { lockedFor(server, it) }.getOrNull() }
 
+    /** [server] with [password] encrypted. 2.3.5: a phone that can't do that still signs in and asks again next time; the password is written nowhere. */
+    internal fun withPassword(server: Server, password: String): Server = try { server.copy(passwordCipher = PasswordVault.encrypt(password)) } catch (e: Exception) {
+        DiagLog.log("connect", "the password was not saved: ${e.javaClass.simpleName}", server.id)
+        flash("This phone couldn't save the password, so it will be asked again.")
+        server
+    }
+
     /** Servers already told "unlock to keep watching" since the last unlock. */
     private val lockedNoticeSent = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
@@ -1444,11 +1451,7 @@ class AppViewModel internal constructor(
                 }
                 stage = LinkDiag.Stage.APPLY
                 var saved = server
-                // 2.3.5: a phone that can't store the password still signs in, and asks for it the next time.
-                if (remember && password != null) try { saved = saved.copy(passwordCipher = PasswordVault.encrypt(password)) } catch (e: Exception) {
-                    DiagLog.log("connect", "the password was not saved: ${e.javaClass.simpleName}", server.id)
-                    flash("This phone couldn't save the password, so it will be asked again.")
-                }
+                if (remember && password != null) saved = withPassword(saved, password)
                 if (saved != server) store.save(saved)
                 reloadServers()
                 closeSession()

@@ -999,7 +999,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (identity.kind == PaneIdentity.Kind.FALLBACK && !fullTerminal)
                 TextButton(onClick = { hermesLive = false; fullTerminal = true; termFollow = true }) { Text("Show terminal") }
             // Everything else lives in one menu, so the header stays readable on a phone. 2.2.15 (the user, 2026-12-04):
-            // short and grouped (ChatOverflowMenu.kt); the debug tools are in Settings, Diagnostics, Background and
+            // short and grouped (ChatOverflowMenu.kt); the debug tools are in Diagnostics (left menu), Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
                 ChatMoreButton(vm.summaryUnread()) { menu = true }

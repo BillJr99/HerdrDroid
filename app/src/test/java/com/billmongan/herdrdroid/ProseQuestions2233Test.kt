@@ -473,7 +473,12 @@ class ProseQuestions2233Test {
         far.broken = true
         list(listOf(pane())); idle()
         assertNull(vm.sessions().single().asks)
+        // A computer that can't be read is asked ever more seldom, not with every list.
+        repeat(60) { list(listOf(pane())); Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5)) }
+        val tries = far.run.count { "'pane' 'read'" in it }
+        assertTrue("$tries tries in five and a half minutes", tries in 3..8)
         far.broken = false
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ProseQuestions.AGAIN_MS))
         list(listOf(pane())); idle()
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
     }

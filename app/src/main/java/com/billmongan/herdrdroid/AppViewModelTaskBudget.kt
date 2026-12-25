@@ -69,7 +69,6 @@ internal fun AppViewModel.budgetWindows(pane: Pane): List<BudgetReading> {
 
 /** Why no limit can be set on [pane], or null. */
 internal fun AppViewModel.budgetBlocked(pane: Pane): String? = when {
-    !showQuotas -> "Usage readings are turned off in Settings"
     budgetWindows(pane).isEmpty() -> "This agent does not report its quota"
     else -> null
 }

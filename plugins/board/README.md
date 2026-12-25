@@ -20,6 +20,9 @@ The startup hook also initializes the store and records its location. Run
 to the account that runs Herdr. Back it up before changing or removing the
 plugin.
 
+HerdrDroid copies the files to `~/.local/share/herdrdroid/plugins/board`. To take the
+plugin out by hand, back up the board and run `herdr plugin unlink herdrdroid.board`.
+
 For development, use a fresh directory and pass `--store` before the command
 name. This bypasses the installed plugin and its store.
 

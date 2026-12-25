@@ -24,7 +24,7 @@ sha256 = "04e2dc11519290f21215fba5efaecb7540eec15bf66517ba1fa41533a46426fe"
 
 [[files]]
 path = "README.md"
-sha256 = "d8d2c7c12f9bd4580f819a1633d90e315fcdb7d2b573e3b90de39c8c36abcb6d"
+sha256 = "490d9e625602bfd02e8ee5c9cb58cd50eb8a4a4880c8d507e78caab98c4695e9"
 
 [[leaves]]
 path = ".local/share/herdrdroid/plugins/board"

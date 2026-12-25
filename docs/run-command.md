@@ -4,7 +4,7 @@ You can run a shell command from HerdrDroid in three ways: from the card an agen
 
 ## When an agent asks
 
-A clear request gets a card, in Chat above the message box and in the Questions view under **Commands to run**. These count as requests:
+A clear request gets a card, in Chat above the message box and in **Waiting on you** under **Commands to run**. These count as requests:
 
 - `! git status` on its own line, in a code block or in backticks
 - "Please run `git status`", "Run this command:", "run it yourself:" or "Install with:", with the command in backticks or in a shell block
@@ -17,9 +17,9 @@ An agent often writes down what it is about to run ("then run `make image` on th
 
 The card shows the command, which pane asked, the folder, and where it will run. Long lines wrap. A tall command shows its first lines and **Show more lines**, and **Run** works once you have opened the rest. Several spaces in a row, or a tab, are shaded, so that text behind a gap does not go unnoticed. Web addresses, e-mail addresses and IP addresses are shown in full, with the host of a web address in bold. Nothing is bold when the app can't be sure which host the command reaches, such as after a backslash or a quote inside the address. **Run** runs it with one tap. **Copy** puts it on the clipboard. **Dismiss** removes the card without running anything. A command that deletes data, runs as root, or runs a script it downloads has one warning line.
 
-The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; the Questions view shows it at once.
+The card stays until you run or dismiss it, or until the agent takes the request back or replaces it. It stays while the agent works and while a question is open. Messages that arrive by themselves, such as a line from another agent or the end of a background task, leave it alone. If a question is open when a new request arrives, the card waits for the question in Chat, so that nothing moves under your finger; **Waiting on you** shows it at once.
 
-While a card waits, the pane that asked also shows the same **Needs you** state as a question in the agent list and the drawer, not only in the Questions count. It clears when the card is run, dismissed, taken back, or the pane's agent session changes. A card belongs to one server, so it never marks a pane on another server.
+While a card waits, the pane that asked also shows the same **Needs you** state as a question in the agent list and the drawer, not only in the badge of **Waiting on you**. It clears when the card is run, dismissed, taken back, or the pane's agent session changes. A card belongs to one server, so it never marks a pane on another server.
 
 A request you ran or dismissed does not come back, also after a restart. To remember it, the app stores a fingerprint of the request and not the command. When the agent asks for the same command again later, that is a new request with a new card. The command has to be in a code block or on a line of its own (2.2.33), or the message has to say "again". A sentence that only names it, such as "`! make` worked", opens none.
 

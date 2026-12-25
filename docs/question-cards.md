@@ -90,7 +90,7 @@ In 2.2.18, if a tap arrives while the agent redraws the question, the app makes 
 
 Not verified on a live pane: every "from the program" row. Antigravity's layouts are inferred (its program gives the option text, not the row layout); OpenCode's and Vibe's button rows assume the first button has the focus when the prompt opens, since the focus is drawn only in colour.
 
-In Chat and Questions, HerdrDroid automatically expands a verified Grok approval when Grok shows only part of the command. The answer controls appear after the card reads the expanded command. If the card cannot expand it, open Terminal to inspect it.
+In Chat and **Waiting on you**, HerdrDroid automatically expands a verified Grok approval when Grok shows only part of the command. The answer controls appear after the card reads the expanded command. If the card cannot expand it, open Terminal to inspect it.
 
 ## The approval queue
 
@@ -191,8 +191,8 @@ A new request raises the same alert as a question when its chat is not in front 
 
 ## Waiting notifications
 
-The **Waiting** Quick Settings tile shows **N waiting**, with the requests in the approval queues counted. The notification never names those requests and has no button for them. Tap the tile to open the list. The public lock-screen notification shows only the waiting count. While the vault is locked, the private notification hides the question text and offers no actions. Tap the notification body to open Questions.
+The **Waiting** Quick Settings tile shows **N waiting**, with the requests in the approval queues counted. The notification never names those requests and has no button for them. Tap the tile to open the list. The public lock-screen notification shows only the waiting count. While the vault is locked, the private notification hides the question text and offers no actions. Tap the notification body to open **Waiting on you**.
 
-On Android 12 or later, expand the private notification. **Approve** answers one eligible low-risk question. When several questions appear, match the number on the button to the numbered line. Android allows three buttons, so they go to the first three questions that qualify, and each keeps its line's number. If you cannot see the whole request, open Questions to review it. High-risk requests, standing permissions and questions without a verified destination have no approval button. Older Android versions open Questions for review.
+On Android 12 or later, expand the private notification. **Approve** answers one eligible low-risk question. When several questions appear, match the number on the button to the numbered line. Android allows three buttons, so they go to the first three questions that qualify, and each keeps its line's number. If you cannot see the whole request, open **Waiting on you** to review it. High-risk requests, standing permissions and questions without a verified destination have no approval button. Older Android versions open **Waiting on you** for review.
 
-Android requires an unlocked device to send an approval. Each button works once. HerdrDroid checks the original server, live connection and pane session, then reads the pane again. It sends the answer only if the question and choices still match and the request still qualifies as low risk. A changed question, missing pane or reconnect stops the answer, and so does a newer alert for the same pane: tap that alert, or open Questions. Open Questions to review what is waiting now.
+Android requires an unlocked device to send an approval. Each button works once. HerdrDroid checks the original server, live connection and pane session, then reads the pane again. It sends the answer only if the question and choices still match and the request still qualifies as low risk. A changed question, missing pane or reconnect stops the answer, and so does a newer alert for the same pane: tap that alert, or open **Waiting on you** to see what is waiting now.

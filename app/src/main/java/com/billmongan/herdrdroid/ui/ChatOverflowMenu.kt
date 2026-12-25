@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
  *  2. the agent's settings: change model (every agent pane, also with a model in the header), sessions, thinking, modes;
  *  3. the rest: export as Markdown, warning details, usage history.
  *  4. Summary.
- * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Settings, Diagnostics;
+ * Moved out: the debug bundle (copy and share), Export pane screen and Pane reads are in Diagnostics (left menu);
  * Background and Ctrl+Enter are in the running pill's view (sh / sub); Close session is on the session's
  * long-press menu in the left drawer. The temporary-pane close (S2, PLAN 3.2) is here in group 3 as well
  * as in the drawer, offered only for a verified registered temporary pane and never as a generic close.

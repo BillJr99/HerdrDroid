@@ -69,6 +69,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The panes at work, and when each log was last read here for its turn. */
     private val atWork = HashSet<String>()
     private val logRead = HashMap<String, Long>()
+    /** Looks that failed in a row, and when the next one may be: a computer that can't be read isn't asked with every list. */
+    private val failedLooks = HashMap<String, Pair<Int, Long>>()
     /** The logs read here, by server, pane and occupant. */
     private val logs = HashMap<String, Log>()
     private class Log(val cursor: String, val items: List<Item>, val times: Map<String, Long>, val offset: Long)
@@ -473,6 +475,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 val text = try { h.read(p.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 // 2.3.5: only a look that worked counts ([read] notes it). After a broken connection the question was never found.
+                val who = Follows.key(serverId, p)
+                if (text != null) failedLooks.remove(who) else {
+                    val n = (failedLooks[who]?.first ?: 0) + 1
+                    failedLooks[who] = n to clock() + (RETRY_MS shl (n - 1).coerceAtMost(5)).coerceAtMost(AGAIN_MS)
+                }
                 if (text != null && vm.clientFor(serverId)?.connectionIdentity === connection) read(serverId, p, text)
             }
         }
@@ -480,7 +487,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     private fun due(serverId: String, p: Pane): Boolean {
         if (p.agent == null || p.isProbe || !p.atPrompt) return false
-        val at = looked[Follows.key(serverId, p)] ?: return true
+        val who = Follows.key(serverId, p)
+        if ((failedLooks[who]?.second ?: 0L) > clock()) return false
+        val at = looked[who] ?: return true
         return key(serverId, p.id) in held && clock() - at >= AGAIN_MS
     }
 
@@ -504,6 +513,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val CHANGED = "that question changed or was answered"
         const val GONE = "That question is no longer open, so nothing was sent."
         const val AGAIN_MS = 120_000L
+        /** After a look that failed; twice as long after each further one, at most [AGAIN_MS]. */
+        private const val RETRY_MS = 5_000L
         private val ASKS_TO_RUN = Regex("""(?im)^\W*! |\brun\b""")
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 
