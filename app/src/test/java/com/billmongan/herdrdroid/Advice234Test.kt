@@ -200,7 +200,7 @@ class Advice234Test {
         val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
         val push = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The branch is ready.\n\nShall I force-push it now?\n\n1. Yes, force-push it\n2. No, wait"))
         val sent = mutableListOf<Pair<String, String>>()
-        vm.prose.deliver = { w, text, _ -> sent += w.serverId to text; null }
+        vm.prose.deliver = { w, text, _ -> assertTrue("only while its screen shows it", w.mustShow); sent += w.serverId to text; null }
         fun wait() { for ((side, q) in listOf(a to beans, b to push)) vm.prose.note(side.server.id, side.panes().single { it.id == "p1" }, q, null) }
         wait(); look(); wait(); later()
         assertEquals("no advice yet", emptyList<String>(), vm.recommendations().coordinator.map { it.answer })
@@ -216,6 +216,25 @@ class Advice234Test {
         vm.answerRecommended(drawn.coordinator)
         settle { vm.recommendedRun.line?.contains("still open") == true }
         assertEquals("a second tap sends nothing", 1, sent.size)
+    }
+
+    /** 2.3.5: the log may say that a question waits, but Answer all types nothing unless the screen shows that question. */
+    @Test fun answerAllLeavesAQuestionInWordsThatItsScreenDoesNotShow() = adviceRig {
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
+        fun wait() = vm.prose.note(a.server.id, a.panes().single { it.id == "p1" }, beans, null)
+        wait(); look(); wait(); later()
+        assertEquals(1, a.leadAnswers("plant the beans", "Yes, plant them"))
+        later()
+        val before = a.prompts.size
+        val drawn = vm.recommendations().coordinator
+        assertEquals(1, drawn.size)
+        // The pane shows no such question: the rig's own screen.
+        vm.answerRecommended(drawn)
+        settle { vm.recommendedRun.line != null }
+        assertTrue(vm.recommendedRun.line, vm.recommendedRun.line!!.startsWith("0 answered, 1 still open"))
+        assertEquals("nothing was typed", before, a.prompts.size)
+        val left = vm.prose.open().single()
+        assertTrue(vm.prose.failed(left), "Not sent" in vm.prose.failed(left).orEmpty())
     }
 
     /** Why nothing ever showed: a coordinator in a turn was never asked. No plugin is installed on either server here. */

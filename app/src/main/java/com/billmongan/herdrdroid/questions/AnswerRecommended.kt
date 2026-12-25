@@ -200,7 +200,7 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: Str
         val e = live?.entry
         when {
             live == null -> ended(false)
-            live.words != null -> prose.answer(live.words, checkNotNull(live.send), ::ended)
+            live.words != null -> prose.answer(live.words, checkNotNull(live.send), mustShow = true, ::ended)
             live.row != null -> { requests += AskAnswer(live.row, live.answer == "Approve"); ends[live.row.noteKey] = ::ended }
             e != null -> {
                 val target = e.target as? AppViewModel.CardTarget

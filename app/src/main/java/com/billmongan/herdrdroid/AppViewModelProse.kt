@@ -28,9 +28,9 @@ import kotlinx.coroutines.withContext
 /** At its prompt: finished, or with only background work still running under it. */
 internal val Pane.atPrompt: Boolean get() = status.over || backgroundBusy
 
-/** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). [moved]: the agent went on since. */
+/** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). [moved]: the agent went on since. [mustShow]: its answer goes only while the screen ends with it. */
 internal data class ProseWait(val serverId: String, val serverLabel: String, val pane: Pane, val question: TextQuestion, val mark: String, val since: Long,
-    val moved: Boolean = false, val working: Boolean = false) {
+    val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false) {
     val key: String get() = "$serverId|${pane.id}"
     /** 2.3.0: on its card, once the agent has moved on: "Asked 12 min ago; working again". */
     fun movedOn(now: Long): String? = if (!moved) null else
@@ -101,8 +101,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private fun same(serverId: String, a: Pane, b: Pane) = Follows.key(serverId, a) == Follows.key(serverId, b) &&
         (a.sessionId.isNullOrBlank() || b.sessionId.isNullOrBlank() || a.sessionId == b.sessionId)
 
-    /** One answer from the Waiting on you list: the card goes at once, and comes back with the reason if nothing went. */
-    fun answer(w: ProseWait, text: String, ended: (Boolean) -> Unit = {}) {
+    /**
+     * One answer from the Waiting on you list: the card goes at once, and comes back with the reason if nothing went.
+     * 2.3.5, [mustShow], for one tap that answers several: it goes only while the screen still ends with the question.
+     */
+    fun answer(w: ProseWait, text: String, mustShow: Boolean = false, ended: (Boolean) -> Unit = {}) {
         if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return ended(false)
         sending[w.key] = true
         failures.remove(w.key)
@@ -115,7 +118,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             vm.refreshWaitingSummaryAndTile()
         }
         vm.viewModelScope.launch {
-            val why = try { deliver(w, text, ::back) }
+            val why = try { deliver(if (mustShow) w.copy(mustShow = true) else w, text, ::back) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.key)
             if (why == null) answered(w.serverId, w.pane.id) else back(why)
@@ -150,6 +153,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val agent = canonicalAgent(pane.agent.orEmpty())
         if (pane.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = pane.agent) != null) return null to DIALOG
         if (pane.atPrompt && stillAsks(w, screen)) return text to ""
+        if (w.mustShow) return null to HIDDEN
         if (pane.atPrompt && TextQuestion.onScreen(shown, agent)?.waits == true || TextQuestion.answeredOnScreen(shown, agent, w.question)) return null to CHANGED
         val items = log()
         if (items != null && TextQuestion.has(items, w.question)) {
@@ -399,6 +403,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         private const val LOG_KEEP = 600
         /** The answer's write may have reached the computer. */
         const val UNSURE = "unsure"
+        const val HIDDEN = "its screen does not show the question now, so answer it here or in its chat"
         const val CHANGED = "that question changed or was answered"
         const val AGAIN_MS = 120_000L
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L

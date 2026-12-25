@@ -551,6 +551,22 @@ class ProseQuestions2233Test {
         assertEquals("a dialog is open", null to ProseQuestions.DIALOG, out(screen("claude", question, 80), pane(status = Status.NEEDS_YOU)))
     }
 
+    /** 2.3.5: what Answer all may type, whatever the log says. The log here is one turn behind, so it still has the question open. */
+    @Test fun answerAllTypesNothingUnlessTheScreenEndsWithThatQuestion() = away(listOf(pane())) { vm, _, _ ->
+        runBlocking { vm.prose.read(server.id, pane(), screen("claude", question, 80)) }
+        val w = vm.prose.open().single().copy(mustShow = true)
+        val behind = listOf(UserItem("u", "dig the beds"), ask)
+        fun out(screen: String, p: Pane = pane()) = runBlocking { vm.prose.outgoing(w, p, screen, "Yes") { behind } }
+        assertEquals("Yes", out(screen("claude", question, 80)).first)
+        assertNull("an empty box and nothing else", out(screen("claude", "", 80)).first)
+        assertNull("a panel", out(screen("claude", "Usage today: 12%", 80)).first)
+        assertNull("another question", out(screen("claude", "The shed is painted. Should I hang the door now?", 80)).first)
+        assertNull("answered at the computer", out(screen("claude", "The beans are in.", 80, before = "yes")).first)
+        assertNull("at work again", out(screen("claude", question, 80), pane(status = Status.WORKING)).first)
+        assertNull("a dialog", out(screen("claude", question, 80), pane(status = Status.NEEDS_YOU)).first)
+        assertNull("nothing read", out("").first)
+    }
+
     @Test fun theNamedAnswerIsShortAndPlain() {
         val q = checkNotNull(TextQuestion.of("Should I choose \"Allow once\" on the **pump's** prompt, " + "and then water every bed along the fence ".repeat(6) + "today?"))
         val out = TextQuestion.named(q, "Yes")
