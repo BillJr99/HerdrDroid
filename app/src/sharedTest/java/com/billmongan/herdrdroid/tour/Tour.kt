@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -223,6 +224,13 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     fun more(entry: String? = null) {
         tap("More"); settle(500)
         if (entry != null) { go(entry); settle(1_200) }
+    }
+
+    /** A finger that taps [label] twice, as an impatient one does. */
+    fun tapTwice(label: String) {
+        reveal(label); still { button(label) }
+        button(label).performTouchInput { doubleClick() }
+        settle(500)
     }
 
     /** Taps [label] after bringing it on the screen. */

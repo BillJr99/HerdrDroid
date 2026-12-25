@@ -191,6 +191,31 @@ internal val SCENES: List<Scene> = listOf(
         part("close an idle one") { drawer(); hold("helper"); go("Close session…"); picture("asks"); go("Close session"); arrived("one close", test = { it.optString("kind") == "tab close" && it.optString("text") == "t-w1:p3" }); settle(2_000); drawer(); picture("gone") }
         part("an agent on the other server") { drawer(); hold("orchard"); picture("menu"); go("Send prompt…"); settle(800); picture("dialog") }
     },
+    Scene("hard-use", mapOf(HARBOR to scene(
+        pane("w1:p1", "website", chat = CHAT), pane("w1:p3", "helper", agent = "codex"),
+        pane("w1:p4", "approver", status = "blocked", screen = "claude/captured-2.1.332-bash-approval/screen.ansi", chat = listOf(user("Show the folder.")),
+            then = listOf(after("enter", "claude/idle.ansi", "idle", says("The folder is empty.")))),
+    ))) {
+        part("sign in") { signIn(); settle(2_000) }
+        part("the phone is turned") {
+            openPane("w1:p1"); draft("Half a thought"); scenario.recreate(); settle(3_000); picture("after the turn")
+            see("Half a thought"); check(vm.openPaneId() == "w1:p1") { "another page: ${vm.screen}" }
+        }
+        part("away and back") {
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); Thread.sleep(8_000); scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            until("the connection") { connected() }; settle(2_000); picture("back"); see("Half a thought")
+        }
+        part("send with two taps") { draft("Water the beds."); tapTwice("Send"); settle(4_000); arrived("the message", test = message("w1:p1", "Water the beds.")); picture("sent") }
+        part("answer with two taps") { openPane("w1:p4"); tapTwice("Yes"); settle(4_000); arrived("one Enter", test = key("w1:p4", "enter")); picture("answered") }
+        part("a slow computer") {
+            atComputer(HARBOR, "herdr slow 4")
+            try {
+                openPane("w1:p3"); picture("a chat"); drawer(); picture("drawer"); fromDrawer("Waiting on you"); picture("waiting")
+                fromDrawer("Plugins"); picture("plugins"); openPane("w1:p1"); draft("Slowly now."); pressSend(); picture("sent")
+                arrived("the message", test = message("w1:p1", "Slowly now."))
+            } finally { atComputer(HARBOR, "herdr slow 0") }
+        }
+    },
     Scene("trouble", mapOf(HARBOR to scene(
         pane("w1:p1", "website", chat = CHAT, then = listOf(after("message", "claude/working.ansi", "working"))),
         pane("w1:p6", "unreadable", status = "blocked", screen = "Something new\n\n  Pick a colour with the mouse\n"),
@@ -204,6 +229,8 @@ internal val SCENES: List<Scene> = listOf(
         }
     },
 )
+
+private fun com.billmongan.herdrdroid.AppViewModel.openPaneId() = (screen as? Screen.Agent)?.paneId
 
 internal fun Tour.at(screen: Screen) = onScreen { vm.drawerOpen = false; vm.screen = screen }
 

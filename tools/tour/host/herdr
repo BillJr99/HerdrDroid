@@ -266,6 +266,12 @@ def wait(pane, done, timeout):
 
 def main(args):
     two, rest = args[:2], args[2:]
+    if args[0] == "slow":
+        with changing() as state:
+            state["slow"] = float(args[1])
+        return
+    if args[0] not in ("reset", "received", "serve"):
+        time.sleep(load().get("slow", 0))
     if args[0] == "--version":
         print("herdr 0.9.6")
     elif args[0] == "reset":
