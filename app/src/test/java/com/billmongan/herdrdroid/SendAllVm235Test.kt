@@ -1,0 +1,286 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.BackgroundStep
+import com.billmongan.herdrdroid.herdr.Backgrounder
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.backgroundCheckPasses
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import java.time.Duration
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * 2.3.5 (slice send-all): "Send all immediately" in the message box's ⋯ menu sends every queued
+ * message of this chat, oldest first, through the single send-immediately path — no second way to
+ * send, no extra question. Red first: the view model has no send-all yet, so all of these fail.
+ */
+@RunWith(AndroidJUnit4::class)
+class SendAllVm235Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+
+    private companion object {
+        fun res(path: String) = checkNotNull(SendAllVm235Test::class.java.getResource(path)).readText().replace("\r", "")
+        val grokRunning = res("/screens/grok/live-2026-11-25-probe/grok-running.ansi")
+        val grokMoved = res("/screens/grok/live-2026-11-25-probe/grok-after-ctrlb.ansi")
+    }
+
+    private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
+        val f = Fixture(agent, frame)
+        try { f.test() } finally {
+            f.vm.viewModelScope.cancel()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+    }
+
+    private class Fixture(val agent: String, var frame: String) : Herdr.Commands {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
+        private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
+        override var connection: Any? = Any()
+        val keys = mutableListOf<String>()
+        var afterCtrlB: String? = null
+        var afterKey: (() -> Unit)? = null
+        var beforeNthRead: ((Int) -> Unit)? = null
+        var statusNow = Status.WORKING
+        var reads = 0
+        /** Once true, the computer's key write is uncertain (exit -2): the send may have gone. */
+        var uncertainWrites = false
+
+        init {
+            field("herdr").set(vm, Herdr(ssh, server.herdrPath, Backend.TUI, null, this))
+            state("current", server)
+            state("link", Link.CONNECTED)
+            panes("p1")
+            vm.screen = Screen.Agent("p1")
+            vm.pushLimits = Backgrounder.Limits(maxPresses = 3, maxReads = 10, pollMs = 10)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+
+        fun panes(vararg ids: String) {
+            state("panes", ids.map {
+                com.billmongan.herdrdroid.herdr.Pane(it, "tab", "w1", agent, statusNow, "", "/fixture", terminalId = "t1")
+            })
+        }
+
+        fun status(s: Status) {
+            statusNow = s
+            panes("p1")
+        }
+
+        fun pending(id: Long, text: String, paneId: String = "p1"): AppViewModel.PendingSend {
+            val p = AppViewModel.PendingSend(id, paneId, text, 1_700_000_000_000L + id, 0, serverId = "fixture")
+            state("pendingSends", vm.pendingSends + p)
+            return p
+        }
+
+        fun drain(ms: Long = 30, rounds: Int = 60) = repeat(rounds) {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+            Thread.sleep(2)
+        }
+
+        private fun ok(out: String) = ExecResult(0, out, "")
+
+        private val statusWord get() = when (statusNow) {
+            Status.IDLE -> "idle"
+            Status.NEEDS_YOU -> "blocked"
+            else -> "working"
+        }
+
+        private fun paneOn(t: String) =
+            "{\"pane_id\":\"p1\",\"workspace_id\":\"w1\",\"tab_id\":\"tab\",\"agent\":\"$agent\",\"agent_status\":\"$statusWord\",\"cwd\":\"/fixture\",\"terminal_id\":\"$t\",\"scroll\":{\"offset_from_bottom\":0}}"
+
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("BACKGROUND_REFUSED_MARK" in command) {
+                val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(
+                    org.json.JSONObject(paneOn("t1")))
+                val occupant = Regex(""""'p1' '([0-9a-f]{64})' '-'"""").find(command)?.groupValues?.get(1)
+                if (now != occupant) return ExecResult(1, "OCCUPANT_REFUSED\n", "")
+                val step = BackgroundStep.entries.single {
+                    Regex(""""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """").containsMatchIn(command)
+                }
+                if (!backgroundCheckPasses(step, frame)) return ExecResult(1, "BACKGROUND_REFUSED\n", "")
+                keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '")
+                    .joinToString(" ") { it.trim('\'') }
+                afterCtrlB?.let { frame = it }
+                afterKey?.also { afterKey = null }?.invoke()
+                return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
+            }
+            return when {
+                command.endsWith("'pane' 'get' 'p1'") -> ok("{\"result\":{\"pane\":${paneOn("t1")}}}")
+                "@@herdrdroid-tabs@@" in command -> ok("{\"result\":{\"panes\":[${paneOn("t1")}]}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[]}}")
+                command.endsWith("'pane' 'list'") -> ok("{\"result\":{\"panes\":[${paneOn("t1")}]}}")
+                command.contains("'pane' 'read' 'p1'") -> {
+                    reads++
+                    beforeNthRead?.invoke(reads)
+                    ok(frame)
+                }
+                command.contains("'pane' 'send-keys' 'p1' ") -> {
+                    if (uncertainWrites) return ExecResult(-2, OCCUPANT_PASSED_MARK, "")
+                    ok("")
+                }
+                else -> ok("")
+            }
+        }
+
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult =
+            ok("{\"ok\":true,\"cur\":{\"off\":1},\"reset\":false,\"items\":[]}")
+
+        override suspend fun bulk(command: String): ExecResult =
+            ok("{\"result\":{\"panes\":[${paneOn("t1")}]}\n@@herdrdroid-tabs@@ 0\n{\"result\":{\"tabs\":[]}}")
+
+        private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
+    }
+
+    // -- The menu entry: "Send all immediately (N)" --------------------------------------------
+
+    @Test fun menuHiddenWithNoQueuedMessages() = fixture("grok", grokRunning) {
+        assertNull(vm.sendAllMenuEntry("p1"))
+    }
+
+    @Test fun menuHiddenWhenSendImmediatelyBlocked() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        status(Status.NEEDS_YOU)
+        assertNull("a question blocks the whole run", vm.sendAllMenuEntry("p1"))
+    }
+
+    @Test fun menuHiddenForAgentWithoutSendImmediately() = fixture("codex", grokRunning) {
+        pending(1, "one")
+        assertNull("codex has no send-immediately", vm.sendAllMenuEntry("p1"))
+    }
+
+    @Test fun menuShowsCount() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        pending(2, "two")
+        pending(3, "three")
+        assertEquals("Send all immediately (3)", vm.sendAllMenuEntry("p1"))
+    }
+
+    // -- The run: oldest first, one after the other ---------------------------------------------
+
+    @Test fun sendsThreeOldestFirstThenEnds() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        pending(2, "second")
+        pending(3, "third")
+        afterKey = { statusNow = Status.IDLE }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 120)
+        assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
+        assertNull("the run ends when the queue is empty", vm.sendingAll["p1"])
+        assertTrue("three pushes went", keys.size >= 3)
+    }
+
+    @Test fun questionAfterFirstWaitsThenResumes() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        pending(2, "second")
+        var delivered = 0
+        afterKey = {
+            delivered++
+            if (delivered == 1) status(Status.NEEDS_YOU) else statusNow = Status.IDLE
+        }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 60)
+        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertNotNull("still waiting on the question", vm.sendingAll["p1"])
+        val keysWhileBlocked = keys.size
+        drain(rounds = 30)
+        assertEquals("nothing sent while blocked", keysWhileBlocked, keys.size)
+        status(Status.WORKING)
+        drain(rounds = 120)
+        assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
+        assertNull(vm.sendingAll["p1"])
+    }
+
+    @Test fun unknownResultStopsAndSaysSo() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        pending(2, "second")
+        pending(3, "third")
+        var pushes = 0
+        afterKey = {
+            pushes++
+            if (pushes == 1) statusNow = Status.IDLE else uncertainWrites = true
+        }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 120)
+        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertNull("stopped, not waiting", vm.sendingAll["p1"])
+        assertTrue("says the result is unknown", vm.flashNote.orEmpty().contains("unknown", ignoreCase = true))
+    }
+
+    @Test fun messageAddedMeanwhileIsSentToo() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        pending(2, "second")
+        afterKey = { statusNow = Status.IDLE }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 40)
+        pending(3, "meanwhile")
+        drain(rounds = 120)
+        assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
+        assertNull(vm.sendingAll["p1"])
+    }
+
+    @Test fun stopEndsTheRun() = fixture("grok", grokRunning) {
+        pending(1, "first")
+        pending(2, "second")
+        afterKey = { statusNow = Status.IDLE }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 40)
+        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        vm.stopSendAll("p1")
+        drain(rounds = 60)
+        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertNull(vm.sendingAll["p1"])
+        assertEquals("the second stays queued", 2, vm.pendingSendsShown("p1").size)
+    }
+
+    // -- Guards ---------------------------------------------------------------------------------
+
+    @Test fun quotaHoldStopsTheRun() = fixture("grok", grokRunning) {
+        val key = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.key("grok"))
+        val reading = com.billmongan.herdrdroid.herdr.QuotaReading(
+            1_700_000_000_000L,
+            listOf(com.billmongan.herdrdroid.herdr.QuotaItem("weekly", 100.0, null)))
+        state("quotas", mapOf(key to reading))
+        pending(1, "first")
+        pending(2, "second")
+        afterKey = { statusNow = Status.IDLE }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 120)
+        assertEquals(emptyList<Long>(), vm.sendAllDone("p1"))
+        assertNull(vm.sendingAll["p1"])
+        assertEquals("nothing sent on a quota hold", 2, vm.pendingSendsShown("p1").size)
+    }
+
+    @Test fun twoChatsRunAlone() = fixture("grok", grokRunning) {
+        pending(1, "one-a", "p1")
+        pending(2, "one-b", "p1")
+        afterKey = { statusNow = Status.IDLE }
+        vm.sendAllImmediately("p1")
+        drain(rounds = 120)
+        assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
+        assertNull(vm.sendingAll["p1"])
+        assertNull("no run leaks into another chat", vm.sendingAll["p2"])
+    }
+}
