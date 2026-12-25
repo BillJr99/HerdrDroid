@@ -73,6 +73,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
     private val rows = listOf(worker, lead)
     /** Whether the coordinator's file is there. */
     var named = true
+    var settings = JSONObject()
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
     /** So many times the computer has no free channel for an answer: it never runs. */
@@ -96,7 +97,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
         command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
-        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"lead","pane_id":"p9"}""" else "null")
+        "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"lead","pane_id":"p9","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
         " 'answer' " in command -> refused() ?: super.input(command, input, expectedConnection)
         else -> super.input(command, input, expectedConnection)
@@ -455,6 +456,16 @@ class Advice234Test {
         assertEquals("a late answer still counts", 2, a.leadAnswers("Which cleanup", "Keep everything"))
         later()
         assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
+    }
+
+    @Test fun aPublicOnlyWorkerNeverGetsTheCoordinatorsDialog() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead","worker"],"public_only":["worker"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu.replace("(Recommended)", "")
+        look(); later()
+        val p = checkNotNull(vm.questionsFeed.entries.single { it.source.pane.id == "p9" }.prompt)
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertTrue(a.prompts.isEmpty())
     }
 
     @Test fun eachReasonForNoAdviceHasItsWords() = adviceRig {
