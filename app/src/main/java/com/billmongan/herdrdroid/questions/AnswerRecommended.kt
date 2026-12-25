@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.isMenu
-import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,10 +75,10 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
     val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null && leftOut?.invoke(it.source.serverId, it.source.pane.id, null) != true }
     val asks = waiting.open().filter { leftOut?.invoke(it.serverId, "", it.noteKey) != true }
     val left = mutableListOf<LeftOut>()
-    val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(sessionName(e.source.pane), e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
+    val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(e.source.pane.tabName, e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
         asks.mapNotNull { r -> recommendedRequest(r) { left += LeftOut(brief(waiting.chat.nameOf(r), r.serverLabel, r.item.summary), it) } }
     val prose = prose.open().filter { !it.moved && leftOut?.invoke(it.serverId, it.pane.id, null) != true }
-    val worded = prose.mapNotNull { w -> recommendedWords(w) { left += LeftOut(brief(sessionName(w.pane), w.serverLabel, w.question.words), it) } }
+    val worded = prose.mapNotNull { w -> recommendedWords(w) { left += LeftOut(brief(w.pane.tabName, w.serverLabel, w.question.words), it) } }
     val notes = questions.mapNotNull { questionNote(it.source.serverId, it.source.pane.id, checkNotNull(it.prompt)) } +
         asks.mapNotNull { waiting.batch.advice.note(it) } + prose.mapNotNull { questionNote(it.serverId, it.pane.id, it.question) }
     val (on, off) = (questions.map { it.source.serverId } + asks.map { it.serverId } + prose.map { it.serverId }).partition(::coordinatorAdviceEnabled)
@@ -128,8 +127,8 @@ private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy) -> 
     if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return own(OwnWhy.BUSY)
     val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")
     val effect = listOfNotNull(c.description, advice?.reason).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
-    val by = if (advice == null) pane.agentName else "the coordinator"
-    return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
+    val by = if (advice == null) pane.tabName else "the coordinator"
+    return Recommended(e.key, server, e.source.serverLabel, pane.tabName, about,
         c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c, effect = effect,
         coordinator = advice != null)
 }
@@ -141,7 +140,7 @@ private fun AppViewModel.recommendedWords(w: ProseWait, why: (OwnWhy) -> Unit): 
     val label = advice.answers.singleOrNull() ?: return own(OwnWhy.TICKS)
     val c = w.question.choices.singleOrNull { it.label == label }?.takeIf { w.question.questions.size == 1 } ?: return own(OwnWhy.TICKS)
     if (highRisk((listOf(w.question.question) + w.question.choices.map { it.label }).joinToString("\n"))) return own(OwnWhy.RISKY)
-    return Recommended("words:" + w.key, w.serverId, w.serverLabel, sessionName(w.pane), w.question.words, c.label, "the coordinator",
+    return Recommended("words:" + w.key, w.serverId, w.serverLabel, w.pane.tabName, w.question.words, c.label, "the coordinator",
         listOf(w.mark, c, w.pane.terminalId, w.pane.sessionId, advice), effect = advice.reason.ifBlank { null }, coordinator = true, words = w, send = c.send)
 }
 

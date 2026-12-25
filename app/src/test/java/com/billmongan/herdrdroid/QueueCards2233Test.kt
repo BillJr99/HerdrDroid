@@ -74,7 +74,7 @@ class QueueCards2233Test {
         val (one, two) = cards()
         tap(one); tap(two, approve = false)
         assertEquals(listOf(listOf("Q-1", "approve", "--digest", one.item.digest, "--via", "app"), listOf("Q-2", "deny", "--digest", two.item.digest, "--via", "app")), a.decided)
-        assertEquals(listOf("Approved. Claude runs it now.", "Denied."), done())
+        assertEquals(listOf("Approved. worker runs it now.", "Denied."), done())
         assertEquals(0, cards().size)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(7, java.util.concurrent.TimeUnit.SECONDS)
         assertEquals("then the line goes too", emptyList<String>(), done())
@@ -166,7 +166,7 @@ class QueueCards2233Test {
         assertEquals(true, chat.heldFor(card())?.approve)
         online(); read(); idle(); read(); idle()
         assertEquals(listOf("Q-1" to "approve"), a.sent())
-        assertEquals(listOf("Approved. Claude runs it now."), done())
+        assertEquals(listOf("Approved. worker runs it now."), done())
         assertEquals(0, cards().size)
     }
 
@@ -218,7 +218,7 @@ class QueueCards2233Test {
         a.end("Q-1", "approved", "app")
         read(); idle()
         assertEquals("it had arrived, so it is not sent again", 1, a.decided.size)
-        assertEquals(listOf("Approved. Claude runs it now."), done())
+        assertEquals(listOf("Approved. worker runs it now."), done())
     }
 
     @Test fun aSendThatNeverArrivesStopsAfterThreeTries() = rig {
@@ -274,7 +274,7 @@ class QueueCards2233Test {
         chat.type(t, " yes "); idle()
         assertEquals(listOf("yes"), a.typedLines)
         assertNull(chat.terminal)
-        assertEquals(listOf("Approved. Claude runs it now."), done())
+        assertEquals(listOf("Approved. worker runs it now."), done())
     }
 
     @Test fun aCodeTypedAfterTheYesKeepsTheYes() = rig {
@@ -286,7 +286,7 @@ class QueueCards2233Test {
         chat.type(t, "123456"); idle()
         assertEquals(listOf("yes", "123456"), a.typedLines)
         assertEquals("the code is not kept", "yes", t.last)
-        assertEquals(listOf("Approved. Claude runs it now."), done())
+        assertEquals(listOf("Approved. worker runs it now."), done())
     }
 
     @Test fun aTerminalThatWasClosedOrGotAnotherWordDecidesNothing() = rig {
@@ -490,7 +490,7 @@ class QueueCards2233Test {
         assertTrue(chat.near(a.server.id) && chat.near(b.server.id))
         a.ask("Q-2", command = "secret-command --later", summary = "Runs the secret thing."); read()
         val n = shown().single()
-        assertEquals("Claude needs you · fixture-a", n.extras.getCharSequence(NotificationCompat.EXTRA_TITLE).toString())
+        assertEquals("worker needs you · fixture-a", n.extras.getCharSequence(NotificationCompat.EXTRA_TITLE).toString())
         assertEquals("2 commands wait for your approval. Open the chat to read and answer.", n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
         assertEquals(Notify.ATTENTION, n.channelId)
         assertEquals(0, n.actions.orEmpty().size)

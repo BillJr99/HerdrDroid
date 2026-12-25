@@ -101,6 +101,7 @@ class WaitingOnYou2233UiTest {
         val w = com.billmongan.herdrdroid.ProseWait("desk", "Desk", Pane("p1", "t1", "w1", "claude", Status.DONE, "", "/garden", tabLabel = "beds", terminalId = "t"), q, "1", now - 240_000)
         rule.setContent { QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
             asks = listOf(ask("old", 90)), askCard = { androidx.compose.material3.Text("the card") }, prose = listOf(w), onProseOpen = { events += "chat" }, onProseDismiss = { events += "dismiss" }) }
+        rule.onNodeWithText("beds").assertIsDisplayed()
         rule.onNodeWithText("Desk · waiting 4m").assertIsDisplayed()
         assertTrue(top("Want me to plant the beans now?") < top("the card"))
         rule.onNodeWithTag("prose-open").performClick()
@@ -186,8 +187,8 @@ class WaitingOnYou2233UiTest {
         rule.onAllNodesWithTag("ask-undo")[0].assertTextEquals("This can't be undone.")
         rule.onAllNodesWithText("Why it asks: The rules ask first.").assertCountEquals(2)
         rule.onAllNodesWithTag("ask-command")[0].assertTextEquals("touch Q-1.txt")
-        rule.onNodeWithContentDescription("Approve for Claude on fixture-a", substring = true).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Deny for Claude on fixture-b", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Approve for worker on fixture-a", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Deny for worker on fixture-b", substring = true).assertIsDisplayed()
         rule.onAllNodesWithTag("ask-summary")[1].assertTextEquals("Makes Q-2.")
     }
 

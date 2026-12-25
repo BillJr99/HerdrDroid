@@ -86,6 +86,7 @@ data class Pane(
             else -> agent.replaceFirstChar { it.uppercase() }
         }
 
+    val tabName: String get() = tabLabel.trim().ifBlank { agentName }
     val initial: String get() = agentName.take(1).uppercase()
     val folder: String get() = cwd.trimEnd('/').substringAfterLast('/')
 }

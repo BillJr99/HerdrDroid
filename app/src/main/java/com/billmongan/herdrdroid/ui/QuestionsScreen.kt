@@ -287,13 +287,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             when (w) {
                 is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
                     val pane = e.source.pane
-                    RemindRow(e.source.serverId, pane.id, pane.agentName, e.source.serverLabel, e.prompt?.question.orEmpty(),
+                    RemindRow(e.source.serverId, pane.id, pane.tabName, e.source.serverLabel, e.prompt?.question.orEmpty(),
                         vm.paneOn(e.source.serverId, pane.id)?.status ?: pane.status,
                         com.billmongan.herdrdroid.herdr.RemindLater.closesByItself(
                             vm.cardCache.get(e.source.serverId, pane.id, pane)?.screen.orEmpty() + "\n" + e.prompt?.parts?.blocks.orEmpty().joinToString("\n") { it.text }))
                 }
                 is Waiting.Prose -> w.wait.let { p ->
-                    RemindRow(p.serverId, p.pane.id, p.pane.agentName, p.serverLabel, p.question.words,
+                    RemindRow(p.serverId, p.pane.id, p.pane.tabName, p.serverLabel, p.question.words,
                         vm.paneOn(p.serverId, p.pane.id)?.status ?: p.pane.status, closes = false)
                 }
                 else -> Unit
@@ -308,7 +308,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     AskTerminalHost(vm)
     vm.approveAllPending?.takeIf {
         front && it.inQuestions && it.serverId == (it.answer?.server ?: it.target?.server)
-    }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.agentName) }
+    }?.let { ApproveAllDialog(vm, it, (it.answer?.pane ?: it.target?.pane)?.tabName) }
     val typingProbe = typing?.entry?.source?.let { vm.probePane(it.serverId, it.pane.id) } == true
     LaunchedEffect(typingProbe) { if (typingProbe) typing = null }
     typing?.takeUnless { typingProbe }?.let { t ->
@@ -349,7 +349,7 @@ private fun TypedAnswerDialog(t: TypedAnswer, sending: Boolean, problem: String?
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
     FieldDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Answer ${sessionName(t.entry.source.pane)}") },
+        title = { Text("Answer ${t.entry.source.pane.tabName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 t.choice?.let { Text("Through “${it.label}”", color = Palette.Muted, fontSize = 13.sp) }
@@ -664,8 +664,8 @@ private fun QuestionEntryCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AgentTile(pane.initial, if (e.state == EntryState.ANSWERED) Status.IDLE else Status.NEEDS_YOU, size = 30)
-                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${sessionName(pane)} on ${e.source.serverLabel}" }) {
-                    Text(sessionName(pane), color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${pane.tabName} on ${e.source.serverLabel}" }) {
+                    Text(pane.tabName, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${e.source.serverLabel} · ${waitedText(e.since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
