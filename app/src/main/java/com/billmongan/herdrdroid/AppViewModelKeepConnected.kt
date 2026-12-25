@@ -111,6 +111,8 @@ internal fun AppViewModel.checkKeptLink() {
             questionsFeed.poke()
             if (!keptQuiet) flushQueue()
             refreshPanes()
+            // 2.3.5: broken by now, and [AppViewModel.linkLost] left that to this job.
+            if (isActive && herdr === h && link == Link.RECONNECTING) { reconnectJob = null; linkLostForPaneRead(null, "kept-link") }
         } else {
             reconnectJob = null
             h.transport.reset()

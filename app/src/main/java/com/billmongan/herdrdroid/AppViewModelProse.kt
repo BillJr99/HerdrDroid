@@ -293,7 +293,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         // The screen does not know the message's name in the log.
         val mark = if (item == null && same != null) same.mark else read
         if (repliedTo(key, mark, askedAt)) return
-        val since = askedAt ?: same?.since ?: System.currentTimeMillis()
+        // 2.3.5: the difference between the clocks is measured anew with each read. A few ms made two cards change places in the list.
+        val since = same?.since?.takeIf { askedAt == null || kotlin.math.abs(askedAt - it) < SAME_TIME_MS } ?: askedAt ?: System.currentTimeMillis()
         // 2.3.5: "Should I proceed?" again, about something else, is not the same. A screen may show less of what is known.
         val kept = same?.question?.takeIf { TextQuestion.sameChoices(it, q) && TextQuestion.showsPartOf(it, q) } ?: q
         if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && kept === same.question) return
@@ -495,6 +496,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val AGAIN_MS = 120_000L
         /** After a look that failed; twice as long after each further one, at most [AGAIN_MS]. */
         private const val RETRY_MS = 5_000L
+        /** Two readings of one message's time this close are the same time. */
+        private const val SAME_TIME_MS = 5_000L
         private val ASKS_TO_RUN = Regex("""(?im)^\W*! |\brun\b""")
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 

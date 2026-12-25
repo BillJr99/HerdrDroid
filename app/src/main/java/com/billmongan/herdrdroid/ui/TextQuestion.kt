@@ -774,7 +774,10 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WaitingHead(w.pane.tabName, w.serverLabel, w.since, now, onOpen)
             AnswerTitle()
-            w.movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
+            // 2.3.5: it stays once it was there. With an agent that starts and stops, it moved the cards each time.
+            var went by rememberSaveable(w.mark) { mutableStateOf(false) }
+            if (w.moved && !went) went = true
+            w.copy(moved = went).movedOn(now)?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-moved")) }
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
             val advice = LocalQuestionAdvice.current?.prose(w.question)
             // 2.3.5: "Should I proceed?" says nothing without the words before it.
