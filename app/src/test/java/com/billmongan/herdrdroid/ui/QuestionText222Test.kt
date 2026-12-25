@@ -429,7 +429,7 @@ class QuestionText222Test {
     private val hint = Regex("""Enter to select|Esc to cancel|↑/↓ to navigate|Tab to amend|Arrow keys to navigate""", RegexOption.IGNORE_CASE)
     private val dangling = Regex("""\p{L}{2,}- (?!and\b|or\b|nor\b|to\b)\p{Ll}""")
 
-    private val sidebar = Regex("""Getting started|75\+ providers|you can start immediately|Connect provider|[0-9]% used""")
+    private val sidebar = Regex("""Getting started|75\+ providers|you can start immediately|Connect provider|(?<!clear context \()\b[0-9]+% used""")
 
     private fun leaks(where: String, s: String, code: Boolean = false): List<String> {
         val out = mutableListOf<String>()
@@ -454,6 +454,12 @@ class QuestionText222Test {
             if (l != l.trim()) out += "$where: surrounding space in \"$l\""
         }
         return out
+    }
+
+    @Test fun contextUseInAChoiceIsNotASidebar() {
+        val choice = "Yes, clear context (34% used) and auto-accept edits"
+        assertTrue(leaks("choice", choice).isEmpty())
+        assertTrue(leaks("choice", "$choice 34% used").any { "sidebar" in it })
     }
 
     @Test fun noCaptureShowsALeakAnywhereItsQuestionIsShown() {
