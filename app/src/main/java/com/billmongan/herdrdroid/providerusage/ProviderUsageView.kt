@@ -174,7 +174,8 @@ internal fun providerSections(
             )
             // A card with no figure at all goes under one "Not available" line, not among the figures.
             (if (card.hasFigure) out else outNoFigure).getOrPut(group) { mutableListOf() }.add(card)
-            newer[group] = (newer[group] ?: 0) + source.usage.needsUpdate[groupKind(group)] ?: 0
+            val newerHere = source.usage.needsUpdate[groupKind(group)] ?: 0
+            newer[group] = (newer[group] ?: 0) + newerHere
         }
     }
     return ProviderGroup.values().mapNotNull { group ->
