@@ -15,6 +15,29 @@ class QuestionHints231Test {
         "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
             .put("answer", value).put("reason", reason).put("by", "lead")
 
+    @Test fun ownProseGoesOnceAndOwnDialogNeverGoesToItsAuthor() {
+        val prose = com.billmongan.herdrdroid.ui.TextQuestion("Which colour?", "Which colour?", emptyList())
+        val q = adviceForProse("s", worker, prose).single()
+        val batch = checkNotNull(questionNotice(worker, listOf(q, q, first), emptySet()))
+        assertEquals(1, batch.keys.size)
+        assertTrue("This is your own request" in batch.notice)
+        assertFalse(first.id in batch.notice)
+        assertNull(questionNotice(worker, listOf(q), batch.keys))
+    }
+
+    @Test fun nextAdvisorWrapsSkipsUnavailablePanesAndMustSignTheReply() {
+        val other = worker.copy(id = "p2", tabId = "t2", tabLabel = "second", status = Status.IDLE)
+        val held = other.copy(id = "p3", tabId = "t3", tabLabel = "held")
+        val order = listOf("second", "builder", "missing", "held")
+        val panes = listOf(worker, other, held)
+        assertEquals(other, nextAdvisor(worker, order, panes) { it != held })
+        assertNull(nextAdvisor(worker, order, panes) { false })
+        assertNull(nextAdvisor(worker, order, panes + other) { it != held })
+        val line = reply(first, "Blue")
+        assertTrue(readQuestionHints(line, listOf(first), "second").isEmpty())
+        assertEquals("Blue", readQuestionHints(line.replace("lead", "second"), listOf(first), "second")[first]?.answer)
+    }
+
     @Test fun waitTwentySecondsAndForgetAnsweredQuestions() {
         val clock = AdviceClock()
         val pair = listOf(first, other)

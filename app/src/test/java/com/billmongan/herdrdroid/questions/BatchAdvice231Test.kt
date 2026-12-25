@@ -12,6 +12,16 @@ class BatchAdvice231Test {
     private val menu = Prompt("Which runner?", listOf(first, second), selected = "1", claudeAsk = true)
     private fun advice(vararg labels: String) = QuestionAdvice(labels.toList(), "The local runner is idle.")
 
+    @Test fun coordinatorMarkerUsesTheExistingChoiceAndPermissionGuards() {
+        val marked = first.copy(label = "Run locally (Recommended)")
+        val question = menu.copy(choices = listOf(marked, second))
+        val advice = checkNotNull(ownRecommendation(question))
+        assertEquals(marked, batchChoice(question, advice))
+        assertNull(ownRecommendation(question.copy(selected = "2")))
+        assertNull(ownRecommendation(question.copy(claudeAsk = false, approvalIdentity = "permission")))
+        assertNull(batchChoice(question.copy(clipped = true), advice))
+    }
+
     @Test fun onlyAnExactSingleChoiceQualifies() {
         val local = advice(first.label)
         assertEquals(first, batchChoice(menu, local))

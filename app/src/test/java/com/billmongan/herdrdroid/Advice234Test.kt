@@ -55,6 +55,7 @@ import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -267,6 +268,7 @@ class Advice234Test {
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */
     @Test fun aRequestIsAskedAboutWithItsMaskedPartStillMasked() = adviceRig {
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, "/srv/approvals")
         a.ask("Q-1", command = "tool --key [masked] run"); a.items.getValue("Q-1").put("masked", true)
         a.ask("Q-2", tab = "t9")
         look(); later()
@@ -274,9 +276,14 @@ class Advice234Test {
         assertEquals("tool --key [masked] run", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
         assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
-        assertTrue("its own request is not for it", "Q-2" !in a.prompts.single())
+        assertFalse(line.has("note"))
+        val own = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-2\"") })
+        assertEquals("This is your own request", own.getString("note"))
+        assertEquals(1, a.leadAnswers("Q-2", "no"))
         a.leadAnswers("Q-1", "yes")
         later()
+        assertEquals(1, a.prompts.size)
+        assertEquals(true, vm.waiting.hintOf(vm.waiting.open().single { it.item.id == "Q-2" })?.coordinator)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { ApprovalForm(vm, "chat", vm.waiting.open().filter { it.item.id == "Q-1" }, 1900.dp) } }
         rule.onAllNodesWithTag("send-recommended").assertCountEquals(0)
     }
@@ -435,8 +442,11 @@ class Advice234Test {
         val p = checkNotNull(entry(a).prompt)
         assertEquals(ADVICE_SOON, note())
         assertEquals("what stops one does not hide what the others wait for", ADVICE_SOON, vm.recommendations().note)
-        assertEquals(ADVICE_OWN, vm.waiting.batch.advice.note(own))
-        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", p))
+        assertEquals(ADVICE_SOON, vm.waiting.batch.advice.note(own))
+        assertNotNull(vm.questionAdvice(a.server.id, "p9", p))
+        assertNull(vm.questionNote(a.server.id, "p9", p))
+        val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
+        assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", unmarked))
         assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
         val file = vm.coordinatorSync.files.getValue(a.server.id)
         vm.coordinatorSync.files[a.server.id] = file.copy(paused = true)

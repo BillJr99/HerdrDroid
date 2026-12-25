@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.cogload.coordinatorTab
-import com.billmongan.herdrdroid.ui.ownName
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -195,12 +194,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /**
      * Any agent can write into the coordinator's folder, so the name in the file must be the tab of the coordinator named
-     * now, as for a question's advice, and never the asking agent's. It is still a label and no proof.
+     * now, even for its own filed request. The name is still a label and no proof.
      */
     private fun fromCoordinator(row: AskRow, hint: AskHint): Boolean {
         val panes = vm.sessions().filter { it.server.id == row.serverId }.map { it.pane }
         val lead = vm.coordinatorSync.files[row.serverId]?.target(panes) ?: return false
-        return hint.by == lead.coordinatorTab && !ownName(hint, row.item, chat.nameOf(row))
+        return hint.by == lead.coordinatorTab
     }
     /** Requests with a decision on its way, by [AskRow.noteKey]. */
     private val deciding = mutableStateMapOf<String, Boolean>()

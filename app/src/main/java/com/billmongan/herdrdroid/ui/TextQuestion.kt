@@ -619,7 +619,12 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
             q.choices.forEachIndexed { i, c ->
                 OutlinedButton(enabled = !sending, onClick = { onSend(c.send) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")
                     .adviceMark(advice, c.label, RoundedCornerShape(50))) {
-                    Text(if (c.label == q.recommended) "${c.label} (recommended)" else c.label, color = Palette.Ink, modifier = Modifier.fillMaxWidth())
+                    Column(Modifier.fillMaxWidth()) {
+                        val source = LocalQuestionAdvice.current != null
+                        val option = if (source) c.label.withoutRecommendation() else c.label
+                        AdviceLabel(advice.marks(c.label), c.label == q.recommended || option != c.label)
+                        Text(if (!source && c.label == q.recommended) "$option (recommended)" else option, color = Palette.Ink)
+                    }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

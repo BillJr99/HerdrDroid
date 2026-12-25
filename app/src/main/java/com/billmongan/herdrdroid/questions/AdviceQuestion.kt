@@ -34,8 +34,10 @@ import com.billmongan.herdrdroid.ui.TextQuestion
 internal data class AdviceQuestion(
     val id: String, val digest: String, val pane: Pane, val question: String,
     val options: List<String>, val context: String, val serverId: String = "",
-    private val card: Prompt? = null, private val prose: TextQuestion? = null,
+    private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false,
 ) {
+    val isProse get() = prose != null
+
     fun matches(serverId: String, paneId: String, prompt: Prompt) =
         this.serverId == serverId && pane.id == paneId && card != null && (card == prompt.copy(selected = null) || sameCard(card, prompt))
 
@@ -47,10 +49,11 @@ internal data class AdviceQuestion(
         this.serverId == serverId && pane.id == paneId && prose == question
 }
 
-internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?): Boolean =
+internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn: Boolean = false): Boolean =
     privatePane == false && coordinatorLabel.matches(agent.orEmpty()) && coordinatorLabel.matches(coordinatorTab) &&
-        !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe && id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
-        !coordinatorTab.equals(target.coordinatorTab, true) &&
+        !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe &&
+        (includeOwn && sameOccupant(this, target) || id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
+            !coordinatorTab.equals(target.coordinatorTab, true)) &&
         listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
 
 // A message can join a prompt directly to the next sentence or to the digits it requests.
@@ -77,7 +80,8 @@ private fun candidate(
     val digest = hashFields(listOf(question) + options)
     val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
         instance, step.toString(), digest)).take(32)
-    return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server, card?.copy(selected = null), prose)
+    return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server, card?.copy(selected = null), prose,
+        alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
 }
 
 internal fun adviceForProse(server: String, pane: Pane, q: TextQuestion, mark: String = q.message): List<AdviceQuestion> {
@@ -169,7 +173,7 @@ internal fun AppViewModel.adviceQuestions(
     if (locked || !coordinatorAdviceEnabled(server)) return emptyList()
     fun allowed(pane: Pane): Boolean {
         val live = paneOn(server, pane.id) ?: return false
-        fun shareable(p: Pane) = p.canShareAdvice(target, paneIsPrivate(server, p, probe)) &&
+        fun shareable(p: Pane) = p.canShareAdvice(target, paneIsPrivate(server, p, probe), includeOwn = true) &&
             (p.serverTabLabel == null || paneIsPrivate(server, p.copy(tabLabel = p.coordinatorTab), probe) == false)
         return sameOccupant(live, pane) && shareable(pane) && shareable(live) && !answerInFlight(server, pane.id)
     }

@@ -2817,6 +2817,7 @@ internal fun PromptCard(
                 return@Column
             }
             val advice = LocalQuestionAdvice.current?.menu(p)
+            val hasAdviceSource = LocalQuestionAdvice.current != null
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (awaitingOpenCodeAnswers) Text(
@@ -2930,6 +2931,7 @@ internal fun PromptCard(
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
                     val first = if (carriedHere) c.label == carried else c == primary
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
+                    val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
                     val nativeBox = shownLabel.take(3).takeIf {
                         p.claudeCheckboxAction != null && !typed && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
                     }
@@ -2938,6 +2940,7 @@ internal fun PromptCard(
                     val selectedBox = nativeBox?.let { it != "[ ]" }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
+                            AdviceLabel(advice.marks(c.label), option != shownLabel, first)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (selectedBox != null) {
                                     val ink = if (first) Palette.OnBlue else Palette.Ink
@@ -2946,7 +2949,7 @@ internal fun PromptCard(
                                         colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
                                             checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
                                 }
-                                Text(optionLabel(if (nativeBox == null) shownLabel else shownLabel.drop(3).trimStart(),
+                                Text(optionLabel(if (nativeBox == null) option else option.drop(3).trimStart(),
                                     if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
                                     color = if (first) Palette.OnBlue else Palette.Ink,

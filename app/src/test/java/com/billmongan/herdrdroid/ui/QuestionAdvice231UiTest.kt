@@ -32,6 +32,10 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.questions.AdviceQuestion
+import com.billmongan.herdrdroid.questions.readQuestionHints
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -58,8 +62,16 @@ class QuestionAdvice231UiTest {
         CompositionLocalProvider(LocalQuestionAdvice provides source, content = card)
     }
 
+    /** The same line the phone reads from a coordinator file, with no connection to a server. */
+    private fun hint(choices: List<String>, why: String): QuestionAdvice {
+        val q = AdviceQuestion("a".repeat(32), "b".repeat(64), pane, "Choose", choices, "")
+        val line = "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
+            .put("answer", choices.singleOrNull() ?: JSONArray(choices)).put("reason", why).put("by", "lead")
+        return readQuestionHints(line, listOf(q), "lead").getValue(q)
+    }
+
     private fun answer(choice: String, agent: String, why: String) {
-        rule.runOnIdle { advice.value = QuestionAdvice(listOf(choice), why) }
+        rule.runOnIdle { advice.value = hint(listOf(choice), why) }
         val first = rule.onNodeWithText("Coordinator recommends: $choice").assertIsDisplayed()
         rule.onNodeWithText(why).assertIsDisplayed()
         val second = rule.onNodeWithText("Agent recommends: $agent").assertIsDisplayed()
@@ -74,6 +86,22 @@ class QuestionAdvice231UiTest {
         answer("Blue", "Red", "Better contrast.")
         assertEquals(before, blue.getUnclippedBoundsInRoot())
         rule.onNodeWithTag("choice-label-focused", useUnmergedTree = true).assertTextContains("Red", substring = true)
+    }
+
+    @Test fun sharedRecommendationHasOneLabelAndPreservesTheFocusedChoice() {
+        show { HerdrTheme(dark = true) {
+            PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+        } }
+        val focused = rule.onNodeWithTag("choice-label-focused", useUnmergedTree = true)
+        val before = focused.getUnclippedBoundsInRoot()
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertExists()
+        rule.runOnIdle { advice.value = hint(listOf("Red (Recommended)"), "It matches.") }
+        assertEquals(before, focused.getUnclippedBoundsInRoot())
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Coordinator recommends Red").assertIsDisplayed()
+        rule.onNodeWithText("Agent recommends: Red").assertDoesNotExist()
+        rule.onNodeWithText("It matches.").assertExists()
     }
 
     @Test fun adviceOnTheFourthStepLeavesTheNativeTicksAlone() {
@@ -93,7 +121,7 @@ class QuestionAdvice231UiTest {
         }
         val checked = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked")
         rule.onAllNodes(checked).assertCountEquals(1)
-        rule.runOnIdle { advice.value = QuestionAdvice(listOf("Option 4.1", "Option 4.3"), "Both are available.") }
+        rule.runOnIdle { advice.value = hint(listOf("Option 4.1", "Option 4.3"), "Both are available.") }
         rule.onNodeWithContentDescription("Coordinator recommends Option 4.1").assertExists()
         rule.onNodeWithContentDescription("Coordinator recommends Option 4.3").assertExists()
         rule.onAllNodes(checked).assertCountEquals(1)
@@ -110,6 +138,24 @@ class QuestionAdvice231UiTest {
         answer("No", "Yes", reason)
         assertEquals(before, no.getUnclippedBoundsInRoot())
         draft.assertTextContains("Only after the frost")
+    }
+
+    @Test fun proseDoesNotRepeatTheAgentsMarkWhenBothRecommendYes() {
+        show { TextQuestionCard(prose, onSend = { error("Sent") }, onDismiss = {}) }
+        rule.runOnIdle { advice.value = hint(listOf("Yes"), "The ground is warm.") }
+        rule.onNodeWithContentDescription("Coordinator recommends Yes").assertIsDisplayed()
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Agent recommends: Yes").assertDoesNotExist()
+        rule.onNodeWithText("The ground is warm.").assertExists()
+    }
+
+    @Test fun oneFreeTextReplyCannotMarkBothQuestionsOrSendThem() {
+        val several = prose.copy(questions = listOf("Should I plant the beans now?", "Should I water them?"), choices = emptyList(), recommended = null)
+        show { TextQuestionCard(several, onSend = { error("Sent") }, onDismiss = {}) }
+        rule.runOnIdle { advice.value = hint(listOf("Yes"), "The soil is warm.") }
+        rule.onNodeWithContentDescription("Coordinator recommends Yes").assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends: Yes").assertExists()
+        rule.onNodeWithTag("send-recommended").assertDoesNotExist()
     }
 
     @Composable

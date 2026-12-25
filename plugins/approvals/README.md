@@ -14,7 +14,7 @@ files a command that needs your yes or no, and then goes on with other work. The
 
 This switch in **Plugins** is on by default for each server. If you set a coordinator in
 `~/.herdrdroid/coordinator.json`, the app waits for that pane to be idle with no question,
-draft or hold. It skips the coordinator's own requests. The phone groups open requests and
+draft or hold. For a batch that includes the coordinator's own request, the phone prepares one notice for the whole group and labels that request. The phone groups open requests and
 sends each id and digest once. It can retry while the request waits. You can answer at any time.
 
 In HerdrDroid 2.3.1 the switch also covers questions in chat and **Waiting on you**. The app groups questions that stay open for 20 seconds. It includes the choices and a short excerpt from the message. You can still answer while the coordinator considers them. See [Coordinator recommendations](../../docs/question-cards.md#coordinator-recommendations) for privacy settings and the reply format.

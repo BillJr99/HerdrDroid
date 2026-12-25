@@ -235,7 +235,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         val seen = it.boundsInWindow()
         below = if (seen.isEmpty) below ?: true else seen.bottom < it.positionInWindow().y + it.size.height - 1f
     }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val lead = hint?.coordinator == true && !own
+        val lead = hint?.coordinator == true
         val mark = hint?.let { if (lead) COORDINATOR_MARK else recommender(it.by, it.coordinator, own) }
         val yes = suggested.takeIf { hint?.approve == true }
         val no = suggested.takeIf { hint?.approve == false }
@@ -261,13 +261,13 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     /** The coordinator recommends this one: the same outline as on a question card. */
     coordinator: Boolean = false, onClick: () -> Unit) = OutlinedButton(
     onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
-    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (coordinator) Modifier.border(3.dp, Palette.Green, RoundedCornerShape(14.dp)) else Modifier)
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (coordinator) Modifier.background(Palette.GreenSoft, RoundedCornerShape(14.dp)).border(3.dp, Palette.Green, RoundedCornerShape(14.dp)) else Modifier)
         .semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            mark?.let { Text(it, color = if (coordinator) Palette.Green else Palette.Blue, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            mark?.let { Text(it, color = if (coordinator) Palette.Green else Palette.Blue, fontWeight = if (coordinator) FontWeight.Bold else FontWeight.Normal, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).testTag("ask-suggested")) }
         }
         under?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
@@ -280,17 +280,21 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
 private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
     if (approve == null) NO_HINT else {
         val answer = if (approve) "Approve" else "Deny"
-        if (coordinator && !own) "$COORDINATOR_MARK: $answer. ${quoted(by)} says: ${quoted(reason)}"
+        if (coordinator) {
+            val who = if (own) "${quoted(by)}, the agent that asks," else quoted(by)
+            "$COORDINATOR_MARK: $answer.\n$who says: ${quoted(reason)}"
+        }
         else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}"
     },
-    color = if (approve == null) Palette.Muted else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
+    color = if (approve == null) Palette.Muted else if (coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
 
 /**
  * Who suggests an answer. A yes from the one that asks is no second opinion. A name from a file stands in quotes that it
  * can't close, as its reason does, so neither can pass for the app's own words.
  */
 private fun recommender(by: String, coordinator: Boolean = false, own: Boolean = false): String =
-    if (coordinator && !own) "$COORDINATOR_MARK (${quoted(by)})" else "Suggested by " + when {
+    if (coordinator && own) "$COORDINATOR_MARK (${quoted(by)}, the agent that asks)"
+    else if (coordinator) "$COORDINATOR_MARK (${quoted(by)})" else "Suggested by " + when {
         own -> "the agent that asks"
         else -> quoted(by)
     }

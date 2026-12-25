@@ -510,7 +510,7 @@ class QueueCards2233UiTest {
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
         a.suggest("Q-1", by = "worker")
         look(); rest()
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("Coordinator recommends: Deny. “codex” says: “It deletes a file.”")
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Coordinator recommends: Deny.\n“codex” says: “It deletes a file.”")
         rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Coordinator recommends (“codex”)", substring = true)
         rule.onNodeWithTag("ask-approve").assertIsNotSelected()
         rule.onNodeWithTag("ask-deny").assertIsSelected()
@@ -520,6 +520,21 @@ class QueueCards2233UiTest {
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"), overwrite = true)
         look(); rest()
         rule.onNodeWithTag("ask-recommend").assertTextEquals("Recommended: Approve. Suggested by the agent that asks: “It only makes a file.”")
+        assertEquals(0, a.decided.size)
+    }
+
+    @Test fun coordinatorCanRecommendOnItsOwnRequestWithoutAnsweringIt() = chat {
+        dark = true
+        coordinator("worker")
+        state("panes", listOf(a.pane()))
+        a.ask("Q-1")
+        a.suggest("Q-1", "no", by = "worker", reason = "Check first.")
+        val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+        java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))
+        show()
+        rule.onNodeWithTag("ask-recommend").assertTextEquals("Coordinator recommends: Deny.\n“worker”, the agent that asks, says: “Check first.”")
+        rule.onNodeWithTag("ask-deny").assertContentDescriptionContains("Coordinator recommends (“worker”, the agent that asks)", substring = true)
+        rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).assertTextEquals("Coordinator recommends")
         assertEquals(0, a.decided.size)
     }
 

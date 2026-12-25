@@ -73,13 +73,13 @@ class Answers232Test {
         vm.recommendations().let { assertEquals(listOf(0, 0, 1), listOf(it.coordinator.size, it.agents.size, it.total)) }
     }
 
-    /** The coordinator's own request: what it says about it is no second opinion. */
-    @Test fun theCoordinatorsOwnRequestIsNeverMarkedAsTheCoordinators() = rig {
-        coordinator("worker")
-        a.ask("Q-1"); coordinatorSays("Q-1", by = "worker")
+    @Test fun theCoordinatorCanRecommendOnItsOwnFiledRequestWithoutAnsweringIt() = rig {
+        coordinator("lead")
+        a.ask("Q-1", tab = "t9"); coordinatorSays("Q-1", by = "lead")
         read()
-        assertEquals(false, vm.waiting.hintOf(row("Q-1"))!!.coordinator)
-        assertEquals(0, vm.recommendations().coordinator.size)
+        assertEquals(true, vm.waiting.hintOf(row("Q-1"))!!.coordinator)
+        assertEquals(1, vm.recommendations().coordinator.size)
+        assertEquals(0, a.decided.size)
     }
 
     /** Any agent can write into the folder, so it alone says nothing. */
