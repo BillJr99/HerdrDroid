@@ -2208,7 +2208,6 @@ internal fun PendingMessageRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 /**
  * 2.3.5: a send-all run's progress above the message box ("Sending all, 2 of 5"), with Stop.
  */
@@ -2224,6 +2223,7 @@ internal fun SendAllProgressRow(text: String, onStop: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeyPad(
     ctrl: Hold,
