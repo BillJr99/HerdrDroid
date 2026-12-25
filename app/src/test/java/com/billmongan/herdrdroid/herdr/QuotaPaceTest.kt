@@ -63,4 +63,13 @@ class QuotaPaceTest {
         val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)), estimated = true)
         assertEquals("Above pace (week) (estimated)", quotaStatus(figure, reading, held = null, now = now))
     }
+
+    @Test fun museWeeklyAndTheUsersOwnLimitCarryTheirLength() {
+        val json = """{"allowance":{"window":{"resetsAtMs":1735000000,"usedPercent":5},"weekly":{"resetsAtMs":1735000000,"usedPercent":9}}}"""
+        val items = museUsage(json)
+        assertEquals(604_800L, items.first { it.label == "Muse weekly" }.durationSeconds)
+        assertNull(items.first { it.label == "Muse window" }.durationSeconds)
+        val limit = ManualLimit("id", LimitTarget(), 100.0, LimitUnit.REQUESTS, every = 2, period = LimitPeriod.WEEKS)
+        assertEquals(1_209_600L, limit.durationSeconds())
+    }
 }
