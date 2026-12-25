@@ -136,7 +136,7 @@ class OpenCodeUsage231UiTest {
         show(null, panes = listOf(pane("pi", 2), pane("claude", 3)))
         rule.onAllNodesWithText("Limit unknown").assertCountEquals(2)
         seen("A free route: no usage limit, and its token totals are not read here.")
-        seen("No reading yet from its usage source.")
+        seen("The server has no saved quota report for this agent.")
         gone("%")
         rule.onAllNodesWithContentDescription("Chart", substring = true).assertCountEquals(0)
     }
