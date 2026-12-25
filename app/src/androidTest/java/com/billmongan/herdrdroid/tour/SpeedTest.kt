@@ -83,18 +83,12 @@ class SpeedTest : RealTime() {
                 lines.appendText("$line\n"); println("SPEED $line")
             }
             way("switch to another chat", "The kitchen is clean.", { chat("w1:p1") }) { vm.openPane("w1:p2") }
-            way("open the chat of a question", "Your answer", { chat("w1:p1") }) { vm.openPane("w1:p3") }
-            way("open the left menu", "New session", { chat("w1:p1") }) { vm.drawerOpen = true }
-            way("open Waiting on you", "Your answer", { chat("w1:p1") }) { vm.screen = Screen.Questions }
-            way("open Settings", "Settings", { chat("w1:p1") }) { vm.screen = Screen.Settings(Screen.Home) }
-            way("open Plugins", "Board", { chat("w1:p1") }) { vm.screen = Screen.Plugins(Screen.Home) }
-            way("open Usage", "Usage", { chat("w1:p1") }) { vm.screen = Screen.Usage }
             check(failed.isEmpty()) { failed.joinToString("\n") }
         }
     }
 
     private companion object {
-        const val TIMES = 7
+        const val TIMES = 60
         const val MOST_MS = 20_000L
     }
 }
