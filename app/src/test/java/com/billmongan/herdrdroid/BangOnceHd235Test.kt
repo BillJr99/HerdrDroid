@@ -60,8 +60,7 @@ class BangOnceHd235Test {
         works()
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
-        // The send typed nothing and went on waiting: that is the row the check exists for.
-        state("queued", vm.queued.map { it.copy(blockedAt = android.os.SystemClock.elapsedRealtime(), tries = 1) })
+        holdRow()
         // Bill pastes it himself meanwhile; the log now has it.
         log = chat("make test", "make test")
         passes()
@@ -97,10 +96,15 @@ class BangOnceHd235Test {
     @Test fun aBlockedRowWhoseCommandIsAlreadyThereIsWithdrawn() = phone {
         val card = cards(chat("make test")).single()
         assertEquals(BangState.QUEUED, run(card))
-        state("queued", vm.queued.map { it.copy(blockedAt = android.os.SystemClock.elapsedRealtime(), tries = 1) })
+        holdRow()
         log = chat("make test", "make test")
         passes()
         assertTrue("row left: ${vm.queued.map { it.text }}", vm.queued.none { it.text.contains("make test") })
+    }
+
+    /** The state a refused write leaves: the row stayed, and its last attempt typed nothing. */
+    private fun Phone.holdRow() {
+        state("queued", vm.queued.map { it.copy(blockedAt = 1L, triedAt = 1L, tries = 1) })
     }
 
     private class Phone : Herdr.Commands {
