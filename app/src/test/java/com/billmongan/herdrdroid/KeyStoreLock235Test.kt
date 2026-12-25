@@ -186,6 +186,32 @@ class KeyStoreLock235Test {
         assertFalse(v.locked)
     }
 
+    @Test fun aLockedAnswerKeepsTheCoverWhileTheNextCheckWaits() {
+        val v = AppViewModel(app).also { vm = it }
+        until("open") { !v.locked && v.lockAsk?.isActive != true }
+        KeyWorker.limitMs = 5_000
+        keys[Vaults.PW_NEW] = key(1, 3)
+        Vaults.away()
+        v.askAppLock()
+        val prior = checkNotNull(v.lockAsk)
+        v.askAppLock()
+        waitForWorkerAnswer(true)
+        silent()
+        until("the retry started") { prior.isCompleted }
+        assertTrue("covered while the retry waits", v.lockUnknown || v.locked)
+        answers.countDown()
+        until("locked") { v.locked && !v.lockUnknown }
+    }
+
+    // Keep the main looper paused until the worker has recorded its answer.
+    private fun waitForWorkerAnswer(locked: Boolean) {
+        val end = System.nanoTime() + 5_000_000_000L
+        while (Vaults.needsUnlock(app) != locked) {
+            assertTrue("the worker never answered", System.nanoTime() < end)
+            Thread.sleep(5)
+        }
+    }
+
     @Test fun anOpenAnswerWaitingForTheMainThreadCannotUncoverAfterScreenOff() {
         val v = AppViewModel(app).also { vm = it }
         until("open") { !v.locked && v.lockAsk?.isActive != true }
@@ -194,12 +220,7 @@ class KeyStoreLock235Test {
         v.refreshAppLock()
         val prior = checkNotNull(v.lockAsk)
         assertTrue(v.lockUnknown)
-        // Keep the main looper paused until the worker has recorded its open answer.
-        val end = System.nanoTime() + 5_000_000_000L
-        while (Vaults.needsUnlock(app) != false) {
-            assertTrue("the worker never answered", System.nanoTime() < end)
-            Thread.sleep(5)
-        }
+        waitForWorkerAnswer(false)
         silent()
         Vaults.away() // The screen-off receiver invalidates the answer without asking again.
         until("the old answer reached the main thread") { prior.isCompleted }

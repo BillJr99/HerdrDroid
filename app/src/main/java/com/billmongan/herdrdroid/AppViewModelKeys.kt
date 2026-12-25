@@ -137,7 +137,7 @@ internal fun AppViewModel.askAppLock() {
     val app = getApplication<android.app.Application>()
     // Not known at all: nothing is shown until it is. A start waits for this too.
     val start = locked && !appLock
-    lockUnknown = start || foreground && !locked && Vaults.needsUnlock(app) == null
+    lockUnknown = start || foreground && !locked && Vaults.needsUnlock(app) != false
     if (lockAsk?.isActive == true) { lockAskAgain = true; return }
     lockAskAgain = false
     lockAsk = viewModelScope.launch {
