@@ -47,7 +47,7 @@ class Fleet(
     private val sessionMss: (String) -> Int? = { null },
     private val learnedMss: (String, String) -> Int? = { _, _ -> null },
     /** 2.3.5: looks up a server's sign-in when its connection is made, in place of [credentials] and [keystoreKey]. */
-    private val signIn: ((Server) -> com.billmongan.herdrdroid.SignIn)? = null,
+    internal val signIn: ((Server) -> com.billmongan.herdrdroid.SignIn)? = null,
 ) {
     var states by mutableStateOf<Map<String, FleetState>>(emptyMap())
         private set

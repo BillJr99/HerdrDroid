@@ -56,6 +56,8 @@ object KeyWorker {
 
     private class Lane(val number: Int) {
         @Volatile var stuck = false
+        /** When the call that runs now began, in ms; 0 while none does. */
+        @Volatile var began = 0L
         val pool = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
             Thread(r, "key-store-$number").apply { isDaemon = true }
         }.apply { allowCoreThreadTimeOut(true) }
@@ -72,7 +74,12 @@ object KeyWorker {
 
     internal fun onMain(): Boolean = Looper.getMainLooper()?.thread === Thread.currentThread()
 
-    /** Runs [work], which uses the key store. Waits for it, but not longer than the limit: then [KeyStoreSilent]. */
+    private fun ms() = System.nanoTime() / 1_000_000
+
+    /**
+     * Runs [work], which uses the key store. Waits for it, but no call that runs may take longer than the limit: then
+     * [KeyStoreSilent]. One that only stands in the queue goes on waiting as long as those before it come back in time.
+     */
     fun <T> call(work: () -> T): T {
         if (inline || inside.get() == true) return work()
         if (onMain()) {
@@ -84,18 +91,25 @@ object KeyWorker {
         val lane = open() ?: throw KeyStoreSilent()
         val task = FutureTask(Callable {
             inside.set(true)
-            try { before?.invoke(); work() } finally { inside.remove(); returned(lane) }
+            lane.began = ms()
+            try { before?.invoke(); work() } finally { inside.remove(); lane.began = 0L; returned(lane) }
         })
         lane.pool.execute(task)
-        return try {
-            task.get(limitMs, TimeUnit.MILLISECONDS)
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
-        } catch (e: TimeoutException) {
-            // One that still waits behind another never starts now. One that runs goes on; nobody gets what it returns.
-            task.cancel(false)
-            givenUp(lane)
-            throw KeyStoreSilent()
+        val asked = ms()
+        while (true) {
+            val began = lane.began
+            try {
+                return task.get((limitMs - (ms() - (if (began == 0L) asked else began))).coerceAtLeast(1), TimeUnit.MILLISECONDS)
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            } catch (e: TimeoutException) {
+                // Another one runs by now, or this one: its own time counts.
+                if (!lane.stuck && lane.began != began) continue
+                // One that still waits behind another never starts now. One that runs goes on; nobody gets what it returns.
+                task.cancel(false)
+                givenUp(lane)
+                throw KeyStoreSilent()
+            }
         }
     }
 
@@ -138,7 +152,7 @@ object KeyWorker {
 
     /** Runs [work] in the line. It outlives the screen that asked for it: the last draft is saved while the app closes. */
     internal fun <T> save(work: () -> T): Deferred<T> =
-        if (inline) CompletableDeferred<T>().apply { completeWith(runCatching(work)) } else scope.async(line) { work() }
+        if (inline) CompletableDeferred<T>().apply { runCatching(work).fold(::complete, ::completeExceptionally) } else scope.async(line) { work() }
 
     /** Runs [read] in the line, then hands its result to [then] on the main thread. */
     internal fun <T> fetch(read: () -> T, then: (Result<T>) -> Unit) {

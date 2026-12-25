@@ -739,6 +739,17 @@ object Vaults {
         }
     }
 
+    /**
+     * Runs [post], which shows or hides a text by [locked]. On the main thread with nothing recent known, the key store is asked
+     * first, off it, and [post] runs with the answer: a text is hidden because of a lock, not for want of a look. Without an
+     * answer it runs too, and hides.
+     */
+    fun whenKnown(post: () -> Unit) {
+        val known = synchronized(this) { last?.let { clock() - it.at < FRESH_MS } == true }
+        if (known || lockedOverride != null || !there || !KeyWorker.onMain()) return post()
+        KeyWorker.fetch({ locked() }) { post() }
+    }
+
     /** Called on the main thread when it was told "locked" for want of an answer, and the answer is "open". */
     @Volatile internal var onOpen: (() -> Unit)? = null
 
@@ -764,6 +775,8 @@ object Vaults {
     /** The last look is some time ago, so it is time for another one. */
     internal val old: Boolean get() = synchronized(this) { last?.let { clock() - it.at >= FRESH_MS } == true }
 
+    /** What [migrate] says when nothing was left to do. */
+    internal const val MIGRATED = "already done"
     private const val FRESH_MS = 10_000L
     private const val OPEN_UNSURE_MS = 15_000L
     private const val OPEN_MOST_MS = 300_000L
@@ -853,11 +866,11 @@ object Vaults {
      */
     fun migrate(ctx: Context, store: ServerStore, chatDir: java.io.File): String {
         if (!deviceSecure(ctx)) return "no secure screen lock; the old keys stay"
-        if (migrated()) return "already done"
         val w = lock.writeLock()
         w.lock()
         try {
-            if (migrated()) return "already done"
+            // Also on a phone that was done before 2.3.5: the store has to know that the old keys are gone.
+            if (migrated()) return MIGRATED.also { store.retireOldKeys(store.all()) }
             KeyWorker.call { newKey(PW_NEW); newKey(CH_NEW) }
             // Each step asks the key store on its own and waits no longer than its limit, so this pass always ends and frees the
             // lock. What it opened comes back here before it is sealed: the key store's thread never waits for the lock held here.

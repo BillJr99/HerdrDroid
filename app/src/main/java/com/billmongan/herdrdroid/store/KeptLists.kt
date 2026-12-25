@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
  * Lists kept on the phone by place, each read the first time it is asked for. [aside]: by [KeyWorker], so the main thread never
  * waits for the key store. Then a list is empty until it is read, and changes made before that are applied to what was read.
  * Nothing is written for a place that is not read yet, so an unread list is never replaced by an empty or shorter one.
+ * [read] throws when it could not read; what is proven damaged it sets aside, and gives an empty list.
  */
 internal class KeptLists<T>(
     private val read: (String) -> List<T>, private val write: (String, List<T>) -> Unit, private val aside: Boolean,
@@ -24,10 +25,9 @@ internal class KeptLists<T>(
         p.reading = true
         fun came(got: Result<List<T>>) {
             p.reading = false
-            // Locked, or no answer: it stays unread and is read again the next time it is asked for.
-            if (got.exceptionOrNull() is VaultLocked) return
+            // Locked, no answer or any other failure: it stays unread and is read again the next time it is asked for.
+            val kept = got.getOrNull() ?: return
             p.read = true
-            val kept = got.getOrDefault(emptyList())
             p.shown.value = p.waiting.fold(kept) { all, change -> change(all) }
             if (p.waiting.isNotEmpty()) store(at, p.shown.value)
             p.waiting.clear()
