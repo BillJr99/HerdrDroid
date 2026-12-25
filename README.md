@@ -1788,34 +1788,9 @@ To keep a new test class safe:
 - An answer that could not go keeps your choice: **Send again** gives it to the question that is still open.
 - Claude Code's own hints in an empty input box no longer count as a draft while a `!` command runs or a message is queued, or when a narrow pane cuts them short. See [Talking to an agent](#talking-to-an-agent).
 
-### 2.2.32
-
-- When you confirm Send on a pane's draft card, the app reads the pane again, sends the draft and checks that it left the input box. If it can't send, the message names the reason, such as a question waiting for an answer.
-- Send also accepts a message that Grok suggests in its own input box.
-- Oh My Pi no longer shows a question card while it is only running a command.
-- Oh My Pi's status hint in an empty input box no longer shows as a draft when a busy pane draws it more than once.
-- Send now works again in Claude while helpers are running. It also works in a narrow pane, where Claude cuts its footer short, and in vim mode. It still refuses while a panel or dialog is open.
-- A Pi permission prompt that Herdr reports as finished now gets its card. If part of the prompt is off screen (its top, or a tall prompt cut at the bottom past its options), the card says so and has no answer buttons, so answer it in Terminal.
-- An answer to a question no longer stops when the screen moves, is half drawn, can't be checked for a moment or loses its connection. The app reads the question again and finishes the answer by itself, for every agent, for questions with several steps and for typed answers too. It still sends nothing when another question is open, when the question is gone, or when it can't prove that a permission prompt is the one you answered.
-- A tap on another step of a question works while the typed-answer row is highlighted in Claude. The app moves the highlight off that row first.
-- One tap on an answer sends its keys once. The app never presses Enter again by itself. If the same question still shows, the card says the app can't tell whether the answer went through, and the buttons come back about eight seconds after your tap.
-- A pane with a saved chat opens on that chat. A pane without one shows Loading the chat until its log answers. The terminal no longer appears first. A log read that hangs gives way to the screen view after ten seconds, and a kept chat whose log is gone does not stay up. Your choice of Terminal view is kept for each pane.
-- In Chat, the blue Send button now sends into a working agent's turn, and Queue (send when ready) is in the menu on its arrow. An agent that can't take a message while it works, such as Grok, has Queue on the button. See [Send reaches a working agent now](#send-steers-a-working-agent).
-- The agent list, the drawer and the cards of agents on other servers show the full model name with its version. When a Pi pane shows only a route, the list names the model that gave its last reply.
-- An agent with an open question keeps the question card's yellow, even when your last answer was not sent. Red now means that no question is left to answer, or an error.
-- When Claude Code or Codex restarts in a pane, the chat now shows the end of the session before it, above a dated divider, and Load earlier goes further back. This works for sessions the app has seen since 2.2.32 was installed. Messages Codex sends while it goes on working now show in the chat too.
-- A Claude question menu now gets its card when a tab title holds a full stop, colon, question mark or exclamation mark, such as a version number. Answers also go through in a narrow pane, where the row of tabs wraps onto a second line.
-- Questions from Muse Code 1.5 now get a card: single choice, checkboxes, and the review step before the answers are submitted. While a note field is open in Muse, the card shows the question's rows and the terminal keys. Oh My Pi 19.6 checkbox questions get a card too, and a long first question no longer hides the card of the next one. An OpenCode question the app can't read whole now has the terminal keys under its text. An open menu the app can't read shows the keys even when Herdr reports the pane as working.
-- When someone was typing in a pane a moment ago, Send waits until the typing stops and then sends by itself. It no longer shows a warning, and it no longer takes the app's own text or an agent's suggestion for typing. A draft left in the box still holds the message.
-- A message you send no longer comes back because the pane was busy, scrolled back or hard to read, or because the connection dropped. It waits, says Waiting to send, and goes by itself once the pane is free. A held message never times out. If the app is locked, it goes by itself after you unlock. **Remove** ends it. An approved message to another agent waits only until its card expires, 10 minutes after it appeared, and a prompt to an agent on another server waits only while you keep its dialog open. After about two minutes it also says why. Send draft and Clear draft do the same, with a Cancel button, and so do an approved message to another agent, a prompt to an agent on another server and a long pasted text that could not be uploaded. The app still stops when the pane holds another agent or somebody else's text, and it never sends a message again if the first one may have arrived.
-- The title bar, the agent list and the drawer show quota and hold for every agent pane on every server. The app checks about once a minute while it is open, and a failed read keeps the last figure with its age. A figure that comes from another server names that server. A pane shows Held only when its own server says so, or its own account is at 95%.
-- In a Claude question, a long typed answer that wraps over several rows is now submitted, also when it replaces an earlier answer. A moving spinner, a re-wrapped line or a slow tap no longer makes the app say that the question may be new.
-- A Pi or Oh My Pi pane that has just started a session shows an empty chat until its first reply, not another pane's chat. A message sent to one of these panes from another server is now confirmed there.
-- Settings has a new switch, **Keep connected in the background**. With it on, the open server's connection stays up while the app is idle, for as long as Android allows, so coming back needs no reconnect. It uses some battery. It is off unless you already use alerts. See [Staying connected](#staying-connected).
-
 ### Earlier releases
 
-The history of 2.2.31 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
+The history of 2.2.32 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
 
 ## Project layout
 
