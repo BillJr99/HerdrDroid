@@ -5032,6 +5032,10 @@ private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
     for (i in rows.indices) rows[i] = rows[i].take(splitAtWidth(rows[i], width)).trimEnd()
 }
 
+/** 2.3.5: a dialog's rows without OpenCode's sidebar beside them, for a reader of the [plain] screen itself. */
+internal fun withoutOpenCodeSidebar(plain: String): String =
+    openCodeGettingStartedColumn(plain).lines().toMutableList().also(::stripOpenCodeDialogSidebar).joinToString("\n")
+
 /** Strip the right column only from a session frame whose composer and sidebar both identify it. */
 internal fun openCodeChatColumn(screen: String): String {
     val rows = stripAnsi(screen).lines()

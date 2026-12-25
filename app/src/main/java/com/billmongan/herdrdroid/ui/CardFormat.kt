@@ -60,13 +60,17 @@ object CardFormat {
     /** One line that reads as a shell command: a lower-case program, then flags or paths ("rm -rf /x/build"). */
     private val SHELL = Regex("""^[a-z][\w.-]*(\s+(-{1,2}[\w-]+|\S*/\S*))+(\s+\S+)*$""")
 
+    /** The rows of [screen] in plain text, without what OpenCode draws beside its dialog. */
+    private fun rowsOf(screen: String): List<String> =
+        com.billmongan.herdrdroid.herdr.withoutOpenCodeSidebar(com.billmongan.herdrdroid.herdr.stripAnsi(screen).replace("\r", "")).lines()
+
     /** A screen line: [norm] as questionParts sees it, [text] without the box around it, [col] where it starts. */
     private class Line(val norm: String, val text: String, val col: Int)
 
     private fun squash(s: String) = s.filterNot { it.isWhitespace() }
     private val GROK_ICON = Regex("""^\?\s{2,}(?=\S)""")
 
-    private fun screenLines(screen: String): List<Line> = screen.lines().map { raw ->
+    private fun screenLines(screen: String): List<Line> = rowsOf(screen).map { raw ->
         val l = raw.trimEnd().trimEnd { it in FRAME || it in "╮╯" }
         var norm = l.trim().trimStart { it in MARKS }.trimEnd { it in "│┃╮╯─ " }.trim()
         norm = norm.removePrefix("$ ").trim()
@@ -381,7 +385,7 @@ object CardFormat {
     fun optionNotes(screen: String?, choices: List<Choice>): Map<String, String> {
         if (screen.isNullOrBlank() || choices.isEmpty()) return emptyMap()
         // 2.2.8: a styled read, or one whose rows end in "\r" (herdr's ANSI reads), reads the same.
-        val raw = com.billmongan.herdrdroid.herdr.stripAnsi(screen).replace("\r", "").lines()
+        val raw = rowsOf(screen)
         val rows = raw.indices.mapNotNull { i ->
             OPTION_ROW.find(raw[i])?.let { m -> Triple(i, m.groupValues[1].ifEmpty { m.groupValues[2] }, m.groups[3]!!.range.first) }
         }
