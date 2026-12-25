@@ -86,6 +86,8 @@ class SendAllVm235Test {
 
         fun status(s: Status) {
             statusNow = s
+            frame = if (s == Status.NEEDS_YOU) res("/screens/grok/captured-2214-cross-harness/question.ansi") else grokRunning
+            vm.recordPaneRead(frame, "p1")
             panes("p1")
         }
 
@@ -260,6 +262,7 @@ class SendAllVm235Test {
             takeOldest()
             if (taken.size == 1) pending(3, "meanwhile")
         }
+        vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
             if (taken == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
