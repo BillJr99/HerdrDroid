@@ -35,12 +35,13 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class StillTest : RealTime() {
-    /** Every text on the screen in one frame, with its top in pixels. */
-    private class Frame(val ms: Long, val tops: Map<String, Int>)
+    /** Every text in one frame, with its top in pixels; [seen]: those not scrolled out of view or under the header. */
+    private class Frame(val ms: Long, val tops: Map<String, Int>, val seen: Set<String>)
 
     private fun look(from: Long): Frame {
         fun roots(v: View): List<ViewRootForTest> = listOfNotNull(v as? ViewRootForTest) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { roots(g.getChildAt(it)) } } ?: emptyList())
         val tops = LinkedHashMap<String, Int>()
+        val seen = HashSet<String>()
         WindowInspector.getGlobalWindowViews().flatMap(::roots).forEach { r ->
             r.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).forEach { n ->
                 val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } ?: n.config.getOrNull(SemanticsProperties.TestTag)?.let { "#$it" }
@@ -48,10 +49,11 @@ class StillTest : RealTime() {
                     var key = text.take(60)
                     while (key in tops) key += "'"
                     tops[key] = n.positionInRoot.y.roundToInt()
+                    if (n.boundsInRoot.height > 0f) seen += key
                 }
             }
         }
-        return Frame(SystemClock.uptimeMillis() - from, tops)
+        return Frame(SystemClock.uptimeMillis() - from, tops, seen)
     }
 
     private fun watch(seconds: Int): List<Frame> {
@@ -87,7 +89,7 @@ class StillTest : RealTime() {
             // Several cards have the same words, told apart by their order. When one of them says something else now, that order is another one.
             val words = { f: Frame -> f.tops.keys.groupingBy { it.trimEnd('\'') }.eachCount() }
             val (was, now) = words(a) to words(b)
-            val moved = b.tops.filter { (t, y) -> !t.startsWith("Asked ") && t.trimEnd('\'').let { was[it] == now[it] } && a.tops[t]?.let { it != y } == true }
+            val moved = b.tops.filter { (t, y) -> (t in a.seen || t in b.seen) && !t.startsWith("Asked ") && t.trimEnd('\'').let { was[it] == now[it] } && a.tops[t]?.let { it != y } == true }
             val gone = a.tops.keys - b.tops.keys
             val came = b.tops.keys - a.tops.keys
             moved.forEach { (t, y) ->
