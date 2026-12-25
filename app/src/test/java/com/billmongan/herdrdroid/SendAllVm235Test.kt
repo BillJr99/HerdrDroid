@@ -5,6 +5,7 @@ import androidx.compose.runtime.MutableState
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.BACKGROUND_REFUSED_MARK
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.BackgroundStep
 import com.billmongan.herdrdroid.herdr.Backgrounder
@@ -57,6 +58,7 @@ class SendAllVm235Test {
         private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
         private val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override var connection: Any? = Any()
+        val taken = mutableListOf<Long>()
         val keys = mutableListOf<String>()
         var afterCtrlB: String? = null
         var afterKey: (() -> Unit)? = null
@@ -95,6 +97,7 @@ class SendAllVm235Test {
 
         /** The agent takes one queued message, as a Ctrl+B press does: it leaves the queue. */
         fun take(id: Long) {
+            taken += id
             state("pendingSends", vm.pendingSends.filter { it.id != id })
         }
 
@@ -121,17 +124,18 @@ class SendAllVm235Test {
             "{\"pane_id\":\"p1\",\"workspace_id\":\"w1\",\"tab_id\":\"tab\",\"agent\":\"$agent\",\"agent_status\":\"$statusWord\",\"cwd\":\"/fixture\",\"terminal_id\":\"$t\",\"scroll\":{\"offset_from_bottom\":0}}"
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("BACKGROUND_REFUSED_MARK" in command) {
+            if (BACKGROUND_REFUSED_MARK in command) {
                 val now = com.billmongan.herdrdroid.herdr.cardOccupantDigest(
                     org.json.JSONObject(paneOn("t1")))
-                val occupant = Regex(""""'p1' '([0-9a-f]{64})' '-'"""").find(command)?.groupValues?.get(1)
+                val occupant = Regex("""'p1' '([0-9a-f]{64})' '-'"""").find(command)?.groupValues?.get(1)
                 if (now != occupant) return ExecResult(1, "OCCUPANT_REFUSED\n", "")
                 val step = BackgroundStep.entries.single {
-                    Regex(""""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """").containsMatchIn(command)
+                    Regex("""'p1' '${it.check}'(?: (?:[0-9a-f]{64}|-)){0,2} && """").containsMatchIn(command)
                 }
                 if (!backgroundCheckPasses(step, frame)) return ExecResult(1, "BACKGROUND_REFUSED\n", "")
                 keys += command.trimEnd().substringAfterLast("'send-keys' 'p1' ").split("' '")
                     .joinToString(" ") { it.trim('\'') }
+                if (uncertainWrites) return ExecResult(-2, OCCUPANT_PASSED_MARK, "")
                 afterCtrlB?.let { frame = it }
                 afterKey?.invoke()
                 return ok(com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n")
@@ -145,10 +149,7 @@ class SendAllVm235Test {
                     beforeNthRead?.invoke(reads)
                     ok(frame)
                 }
-                command.contains("'pane' 'send-keys' 'p1' ") -> {
-                    if (uncertainWrites) return ExecResult(-2, OCCUPANT_PASSED_MARK, "")
-                    ok("")
-                }
+                command.contains("'pane' 'send-keys' 'p1' ") -> error("unguarded key")
                 else -> ok("")
             }
         }
@@ -198,9 +199,9 @@ class SendAllVm235Test {
         vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
-            if (vm.sendAllDone("p1") == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
+            if (taken == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L, 2L, 3L), taken)
         assertNull("the run ends when the queue is empty", vm.sendingAll["p1"])
         assertEquals("one press per message", 3, keys.size)
     }
@@ -219,6 +220,7 @@ class SendAllVm235Test {
             drain(10, 2)
             if (vm.sendAllDone("p1") == listOf(1L)) break
         }
+        assertEquals(listOf(1L), taken)
         assertEquals(listOf(1L), vm.sendAllDone("p1"))
         assertNotNull("still waiting on the question", vm.sendingAll["p1"])
         val keysWhileBlocked = keys.size
@@ -228,9 +230,9 @@ class SendAllVm235Test {
         afterKey = { takeOldest() }
         for (i in 0 until 400) {
             drain(10, 2)
-            if (vm.sendAllDone("p1") == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
+            if (taken == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L, 2L), taken)
         assertNull(vm.sendingAll["p1"])
     }
 
@@ -238,17 +240,15 @@ class SendAllVm235Test {
         pending(1, "first")
         pending(2, "second")
         pending(3, "third")
-        var pushes = 0
-        afterKey = {
-            pushes++
-            if (pushes == 1) takeOldest() else uncertainWrites = true
-        }
+        afterKey = { takeOldest(); uncertainWrites = true }
         vm.sendAllImmediately("p1")
         for (i in 0 until 100) {
             drain(10, 2)
             if (vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L), taken)
+        assertEquals(2, keys.size)
+        assertEquals(listOf(2L, 3L), vm.pendingSendsShown("p1").map { it.id })
         assertNull("stopped, not waiting", vm.sendingAll["p1"])
         assertTrue("says the result is unknown", vm.notice.orEmpty().contains("unknown", ignoreCase = true))
     }
@@ -256,34 +256,31 @@ class SendAllVm235Test {
     @Test fun messageAddedMeanwhileIsSentToo() = fixture("grok", grokRunning) {
         pending(1, "first")
         pending(2, "second")
-        afterKey = { takeOldest() }
-        vm.sendAllImmediately("p1")
-        for (i in 0 until 200) {
-            drain(10, 2)
-            if (vm.sendAllDone("p1") == listOf(1L, 2L)) break
+        afterKey = {
+            takeOldest()
+            if (taken.size == 1) pending(3, "meanwhile")
         }
-        pending(3, "meanwhile")
         for (i in 0 until 400) {
             drain(10, 2)
-            if (vm.sendAllDone("p1") == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
+            if (taken == listOf(1L, 2L, 3L) && vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L, 2L, 3L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L, 2L, 3L), taken)
         assertNull(vm.sendingAll["p1"])
     }
 
     @Test fun stopEndsTheRun() = fixture("grok", grokRunning) {
         pending(1, "first")
         pending(2, "second")
-        afterKey = { take(1L) }
+        afterKey = { take(1L); status(Status.NEEDS_YOU) }
         vm.sendAllImmediately("p1")
         for (i in 0 until 200) {
             drain(10, 2)
             if (vm.sendAllDone("p1") == listOf(1L)) break
         }
-        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L), taken)
         vm.stopSendAll("p1")
         drain(rounds = 60)
-        assertEquals(listOf(1L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L), taken)
         assertNull(vm.sendingAll["p1"])
         assertEquals("the first left, the second stays queued", listOf(2L), vm.pendingSendsShown("p1").map { it.id })
     }
@@ -293,7 +290,7 @@ class SendAllVm235Test {
     @Test fun quotaHoldStopsTheRun() = fixture("grok", grokRunning) {
         val key = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.key("grok"))
         val reading = com.billmongan.herdrdroid.herdr.QuotaReading(
-            1_700_000_000_000L,
+            System.currentTimeMillis(),
             listOf(com.billmongan.herdrdroid.herdr.QuotaItem("weekly", 100.0, null)))
         state("quotas", mapOf(key to reading))
         pending(1, "first")
@@ -304,7 +301,8 @@ class SendAllVm235Test {
             drain(10, 2)
             if (vm.sendingAll["p1"] == null) break
         }
-        assertEquals(emptyList<Long>(), vm.sendAllDone("p1"))
+        assertTrue(keys.isEmpty())
+        assertEquals(emptyList<Long>(), taken)
         assertNull(vm.sendingAll["p1"])
         assertEquals("nothing sent on a quota hold", 2, vm.pendingSendsShown("p1").size)
     }
@@ -316,10 +314,52 @@ class SendAllVm235Test {
         vm.sendAllImmediately("p1")
         for (i in 0 until 400) {
             drain(10, 2)
-            if (vm.sendAllDone("p1") == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
+            if (taken == listOf(1L, 2L) && vm.sendingAll["p1"] == null) break
         }
-        assertEquals(listOf(1L, 2L), vm.sendAllDone("p1"))
+        assertEquals(listOf(1L, 2L), taken)
         assertNull(vm.sendingAll["p1"])
         assertNull("no run leaks into another chat", vm.sendingAll["p2"])
+    }
+
+    @Test fun diag01_menuEntryShown() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        assertEquals("Send all immediately (1)", vm.sendAllMenuEntry("p1"))
+    }
+
+    @Test fun diag02_runRegisters() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        afterKey = { takeOldest() }
+        vm.sendAllImmediately("p1")
+        assertTrue("the run registered", vm.sendingAll.containsKey("p1"))
+    }
+
+    @Test fun diag03_pressFires() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        afterKey = { takeOldest() }
+        vm.sendAllImmediately("p1")
+        for (i in 0 until 100) {
+            drain(10, 2)
+            if (keys.isNotEmpty()) break
+        }
+        assertTrue("a Ctrl+B press went out, keys=$keys", keys.isNotEmpty())
+    }
+
+    @Test fun diag04_takeRemovesWithoutCoroutines() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        pending(2, "two")
+        takeOldest()
+        assertEquals(listOf(2L), vm.pendingSendsShown("p1").map { it.id })
+    }
+
+    @Test fun diag05_singleDeliveryMarksDone() = fixture("grok", grokRunning) {
+        pending(1, "one")
+        afterKey = { takeOldest() }
+        vm.sendAllImmediately("p1")
+        for (i in 0 until 200) {
+            drain(10, 2)
+            if (taken == listOf(1L) && vm.sendingAll["p1"] == null) break
+        }
+        assertEquals(listOf(1L), taken)
+        assertNull(vm.sendingAll["p1"])
     }
 }
