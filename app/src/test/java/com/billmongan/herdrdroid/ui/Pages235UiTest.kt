@@ -34,6 +34,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.ApprovalNotice
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
+import com.billmongan.herdrdroid.needText
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.FakePlugins
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -241,7 +242,7 @@ class Pages235UiTest {
         assertTrue("Each button of a card types its key into the tab" in java.io.File("../README.md").readText())
     }
 
-    @Test fun oneAgentNeedsYou() = assertEquals(listOf("1 needs you", "2 need you"), listOf(1, 2).map(com.billmongan.herdrdroid::needText))
+    @Test fun oneAgentNeedsYou() = assertEquals(listOf("1 needs you", "2 need you"), listOf(1, 2).map(::needText))
 
     @Test fun theWordsForSeveralServers() {
         val old = PluginState.Installed("1.0.0", true, newer = "1.1.0")
