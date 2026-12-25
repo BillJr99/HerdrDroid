@@ -1444,7 +1444,11 @@ class AppViewModel internal constructor(
                 }
                 stage = LinkDiag.Stage.APPLY
                 var saved = server
-                if (remember && password != null) saved = saved.copy(passwordCipher = PasswordVault.encrypt(password))
+                // 2.3.5: a phone that can't store the password still signs in, and asks for it the next time.
+                if (remember && password != null) try { saved = saved.copy(passwordCipher = PasswordVault.encrypt(password)) } catch (e: Exception) {
+                    DiagLog.log("connect", "the password was not saved: ${e.javaClass.simpleName}", server.id)
+                    flash("This phone couldn't save the password, so it will be asked again.")
+                }
                 if (saved != server) store.save(saved)
                 reloadServers()
                 closeSession()

@@ -1560,6 +1560,8 @@ To keep a new test class safe:
 
 - **More providers on Usage.** A **Providers** part shows subscriptions, money spent and traffic, as far as the computer knows them.
 - **A tapped answer is found by its words.** It goes with the number it has now, also when the list changed. If the answer is gone, nothing is sent and the card shows [what is asked now](#tapped-answers).
+- **A question is not missed after a broken connection.** The app looks at a finished agent's screen once. If the connection broke during that look, it now looks again.
+- **An answer that waited says so until you have seen it.** When an answer waited for the connection and could not go, its line stays on the card. It used to go away after five seconds.
 - **A shorter left menu.** First what you work with: **Waiting on you**, **Board**, **Coordinator** and **Usage**. Then the app itself: **Servers**, **Plugins**, **Voice Control**, **Notifications**, **Diagnostics** and **Settings**. **What's new** is now in **Settings › Updates**.
 - **Settings is a short list.** Each section shows what is set now and opens as a page of its own. **Find a setting** at the top also finds the settings that moved, and goes there: usage alerts to **Usage**, the connection to **Servers**, the timed default to the gear of **Waiting on you**, and the coordinator's choices to **Coordinator**. Everything you had set stays.
 - **Plugins is easier to read.** Every plugin is a card with one sentence and how it stands. It unfolds when you tap it or when it needs you, and the rest is behind **More**.

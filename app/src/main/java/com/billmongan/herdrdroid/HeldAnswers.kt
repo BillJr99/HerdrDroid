@@ -77,6 +77,8 @@ internal class HeldAnswer(
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
+    /** The card said for a while that it would go, or there was no link at the tap. You may have looked away since. */
+    var promised = false
     /** What it waits for is a free channel on the computer. */
     var noPlace by mutableStateOf(false)
     /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
@@ -436,8 +438,9 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     // 2.3.2: a dropped tap with no words of his own goes by itself after a few seconds on the open chat,
     // the way OK dismisses it. Typed words, and anything that may have gone, stay until he taps OK, and
     // so does a drop found on another pane, which is the case the line's own comment is about.
+    // 2.3.5: so does one that waited for the connection: its line was gone before you looked again, and the card stood there as if never tapped.
     a.autoDismiss?.cancel()
-    if (a.act !is AnswerAct.Typed && !a.mayHaveGone) {
+    if (a.act !is AnswerAct.Typed && !a.mayHaveGone && !a.promised) {
         a.autoDismiss = viewModelScope.launch {
             delay(5_000)
             if (a.phase != AnswerPhase.DROPPED || a.act is AnswerAct.Typed || a.mayHaveGone ||
@@ -472,7 +475,7 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
         val target = if (first || foreground) heldTarget(a) else null
         if (first) link = target?.connection
         first = false
-        if (target == null || target.connection !== link || waited() > BRIEF_MS) a.strict = true
+        if (target == null || target.connection !== link || waited() > BRIEF_MS) { a.strict = true; a.promised = true }
         var pause = HELD_LOOK_MS
         var refused: String? = null
         if (target != null) {

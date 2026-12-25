@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,6 +80,7 @@ import java.util.UUID
 import kotlinx.coroutines.delay
 
 /** The saved herdr servers. Tap one to connect. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ServersScreen(vm: AppViewModel) {
     var finding by remember { mutableStateOf(false) }
@@ -154,7 +154,7 @@ fun ServersScreen(vm: AppViewModel) {
                     )
                 }
             }
-            PullRefresh({ vm.checkServers() }, Modifier.fillMaxSize()) {
+            PullRefresh({ vm.checkServers() }, Modifier.weight(1f).fillMaxWidth()) {
             val list = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(vm.seek) { if (vm.seek == SEEK_CONNECTION) { list.scrollToItem(vm.servers.size); vm.seek = null } }
             LazyColumn(
@@ -260,24 +260,24 @@ fun ServersScreen(vm: AppViewModel) {
                     }
                 }
                 item(key = "connection") { Section("Connection") { KeepConnectedSetting(vm) } }
-                item { Spacer(Modifier.height(96.dp)) }
             }
+            }
+            // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap. 2.3.5: under the list, not over its text.
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("servers-buttons"),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = { finding = true }, modifier = Modifier.align(Alignment.CenterVertically)) { Text("Find on this network") }
+                ExtendedFloatingActionButton(
+                    onClick = { vm.screen = Screen.EditServer(null) },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add server") },
+                    containerColor = Palette.Blue,
+                    contentColor = Palette.OnBlue,
+                    // Named for screen readers and UI automation, which did not see its text.
+                    modifier = Modifier.semantics { contentDescription = "Add server" },
+                )
             }
         }
         if (vm.connecting) ServerConnecting(vm.connectNote, vm::cancelConnect)
-        // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap.
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-        Box(Modifier.weight(1f)) { androidx.compose.material3.OutlinedButton(onClick = { finding = true }) { Text("Find on this network") } }
-        ExtendedFloatingActionButton(
-            onClick = { vm.screen = Screen.EditServer(null) },
-            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            text = { Text("Add server") },
-            containerColor = Palette.Blue,
-            contentColor = Palette.OnBlue,
-            // Named for screen readers and UI automation, which did not see its text.
-            modifier = Modifier.semantics { contentDescription = "Add server" },
-        )
-        }
     }
 
     if (finding) LanFinderDialog(vm) { finding = false }

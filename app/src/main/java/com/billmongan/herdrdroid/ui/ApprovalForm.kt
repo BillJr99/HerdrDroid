@@ -241,7 +241,8 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
-/** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without. */
+/** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without, and under it only where large letters leave no room. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null,
     /** The coordinator recommends this one: the same outline as on a question card. */
@@ -251,10 +252,10 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
         .semantics { selected = chosen; contentDescription = listOfNotNull(spoken, under, hint).joinToString(". ") }.testTag(tag),
 ) {
     Column(Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            mark?.let { Text(it, color = if (coordinator) Palette.Green else Palette.Blue, fontWeight = if (coordinator) FontWeight.Bold else FontWeight.Normal, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("ask-suggested")) }
+            mark?.let { Text(it, color = if (coordinator) Palette.Green else Palette.Blue, fontWeight = if (coordinator) FontWeight.Bold else FontWeight.Normal, fontSize = 12.5.sp,
+                modifier = Modifier.align(Alignment.CenterVertically).testTag("ask-suggested")) }
         }
         under?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
     }

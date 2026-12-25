@@ -530,6 +530,17 @@ class QueueCards2233UiTest {
         assertEquals("nothing went out by itself", 0, a.decided.size)
     }
 
+    /** 2.3.5: "Coordinator re…" at the largest letters. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun whoRecommendsIsWholeAtTheLargestLetters() = chat {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        a.ask("Q-1", summary = "Makes Q-1."); a.suggest("Q-1", answer = "no", reason = "It deletes a file.")
+        show()
+        val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithTag("ask-suggested", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(got)
+        val r = got.single()
+        assertTrue("cut", !r.hasVisualOverflow && (0 until r.lineCount).none(r::isLineEllipsized))
+    }
+
     /** 2.3.5: it moves the answers down, never the question, and a tap that began before that sends nothing ([FormCard]). */
     @Test fun aRecommendationThatChangesLaterStaysAboveTheAnswers() = chat {
         a.ask("Q-1"); show()

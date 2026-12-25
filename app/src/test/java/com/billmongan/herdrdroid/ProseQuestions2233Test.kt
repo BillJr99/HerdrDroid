@@ -214,6 +214,8 @@ class ProseQuestions2233Test {
         /** What its log reader answers; null: it can't be read. */
         var log: String? = null
         var inputs = 0
+        /** The connection breaks on every read. */
+        var broken = false
         val run = mutableListOf<String>()
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, "herdr", Backend.TUI, null, this)
@@ -226,7 +228,7 @@ class ProseQuestions2233Test {
             if (kotlin.coroutines.coroutineContext[com.billmongan.herdrdroid.ssh.StillWanted]?.ok?.invoke() == false) throw com.billmongan.herdrdroid.ssh.StillWanted.No()
             inputs++; return ExecResult(if (log == null) 1 else 0, log.orEmpty(), "")
         }
-        private fun answer(command: String): ExecResult { run += command; return ExecResult(0, screen, "") }
+        private fun answer(command: String): ExecResult { run += command; if (broken) throw java.io.IOException("broken"); return ExecResult(0, screen, "") }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -462,6 +464,18 @@ class ProseQuestions2233Test {
         list(listOf(pane())); idle(10_000)
         assertEquals(2, far.run.count { "'pane' 'read'" in it })
         assertNull(vm.sessions().single().asks)
+    }
+
+    /** 2.3.5: a connection that broke during that one look hid the question for good. */
+    @Test fun aLookThatFailedIsDoneAgain() = away(emptyList()) { vm, far, list ->
+        far.screen = screen("claude", question, 80)
+        val idle = { repeat(4) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10_000)); Thread.sleep(50) } }
+        far.broken = true
+        list(listOf(pane())); idle()
+        assertNull(vm.sessions().single().asks)
+        far.broken = false
+        list(listOf(pane())); idle()
+        assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
     }
 
     @Test fun dismissingClearsThatMessageOnlyAndAlsoAfterARestart() {

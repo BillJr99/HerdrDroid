@@ -263,7 +263,8 @@ class Pages235UiTest {
     @Test fun pickingTheSameServerKeepsTheAgent() {
         val here = com.billmongan.herdrdroid.store.Server(id = "a", name = "Harbor", host = "harbor.example", port = 22, user = "dev", herdrPath = "herdr")
         val picked = mutableListOf<String>()
-        rule.setContent { ServerAndAgentFields(listOf(here, here.copy(id = "b", name = "Meadow")), here, { picked += it.id }, listOf("claude"), "claude", "") {} }
+        // One under the other, as its screens have them: without a column the second field lies over the first and takes the tap.
+        rule.setContent { Column { ServerAndAgentFields(listOf(here, here.copy(id = "b", name = "Meadow")), here, { picked += it.id }, listOf("claude"), "claude", "") {} } }
         fun pick(n: Int) { rule.onAllNodes(androidx.compose.ui.test.hasText("Change"))[0].performClick(); rule.onAllNodes(androidx.compose.ui.test.hasText(if (n == 0) "Harbor" else "Meadow") and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup()))[0].performClick(); rule.waitForIdle() }
         pick(0)
         assertEquals(emptyList<String>(), picked)
@@ -275,7 +276,15 @@ class Pages235UiTest {
         screens(); show(Screen.Servers)
         val find = rule.onNodeWithText("Find on this network").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val add = rule.onNodeWithContentDescription("Add server").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("$find $add", find.right < add.left)
+        assertTrue("$find $add", find.right <= add.left || find.bottom <= add.top)
+    }
+
+    /** 2.3.5: the two buttons lay over the end of the list, one of them without a background. */
+    @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp") fun theButtonsOfServersAreUnderTheList() = rig {
+        screens(); show(Screen.Servers)
+        val bar = rule.onNodeWithTag("servers-buttons").fetchSemanticsNode().boundsInRoot
+        val list = rule.onNode(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$list $bar", list.bottom <= bar.top)
     }
 
     @Test fun theColumnsOfATableLineUp() {

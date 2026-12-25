@@ -233,8 +233,11 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         settle(500)
     }
 
-    /** Taps [label] after bringing it on the screen. */
-    fun go(label: String) { reveal(label); tap(label) }
+    /** Taps [label] after bringing it on the screen, and once more when rows that came in meanwhile pushed it out of the list, as a person would. */
+    fun go(label: String) {
+        reveal(label)
+        try { tap(label) } catch (e: AssertionError) { if ("stood still" !in e.message.orEmpty() && "button" !in e.message.orEmpty()) throw e; reveal(label); tap(label) }
+    }
 
     /** Taps the first control with the test tag [tag] after bringing it on the screen. */
     fun goTag(tag: String) {
@@ -312,7 +315,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
             if ("idle" in e.message.orEmpty()) write("windows", windows())
-            if (runCatching { !connected() }.getOrDefault(false)) write("link", com.billmongan.herdrdroid.diag.DiagLog.text().lines().filter { "link" in it || "connect" in it }.takeLast(25).joinToString("\n"))
+            write("log", com.billmongan.herdrdroid.diag.DiagLog.text().lines().takeLast(40).joinToString("\n"))
             began = System.currentTimeMillis()
             runCatching { picture("failed") }
             // A window that this part left open would fail every part after it.

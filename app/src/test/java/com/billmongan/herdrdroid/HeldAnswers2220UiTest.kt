@@ -129,6 +129,21 @@ class HeldAnswers2220UiTest {
         assertEquals(listOf("enter"), sent)
     }
 
+    /** 2.3.5: it said "Will send when connected", so you looked away. Its line stays until you have seen it. */
+    @Test fun anAnswerThatWaitedForTheConnectionIsNotDroppedInSilence() = run {
+        show(); offline()
+        option("Yes").performClick()
+        rule.waitForIdle()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
+        frame = askedAgain
+        rule.runOnUiThread { swapConnection(); reconnected() }
+        drainWithTime { rule.waitForIdle(); shown("held-answer-note") }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        rule.waitForIdle()
+        assertTrue("its line went away by itself", shown("held-answer-note"))
+        assertEquals(emptyList<String>(), sent)
+    }
+
     /** 2.2.33: the choice is kept, and Send again gives it to the question that is on the screen. */
     @Test fun sendAgainGivesTheSameChoiceToTheQuestionOnTheScreen() = confirmMarked("held-answer-again")
     @Test fun tappingTheMarkedLineSendsOnceWithoutAnotherPrompt() = confirmMarked("held-answer-note")

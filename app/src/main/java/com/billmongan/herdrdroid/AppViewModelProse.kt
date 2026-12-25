@@ -472,7 +472,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 val connection = h.connectionIdentity ?: return@launch
                 val text = try { h.read(p.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                looked[Follows.key(serverId, p)] = clock()
+                // 2.3.5: only a look that worked counts ([read] notes it). After a broken connection the question was never found.
                 if (text != null && vm.clientFor(serverId)?.connectionIdentity === connection) read(serverId, p, text)
             }
         }

@@ -75,7 +75,13 @@ class TourSizesTest(private val name: String, private val look: Look?) {
             @Suppress("DEPRECATION")
             if (dialog != null) dialog.onBackPressed() else scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         }
-        override fun pump() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        /** The app's clock goes as fast as the made-up computers' own. When it ran ahead, the app gave up on a connection that was fine. */
+        private var pumped = System.nanoTime()
+        override fun pump() {
+            val now = System.nanoTime()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofNanos((now - pumped).coerceAtMost(1_000_000_000)))
+            pumped = now
+        }
     }
 
     companion object {
