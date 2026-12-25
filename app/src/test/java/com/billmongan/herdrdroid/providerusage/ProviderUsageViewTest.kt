@@ -120,11 +120,11 @@ class ProviderUsageViewTest {
     @Test
     fun olderThanTwoHoursSaysHowOld() {
         val stale = providerSections(
-            listOf(source("s1", "Desk", file(nowSec, row("zai", observedAt = nowSec - 3 * 3_600))),), nowMs,
+            listOf(source("s1", "Desk", file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 3 * 3_600))),), nowMs,
         ).flatMap { it.cards }.first { it.providerId == "zai" }
         assertNotNull(stale.lines.single().age)
         val fresh = providerSections(
-            listOf(source("s1", "Desk", file(nowSec, row("zai", observedAt = nowSec - 60)))), nowMs,
+            listOf(source("s1", "Desk", file(nowSec, row("zai", value = 1.0, observedAt = nowSec - 60)))), nowMs,
         ).flatMap { it.cards }.first { it.providerId == "zai" }
         assertNull(fresh.lines.single().age)
     }
