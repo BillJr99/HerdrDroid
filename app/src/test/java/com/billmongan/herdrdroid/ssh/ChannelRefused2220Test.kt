@@ -159,6 +159,28 @@ class ChannelRefused2220Test {
         assertSame(identity, ssh.socketIdentity)
     }
 
+    @Test fun aReadNoLongerWantedWhileQueuedDoesNotRunOrDropTheLink() = with { computer, ssh, identity ->
+        val reads = List(6) { async { ssh.execInputNow("read", ByteArray(0), 30, identity) } }
+        computer.waitFor { computer.runningCount("read") == 6 }
+        val checked = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val wanted = java.util.concurrent.atomic.AtomicBoolean(true)
+        val queued = async {
+            runCatching {
+                withContext(StillWanted { checked.complete(Unit); wanted.get() }) {
+                    ssh.execInput("obsolete", byteArrayOf(), 5, identity)
+                }
+            }.exceptionOrNull()
+        }
+        withTimeout(5000) { checked.await() }
+        wanted.set(false)
+        computer.end("read")
+        assertTrue(queued.await() is StillWanted.No)
+        assertFalse("obsolete" in computer.started)
+        assertSame(identity, ssh.socketIdentity)
+        repeat(5) { computer.end("read") }
+        reads.forEach { assertEquals(0, it.await().exit) }
+    }
+
     @Test fun anAnswerWaitsForAChannelAndGoesOutOnce() = with(limit = 3) { computer, ssh, identity ->
         val reads = List(3) { i ->
             async {
