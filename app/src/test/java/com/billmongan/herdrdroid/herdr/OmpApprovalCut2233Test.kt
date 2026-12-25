@@ -34,7 +34,7 @@ class OmpApprovalCut2233Test {
             for (calls in listOf(emptyList(), listOf(command.replace("line", "row").replace("notes.txt", "other.txt")), listOf(command, "$command\nmore"))) {
                 val p = card(screen, *calls.toTypedArray())
                 assertFalse(p.ompFromLog)
-                assertEquals(OMP_CUT_NOTE, p.parts!!.blocks.last().text)
+                assertEquals(OMP_PART_NOTE, p.parts!!.blocks.last().text)
             }
         }
     }

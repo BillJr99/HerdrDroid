@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -33,6 +34,7 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.acceptance.Glass
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
@@ -41,6 +43,7 @@ import com.billmongan.herdrdroid.store.ServerStore
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
@@ -62,7 +65,7 @@ internal interface Phone {
 }
 
 /** One walk through a part of the app. [servers] is what each made-up computer shows at the start ([scene]). */
-internal class Scene(val name: String, val servers: Map<String, JSONObject>, val walk: Tour.() -> Unit)
+internal class Scene(val name: String, val servers: Map<String, JSONObject>, val afterCrash: Boolean = false, val walk: Tour.() -> Unit)
 
 internal const val HARBOR = "harbor"
 internal const val MEADOW = "meadow"
@@ -115,6 +118,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
                 scene.servers.forEach { (user, state) -> reset(user, state) }
                 forget()
                 if (scene.name == "advice-setting") com.billmongan.herdrdroid.store.AppPrefs(app).coordinatorAdviceOff = setOf(HARBOR)
+                if (scene.afterCrash) CrashReport.write(app, "crash", "IllegalStateException: made-up crash", "")
                 rule.mainClock.autoAdvance = false
                 open()
             }
@@ -317,6 +321,24 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
     // What the tour writes down ----------------------------------------------------------------------
 
     /** One thing to try. A failure is written down with a picture, and the walk goes on. */
+    // Avoid Espresso and semantics here. Both wait for the idle state that just timed out.
+    private fun sampleIdleFailure() {
+        val main = Looper.getMainLooper().thread
+        repeat(5) { sample ->
+            if (sample > 0) Thread.sleep(200)
+            val stack = main.stackTrace.joinToString("\n")
+            val clock = rule.mainClock
+            val states = Recomposer.runningRecomposers.value.map {
+                "hasPendingWork=${it.hasPendingWork} currentState=${runBlocking { it.state.first() }} changes=${it.changeCount}"
+            }
+            write("idle-sample", "main ${main.state}\n$stack") {
+                put("sample", sample + 1).put("timeMs", System.currentTimeMillis())
+                put("clockMs", clock.currentTime).put("autoAdvance", clock.autoAdvance)
+                put("recomposers", org.json.JSONArray(states))
+            }
+        }
+    }
+
     fun part(name: String, block: () -> Unit) {
         part = name
         val t = System.currentTimeMillis()
@@ -325,7 +347,10 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
             failed += "$name: ${e.message}"
             write("failed", e.message.orEmpty().ifBlank { e.toString() }.lineSequence().take(20).joinToString("\n").take(2400))
             if (e !is AssertionError && e !is IllegalStateException || "measure" in e.message.orEmpty()) write("stack", e.stackTraceToString().take(6000))
-            if ("idle" in e.message.orEmpty()) write("windows", windows())
+            if (generateSequence(e) { it.cause }.any { it.javaClass.simpleName == "AppNotIdleException" }) {
+                runCatching { sampleIdleFailure() }.onFailure { write("note", "Idle sampling failed: $it") }
+            }
+            if ("idle" in e.message.orEmpty()) runCatching { write("windows", windows()) }
             // A line that comes twice a second would leave no room for what the connection did.
             val log = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
             write("log", (log.filter { "[link]" in it }.takeLast(40) + log.takeLast(20)).distinct().joinToString("\n"))
