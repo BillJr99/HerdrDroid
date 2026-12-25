@@ -7903,7 +7903,7 @@ class AppViewModel internal constructor(
             if (!stillCurrent()) return null
             val fresh = client.cardPane(pane.id, connection)
                 ?: return unreadable("The pane is scrolled back at the computer, so its question isn't on screen. Open the pane to answer.")
-            if (!stillCurrent() || !pane.sameCardOccupant(fresh)) return null
+            if (!pane.sameCardOccupant(fresh)) return null
             val agent = fresh.agent
             val blocked = fresh.status == Status.NEEDS_YOU
             val claude = agent.equals("claude", true)
@@ -7914,6 +7914,7 @@ class AppViewModel internal constructor(
             var ompCalls: List<com.billmongan.herdrdroid.herdr.PiCall>? = null
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
+                if (!stillCurrent()) return null
                 // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
                 var raw = try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     if (!stillCurrent()) return null

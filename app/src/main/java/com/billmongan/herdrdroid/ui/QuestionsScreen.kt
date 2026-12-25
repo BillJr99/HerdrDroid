@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -172,7 +175,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             "${s.server.id}|$id|${s.status}|$agent|$terminalId|$sessionId|$tabId|$workspaceId|$cwd|$isProbe"
         } }
     }
-    LaunchedEffect(signature) { feed.poke() }
+    val links = sessions.map { it.server.id }.distinct().map { if (vm.serverLive(it)) vm.clientFor(it)?.connectionIdentity else null }
+    LaunchedEffect(signature, links) { feed.poke() }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     var typing by remember { mutableStateOf<TypedAnswer?>(null) }
@@ -447,6 +451,8 @@ internal fun QuestionsList(
         }
         return
     }
+    // Keep rows already shown in their places. A late read from another server can have an older timestamp.
+    val positions = remember { HashMap<String, Int>() }
     val rows = waitingOrder(buildList<Waiting> {
         entries.mapTo(this) { Waiting.Question(it) }
         gateway.mapTo(this) { Waiting.Gateway(it, gatewaySince(it)) }
@@ -455,11 +461,17 @@ internal fun QuestionsList(
         asks.mapTo(this) { Waiting.Approval(it) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
-    })
-    val slots = buildList<Slot> {
+    }).sortedBy { positions[it.key] ?: Int.MAX_VALUE }
+    SideEffect {
+        positions.clear()
+        rows.forEachIndexed { index, row -> positions[row.key] = index }
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val cards = rememberCardPlace(listState)
+    val topFirst = remember { top != null && rows.singleOrNull() !is Waiting.Approval }
+    val fresh = buildList<Slot> {
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
-        val lone = rows.singleOrNull() is Waiting.Approval
-        if (top != null && !lone) add(Slot("recommended") { top() })
+        if (top != null && topFirst) add(Slot("recommended") { top() })
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -508,22 +520,30 @@ internal fun QuestionsList(
                 remind(w)
             })
         }
-        if (top != null && lone) add(Slot("recommended") { top() })
+        if (top != null && !topFirst) add(Slot("recommended") { top() })
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // If a row above the finger disappears, defer the layout change until lift. Keep live controls and identity checks.
+    val pressed = cards.pressed
+    val before = remember(pressed) { if (pressed) listState.layoutInfo.visibleItemsInfo.associate { it.key to it.size } else emptyMap() }
+    val oldKeys = remember(pressed) { fresh.map { it.key } }
+    val slots = if (!pressed) fresh else {
+        val byKey = fresh.associateBy { it.key }
+        oldKeys.mapNotNull { key -> byKey[key] ?: before[key]?.let { Slot(key) {} } }
+    }
     // 2.3.0: a question that waits alone opens at its end, as in the chat; of several, the list shows the first.
     // Item 10 (2.3.2): when the user has scrolled (a place is stored), a changed question identity no longer
     // pulls the list down; the place restore below brings it back instead.
-    val alone = (rows.singleOrNull() as? Waiting.Question)?.entry?.prompt?.let(::chatFooterKey)
+    val openedAlone = remember { (rows.singleOrNull() as? Waiting.Question)?.key }
+    val alone = (rows.singleOrNull() as? Waiting.Question)?.takeIf { it.key == openedAlone }?.entry?.prompt?.let(::chatFooterKey)
     LaunchedEffect(alone) { if (alone != null && place.key == null && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
     KeepWaitingPlace(place, listState, slots.map { it.key })
-    // Several cards share this list: the first on screen is held in place, and one that moves ignores taps ([PressGuard]).
-    val cards = rememberCardPlace(listState)
+    // The first card in view keeps its place. PressGuard checks the question again on lift.
     HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).watchAdvicePress(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(slots, key = { it.key }) { slot ->
-            Column {
+            val height = before[slot.key]
+            Column(if (height == null) Modifier else Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { height.toDp() }).clipToBounds()) {
                 slot.content()
                 // In the last item itself: an item of its own below the view would never be drawn.
                 if (slot === slots.last() && cards.room > 0) CardRoom(cards)
@@ -677,18 +697,6 @@ private fun QuestionEntryCard(
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("question-answered"))
             }
-            e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")); ReportButton(it) }
-            timedRemainingMs?.let { remaining ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (remaining <= 0L) "Timed default picks the recommended option now."
-                        else "Timed default picks the recommended option in ${remaining / 60_000 + if (remaining % 60_000L > 0) 1 else 0}m.",
-                        color = Palette.Muted, fontSize = 12.sp,
-                        modifier = Modifier.weight(1f).testTag("timed-default-countdown"),
-                    )
-                    if (onKeepWaiting != null) TextButton(onClick = onKeepWaiting, modifier = Modifier.testTag("timed-default-keep-waiting")) { Text("Keep waiting") }
-                }
-            }
             val p = e.prompt
             when {
                 e.state == EntryState.ANSWERED -> Unit
@@ -706,14 +714,8 @@ private fun QuestionEntryCard(
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
-                    if (why != null) {
-                        Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
-                            else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
-                        if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
-                        OutlinedButton(onClick = onOpen) { Text("Open pane") }
-                    }
                     if (why == null || offline) PromptCard(
-                        p, agent = pane.agentName, agentId = pane.agent, sending = sending,
+                        p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,
@@ -729,7 +731,25 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
+                    if (why != null) {
+                        Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
+                            else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                        if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
+                        OutlinedButton(onClick = onOpen) { Text("Open pane") }
+                    }
                     AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
+                }
+            }
+            e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")); ReportButton(it) }
+            timedRemainingMs?.let { remaining ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (remaining <= 0L) "Timed default picks the recommended option now."
+                        else "Timed default picks the recommended option in ${remaining / 60_000 + if (remaining % 60_000L > 0) 1 else 0}m.",
+                        color = Palette.Muted, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f).testTag("timed-default-countdown"),
+                    )
+                    if (onKeepWaiting != null) TextButton(onClick = onKeepWaiting, modifier = Modifier.testTag("timed-default-keep-waiting")) { Text("Keep waiting") }
                 }
             }
             // 2.2.20: last, so nothing to tap moves when it comes.
