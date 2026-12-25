@@ -133,9 +133,19 @@ internal fun pluginStatus(state: PluginState, away: Boolean, work: PluginWork? =
     else -> "Up to date"
 }
 
-/** The same for all servers together: one word when they agree, else how many of each. */
-internal fun pluginStands(each: List<String>): String =
-    each.distinct().singleOrNull() ?: each.groupingBy { it }.eachCount().entries.joinToString(" · ") { "${it.value} ${it.key.replaceFirstChar(Char::lowercase)}" }
+/**
+ * The same for all servers together, by name. A server that is away says nothing here: the check above the list names it.
+ * One word when they agree, the server's name when one differs, else how many of each.
+ */
+internal fun pluginStands(all: List<Pair<String, String>>): String {
+    val each = all.filter { it.second != "Not connected" }.ifEmpty { return "Not connected" }
+    val odd = each.filter { it.second != "Up to date" }
+    if (odd.isEmpty()) return "Installed"
+    if (each.size == 1) return odd[0].second
+    odd.singleOrNull()?.let { (server, status) -> return if (status == "Not installed") "Not on $server" else "$status on $server" }
+    val words = each.map { it.second }
+    return words.distinct().singleOrNull() ?: words.groupingBy { it }.eachCount().entries.joinToString(" · ") { "${it.value} ${it.key.replaceFirstChar(Char::lowercase)}" }
+}
 
 /** One line that shows the choice and opens the others; [choices] are id and text. */
 @Composable
@@ -162,7 +172,7 @@ internal fun ChoiceMenu(text: String, description: String, tag: String, choices:
 private fun PluginBlock(vm: AppViewModel, plugin: AppPlugin, having: List<Server>, scroll: androidx.compose.foundation.ScrollState) {
     val checks = vm.pluginChecks
     val open = checks.unfoldedNow(plugin)
-    FoldCard(plugin.label, plugin.does, pluginStands(vm.servers.map { pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }),
+    FoldCard(plugin.label, plugin.does, pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }),
         plugin.key, scroll, open, alert = vm.servers.any { checks.needsYou(it.id, plugin) }, seek = vm.seek == plugin.key, onSought = { vm.seek = null }, onFold = { checks.fold(plugin, it) }) {
         checks.partialWarning(plugin)?.let { w ->
             Text("On ${w.on.joinToString(", ")} but not on ${w.missing.joinToString(", ")}.", color = Palette.OrangeInk, fontSize = 13.sp,

@@ -498,7 +498,7 @@ class AppViewModel internal constructor(
                 keptPane.shows((value as? Screen.Agent)?.paneId)
                 com.billmongan.herdrdroid.diag.CrashReport.screen(value.javaClass.simpleName)
             }
-            if (cameFrom?.first != value) cameFrom = null
+            cameFrom = cameFrom.dropLastWhile { !value.leadsBackTo(it.first) }
             if (!inServersFlow(value)) serversOrigin = null
             chatVisit.navigate((currentScreen as? Screen.Agent)?.paneId, (value as? Screen.Agent)?.paneId)
             // 2.2.8: every way into or out of the Questions view starts a new visit of it, so its targets go stale.
@@ -11183,8 +11183,8 @@ class AppViewModel internal constructor(
     internal var settingsFind by mutableStateOf("")
     /** 2.3.5: the part of the next screen to scroll to, once. */
     internal var seek by mutableStateOf<String?>(null)
-    /** 2.3.5: a page and the screen that led there, when that is not the main screen. */
-    internal var cameFrom: Pair<Screen, Screen>? = null
+    /** 2.3.5: each open page and the screen that led there, when that is not the main screen; the newest last. */
+    internal var cameFrom: List<Pair<Screen, Screen>> = emptyList()
 
     /** 2.2.33: the saved messages, which were called snippets before. */
     internal val savedMessages = SavedMessages({ prefs.snippets }) { prefs.snippets = it }

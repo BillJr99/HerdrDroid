@@ -103,7 +103,12 @@ class KeptInput232UiTest {
         val name = rule.onNode(androidx.compose.ui.test.hasText("Name") and androidx.compose.ui.test.hasSetTextAction())
         name.performTextInput("herbs")
         rule.onNodeWithText("Create").assertIsNotEnabled()
+        ui { state("link", com.billmongan.herdrdroid.Link.RECONNECTING) }
+        rule.onNodeWithText("Reconnecting to ${a.server.label}…").assertExists()
+        rule.onNodeWithTag("server-waits").assertExists()
+        rule.onNodeWithText("Checking what's installed…").assertDoesNotExist()
         ui { state("link", com.billmongan.herdrdroid.Link.CONNECTED) }
+        rule.onNodeWithTag("server-waits").assertDoesNotExist()
         rule.onNodeWithText("Create").assertIsEnabled()
         turn(page)
         name.assertTextContains("herbs")

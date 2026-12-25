@@ -276,7 +276,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 BoardDrawerItem(selected = vm.screen == Screen.Board, onClick = vm::openBoard)
             }
             fun link(label: String, open: () -> Unit) = item(key = if (label == "Settings") "settings" else "link-$label") {
-                DrawerLink(label) { vm.drawerOpen = false; vm.cameFrom = null; vm.seek = null; open() }
+                DrawerLink(label) { vm.drawerOpen = false; vm.cameFrom = emptyList(); vm.seek = null; open() }
             }
             link("Coordinator") { vm.screen = Screen.Cogload }
             link("Usage") { vm.screen = Screen.Usage }
@@ -494,8 +494,9 @@ internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> L
     var folder by rememberSaveable { mutableStateOf("~") }
     var first by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(server?.id) {
-        agents = null; kind = null
-        server?.let { s -> agents = installed(s.id).also { kind = it.firstOrNull() } }
+        agents = null
+        // One that dropped and came back keeps the agent that was picked.
+        server?.let { s -> agents = installed(s.id).also { found -> kind = kind?.takeIf { it in found } ?: found.firstOrNull() } }
     }
     FieldDialog(
         onDismissRequest = onDismiss,
@@ -503,14 +504,14 @@ internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> L
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("course-tutorial") }, modifier = Modifier.fillMaxWidth())
-                ServerAndAgentFields(reachable, server, { picked = it.id }, agents, kind) { kind = it }
+                ServerAndAgentFields(reachable, server, { picked = it.id; kind = null }, agents, kind, vm.waitsForServer(picked)) { kind = it }
                 FolderField(vm, server?.id, folder) { folder = it }
                 OutlinedTextField(first, { first = it }, label = { Text("First message (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("A new tab on that server. Closing the session later never deletes the folder.", color = Palette.Muted, fontSize = 12.sp)
             }
         },
         confirmButton = {
-            Button(enabled = server != null && kind != null && name.isNotBlank() && vm.sessionBusy == null, onClick = {
+            Button(enabled = server != null && agents != null && kind != null && name.isNotBlank() && vm.sessionBusy == null, onClick = {
                 vm.newSession(checkNotNull(server).id, kind!!, folder.trim(), name.trim(), first.trim().ifBlank { null })
                 onDismiss()
             }) { Text("Create") }
@@ -519,16 +520,23 @@ internal fun NewSessionDialog(vm: AppViewModel, installed: suspend (String) -> L
     )
 }
 
-/** The server and agent fields of New session and New task. */
+/** What the server field says while the server [wanted], or the open one, can't be used yet. */
+internal fun AppViewModel.waitsForServer(wanted: String?): String {
+    val s = servers.firstOrNull { it.id == wanted } ?: current ?: servers.firstOrNull() ?: return "Add a server first"
+    return if (s.id == current?.id && link == com.billmongan.herdrdroid.Link.RECONNECTING) "Reconnecting to ${s.label}…" else "${s.label} isn't connected"
+}
+
+/** The server and agent fields of New session and New task. With no [server], [waits] says why. */
 @Composable
 internal fun ServerAndAgentFields(
-    reachable: List<Server>, server: Server?, onServer: (Server) -> Unit, agents: List<String>?, kind: String?, onKind: (String) -> Unit,
+    reachable: List<Server>, server: Server?, onServer: (Server) -> Unit, agents: List<String>?, kind: String?, waits: String, onKind: (String) -> Unit,
 ) {
     var pickServer by remember { mutableStateOf(false) }
     var pickAgent by remember { mutableStateOf(false) }
     Box {
-        OutlinedTextField(server?.label ?: "No server reachable", {}, readOnly = true, label = { Text("Server") }, modifier = Modifier.fillMaxWidth(),
-            trailingIcon = { TextButton(onClick = { pickServer = true }) { Text("Change") } })
+        OutlinedTextField(server?.label ?: waits, {}, readOnly = true, label = { Text("Server") }, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { if (reachable.isNotEmpty()) TextButton(onClick = { pickServer = true }) { Text("Change") } },
+            supportingText = if (server != null) null else ({ Text("This goes on by itself when it connects.", modifier = Modifier.polite().testTag("server-waits")) }))
         DropdownMenu(expanded = pickServer, onDismissRequest = { pickServer = false }) {
             reachable.forEach { s ->
                 androidx.compose.runtime.key(s.id) {
@@ -539,7 +547,7 @@ internal fun ServerAndAgentFields(
     }
     Box {
         OutlinedTextField(
-            kind ?: if (agents == null) "Checking what's installed…" else "No agents found there", {}, readOnly = true, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth(),
+            if (server == null) kind ?: "Known once it connects" else if (agents == null) "Checking what's installed…" else kind ?: "No agents found there", {}, readOnly = true, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = { if (!agents.isNullOrEmpty()) TextButton(onClick = { pickAgent = true }) { Text("Change") } },
         )
         DropdownMenu(expanded = pickAgent, onDismissRequest = { pickAgent = false }) {

@@ -301,7 +301,11 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             }
         },
         place = listPlace,
-        nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
+        nothingText = if (own == null) nothingWaits(vm.servers.map { it.label to vm.serverLive(it.id) }) else "Nothing else waits for you",
+        nothingBelow = {
+            val away = vm.servers.filterNot { vm.serverLive(it.id) }
+            if (own == null && away.isNotEmpty()) OutlinedButton(onClick = { away.forEach { vm.reconnectServer(it.id) } }, modifier = Modifier.testTag("questions-reconnect")) { Text("Reconnect") }
+        },
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
     Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, open) }
@@ -435,6 +439,7 @@ internal fun QuestionsList(
     /** 2.3.0: over the list, or under a request that waits alone, what one tap answers ([RecommendedBar]). */
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
+    nothingBelow: @Composable () -> Unit = {},
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
     remind: @Composable (Waiting) -> Unit = {},
 ) {
@@ -442,6 +447,7 @@ internal fun QuestionsList(
     if (nothing) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits(nothingText)
+            nothingBelow()
             if (hermesActivity.isNotEmpty()) HermesPromptActivityList(hermesActivity, now)
         }
         return
@@ -536,8 +542,18 @@ private class Slot(val key: String, val content: @Composable () -> Unit)
 
 private const val NOTHING_WAITS = "Nothing is waiting"
 
+/** 2.3.5: an empty list is not the all clear while a server can't be asked. [servers] are names, and whether each is connected. */
+internal fun nothingWaits(servers: List<Pair<String, Boolean>>): String {
+    val (here, away) = servers.partition { it.second }.let { (h, a) -> h.map { it.first } to a.map { it.first } }
+    if (away.isEmpty()) return NOTHING_WAITS
+    val gone = if (away.size == 1) "${away[0]} isn't connected, so its questions may be missing." else "${andList(away)} aren't connected, so their questions may be missing."
+    return if (here.isEmpty()) gone else "$NOTHING_WAITS on ${andList(here)}. $gone"
+}
+
+private fun andList(names: List<String>) = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " and " + names.last()
+
 @Composable
-private fun NothingWaits(text: String) = Text(text, color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
+private fun NothingWaits(text: String) = Text(text, color = Palette.Muted, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("questions-empty"))
 
 /** Leaves the list's place in [place], and goes back to it once that row is listed again; a scroll by hand, or a few seconds, end the wait. */
 @Composable

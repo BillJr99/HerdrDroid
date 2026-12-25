@@ -264,7 +264,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
         val recommended = hint?.takeIf { lead && !it.odd && !(it.approve && terminal) }
         if (recommended != null || advice != null) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
             if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
-            else advice?.let { AdviceNote(it, "ask-advice") { vm.openAdviceSettings() } }
+            else advice?.let { AdviceNote(it, "ask-advice") { vm.openAdviceSettings(row.serverId) } }
         }
     }
 }

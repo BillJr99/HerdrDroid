@@ -95,8 +95,7 @@ private fun TaskForm(vm: AppViewModel) {
     LaunchedEffect(server == null, reachable.size) {
         if (server == null) reachable.firstOrNull { it.id == vm.current?.id }.let { it ?: reachable.firstOrNull() }?.let { vm.newTaskServer(it.id) }
     }
-    if (server == null) Text("No server is reachable. Connect to one first.", color = Palette.OrangeInk, fontSize = 13.sp)
-    ServerAndAgentFields(reachable, server, { vm.newTaskServer(it.id) }, t.agents, t.kind) { t.kind = it }
+    ServerAndAgentFields(reachable, server, { vm.newTaskServer(it.id) }, t.agents, t.kind, vm.waitsForServer(t.serverId)) { t.kind = it }
     FolderField(vm, server?.id, t.folder, vm::newTaskFolder)
     OutlinedTextField(t.goal, { t.goal = it }, label = { Text("Goal") }, maxLines = 6, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(t.doneWhen, { t.doneWhen = it }, label = { Text("Done when (optional)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())

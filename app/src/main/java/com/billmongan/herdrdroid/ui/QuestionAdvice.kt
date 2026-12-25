@@ -88,7 +88,7 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
     val source = remember(vm, serverId, paneId) {
         serverId?.let {
             QuestionAdviceSource({ p -> vm.questionAdvice(it, paneId, p) }, { q -> vm.questionAdvice(it, paneId, q) },
-                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.openAdviceSettings() })
+                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.openAdviceSettings(it) })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)

@@ -43,6 +43,11 @@ internal class PluginUpdates(private val vm: AppViewModel, private val checks: P
     /** The servers that the app can't look at now, by name. */
     val silent: List<String> get() = vm.servers.filterNot { answered(it.id) }.map { it.label }
 
+    /** The servers that the last look covers, by name. */
+    val asked: List<String> get() = vm.servers.filter { answered(it.id) }.map { it.label }
+    /** An install, update or removal is under way on some server. */
+    val working: Boolean get() = vm.servers.any { s -> AppPlugin.entries.any { checks.work(s.id, it)?.running == true } }
+
     /** Every plugin that the app may update now, whether or not the prompt was answered. */
     val ready: List<PluginUpdate> get() = vm.servers.filter { vm.serverLive(it.id) }.flatMap { s -> AppPlugin.entries.map { PluginUpdate(s.id, it) } }
         .filter { checks.work(it.server, it.plugin)?.running != true && outdated(checks.state(it.server, it.plugin)) }

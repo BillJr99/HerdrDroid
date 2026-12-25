@@ -168,6 +168,34 @@ class Pages235UiTest {
         }
     }
 
+    /** Updates, What's new, a page from there, and Back the same way: by the arrow and by the phone's own Back. */
+    @Test fun backFromWhatsNewKeepsTheWay() = rig {
+        val updates = Screen.Part(SettingsPart.UPDATES, Screen.Settings(Screen.Home))
+        rule.runOnUiThread {
+            for (target in listOf(com.billmongan.herdrdroid.WhatsNewTarget.PLUGINS, com.billmongan.herdrdroid.WhatsNewTarget.COORDINATOR)) {
+                vm.screen = updates; vm.openWhatsNew(); vm.openWhatsNewTarget(target)
+                (vm.screen as? Screen.Plugins)?.let { vm.screen = it.back } ?: vm.leavePage()
+                assertEquals("$target", Screen.WhatsNew, vm.screen)
+                vm.leavePage()
+                assertEquals("$target", updates, vm.screen)
+            }
+            vm.openWhatsNew(); vm.screen = Screen.Questions; vm.screen = Screen.WhatsNew; vm.leavePage()
+            assertTrue("${vm.screen}", vm.screen != updates)
+        }
+    }
+
+    /** The open server's setting only, above the message; a card of another server brings that one's too. */
+    @Test fun theCoordinatorPageIsAboutOneServer() = rig {
+        screens(); show(Screen.Cogload)
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertDoesNotExist()
+        fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("coordinator-settings-advice") < top("cogload-draft") && top("cogload-draft") < top("coordinator-settings-pause"))
+        rule.runOnUiThread { vm.screen = Screen.Questions; vm.openAdviceSettings(b.server.id) }; rule.waitForIdle()
+        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertExists()
+    }
+
     @Test fun theGearOfWaitingOnYouOpensTheTimedDefault() = rig {
         screens(); show(Screen.Questions)
         rule.onNodeWithTag("waiting-settings").performClick(); rule.waitForIdle()
@@ -200,9 +228,14 @@ class Pages235UiTest {
         rule.onNodeWithTag("plugins-up-to-date").assertDoesNotExist()
         assertEquals("a check changes nothing", emptyList<String>(), a.plugins.ran)
         rule.onNodeWithTag("plugin-update-now-cogload-fixture-a").performClick()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { a.plugins.gate = it }
         rule.onNodeWithTag("plugin-confirm").performClick()
+        rule.waitUntil(20_000) { rule.runOnIdle { vm.pluginChecks.work("fixture-a", AppPlugin.COGLOAD)?.running == true } }; rule.waitForIdle()
+        rule.onNodeWithTag("plugins-working").assertExists()
+        rule.onNodeWithTag("plugins-up-to-date").assertDoesNotExist()
+        gate.complete(Unit)
         rule.waitUntil(20_000) { rule.runOnIdle { vm.pluginChecks.updates.ready.isEmpty() && vm.pluginChecks.work("fixture-a", AppPlugin.COGLOAD)?.running == false } }; rule.waitForIdle()
-        rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Everything is up to date.")
+        rule.onNodeWithTag("plugins-up-to-date").assertTextEquals("Up to date on ${a.server.label}.")
     }
 
     @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp") fun theTwoButtonsOfServersDoNotTouch() = rig {
@@ -246,8 +279,15 @@ class Pages235UiTest {
 
     @Test fun theWordsForSeveralServers() {
         val old = PluginState.Installed("1.0.0", true, newer = "1.1.0")
-        assertEquals("Up to date", pluginStands(listOf(pluginStatus(old.copy(newer = null), false), "Up to date")))
-        assertEquals("1 update available · 2 not installed", pluginStands(listOf(pluginStatus(old, false), "Not installed", pluginStatus(PluginState.Absent(), false))))
+        val (current, absent, off) = listOf(pluginStatus(old.copy(newer = null), false), pluginStatus(PluginState.Absent(), false), pluginStatus(old, away = true))
+        fun all(vararg s: Pair<String, String>) = pluginStands(s.toList())
+        assertEquals("Installed", all("Harbor" to current, "Meadow" to current))
+        assertEquals("one that is away is named by the check", "Installed", all("Harbor" to current, "Meadow" to off))
+        assertEquals("Not on Meadow", all("Harbor" to current, "Meadow" to absent))
+        assertEquals("Update available on Harbor", all("Harbor" to pluginStatus(old, false), "Meadow" to current))
+        assertEquals("Not installed", all("Harbor" to absent, "Meadow" to absent))
+        assertEquals("Not connected", all("Harbor" to off, "Meadow" to off))
+        assertEquals("1 update available · 2 not installed", all("Harbor" to pluginStatus(old, false), "Meadow" to absent, "Orchard" to absent))
         assertEquals("Not connected", pluginStatus(old, away = true))
     }
 

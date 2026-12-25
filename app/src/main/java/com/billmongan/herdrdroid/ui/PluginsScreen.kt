@@ -144,8 +144,9 @@ internal fun PluginCheckResult(vm: AppViewModel) {
         updates.checkedAt > 0 -> "Last checked: ${com.billmongan.herdrdroid.update.lastCheckLabel(updates.checkedAt)}"
         else -> "Not checked yet"
     }, "plugins-checked")
-    if (!updates.checking && updates.checkedAt > 0 && ready.isEmpty() && updates.silent.size < vm.servers.size)
-        Text(if (updates.edited.isEmpty()) "Everything is up to date." else "Changed on a server, so the app does not replace it by itself: ${updates.edited.joinToString()}.",
+    if (updates.working) Text("Working on your servers…", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.polite().testTag("plugins-working"))
+    else if (!updates.checking && updates.checkedAt > 0 && ready.isEmpty() && updates.asked.isNotEmpty())
+        Text(if (updates.edited.isEmpty()) (if (updates.silent.isEmpty()) "Everything is up to date." else "Up to date on ${updates.asked.joinToString()}.") else "Changed on a server, so the app does not replace it by itself: ${updates.edited.joinToString()}.",
             color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.polite().testTag("plugins-up-to-date"))
     if (updates.silent.isNotEmpty() && !updates.checking) Text("No answer, so not checked: ${updates.silent.joinToString()}", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("plugins-silent"))
     ready.forEach { u -> key(u.server, u.plugin) {
@@ -262,7 +263,7 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     Text(setting.label, color = Palette.Ink, fontSize = 16.sp)
     if (servers.isEmpty()) SettingNote("Add a server first.")
     servers.forEach { s -> key(s.id) {
-        Text(s.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (servers.size > 1) Text(s.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
             SettingChoice(m.label, vm.coordinatorAdvice(s.id) == m, tag = "${setting.key}-${m.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, m) }
         } } }

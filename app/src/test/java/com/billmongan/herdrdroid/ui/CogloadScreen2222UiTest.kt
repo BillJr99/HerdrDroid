@@ -78,7 +78,7 @@ class CogloadScreen2222UiTest {
                 selectedServerId = selected,
                 onServer = { selected = it },
                 serverLabel = if (selected == "s1") "One" else "Two",
-                section = "To coordinator",
+                section = "Message",
                 summary = "",
                 lines = emptyList(),
                 actions = emptyList(),
@@ -159,7 +159,7 @@ class CogloadScreen2222UiTest {
         rule.setContent {
             CogloadBody(
                 coordinator = "claude",
-                section = "To coordinator",
+                section = "Message",
                 summary = "",
                 lines = emptyList(),
                 actions = emptyList(),
@@ -182,7 +182,7 @@ class CogloadScreen2222UiTest {
     }
 
     @Test fun statusAndNeedsYouAreNotSectionsOnTheCoordinatorScreen() {
-        assertEquals(listOf("Health", "Queue", "Decisions", "To coordinator"), cogloadSections)
+        assertEquals(listOf("Health", "Queue", "Decisions", "Message"), cogloadSections)
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")
@@ -200,7 +200,7 @@ class CogloadScreen2222UiTest {
     }
 
     private fun checkSectionRows(rows: Int, scale: Float = 1f) {
-        var selected by mutableStateOf("To coordinator")
+        var selected by mutableStateOf("Message")
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {

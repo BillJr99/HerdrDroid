@@ -20,14 +20,22 @@ internal fun AppViewModel.openPart(part: SettingsPart) {
 
 /** Usage and Coordinator go Back to the main screen, except when [openFrom] led there. */
 internal fun AppViewModel.openFrom(target: Screen) {
-    cameFrom = target to screen
+    cameFrom += target to screen
     screen = target
 }
 
 internal fun AppViewModel.leavePage() {
-    val from = cameFrom?.takeIf { it.first == screen }?.second
-    cameFrom = null
+    val from = cameFrom.lastOrNull()?.takeIf { it.first == screen }?.second
+    cameFrom = cameFrom.dropLast(1)
     if (from != null) screen = from else goHome()
+}
+
+/** Whether Back leads from here to [page], or this is that page. */
+internal fun Screen.leadsBackTo(page: Screen): Boolean = this == page || when (this) {
+    is Screen.Plugins -> back.leadsBackTo(page)
+    is Screen.Settings -> back.leadsBackTo(page)
+    is Screen.Part -> back.leadsBackTo(page)
+    else -> false
 }
 
 /** The Plugins screen with [plugin] unfolded and at the top. */
@@ -106,4 +114,4 @@ internal tailrec fun Screen.agentBehind(): String? = when (this) {
 }
 
 /** Where the coordinator's advice is set, from a card or a bar that says why there is none. */
-internal fun AppViewModel.openAdviceSettings() { seek = SEEK_ADVICE; openFrom(Screen.Cogload) }
+internal fun AppViewModel.openAdviceSettings(server: String? = null) { seek = SEEK_ADVICE + server?.let { " $it" }.orEmpty(); openFrom(Screen.Cogload) }
