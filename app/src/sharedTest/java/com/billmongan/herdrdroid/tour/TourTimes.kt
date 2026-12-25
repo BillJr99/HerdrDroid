@@ -58,15 +58,21 @@ internal object TourTimes {
 
 /**
  * Spreads [items] over [of] parts, each of about the same time, and returns those of part [at] (1-based): the heaviest
- * item goes to the least busy part, and a tie goes to the lowest part. Every part computes the same answer from the same
+ * item goes to the least busy part, and a tie goes to the lowest part. Items that share a [scene] go to different
+ * parts: two walks of one scene in one part hung the made-up computer's sshd in CI (run 51808830984, sizes part 14,
+ * whose second agent-menu walk timed out on its last check). Every part computes the same answer from the same
  * list, so each item runs exactly once however many parts there are.
  */
-internal fun <T> spreadByTime(items: List<T>, at: Int, of: Int, seconds: (T) -> Int): List<T> {
+internal fun <T> spreadByTime(items: List<T>, at: Int, of: Int, seconds: (T) -> Int, scene: (T) -> Any? = { null }): List<T> {
     val where = IntArray(items.size)
     val load = IntArray(of)
+    val held = List(of) { mutableSetOf<Any>() }
     for (i in items.indices.sortedWith(compareByDescending<Int> { seconds(items[it]) }.thenBy { it })) {
-        val part = load.indices.minByOrNull { load[it] }!!
+        val key = scene(items[i])
+        val free = if (key == null) load.indices.toList() else load.indices.filter { key !in held[it] }
+        val part = free.minByOrNull { load[it] } ?: load.indices.minByOrNull { load[it] }!!
         load[part] += seconds(items[i])
+        if (key != null) held[part].add(key)
         where[i] = part
     }
     return items.filterIndexed { i, _ -> where[i] == at - 1 }

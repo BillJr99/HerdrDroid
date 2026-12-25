@@ -102,7 +102,7 @@ class TourSizesTest(private val name: String, private val look: Look?) {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
             val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
             val walks = ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.filter { s.name !in SMALL || it.size == "320dp" }.map { s.name to it } }
-            return spreadByTime(walks, at, of) { (name, look) -> TourTimes.sizes["$name|${look.size}|${look.font}"] ?: TourTimes.DEFAULT_SECONDS }.map { arrayOf<Any?>(it.first, it.second) }
+            return spreadByTime(walks, at, of, { (name, look) -> TourTimes.sizes["$name|${look.size}|${look.font}"] ?: TourTimes.DEFAULT_SECONDS }, { (name, _) -> name }).map { arrayOf<Any?>(it.first, it.second) }
         }
     }
 }

@@ -31,6 +31,18 @@ class TourTimesTest {
         assertEquals(listOf(0, 2), parts(listOf(427, 60, 60), 2).map { it.count { it == TourTimes.DEFAULT_SECONDS } })
     }
 
+    @Test fun walksOfTheSameSceneGoToDifferentParts() {
+        // Two looks of agent-menu cannot share a part: the second one hung the made-up computer's sshd in CI.
+        val items = listOf("agent-menu" to 113, "agent-menu" to 165, "chat" to 46)
+        val part1 = spreadByTime(items, 1, 2, { it.second }, { it.first })
+        val part2 = spreadByTime(items, 2, 2, { it.second }, { it.first })
+        assertEquals(listOf("agent-menu" to 165), part1)
+        assertEquals(listOf("agent-menu" to 113, "chat" to 46), part2)
+        // Every item still runs exactly once, and a walk without a scene key spreads as before.
+        assertEquals(items.sortedBy { it.second }, (part1 + part2).sortedBy { it.second })
+        assertEquals(listOf(165), spreadByTime(listOf(113, 165), 1, 2, { it }))
+    }
+
     @Test fun theMeasuredTimesAreTheOnesOfTheRun() {
         // The numbers come from run 51766783158; a changed number must be a decision, not an accident.
         assertEquals(22, TourTimes.emulator.size)
