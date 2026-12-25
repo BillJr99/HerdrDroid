@@ -115,8 +115,9 @@ private val CHANNEL_WAITS_MS = longArrayOf(150, 300, 600, 1_000, 2_000)
 /** At most six background sessions, leaving two for sends and the open pane. */
 private const val MOST_CHANNELS = 8
 
-internal val followClosers = java.util.concurrent.Executor { task ->
-    kotlin.concurrent.thread(isDaemon = true, name = "ssh-give-way") { task.run() }
+// Two servers can close a follow concurrently. Each connection queues at most one.
+internal val followClosers: java.util.concurrent.Executor = java.util.concurrent.Executors.newFixedThreadPool(2) { task ->
+    Thread(task, "ssh-give-way").apply { isDaemon = true }
 }
 
 /** A user's own action gets a new connection at most this often for one command. */

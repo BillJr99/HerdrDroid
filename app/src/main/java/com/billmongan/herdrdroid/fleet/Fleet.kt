@@ -76,7 +76,9 @@ class Fleet(
 
     /** 2.2.15, for tests: a watched server with a ready client and a state, as the poller would leave it. */
     internal fun seedForTest(server: Server, ssh: HerdrSsh, client: Herdr, state: FleetState) {
-        clients[server.id] = ssh to client
+        val watch = links.acquire(server) { ssh }.also { it.client = client }
+        watches.put(server.id, watch)?.release()
+        clients[server.id] = watch.ssh to client
         watched = watched + (server.id to server)
         states = states + (server.id to state)
     }
