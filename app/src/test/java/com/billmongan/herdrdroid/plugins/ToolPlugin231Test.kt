@@ -114,12 +114,10 @@ class ToolPlugin231Test {
         val old = tool(File(home, "bin/demo-totp"))
         assertEquals(0 to old.path, found())
         install(home).setExecutable(true)
-        assertEquals("no link yet", 0 to "ours $ours
-${old.path}", found())
+        assertEquals("no link yet", 0 to "ours $ours\n${old.path}", found())
         // As somebody makes it by hand: the link is the same tool, not a second one.
         link(home).parentFile.mkdirs(); Files.createSymbolicLink(link(home).toPath(), File(ours).toPath())
-        assertEquals(0 to "ours $ours
-${old.path}", found())
+        assertEquals(0 to "ours $ours\n${old.path}", found())
         assertEquals("link-user-totp", sh(home, linkProbe(p)).second)
         old.delete()
         assertEquals("ours $ours", found().second)
