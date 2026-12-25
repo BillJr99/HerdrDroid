@@ -31,7 +31,8 @@ import org.junit.runner.RunWith
  * A question card stays where it is while its agent goes on: the screen of each pane here changes with every read, as a real
  * one does (seconds, a spinner, a line that comes and goes, a read that is cut short, a status that flips, a log that grows).
  * It notes the place of every text on the screen in every real frame and writes each move to still.txt with what changed in
- * that frame. It runs only with the argument "tour" set to "still" (docs/tour.md).
+ * that frame. It runs only with the argument "tour" set to "still-1" or "still-2", each part half the cards and
+ * every watch whole; the waiting checks are part 2 (docs/tour.md).
  */
 @RunWith(AndroidJUnit4::class)
 class StillTest : RealTime() {
@@ -125,7 +126,9 @@ class StillTest : RealTime() {
     }
 
     @Test fun cardsKeepTheirPlace() {
-        assumeTrue("it runs by itself, from tour.yml", InstrumentationRegistry.getArguments().getString("tour") == "still")
+        val tour = InstrumentationRegistry.getArguments().getString("tour") ?: ""
+        assumeTrue("it runs by itself, from tour.yml", tour.startsWith("still"))
+        val part = tour.substringAfter('-').toInt()
         File(folder, "still.txt").delete()
         val before = (1..12).flatMap { listOf(user("Question $it about the beds."), says("Answer: the bed is dug.\n\n- beans\n- peas")) }
         val long = (1..14).joinToString("\n\n") { "The bed by the ${listOf("gate", "wall", "shed", "pond")[it % 4]} can take beans or peas, and both need a stake before the wind comes up in spring." }
@@ -153,18 +156,20 @@ class StillTest : RealTime() {
         connected(scene(*cards.map { it.second }.toTypedArray())) {
             until("the panes") { vm.pane("w1:p8") != null }
             Thread.sleep(4_000)
-            cards.forEach { (name, pane) ->
+            cards.chunked((cards.size + 1) / 2)[part - 1].forEach { (name, pane) ->
                 tests.runOnMainSync { vm.drawerOpen = false; vm.openPane(pane.getString("id")) }
                 Thread.sleep(8_000)
                 case("$name, at the end", 30)
                 drag(120); case("$name, a little up", 12)
                 drag(500); case("$name, further up", 12)
             }
-            tests.runOnMainSync { vm.screen = Screen.Questions }
-            Thread.sleep(8_000)
-            case("waiting, at the start", 30)
-            drag(-500); case("waiting, one drag down", 15)
-            drag(-700); case("waiting, two drags down", 15)
+            if (part == 2) {
+                tests.runOnMainSync { vm.screen = Screen.Questions }
+                Thread.sleep(8_000)
+                case("waiting, at the start", 30)
+                drag(-500); case("waiting, one drag down", 15)
+                drag(-700); case("waiting, two drags down", 15)
+            }
         }
         check(bad.isEmpty()) { bad.joinToString("\n") }
     }

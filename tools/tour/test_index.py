@@ -35,5 +35,70 @@ class Index(unittest.TestCase):
             self.assertEqual("| open Usage | 90 (120) | 80 (120) | 95 (120) | 85 (120) |", out[2])
 
 
+
+
+class CheckParts(unittest.TestCase):
+    """check_parts.py fails when a part is missing, or a check is missing or double (docs/tour.md)."""
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_parts", HERE / "check_parts.py")
+        if spec is None:
+            raise ImportError(f"Could not load check_parts from {HERE / 'check_parts.py'}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.expected = module.EXPECTED
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.parts = Path(self.dir.name, "parts")
+        for name in self.expected:
+            (self.parts / name).mkdir(parents=True)
+
+    def run_check(self, before):
+        return subprocess.run([sys.executable, "-I", HERE / "check_parts.py", before, self.parts], capture_output=True, text=True)
+
+    @staticmethod
+    def record(scene, part):
+        return json.dumps({"scene": scene, "part": part, "kind": "passed", "text": "1 ms", "size": "411dp", "dark": False, "font": 1}) + "\n"
+
+    def test_the_same_parts_pass(self):
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("# a comment\nchat|send|411dp|False|1\nchat|menu|411dp|False|1\n")
+        (self.parts / self.expected[0] / "chat.jsonl").write_text(self.record("chat", "send") + self.record("chat", "menu"))
+        out = self.run_check(before)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn("2 checks in the list, 2 found", out.stdout)
+
+    def test_a_missing_check_fails(self):
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("chat|send|411dp|False|1\nchat|menu|411dp|False|1\n")
+        (self.parts / self.expected[0] / "chat.jsonl").write_text(self.record("chat", "send"))
+        out = self.run_check(before)
+        self.assertEqual(1, out.returncode)
+        self.assertIn("missing 1x: chat|menu", out.stdout)
+
+    def test_a_double_check_fails(self):
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("chat|send|411dp|False|1\n")
+        (self.parts / self.expected[0] / "chat.jsonl").write_text(self.record("chat", "send") + self.record("chat", "send"))
+        out = self.run_check(before)
+        self.assertEqual(1, out.returncode)
+        self.assertIn("double 1x: chat|send", out.stdout)
+
+    def test_a_missing_artifact_fails(self):
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("")
+        import shutil
+        shutil.rmtree(self.parts / self.expected[3])
+        out = self.run_check(before)
+        self.assertEqual(1, out.returncode)
+        self.assertIn(f"the part {self.expected[3]} is missing", out.stdout)
+
+    def test_the_list_is_the_one_of_the_run(self):
+        lines = [l for l in (HERE / "parts-before.txt").read_text().splitlines() if l and not l.startswith("#")]
+        self.assertEqual(857, len(lines))
+        self.assertTrue(all(l.count("|") == 4 for l in lines))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
  * Whether the setup of an approval code comes to rest on a phone. Robolectric runs out of memory with a text field in some
  * dialogs, so this opens the dialog of the real app at two widths and two letter sizes, leaves it open for a minute, and
  * then opens it [TIMES] times. memory.txt has the memory in use after each step, and the frames that were drawn. It runs
- * only with the argument "tour" set to "memory" (docs/tour.md).
+ * only with the argument "tour" set to "memory-1" or "memory-2", one width each: 320 dp, then 360 dp, with every
+ * measurement whole in both (docs/tour.md).
  */
 @RunWith(AndroidJUnit4::class)
 class MemoryTest : RealTime() {
@@ -45,11 +46,14 @@ class MemoryTest : RealTime() {
     private fun close() { tests.runOnMainSync { vm.waiting.code.close() }; Thread.sleep(700) }
 
     @Test fun theSetupOfACodeRests() {
-        assumeTrue("the memory is measured by itself, from tour.yml", InstrumentationRegistry.getArguments().getString("tour") == "memory")
+        val tour = InstrumentationRegistry.getArguments().getString("tour") ?: ""
+        assumeTrue("the memory is measured by itself, from tour.yml", tour.startsWith("memory"))
+        val part = tour.substringAfter('-').toInt()
         val lines = File(folder, "memory.txt").apply { delete() }
         val grew = mutableListOf<String>()
         try {
             for ((dp, density) in listOf(320 to 320, 360 to 284)) for (font in listOf("1.0", "2.0")) {
+                if (dp != (if (part == 1) 320 else 360)) continue
                 shell("wm density $density"); shell("settings put system font_scale $font"); Thread.sleep(3_000)
                 connected(scene(pane("w1:p1", "website", chat = listOf(user("Get the release ready."), says("It is ready."))), run = listOf(WITH_CODE))) {
                     fun note(at: String): Use = use().also {

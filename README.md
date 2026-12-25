@@ -1443,6 +1443,7 @@ If you build for yourself without the project's key, use your own key (a standar
 - **Commit checks.** `tools/repo-checks/` checks for leaks and house style before each commit and in CI; see [Commit checks](#commit-checks).
 - **End-to-end.** `tools/ws-test-server/` is a throwaway sshd behind a WebSocket bridge for the WebSocket test, and `tools/hc-e2e/` checks the herdr-core backend.
 - **Emulator checks.** Each release is also checked by hand-scripted runs in an Android emulator against a herdr host whose panes run small stand-in agents that draw each agent's cards, errors and logs: upgrading over the previous release with saved data, answering cards and alerts, the terminal view, and the error banners.
+- **Feature tour.** `tools/tour/` walks every screen of the real app on an emulator against made-up computers, and in other sizes and themes with Robolectric (`docs/tour.md`). The tour runs in parts of about the same time, spread over the parts by measured time in `TourTimes`, and `check_parts.py` proves after each run that every part ran and its checks are exactly those of the run the list came from: none missing, none double.
 
 ### Commit checks
 
