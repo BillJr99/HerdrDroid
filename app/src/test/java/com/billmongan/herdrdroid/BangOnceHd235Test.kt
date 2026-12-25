@@ -117,9 +117,9 @@ class BangOnceHd235Test {
         lateinit var vm: AppViewModel
             private set
 
-        init { open() }
-
         private val app = ApplicationProvider.getApplicationContext<Application>()
+
+        init { open() }
 
         private fun open() {
             vm = AppViewModel(app)
