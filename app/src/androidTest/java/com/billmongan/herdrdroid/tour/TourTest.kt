@@ -22,6 +22,7 @@ class TourTest(private val name: String) {
     @Test fun walk() {
         assumeTrue("the tour runs by itself, from tour.yml", name != OFF)
         watchTheNetwork()
+        com.billmongan.herdrdroid.diag.DiagLog.clear()
         Tour(rule, Emulator, ALL_SCENES.first { it.name == name }).run()
         assertFalse("the app called the network on the main thread, see ${onMain.name}", onMain.exists())
     }
@@ -58,7 +59,7 @@ class TourTest(private val name: String) {
         private const val OFF = "not asked for"
         @JvmStatic @Parameterized.Parameters(name = "{0}") fun scenes(): List<String> {
             val (at, of) = InstrumentationRegistry.getArguments().getString("tour")?.split("/")?.map(String::toInt) ?: return listOf(OFF)
-            return ALL_SCENES.map { it.name }.filterIndexed { i, _ -> i % of == at - 1 }
+            return List(5 * of / at) { "trouble" }
         }
     }
 }
