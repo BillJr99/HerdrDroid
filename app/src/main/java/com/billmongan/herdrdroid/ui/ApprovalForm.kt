@@ -207,8 +207,8 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
-        RecommendLine(hint?.approve, hint?.by.orEmpty(), hint?.reason.orEmpty(), coordinator = hint?.coordinator == true, own = own)
         if (hint != null) {
+            RecommendLine(hint.approve, hint.by, hint.reason, hint.coordinator, own)
             if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
             Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
         }
@@ -275,18 +275,17 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/** What is recommended for the request on screen, by whom and why. [approve] null: nobody recommends anything. */
+/** What is recommended for the request on screen, by whom and why. */
 @Composable
-private fun RecommendLine(approve: Boolean?, by: String, reason: String, coordinator: Boolean = false, own: Boolean = false) = Text(
-    if (approve == null) NO_HINT else {
-        val answer = if (approve) "Approve" else "Deny"
-        if (coordinator) {
-            val who = if (own) "${quoted(by)}, the agent that asks," else quoted(by)
-            "$COORDINATOR_MARK: $answer.\n$who says: ${quoted(reason)}"
-        }
-        else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}"
-    },
-    color = if (approve == null) Palette.Muted else if (coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-recommend"))
+private fun RecommendLine(approve: Boolean, by: String, reason: String, coordinator: Boolean, own: Boolean) {
+    val answer = if (approve) "Approve" else "Deny"
+    val line = if (coordinator) {
+        val who = if (own) "${quoted(by)}, the agent that asks," else quoted(by)
+        "$COORDINATOR_MARK: $answer.\n$who says: ${quoted(reason)}"
+    } else "Recommended: $answer. ${recommender(by, coordinator, own)}: ${quoted(reason)}"
+    Text(line, color = if (coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.testTag("ask-recommend"))
+}
 
 /**
  * Who suggests an answer. A yes from the one that asks is no second opinion. A name from a file stands in quotes that it
@@ -302,7 +301,6 @@ internal fun ownName(hint: AskHint, item: AskItem, name: String): Boolean = list
 internal fun suggestedText(hint: AskHint, item: AskItem, name: String): String = "${recommender(hint.by, hint.coordinator, own = ownName(hint, item, name))}: ${quoted(hint.reason)}"
 private fun quoted(theirs: String): String = "\u201C" + theirs.replace(QUOTES, "'") + "\u201D"
 private val QUOTES = Regex("[\"\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\u301D\u301E\u301F\uFF02]")
-private const val NO_HINT = "No recommendation."
 private const val COORDINATOR_MARK = "Coordinator recommends"
 internal const val HINT_NOTE = "A suggestion comes from a file on the server. The app can't check who wrote it."
 private const val ODD_HINT = "The suggestion has characters that can't be seen or that look like other ones."

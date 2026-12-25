@@ -447,10 +447,14 @@ class QueueCards2233UiTest {
             rule.setContent { Box(Modifier.width(360.dp).height(640.dp).testTag("phone")) { QuestionsScreen(vm) } }
             rest()
         } else show()
-        inside("ask-question", "ask-recommend", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
+        if (suggestion != null) inside("ask-recommend") else gone("ask-recommend")
+        inside("ask-question", if (masked) "ask-terminal" else "ask-approve", "ask-deny", "ask-later")
         gone("ask-answers-below")
-        // 2.3.4: the button for all of them comes after the one that waits alone.
-        if (inList) rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("answer-coordinator"))
+        if (inList) {
+            rule.onNodeWithTag("questions-list").performScrollToNode(hasTestTag("recommended-advice"))
+            rule.onNodeWithTag("recommended-advice").assertTextEquals(com.billmongan.herdrdroid.questions.NONE_SET)
+            gone("answer-coordinator")
+        }
     }
 
     private fun short(inList: Boolean, command: String = "touch one.txt", masked: Boolean = false, suggestion: String? = null, by: String = "helper") =
@@ -471,7 +475,7 @@ class QueueCards2233UiTest {
         show()
         rule.onNodeWithTag("ask-question").assertTextEquals("May Claude run this once on fixture-a?")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
-        rule.onNodeWithTag("ask-recommend").assertTextEquals("No recommendation.")
+        gone("ask-recommend")
         rule.onNodeWithText("It may run this once").assertIsDisplayed()
         rule.onNodeWithText("It is not run").assertIsDisplayed()
         rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()
