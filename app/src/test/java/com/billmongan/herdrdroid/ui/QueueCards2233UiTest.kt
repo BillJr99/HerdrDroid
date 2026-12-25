@@ -203,6 +203,23 @@ class QueueCards2233UiTest {
         gone("ask-read-first")
     }
 
+    @Test @Config(qualifiers = SHORT) fun longCommandKeepsTheFolderAndScrollHintInView() = chat {
+        a.ask("Q-1", command = long)
+        height = 640.dp
+        show()
+        tap("ask-show")
+        rule.onNodeWithTag("ask-summary").performScrollTo()
+        rest()
+        inside("ask-scroll", "ask-where", "ask-approve")
+        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll down for more details")
+        val folder = rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot()
+        rule.onNodeWithTag("ask-undo").performScrollTo()
+        rest()
+        rule.onNodeWithTag("ask-scroll").assertTextEquals("Scroll up for earlier details")
+        assertEquals(folder, rule.onNodeWithTag("ask-where").getUnclippedBoundsInRoot())
+        assertTrue(a.decided.isEmpty())
+    }
+
     @Test @Config(qualifiers = SHORT) fun oneTapApprovesALongUnreadCommandOnASmallScreen() = chat {
         a.ask("Q-1", command = long, undo = "unknown"); height = 640.dp
         show()
@@ -279,7 +296,7 @@ class QueueCards2233UiTest {
         rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
         tap("queue-terminal-send")
         assertEquals(listOf("yes"), a.typedLines)
-        rule.onNodeWithTag("queue-done").assertTextEquals("Approved. Claude runs it now.")
+        rule.onNodeWithTag("queue-done").assertTextEquals("Approved. worker runs it now.")
     }
 
     @Test fun textThatHidesOrTurnsAroundIsWrittenOut() = chat {
@@ -473,14 +490,14 @@ class QueueCards2233UiTest {
     @Test fun theQuestionNamesTheAgentAndTheServerAndEachAnswerSaysWhatItDoes() = chat {
         a.ask("Q-1", command = "git tag -d v0.0.1", summary = "Deletes a local tag.", age = 240)
         show()
-        rule.onNodeWithTag("ask-question").assertTextEquals("May Claude run this once on fixture-a?")
+        rule.onNodeWithTag("ask-question").assertTextEquals("May worker run this once on fixture-a?")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Deletes a local tag.")
         gone("ask-recommend")
         rule.onNodeWithText("It may run this once").assertIsDisplayed()
         rule.onNodeWithText("It is not run").assertIsDisplayed()
         rule.onNodeWithText("Nothing is sent. It asks again later").assertIsDisplayed()
         for ((tag, spoken) in listOf("ask-approve" to "answer 1 of 3. Approve", "ask-deny" to "answer 2 of 3. Deny", "ask-later" to "answer 3 of 3. Not now"))
-            rule.onNodeWithTag(tag).assertContentDescriptionContains("$spoken for Claude on fixture-a", substring = true)
+            rule.onNodeWithTag(tag).assertContentDescriptionContains("$spoken for worker on fixture-a", substring = true)
     }
 
     @Test fun aSuggestionIsTheRecommendationAndThatAnswerSaysByWhom() = chat {

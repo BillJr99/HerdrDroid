@@ -166,6 +166,20 @@ private fun FitColumn(room: Dp, content: @Composable () -> Unit) = Layout(conten
 @Composable
 private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
 
+/** The scroll hint shares the height reserved for details, so a late recommendation cannot move the answers. */
+@Composable
+private fun RequestDetails(modifier: Modifier, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    Column(modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).testTag("ask-details"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        if (scroll.maxValue in 1 until Int.MAX_VALUE) {
+            Text(if (scroll.canScrollForward) "Scroll down for more details" else "Scroll up for earlier details",
+                color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-scroll"))
+        }
+    }
+}
+
 /**
  * One request as a question. The question comes first. Under it the details scroll: what it does, why it asks, what is
  * recommended, and the command. The three answers stay where they are. [failed]: why the last answer to it did not go.
@@ -198,13 +212,13 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     /** Whether the answers go on under the edge; null until they were placed. */
     var below by remember { mutableStateOf<Boolean?>(null) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
-    WaitingHead(row.agentName, row.serverLabel, row.since, System.currentTimeMillis())
+    WaitingHead(name, row.serverLabel, row.since, System.currentTimeMillis())
     // An agent's name can come from the request itself, so it is kept short here.
     Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))
     if (below == true) Text("3 answers below", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-answers-below"))
     failed?.let { ResultText(it) } ?: note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-note")) }
-    Column(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("ask-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    RequestDetails(Modifier.layoutId(DETAILS).then(held).onSizeChanged { height[0] = it.height }) {
         Text(inertLine(item.summary).ifBlank { "It asks to run a command." }, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.testTag("ask-summary"))
         if (item.reason.isNotBlank()) Text("Why it asks: ${inertLine(item.reason)}", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-reason"))
         if (hint != null) {
@@ -222,10 +236,10 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
             if (long) TextButton(onClick = { if (open) open = false else show() }, modifier = Modifier.testTag("ask-show")) { Text(if (open) "Show less" else "Show the whole command") }
         }
         undoText(item.undo)?.let { Text(it, color = if (item.undo == Undo.YES) Palette.Green else Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ask-undo")) }
-        WhereText(row, "ask-where")
         if (hidden) Text(ASK_MASKED, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-masked"))
         if (!waiting.fresh(row.serverId)) Text("Not connected. You can answer now; it goes out when the app is connected again.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-offline"))
     }
+    WhereText(row, "ask-where")
     // Outside what scrolls, so it is in view with such a command. It blocks nothing.
     if (odd) Text(ODD_COMMAND, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-odd"))
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.
