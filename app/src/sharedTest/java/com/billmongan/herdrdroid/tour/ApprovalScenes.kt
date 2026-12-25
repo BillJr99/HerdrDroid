@@ -142,13 +142,15 @@ private fun recommendations(name: String, busy: Boolean) = Scene(name, mapOf(HAR
         settle(25_000); at(Screen.Questions); pages("advised", 6)
     }
     part("answer all") {
-        at(Screen.Questions); goTag("answer-coordinator"); settle(10_000); picture("done"); waits(0)
+        at(Screen.Questions); goTag("answer-coordinator"); settle(10_000); picture("done")
+        // Publishing can't be undone, so its yes is left to the person.
+        waits(1)
         val sent = received().filter { it.optString("pane") == "w1:p1" && it.optString("kind") in setOf("message", "text") }.map { it.getString("text") }
         check(sent.size == 1 && label.isNotBlank() && label in sent.single()) { "the question got $sent, not \"$label\" once" }
         val requests = JSONObject(atComputer(HARBOR, "user-ask-queue list --json")).getJSONArray("items").let { a -> (0 until a.length()).map(a::getJSONObject) }
-        check(requests.map { it.getString("status") }.sorted() == listOf("approved", "denied")) { "the requests ended as $requests" }
+        check(requests.map { it.getString("status") }.sorted() == listOf("denied", "open")) { "the requests ended as $requests" }
         val decisions = atComputer(HARBOR, "cat ~/.tour/decisions")
-        requests.forEach { r -> check(decisions.split(r.getString("id")).size == 2) { "${r.getString("id")} was not decided exactly once:\n$decisions" } }
+        requests.forEach { r -> check(decisions.split(r.getString("id")).size == if (r.getString("status") == "open") 1 else 2) { "${r.getString("id")} was not decided as often as it should be:\n$decisions" } }
     }
 }
 

@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.AnswerAct
 import com.billmongan.herdrdroid.AnswerPhase
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.HeldAnswer
+import com.billmongan.herdrdroid.ProseWait
 import com.billmongan.herdrdroid.addsUp
 import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.giveAnswer
@@ -42,6 +43,8 @@ internal class Recommended(
     /** What the choice says it does, when it says so. */
     val effect: String? = null,
     val hint: AskHint? = null,
+    /** 2.3.5: a question in the agent's own words, and the message that its recommended button sends. */
+    val words: ProseWait? = null, val send: String? = null,
     /** 2.3.2: the coordinator recommends it, not the agent that asks or another one. */
     val coordinator: Boolean = false,
 )
@@ -75,14 +78,13 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
     val left = mutableListOf<LeftOut>()
     val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(sessionName(e.source.pane), e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
         asks.mapNotNull { r -> recommendedRequest(r) { left += LeftOut(brief(waiting.chat.nameOf(r), r.serverLabel, r.item.summary), it) } }
-    // A question in words takes an answer in words.
     val prose = prose.open().filter { !it.moved && leftOut?.invoke(it.serverId, it.pane.id, null) != true }
-    prose.mapTo(left) { LeftOut(brief(sessionName(it.pane), it.serverLabel, it.question.words), OwnWhy.TICKS) }
+    val worded = prose.mapNotNull { w -> recommendedWords(w) { left += LeftOut(brief(sessionName(w.pane), w.serverLabel, w.question.words), it) } }
     val notes = questions.mapNotNull { questionNote(it.source.serverId, it.source.pane.id, checkNotNull(it.prompt)) } +
         asks.mapNotNull { waiting.batch.advice.note(it) } + prose.mapNotNull { questionNote(it.serverId, it.pane.id, it.question) }
     val (on, off) = (questions.map { it.source.serverId } + asks.map { it.serverId } + prose.map { it.serverId }).partition(::coordinatorAdviceEnabled)
     val note = (if (on.isEmpty() || off.isEmpty()) notes else notes + ADVICE_OFF).minByOrNull(adviceNotes::indexOf)
-    return Recommendations(picks, left, note, on.size)
+    return Recommendations(picks + worded, left, note, on.size)
 }
 
 /** One waiting question or request in a few words. */
@@ -130,6 +132,17 @@ private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy) -> 
     return Recommended(e.key, server, e.source.serverLabel, sessionName(pane), about,
         c.label, by, listOf(p, c, e.generation, pane.agent, pane.terminalId, pane.sessionId, advice), entry = e, choice = c, effect = effect,
         coordinator = advice != null)
+}
+
+/** 2.3.5: a question in words goes too when the coordinator recommends one of its own buttons. */
+private fun AppViewModel.recommendedWords(w: ProseWait, why: (OwnWhy) -> Unit): Recommended? {
+    fun own(o: OwnWhy): Recommended? { why(o); return null }
+    val advice = questionAdvice(w.serverId, w.pane.id, w.question) ?: return own(OwnWhy.TICKS)
+    val label = advice.answers.singleOrNull() ?: return own(OwnWhy.TICKS)
+    val c = w.question.choices.singleOrNull { it.label == label }?.takeIf { w.question.questions.size == 1 } ?: return own(OwnWhy.TICKS)
+    if (highRisk((listOf(w.question.question) + w.question.choices.map { it.label }).joinToString("\n"))) return own(OwnWhy.RISKY)
+    return Recommended("words:" + w.key, w.serverId, w.serverLabel, sessionName(w.pane), w.question.words, c.label, "the coordinator",
+        listOf(w.mark, c, w.pane.terminalId, w.pane.sessionId, advice), effect = advice.reason.ifBlank { null }, coordinator = true, words = w, send = c.send)
 }
 
 private fun AppViewModel.recommendedRequest(row: AskRow, why: (OwnWhy) -> Unit): Recommended? {
@@ -188,6 +201,7 @@ internal fun AppViewModel.answerRecommended(drawn: List<Recommended>, place: Str
         val e = live?.entry
         when {
             live == null -> ended(false)
+            live.words != null -> prose.answer(live.words, checkNotNull(live.send), ::ended)
             live.row != null -> { requests += AskAnswer(live.row, live.answer == "Approve"); ends[live.row.noteKey] = ::ended }
             e != null -> {
                 val target = e.target as? AppViewModel.CardTarget

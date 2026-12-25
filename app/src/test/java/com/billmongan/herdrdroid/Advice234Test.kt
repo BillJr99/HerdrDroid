@@ -193,6 +193,29 @@ class Advice234Test {
         " Rule Bash from command line arguments says to ask.", " /permissions to update rules", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "",
         " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel")).joinToString("\n")
 
+    /** 2.3.5: a question in the agent's own words with buttons under it needed its own tap, although its answer was recommended. */
+    @Test fun answerAllTakesAQuestionInWordsWhoseButtonIsRecommendedAndNotARiskyOne() = adviceRig {
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
+        val push = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The branch is ready.\n\nShall I force-push it now?\n\n1. Yes, force-push it\n2. No, wait"))
+        val sent = mutableListOf<Pair<String, String>>()
+        vm.prose.deliver = { w, text, _ -> sent += w.serverId to text; null }
+        fun wait() { for ((side, q) in listOf(a to beans, b to push)) vm.prose.note(side.server.id, side.panes().single { it.id == "p1" }, q, null) }
+        wait(); look(); wait(); later()
+        assertEquals("no advice yet", emptyList<String>(), vm.recommendations().coordinator.map { it.answer })
+        assertEquals(1, a.leadAnswers("plant the beans", "Yes, plant them")); assertEquals(1, b.leadAnswers("force-push", "Yes, force-push it"))
+        later()
+        val drawn = vm.recommendations()
+        assertEquals(listOf("Yes, plant them"), drawn.coordinator.map { it.answer })
+        assertEquals(listOf("risky yes"), drawn.left.map { it.why.said })
+        vm.answerRecommended(drawn.coordinator)
+        settle { vm.recommendedRun.line != null }
+        assertEquals(listOf(a.server.id to beans.choices.first().send), sent)
+        assertEquals("1 answered", vm.recommendedRun.line)
+        vm.answerRecommended(drawn.coordinator)
+        settle { vm.recommendedRun.line?.contains("still open") == true }
+        assertEquals("a second tap sends nothing", 1, sent.size)
+    }
+
     /** Why nothing ever showed: a coordinator in a turn was never asked. No plugin is installed on either server here. */
     @Test fun aQuestionReachesAWorkingCoordinatorOnceAndItsAnswerComesBack() = adviceRig {
         question(a, menu); question(b, menu)

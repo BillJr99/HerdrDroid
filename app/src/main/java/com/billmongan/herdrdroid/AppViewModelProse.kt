@@ -102,8 +102,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         (a.sessionId.isNullOrBlank() || b.sessionId.isNullOrBlank() || a.sessionId == b.sessionId)
 
     /** One answer from the Waiting on you list: the card goes at once, and comes back with the reason if nothing went. */
-    fun answer(w: ProseWait, text: String) {
-        if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return
+    fun answer(w: ProseWait, text: String, ended: (Boolean) -> Unit = {}) {
+        if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return ended(false)
         sending[w.key] = true
         failures.remove(w.key)
         fun back(why: String) {
@@ -119,6 +119,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.key)
             if (why == null) answered(w.serverId, w.pane.id) else back(why)
+            ended(why == null)
         }
         vm.refreshWaitingSummaryAndTile()
     }
