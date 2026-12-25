@@ -1,8 +1,10 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 2.3.5 (hd235-usage): the one price table prices a reply by kind, and never guesses. */
@@ -10,25 +12,67 @@ class PriceTableTest {
     private fun row(provider: String, model: String, input: Long = 1_000_000, cacheRead: Long = 0, cacheWrite: Long = 0, output: Long = 0) =
         UseRow(provider, provider, model, 0, 1, input, output, 0, cacheRead, cacheWrite, 0.0, 0)
 
+    private fun priceOf(provider: String, model: String) = PriceTable.forRef(ModelRef("", provider, model))
+
     @Test fun knownModelHasAFourKindPrice() {
-        val k = kindDollars(row("anthropic", "claude-sonnet-4-5", input = 1_000_000, cacheRead = 1_000_000, cacheWrite = 1_000_000, output = 1_000_000), PriceTable.forRef(ModelRef("", "anthropic", "claude-sonnet-4-5")))
-        assertNotNull(k)
-        assertEquals(3.0, k!!.input, 0.0001)
-        assertEquals(0.30, k.cachedInput, 0.0001)
-        assertEquals(3.75, k.cacheWrite, 0.0001)
-        assertEquals(15.0, k.output, 0.0001)
+        val p = priceOf("anthropic", "claude-sonnet-4-5")!!
+        val k = kindDollars(row("anthropic", "claude-sonnet-4-5", cacheRead = 1_000_000, cacheWrite = 1_000_000, output = 1_000_000), p)!!
+        assertTrue(k.allKnown)
+        assertEquals(3.0, k.dollars.input, 0.0001)
+        assertEquals(0.30, k.dollars.cachedInput, 0.0001)
+        assertEquals(3.75, k.dollars.cacheWrite, 0.0001)
+        assertEquals(15.0, k.dollars.output, 0.0001)
     }
 
     @Test fun freeLocalModelIsZero() {
-        val price = PriceTable.forRef(ModelRef("", "ollama", "llama3.2"))
-        assertNotNull(price)
-        val k = kindDollars(row("ollama", "llama3.2"), price)!!
-        assertEquals(0.0, k.input + k.cachedInput + k.cacheWrite + k.output, 0.0001)
+        val k = kindDollars(row("ollama", "llama3.2"), priceOf("ollama", "llama3.2"))!!
+        assertTrue(k.allKnown)
+        assertEquals(0.0, k.dollars.total, 0.0001)
     }
 
     @Test fun unknownModelHasNoPrice() {
-        assertNull(PriceTable.forRef(ModelRef("", "acme", "mystery-1")))
+        assertNull(priceOf("acme", "mystery-1"))
+        assertNull(kindDollars(row("acme", "mystery-1"), null))
         assertNull(dollarsFor(row("acme", "mystery-1"), UseSettings()))
+    }
+
+    @Test fun onlyTheExactModelOrADateSuffixIsPriced() {
+        assertEquals(1.25, priceOf("openai", "gpt-5")!!.input!!, 0.0001)
+        assertEquals(0.25, priceOf("openai", "gpt-5-mini")!!.input!!, 0.0001)
+        assertEquals(1.25, priceOf("openai", "gpt-5-20261201")!!.input!!, 0.0001)
+        assertEquals(1.25, priceOf("openai", "gpt-5-2026-12-01")!!.input!!, 0.0001)
+        assertEquals(1.25, priceOf("openai", "gpt-5@2026-12-01")!!.input!!, 0.0001)
+        assertEquals(0.25, priceOf("openai", "gpt-5-mini-20261201")!!.input!!, 0.0001)
+        // A newer or different model is not priced by guesswork.
+        assertNull(priceOf("openai", "gpt-5-pro"))
+        assertNull(priceOf("openai", "gpt-5.6"))
+        assertNull(priceOf("anthropic", "claude-sonnet-4-5-6"))
+    }
+
+    @Test fun aUserPriceWinsOnTheKindLine() {
+        val settings = UseSettings(prices = listOf(ModelPrice("acme", "acme", "mystery-1", 2.0, 4.0, 0.0, 0.0)))
+        val k = kindDollars(row("acme", "mystery-1", output = 1_000_000), null, settings)!!
+        assertTrue(k.allKnown)
+        assertEquals(2.0, k.dollars.input, 0.0001)
+        assertEquals(4.0, k.dollars.output, 0.0001)
+        val (total, allKnown) = kindDollarsFor(
+            listOf(row("acme", "mystery-1", output = 1_000_000), row("anthropic", "claude-sonnet-4-5")),
+            settings,
+        )!!
+        assertTrue(allKnown)
+        assertEquals(2.0 + 3.0, total.input, 0.0001)
+        assertEquals(4.0, total.output, 0.0001)
+    }
+
+    @Test fun zeroTokensAtAMissingPriceIsZeroAndTokensAreNotKnown() {
+        val zero = kindDollars(row("openai", "gpt-5"), priceOf("openai", "gpt-5"))!!
+        assertTrue(zero.allKnown)
+        assertEquals(0.0, zero.dollars.cacheWrite, 0.0001)
+        val some = kindDollars(row("openai", "gpt-5", cacheWrite = 1_000_000, output = 1_000_000), priceOf("openai", "gpt-5"))!!
+        assertFalse(some.allKnown)
+        assertEquals(0.0, some.dollars.cacheWrite, 0.0001)
+        assertEquals(1.25, some.dollars.input, 0.0001)
+        assertEquals(10.0, some.dollars.output, 0.0001)
     }
 
     @Test fun tableCarriesADateAndASource() {

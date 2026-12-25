@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.quota.QUOTA_HOLD_PERCENT
+import com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
@@ -79,12 +80,17 @@ private fun paceRank(word: String): Int = when (word) {
     else -> 1
 }
 
+private val FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+private val WEEK = Regex("(?i)week")
+private val MONTH = Regex("(?i)month")
+private val DAY = Regex("(?i)day|24[ -]?hour|daily")
+
 /** "week", "5h", "month": the window's short name for the menu form. */
 internal fun paceWindow(label: String): String = when {
-    Regex("(?i)five[ -]?hour|5[ -]?hour|5h").containsMatchIn(label) -> "5h"
-    Regex("(?i)week").containsMatchIn(label) -> "week"
-    Regex("(?i)month").containsMatchIn(label) -> "month"
-    Regex("(?i)day|24[ -]?hour|daily").containsMatchIn(label) -> "day"
+    FIVE_HOUR.containsMatchIn(label) -> "5h"
+    WEEK.containsMatchIn(label) -> "week"
+    MONTH.containsMatchIn(label) -> "month"
+    DAY.containsMatchIn(label) -> "day"
     else -> label
 }
 
@@ -133,13 +139,25 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
 }
 
 /** The Usage screen's longer form: "Above pace this week, 35% used, 17% of the time gone". */
-internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): String? {
+internal data class PaceDetail(val text: String, val abovePace: Boolean)
+
+internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
     if (reading?.plan == null) return null
     val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated) ?: return null
+    val stale = reading.past || reading.offline ||
+        now.toEpochMilli() - reading.at > QUOTA_REPORT_MAX_AGE_MS
     val est = if (pace.estimated) " (estimated)" else ""
     val window = paceWindow(pace.window)
     val thisWindow = if (window == "5h") "this 5 hours" else "this $window"
-    return pace.word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est
+    val word = if (stale) when (pace.word) {
+        "At limit" -> "Was at limit"
+        "Above pace" -> "Was above pace"
+        else -> "Was on pace"
+    } else pace.word
+    return PaceDetail(
+        word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,
+        abovePace = pace.word == "Above pace" && !stale,
+    )
 }
 
 private fun unheld(hold: PaneQuotaHold?): String = if (hold?.none == true) "No hold" else "Hold unknown"

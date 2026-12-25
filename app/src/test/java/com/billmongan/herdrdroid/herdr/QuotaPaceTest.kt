@@ -2,8 +2,11 @@ package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.paceStatus
 import com.billmongan.herdrdroid.ui.quotaStatus
+import com.billmongan.herdrdroid.ui.quotaStatusDetail
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
@@ -71,5 +74,20 @@ class QuotaPaceTest {
         assertNull(items.first { it.label == "Muse window" }.durationSeconds)
         val limit = ManualLimit("id", LimitTarget(), 100.0, LimitUnit.REQUESTS, every = 2, period = LimitPeriod.WEEKS)
         assertEquals(1_209_600L, limit.durationSeconds())
+    }
+
+    @Test fun theDetailLineIsOrangeOnlyForFreshAbovePace() {
+        val fresh = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val onPace = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 20.0, 604_800L, 0.5)))
+        val stale = QuotaReading(now.toEpochMilli() - 3 * 3_600_000L, listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val a = checkNotNull(quotaStatusDetail(fresh, now))
+        assertEquals("Above pace this week, 35% used, 17% of the time gone", a.text)
+        assertTrue(a.abovePace)
+        val b = checkNotNull(quotaStatusDetail(onPace, now))
+        assertEquals("On pace this week, 20% used, 50% of the time gone", b.text)
+        assertFalse(b.abovePace)
+        val c = checkNotNull(quotaStatusDetail(stale, now))
+        assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
+        assertFalse(c.abovePace)
     }
 }

@@ -211,13 +211,15 @@ private fun Dollars(rows: List<UseRow>, settings: UseSettings) {
     val kinds = kindDollarsFor(rows, settings)
     if (kinds != null) {
         val (k, allKnown) = kinds
-        val total = k.input + k.cachedInput + k.cacheWrite + k.output
+        val total = k.total
+        val exact = total == 0.0 && allKnown
         Small(
-            "Estimated cost in 24 hours: ${amountText(total, LimitUnit.DOLLARS)}" +
+            (if (exact) "Cost in 24 hours: " else "Estimated cost in 24 hours: ") +
+                amountText(total, LimitUnit.DOLLARS) +
                 " (input ${amountText(k.input, LimitUnit.DOLLARS)}, cached input ${amountText(k.cachedInput, LimitUnit.DOLLARS)}" +
                 ", cache write ${amountText(k.cacheWrite, LimitUnit.DOLLARS)}, output ${amountText(k.output, LimitUnit.DOLLARS)})" +
-                if (allKnown) ", from the price table" else "; price not known for some models",
-            estimated = true,
+                if (allKnown) (if (exact) "" else ", from the price table") else "; price not known for some kinds",
+            estimated = !exact,
         )
     } else if (!sum.unknown && (sum.value > 0 || sum.estimated)) {
         Small("${amountText(sum.value, LimitUnit.DOLLARS)} in 24 hours" + if (sum.estimated) " (estimated)" else "", sum.estimated)
