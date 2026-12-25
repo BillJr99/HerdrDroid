@@ -90,7 +90,8 @@ import com.billmongan.herdrdroid.herdr.withKeyRebind
 import com.billmongan.herdrdroid.notify.alertIdentity
 import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.questions.confirmFromLog
-import com.billmongan.herdrdroid.questions.settleTakenBangs
+import com.billmongan.herdrdroid.questions.checkBangLog
+import com.billmongan.herdrdroid.questions.bangWaitNote
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.SendTrace
 import com.billmongan.herdrdroid.store.Vaults
@@ -13122,7 +13123,7 @@ class AppViewModel internal constructor(
      * Wait for drafts and busy agents. Never retry uncertain writes automatically.
      * [force] requests immediate delivery where supported.
      */
-    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false) {
+    private fun runQueuedCommand(q: QueuedPrompt, p: Pane, force: Boolean = false, allowUnreadable: Boolean = false) {
         val h = herdr ?: return
         val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
@@ -13132,9 +13133,8 @@ class AppViewModel internal constructor(
         }
         var why: Herdr.BangSend? = null
         var started = false
-        var checkingLog = false
         runGuardedPaneWrite(origin, { result ->
-            if (queuedById(q.id) == null) return@runGuardedPaneWrite
+            if (queuedById(q.id)?.sending != true) return@runGuardedPaneWrite
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
                 it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
             }
@@ -13160,39 +13160,15 @@ class AppViewModel internal constructor(
                     back(com.billmongan.herdrdroid.questions.bangChecking(p.agentName), tap = true, maybe = true)
                     confirmFromLog(q.id, p)
                 }
-                checkingLog -> back("Waiting to check the chat before sending this command.", tap = false)
                 // The link or the screen went after the "!": the row knows that it is its own, and goes on by itself.
                 why == Herdr.BangSend.BANG_LEFT -> {
                     back(null, tap = false)
                     updateQueued(q.id) { it.copy(recovering = true) }
                 }
-                why == Herdr.BangSend.DRAFT -> back("Waits until ${p.agentName}'s input box is empty.", tap = false)
-                why == Herdr.BangSend.NOT_IDLE ->
-                    back(if (force) "${p.agentName} is working. The command runs when it is ready." else null, tap = false)
-                why == Herdr.BangSend.ASKING ->
-                    back(if (force) "${p.agentName} is asking a question. The command runs once it is answered." else null, tap = false)
-                why == null || why == Herdr.BangSend.NOT_CHECKED ->
-                    back(if (force) "The app couldn't read ${p.agentName}'s input box, so nothing ran. It tries again by itself." else null, tap = false)
-                why == Herdr.BangSend.HELPER_VIEW ->
-                    back("Waits while Claude Code shows a helper's view. Switch it back to main in Terminal, and it runs.", tap = false)
-                else -> back(com.billmongan.herdrdroid.questions.bangNoShellMode(p.agentName), tap = true)
+                else -> back(bangWaitNote(why, p.agentName, force), tap = why == Herdr.BangSend.NO_SHELL_MODE)
             }
         }, queuedId = q.id) { t, allowed ->
-            // Someone may have pasted the command while the row waited for this pane.
-            val card = bangCards.ofRow(q.id)
-            if (card != null && !card.several && card.request.item != null) {
-                checkingLog = true
-                val read = t.client.transcript(paneForLogRead(t.pane), "", transcriptScript)
-                if (!allowed() || queuedById(q.id) == null || bangCards.ofRow(q.id) != card) return@runGuardedPaneWrite false
-                if (read?.ok != true) return@runGuardedPaneWrite false
-                checkingLog = false
-                val items = Transcript.merge(emptyList(), read.items, true)
-                if (com.billmongan.herdrdroid.herdr.BangCommands.ranSince(items, card.request)) {
-                    settleTakenBangs(q.serverId, t.pane, items, Transcript.labelTimesOf(read.items), emptyList())
-                    flashNote("Already in ${p.agentName}'s chat, so nothing was sent again.")
-                    return@runGuardedPaneWrite false
-                }
-            }
+            if (!checkBangLog(q, t, allowed, allowUnreadable)) return@runGuardedPaneWrite false
             bangCards.beginRow(q.id)
             why = try { t.client.submitBangCommand(t.pane, q.text, t.connection, force, ownBang = q.ownBang,
                 onBang = { own -> updateQueued(q.id) { it.copy(ownBang = own) } },
@@ -13210,11 +13186,11 @@ class AppViewModel internal constructor(
     }
 
     /** An explicit tap retries the same row in queue order. Never retry an uncertain write automatically. */
-    internal fun runRowAgain(id: Long) {
+    internal fun runRowAgain(id: Long, allowUnreadable: Boolean = false) {
         val item = queuedById(id)?.takeIf { !it.inFlight() && it.serverId == current?.id } ?: return
         updateQueued(id) { it.copy(mayHaveSent = false, needsTap = false, note = null, askedAt = android.os.SystemClock.elapsedRealtime(), tries = 0) }
         val next = queued.first { it.serverId == item.serverId && it.paneId == item.paneId }.id == id && !settling(item.paneId) && !menuAhead(item.paneId, id)
-        if (next && !linkDown) pane(item.paneId)?.let { runQueuedCommand(item, it) }
+        if (next && !linkDown) pane(item.paneId)?.let { runQueuedCommand(item, it, allowUnreadable = allowUnreadable) }
     }
 
     /** The tap offers a fresh guarded check. Cached chat text never authorizes a write. */

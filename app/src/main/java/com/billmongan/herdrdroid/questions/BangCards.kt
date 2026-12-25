@@ -434,7 +434,7 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
             else -> BangState.QUEUED
         })
     }
-    if (now.state != BangState.QUEUED) return now
+    if (now.state != BangState.QUEUED || now.note != null) return now
     val row = now.rowId?.let { id -> queued.firstOrNull { it.id == id } }
     // A row that waits for a tap holds every later row of its pane.
     val before = now.rowId?.let { id -> queued.take(queued.indexOfFirst { it.id == id }.coerceAtLeast(0)) }.orEmpty()
@@ -499,6 +499,53 @@ internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
     }
 }
 
+internal const val CHAT_UNREADABLE = "The app couldn't read the chat to check whether this already ran. Tap Run to send it anyway."
+
+/** Check again under the pane lock in case someone pasted the command while the row waited. */
+internal suspend fun AppViewModel.checkBangLog(
+    q: AppViewModel.QueuedPrompt, target: AppViewModel.CardTarget, allowed: () -> Boolean, allowUnreadable: Boolean,
+): Boolean {
+    val card = bangCards.ofRow(q.id) ?: return true
+    if (card.several || card.request.item == null) return true
+    fun currentRow() = allowed() && queuedById(q.id)?.sending == true && bangCards.ofRow(q.id) == card
+    // A tap after the warning authorizes one send without proof. Still honor a recovered log.
+    val read = kotlinx.coroutines.withTimeoutOrNull(if (allowUnreadable) 1_000L else 10_000L) {
+        repeat(if (allowUnreadable) 1 else 3) { attempt ->
+            if (attempt > 0) delay(1_000)
+            if (!currentRow()) return@withTimeoutOrNull null
+            val result = try {
+                target.client.transcript(paneForLogRead(target.pane), "", transcriptScript)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            if (result?.ok == true) return@withTimeoutOrNull result
+        }
+        null
+    }
+    if (!currentRow()) return false
+    if (read == null) {
+        if (allowUnreadable) return true
+        updateQueued(q.id) { it.copy(sending = false, leaving = false, needsTap = true, note = CHAT_UNREADABLE) }
+        return false
+    }
+    val items = Transcript.merge(emptyList(), read.items, true)
+    if (!BangCommands.ranSince(items, card.request)) return true
+    settleTakenBangs(q.serverId, target.pane, items, Transcript.labelTimesOf(read.items), emptyList())
+    flashNote("Already in ${target.pane.agentName}'s chat, so nothing was sent again.")
+    return false
+}
+
+internal fun bangWaitNote(why: Herdr.BangSend?, agent: String, force: Boolean): String? = when (why) {
+    Herdr.BangSend.DRAFT -> "Waits until $agent's input box is empty."
+    Herdr.BangSend.NOT_IDLE -> if (force) "$agent is working. The command runs when it is ready." else null
+    Herdr.BangSend.ASKING -> if (force) "$agent is asking a question. The command runs once it is answered." else null
+    Herdr.BangSend.HELPER_VIEW -> "Waits while Claude Code shows a helper's view. Switch it back to main in Terminal, and it runs."
+    Herdr.BangSend.NO_SHELL_MODE -> bangNoShellMode(agent)
+    else -> if (force) "The app couldn't read $agent's input box, so nothing ran. It tries again by itself." else null
+}
+
 /** Why a command could not be typed, on its row and card. Every other reason waits and is tried again. */
 internal fun bangNoShellMode(agentName: String): String =
     "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
@@ -525,7 +572,10 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
         BangState.QUEUED, BangState.FAILED, BangState.MAYBE -> {
             val row = queued.firstOrNull { it.id == now.rowId }
             // Run again is this same row, so there are never two of them.
-            if (row != null && !newTab) { if (now.state != BangState.QUEUED) runRowAgain(row.id); return }
+            if (row != null && !newTab) {
+                if (now.state != BangState.QUEUED) runRowAgain(row.id, allowUnreadable = row.needsTap && row.note == CHAT_UNREADABLE)
+                return
+            }
             if (row != null && !cancelQueued(row)) return
         }
         BangState.READY -> {}

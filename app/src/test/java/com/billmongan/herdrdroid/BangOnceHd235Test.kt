@@ -86,14 +86,64 @@ class BangOnceHd235Test {
         assertTrue(writes().isEmpty())
     }
 
-    @Test fun aFailedLogReadWaitsAndRetriesWithoutTypingTwice() = phone {
+    private fun Phone.failedCheck(): BangCard {
         val card = holdForLink()
         logAvailable = false
         passes()
         assertTrue(writes().isEmpty())
-        assertTrue(vm.bangRun(card).note.orEmpty().contains("chat"))
-        logAvailable = true
+        assertEquals(BangState.FAILED, vm.bangRun(card).state)
+        assertEquals("The app couldn't read the chat to check whether this already ran. Tap Run to send it anyway.",
+            vm.bangRun(card).note)
+        return card
+    }
+
+    @Test fun onlyAnExplicitTapAfterThreeFailedReadsCanSendWithoutProof() = phone {
+        val card = failedCheck()
+        assertEquals(3, logReads)
+        vm.runBangCommand(card)
         passes()
+        assertEquals(1, writes().count { "'pane' 'run'" in it })
+    }
+
+    @Test fun aRecoveredLogPreventsADuplicateEvenAfterTheWarning() = phone {
+        val card = failedCheck()
+        logAvailable = true
+        log = chat("make test") + UserItem("manual", "! make test")
+        vm.runBangCommand(card)
+        passes()
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test fun aStalledReadStopsAtTenSeconds() = phone {
+        logDelay = 30_000L
+        failedCheck()
+        assertEquals(1, logReads)
+    }
+
+    @Test fun aSpecificHoldReasonSurvivesTheGenericTwoSecondHint() = phone {
+        val card = holdForLink()
+        val reason = "Waits until the input box is empty."
+        vm.updateQueued(vm.queued.single().id) { it.copy(note = reason) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        state("link", Link.CONNECTED)
+        assertEquals(reason, vm.bangRun(card).note)
+    }
+
+    @Test fun anIdlePaneReceivesOneCommandWithALargeChat() = phone {
+        val fixture = checkNotNull(javaClass.getResource("/bg-tasks-2215/session.jsonl")).readText()
+        log = List(128) { TextItem("prior-$it", fixture) } + chat("make test")
+        val card = cards(chat("make test")).single()
+        val start = System.nanoTime()
+        vm.runBangCommand(card)
+        repeat(40) {
+            if (submittedAt == null) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+                Thread.sleep(5)
+            }
+        }
+        val elapsed = (checkNotNull(submittedAt) - start) / 1_000_000
+        println("Local command check and simulated pane submit: $elapsed ms for ${fixture.length * 128} characters")
         assertEquals(1, writes().count { "'pane' 'run'" in it })
     }
 
@@ -134,6 +184,9 @@ class BangOnceHd235Test {
         private val sim = BangSim(screen)
         private var status = "idle"
         private val commands = mutableListOf<String>()
+        var logReads = 0
+        var logDelay = 0L
+        var submittedAt: Long? = null
         var logAvailable = true
         var log: List<Item> = emptyList()
         var pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
@@ -195,11 +248,16 @@ class BangOnceHd235Test {
 
         /** The transcript read answers with the log this test set; every other input is a refusal. */
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-            if (logAvailable && "transcript" in command) return ExecResult(0, encode(log), "")
+            if ("transcript" in command) {
+                logReads++
+                kotlinx.coroutines.delay(logDelay)
+                if (logAvailable) return ExecResult(0, encode(log), "")
+            }
             return ExecResult(3, "", "")
         }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("'pane' 'run'" in command) submittedAt = System.nanoTime()
             commands += command
             val out = when {
                 "'pane' 'get'" in command -> """{"result":{"pane":$paneJson}}"""
