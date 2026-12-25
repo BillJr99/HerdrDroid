@@ -250,7 +250,7 @@ class Advice234Test {
         question(a, menu); question(b, menu)
         look()
         assertEquals(EntryState.READY, entry(a).state)
-        assertEquals("not at once", emptyList<String>(), a.prompts + b.prompts)
+        assertEquals("both servers asked on the first look", 2, (a.prompts + b.prompts).size)
         later()
         for (side in listOf(a, b)) {
             assertEquals(side.server.id, 1, side.prompts.size)
@@ -286,13 +286,13 @@ class Advice234Test {
 
     @Test fun whatComesWhileTheCoordinatorWorksGoesInOneMessage() = adviceRig {
         a.ask("Q-1")
-        look(); later()
+        look()
         assertEquals(1, a.prompts.size)
         a.ask("Q-2"); look()
         a.ask("Q-3"); look()
-        later()
-        assertEquals("less than a minute after the first", 1, a.prompts.size)
-        later(45)
+        later(9)
+        assertEquals("less than ten seconds after the first", 1, a.prompts.size)
+        later(2)
         assertEquals(2, a.prompts.size)
         assertTrue(a.prompts.last(), "\"Q-2\"" in a.prompts.last() && "\"Q-3\"" in a.prompts.last() && "\"Q-1\"" !in a.prompts.last())
     }

@@ -24,13 +24,25 @@ import com.billmongan.herdrdroid.herdr.askChanges
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /** 2.3.1: the settings file [name] with every text sealed on the phone, as unsent messages are: how to read one and how to write or drop one. */
 internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> String?, (String, String?) -> Unit> {
     val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
     return Pair(
-        { place -> prefs.getString(place, null)?.let { String(DraftSeal.open(Base64.decode(it, Base64.NO_WRAP))) } },
+        { place -> prefs.getString(place, null)?.let { sealed ->
+            try {
+                String(DraftSeal.open(Base64.decode(sealed, Base64.NO_WRAP))).also { if (JSONTokener(it).nextValue().let { v -> v !is JSONArray && v !is JSONObject }) throw JSONException("not a list or a record") }
+            } catch (e: Exception) {
+                // Only a text that is proven damaged goes aside, and is kept there. After any other failure it is read again later.
+                if (!com.billmongan.herdrdroid.store.Vaults.badSeal(e) && e !is JSONException && e !is IllegalArgumentException) throw e
+                prefs.edit().putString("damaged|$place", sealed).remove(place).apply()
+                null
+            }
+        } },
         { place, json ->
             runCatching {
                 prefs.edit().apply {
@@ -42,10 +54,10 @@ internal fun sealedPrefs(app: Application, name: String): Pair<(String) -> Strin
 }
 
 /** The comments on an agent's changes that are not sent yet. */
-internal fun openChangeComments(app: Application) = sealedPrefs(app, "change-comments").let { (read, write) -> ChangeComments(read, write) }
+internal fun openChangeComments(app: Application) = sealedPrefs(app, "change-comments").let { (read, write) -> ChangeComments(read, aside = true, write) }
 
 /** The criteria sent to agents, and what a second agent said of them. */
-internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let { (read, write) -> DoneWhenBook(read, write) }
+internal fun openDoneWhen(app: Application) = sealedPrefs(app, "done-when").let { (read, write) -> DoneWhenBook(read, aside = true, write) }
 
 internal suspend fun <T> AppViewModel.changesOf(paneId: String, mode: String, more: JSONObject.() -> Unit, parse: (String) -> T): Result<T> = try {
     val p = pane(paneId) ?: throw IllegalStateException("That pane is gone.")

@@ -83,7 +83,7 @@ internal object DraftStash {
         suspend fun pause(ms: Long)
 
         /** Save [text] to app storage; its key or path, or null when it couldn't be saved. */
-        fun save(text: String): String?
+        suspend fun save(text: String): String?
     }
 
     /**
@@ -183,7 +183,7 @@ internal class HerdrDraftStashPort(
     private val agent: String,
     private val connection: Any,
     private val allowed: (Pane, String) -> Boolean,
-    private val save: (String) -> String?,
+    private val save: suspend (String) -> String?,
 ) : DraftStash.Port {
     override suspend fun keys(keys: List<String>): Boolean = try {
         h.sendKeys(paneId, *keys.toTypedArray(), expectedConnection = connection)
@@ -221,5 +221,5 @@ internal class HerdrDraftStashPort(
 
     override suspend fun pause(ms: Long) = delay(ms)
     // `save.invoke`, not `save(text)`: that resolves to this very function and never returns (2.2.33).
-    override fun save(text: String): String? = save.invoke(text)
+    override suspend fun save(text: String): String? = save.invoke(text)
 }

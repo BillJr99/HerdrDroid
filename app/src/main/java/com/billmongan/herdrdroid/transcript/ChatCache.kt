@@ -329,11 +329,25 @@ class ChatStore(
         if (!f.renameTo(File(bin, f.name))) DiagLog.log("chat", "a file that can't be opened stays where it is")
     }
 
-    @Synchronized fun load(serverId: String, paneId: String): CachedChat? {
+    /** [taken]: whether the caller still waits for it. If not, the app has not seen this copy, and no save may go over it until [adopted]. */
+    @Synchronized fun load(serverId: String, paneId: String, taken: () -> Boolean = { true }): CachedChat? {
         val f = file(serverId, paneId)
-        listOf(f, oldFile(serverId, paneId, ".chat")).forEach { if (it.isFile && tooOld(it)) it.delete() }
-        return loadPane(serverId, paneId, "chat", ".chat", f) { ChatCodec.decode(it) }
+        val names = listOf(f, oldFile(serverId, paneId, ".chat"))
+        names.forEach { if (it.isFile && tooOld(it)) it.delete() }
+        val had = names.map { it.name }.filter { it in trusted }.toSet()
+        val chat = loadPane(serverId, paneId, "chat", ".chat", f) { ChatCodec.decode(it) }
+        if (!taken()) {
+            unseen[f.name] = names.map { it.name }.filter { it in trusted && it !in had }.toSet()
+            trusted -= unseen.getValue(f.name)
+        }
+        return chat
     }
+
+    /** By chat file: the names a load nobody waited for would have made [trusted]. */
+    private val unseen = HashMap<String, Set<String>>()
+
+    /** The app took what a late [load] gave. */
+    @Synchronized fun adopted(serverId: String, paneId: String) { unseen.remove(file(serverId, paneId).name)?.let { trusted += it } }
 
     private fun tooOld(f: File) = System.currentTimeMillis() - f.lastModified() > maxAgeMs
 

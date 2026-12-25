@@ -505,7 +505,7 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.waitsThenGoes(text: String) {
         assertEquals(listOf(text), vm.queued.map { it.text })
         assertTrue(vm.pendingSends.toString(), vm.pendingSends.isEmpty())
-        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Sending").assertExists()
         quiet()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(7))
         assertTrue("nothing typed without a link: $writes", writes.isEmpty())
@@ -545,7 +545,7 @@ class QueueDefault2220Test {
         rule.waitForIdle()
         down()
         assertEquals(1, vm.queued.size)
-        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Sending").assertExists()
         quiet()
         assertTrue(writes.isEmpty())
     }
@@ -591,7 +591,7 @@ class QueueDefault2220Test {
         rule.runOnUiThread { vm.confirmSendNow() }
         rule.waitForIdle()
         assertNull(vm.queued.single().note)
-        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Sending").assertExists()
         quiet()
     }
 
@@ -602,7 +602,7 @@ class QueueDefault2220Test {
         rule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         down()
-        rule.onNodeWithText(WAITING).assertExists()
+        rule.onNodeWithText("Sending").assertExists()
         assertInlineOnly("from a retry")
         hold("from a retry")
         menu("Send immediately").performClick()

@@ -18,6 +18,10 @@ class HerdrApp : Application() {
         com.billmongan.herdrdroid.plugins.ShippedPlugins.read = { runCatching { assets.open("shipped.sha256").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrDefault("") }
         com.billmongan.herdrdroid.plugins.PluginSpecs.read =
             { key -> runCatching { assets.open("$key-plugin/plugin.toml").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrNull() }
+        // 2.3.5: with the screen off, what was last known of the lock counts no more.
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) = com.billmongan.herdrdroid.store.Vaults.away()
+        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         com.billmongan.herdrdroid.notify.Reminders.armAll(this)
         com.billmongan.herdrdroid.notify.MorningSummary.arm(this)
         // Android ships a cut-down "BC" provider that lacks the algorithms SSH needs

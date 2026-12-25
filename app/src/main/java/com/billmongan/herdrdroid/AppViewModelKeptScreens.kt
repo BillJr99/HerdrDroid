@@ -169,7 +169,7 @@ internal fun AppViewModel.warmBehind() {
     paneReader.behindJob?.cancel()
     paneReader.behindJob = viewModelScope.launch {
         while (!foreground) {
-            refreshAppLock()
+            if (!refreshAppLock()) { delay(1_000); continue }
             if (locked) return@launch
             if (warmsBehind) {
                 ensurePaneReader(herdr?.connectionIdentity)
@@ -195,6 +195,7 @@ internal suspend fun AppViewModel.clearKept() {
     paneReader.stop()
     cardCache.clear()
     transcriptCache.clear()
+    keptReads.clear()
     com.billmongan.herdrdroid.herdr.PromptMemo.clear()
     withContext(chatSaveDispatcher) { chatStore?.clearCache() }
 }
