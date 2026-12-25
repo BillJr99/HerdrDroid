@@ -113,12 +113,12 @@ private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, clos
     val status = delivery.status(report.name)
     Button(
         onClick = { if (target != null) { delivery.request(report, target); close() } },
-        enabled = status == null && target != null && target.problem == null,
+        enabled = delivery.canRequest(report.name) && target != null && target.problem == null,
         modifier = Modifier.fillMaxWidth().testTag("crash-coordinator"),
     ) { Text("Send to coordinator") }
     Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
         else "Goes to ${target.agent} on ${target.label}", "crash-destination")
-    if (status == null) targets.filter { it != target && it.problem == null }.forEach { other ->
+    if (delivery.canRequest(report.name)) targets.filter { it != target && it.problem == null }.forEach { other ->
         key(other.server) {
             TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
                 Text("Choose ${other.agent} on ${other.label}")
@@ -213,7 +213,7 @@ fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: Save
             title = { Text("Delete this report?") },
             text = { Text("It goes from this phone. A copy saved or shared elsewhere stays there.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; CrashReport.discard(r); reports = CrashReport.pending(context).asReversed() }) { Text("Delete report") }
+                TextButton(onClick = { deleting = null; CrashReport.discard(r); vm?.crashDelivery?.forget(r.name); reports = CrashReport.pending(context).asReversed() }) { Text("Delete report") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

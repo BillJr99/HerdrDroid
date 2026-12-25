@@ -3,10 +3,7 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
-import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
-import com.billmongan.herdrdroid.cogload.coordinatorTarget
-import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
 import com.billmongan.herdrdroid.diag.Redact
@@ -57,27 +54,27 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     private val preparing = mutableSetOf<String>()
 
     init {
+        val existing = CrashReport.pending(app).map { it.name }.toSet()
         for ((key, value) in prefs.all) {
             val data = runCatching { JSONObject(value as String) }.getOrNull() ?: continue
             if (key.startsWith("target:")) {
                 val id = key.removePrefix("target:")
                 known[id] = ReportTarget(id, "", data.optString("agent"), data.opt("problem") as? String)
-            } else tickets[key] = data
+            } else if (key in existing) tickets[key] = data
+            else prefs.edit().remove(key).apply()
         }
     }
 
-    private fun saved(id: String, panes: List<Pane>): ReportTarget {
-        val prefs = app.getSharedPreferences("cogload", 0)
-        if (!prefs.contains("coordinator_server_$id") && !prefs.contains("coordinator"))
-            return ReportTarget(id, "", "", "No coordinator is known.")
-        val name = CogloadPrefs.coordinator(app, id)
-        val pane = coordinatorTarget(panes, name)
-        return when {
-            pane != null -> ReportTarget(id, "", pane.coordinatorTab.ifBlank { pane.agent.orEmpty() })
-            panes.isEmpty() && !name.startsWith("#") -> ReportTarget(id, "", name)
-            else -> ReportTarget(id, "", "", "The coordinator pane is gone.")
-        }
+    fun forget(name: String) {
+        tickets.remove(name)
+        prefs.edit().remove(name).apply()
+        vm.queued.firstOrNull { it.report == name && !it.leaving && !it.inFlight() }?.let { vm.leaveQueue(it.id) }
     }
+
+    fun canRequest(name: String) = tickets[name]?.has("error") != false &&
+        vm.queued.none { it.report == name && (it.leaving || it.inFlight() || it.mayHaveSent) }
+
+    private fun unknown(id: String) = ReportTarget(id, "", "", "Cannot verify who may receive private reports.")
 
     fun targets(): List<ReportTarget> = (listOfNotNull(vm.current) + vm.servers).distinctBy { it.id }.map { server ->
         val id = server.id
@@ -86,22 +83,16 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         when {
             file != null && (panes.isNotEmpty() || vm.serverLive(id)) -> reportTarget(id, server.label, file, panes)
             known[id] != null -> known.getValue(id).copy(label = server.label)
-            else -> saved(id, panes).copy(label = server.label)
+            else -> unknown(id).copy(label = server.label)
         }
     }
 
     fun checked(id: String, panes: List<Pane>, file: CoordinatorFile?, connection: Any) {
         checked[id] = connection
-        val target = if (file == null) saved(id, panes) else reportTarget(id, "", file, panes)
+        val target = if (file == null) unknown(id) else reportTarget(id, "", file, panes)
         if (known[id] != target) {
             known[id] = target
             prefs.edit().putString("target:$id", JSONObject().put("agent", target.agent).put("problem", target.problem).toString()).apply()
-        }
-        if (id != vm.current?.id && !vm.locked && !vm.lockUnknown && vm.serverLive(id) &&
-            tickets.values.any { it.getString("server") == id && !it.has("sent") && !it.has("error") } &&
-            vm.queued.none { it.report != null && it.serverId == id }) {
-            vm.switchTo(id, null)
-            return
         }
         resume()
     }
@@ -112,8 +103,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     }
 
     fun request(report: PendingCrashReport, target: ReportTarget) {
-        if (target.problem != null || report.name in tickets || target !in targets()) return
-        record(report.name, JSONObject().put("server", target.server).put("agent", target.agent))
+        if (target.problem != null || !canRequest(report.name) || target !in targets()) return
+        record(report.name, JSONObject().put("server", target.server).put("label", target.label).put("agent", target.agent))
         if (vm.current?.id != target.server && !vm.locked && !vm.lockUnknown && vm.serverLive(target.server))
             vm.switchTo(target.server, null)
         resume()
@@ -127,9 +118,12 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             data.has("sent") -> "Sent to $agent " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(data.getLong("sent")))
             data.has("error") -> "Could not be sent. " + data.getString("error")
             row?.mayHaveSent == true -> "Delivery uncertain. Check the chat before sending again."
+            vm.current?.id != data.getString("server") -> "Waiting. It is sent when you open ${data.optString("label", data.getString("server"))}."
+            known[data.getString("server")]?.problem != null -> "Waiting. " + known[data.getString("server")]?.problem
+            data.has("changed") -> "Goes to $agent now."
             row?.note != null -> "Waiting for $agent. " + row.note
             vm.locked || vm.lockUnknown -> "Waiting for unlock."
-            vm.current?.id != data.getString("server") || vm.link != Link.CONNECTED -> "Waiting for a connection to $agent."
+            vm.link != Link.CONNECTED -> "Waiting for a connection to $agent."
             else -> "Waiting in the queue for $agent."
         }
     }
@@ -145,13 +139,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     private fun ready(id: String) = vm.current?.id == id && !vm.locked && !vm.lockUnknown && vm.link == Link.CONNECTED &&
         checked[id] != null && checked[id] === vm.herdr?.connectionIdentity && vm.keptTyped.read
 
-    private fun currentFile(id: String): CoordinatorFile? {
-        vm.coordinatorSync.files[id]?.let { return it }
-        val target = saved(id, vm.panes)
-        if (target.problem != null) return null
-        val pane = coordinatorTarget(vm.panes, CogloadPrefs.coordinator(app, id)) ?: return null
-        return CoordinatorFile(target.agent, pane.id)
-    }
+    // A saved name alone says nothing about permission to receive a private report.
+    private fun currentFile(id: String) = vm.coordinatorSync.files[id]?.takeIf { known[id]?.problem == null }
 
     fun permits(row: AppViewModel.QueuedPrompt, pane: Pane): Boolean {
         val name = row.report ?: return true
@@ -161,7 +150,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val target = reportTarget(row.serverId, "", file, vm.panes)
         val current = file.target(vm.panes) ?: return false
         return target.problem == null && target.agent == ticket.getString("agent") &&
-            current.id == pane.id && (current.status == Status.IDLE || current.status == Status.DONE)
+            current.sameCardOccupant(pane) && (current.status == Status.IDLE || current.status == Status.DONE)
     }
 
     fun resume() {
@@ -173,23 +162,30 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val target = reportTarget(id, "", file, vm.panes)
         for ((name, data) in tickets.toMap()) {
             if (data.has("sent") || data.has("error") || data.getString("server") != id) continue
-            if (target.problem != null || data.getString("agent") != target.agent) {
-                finish(name, target.problem ?: "The coordinator changed.")
-                vm.queued.firstOrNull { it.report == name && !it.inFlight() }?.let { vm.leaveQueue(it.id) }
+            val row = vm.queued.firstOrNull { it.report == name }
+            if (row != null && (row.leaving || row.inFlight() || row.mayHaveSent)) continue
+            if (target.problem != null) continue
+            val pane = file?.target(vm.panes) ?: continue
+            val ticket = if (data.getString("agent") == target.agent) data else
+                JSONObject(data.toString()).put("agent", target.agent).put("changed", true).also { record(name, it) }
+            if (row != null) {
+                if (row.occupant?.sameCardOccupant(pane) != true) vm.updateQueued(row.id) {
+                    it.copy(paneId = pane.id, writtenFor = pane, occupant = pane, agentAway = false, note = null)
+                }
                 continue
             }
-            if (vm.queued.any { it.report == name } || !preparing.add(name)) continue
+            if (!preparing.add(name)) continue
             vm.viewModelScope.launch {
                 try {
-                    val pane = file?.target(vm.panes)
-                    if (pane == null) return@launch
                     val message = withContext(Dispatchers.IO) {
                         val report = CrashReport.pending(app).first { it.name == name }
                         reportMessage(report.kind, report.text) { client.uploadVerified(name, it.toByteArray()).path }
                     }
-                    if (!ready(id) || vm.herdr !== client || tickets[name] !== data) return@launch
-                    if (currentFile(id)?.target(vm.panes)?.id != pane.id ||
-                        !vm.enqueue(pane.id, message, onServer = id, startedPane = pane, report = name))
+                    if (!ready(id) || vm.herdr !== client || tickets[name] !== ticket) return@launch
+                    val latest = currentFile(id)
+                    if (latest?.target(vm.panes)?.sameCardOccupant(pane) != true ||
+                        reportTarget(id, "", latest, vm.panes) != target) return@launch
+                    if (!vm.enqueue(pane.id, message, onServer = id, startedPane = pane, report = name))
                         finish(name, "The coordinator is no longer available.")
                 } catch (e: CancellationException) {
                     throw e

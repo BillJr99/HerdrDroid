@@ -12906,7 +12906,9 @@ class AppViewModel internal constructor(
     /** The queued rows of a closed pane show nowhere: their text becomes that pane's draft, and a note says what did not go. */
     private fun paneClosed(server: String, paneId: String) {
         paneAway.remove("$server|$paneId")
-        val text = returnToBox(queued.filter { it.serverId == server && it.paneId == paneId })
+        val rows = queued.filter { it.serverId == server && it.paneId == paneId && it.report == null }
+        if (rows.isEmpty()) return
+        val text = returnToBox(rows)
         flash("Not sent, because its pane was closed: ${text.take(200)}")
     }
 
