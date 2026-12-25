@@ -91,7 +91,7 @@ class ProviderUsageViewTest {
 
     @Test
     fun unknownIdIsShownCleanedNotDropped() {
-        val json = file(nowSec, row("brand_new_provider"))
+        val json = file(nowSec, row("brand_new_provider", value = 1.20))
         val card = cards(json).first { it.providerId == "brand_new_provider" }
         assertEquals("Brand new provider", card.name)
     }
