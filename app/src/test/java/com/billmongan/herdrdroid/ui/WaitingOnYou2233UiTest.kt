@@ -20,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -86,6 +89,38 @@ class WaitingOnYou2233UiTest {
             messages = messages, onMessageOpen = { events += "chat:${it.paneId}" })
 
     private fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
+
+    /** Six questions on three computers. Late reads arrive with earlier timestamps during each tap. */
+    @Test fun theVisibleAnswerStaysPutAndTakesFiftyTapsDuringThirtySecondsOfReads() {
+        val first = question("first", 2)
+        val rest = (1..5).map { n ->
+            val row = question("other$n", n + 3L)
+            row.copy(prompt = row.prompt!!.copy(choices = listOf(Choice("Other$n", "1", false))), source = row.source.copy(serverId = "desk${n % 2}", serverLabel = "Desk ${n % 2}"))
+        }
+        var rows by mutableStateOf(listOf(first, rest.last().copy(since = now)))
+        var sending by mutableStateOf(false)
+        rule.setContent {
+            QuestionsList(rows, now, sending = { sending && it.key == first.key }, onOpen = {}, onPress = { _, _ -> },
+                onChoice = { e, _, c -> events += "${e.source.pane.id}:${c.label}"; sending = true },
+                onKey = { _, _, _ -> }, onType = { _, _, _ -> })
+        }
+        val red = rule.onNode(hasText("Red", substring = true) and hasClickAction())
+        val start = red.getUnclippedBoundsInRoot().top
+        repeat(50) { n ->
+            red.performTouchInput { down(center) }
+            rule.runOnIdle {
+                rows = listOf(first.copy(readAt = now + n)) + rest.take(1 + n % 5)
+            }
+            rule.waitForIdle()
+            assertEquals(start, red.getUnclippedBoundsInRoot().top)
+            red.performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(96)
+            rule.onNodeWithText("Sending…").assertIsDisplayed()
+            rule.runOnIdle { sending = false }
+            rule.mainClock.advanceTimeBy(504)
+        }
+        assertEquals(List(50) { "first:Red" }, events)
+    }
 
     /** 2.3.0: three requests of two servers and the questions of a third, no paging. */
     @Test fun everyQuestionOfEveryServerIsThereAtOnceTheOldestFirst() {

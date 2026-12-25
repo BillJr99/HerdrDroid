@@ -36,6 +36,42 @@ class QuestionsFeedTest {
     private fun src(server: String, id: String) = QuestionSource(server, server, server == "open", pane(id))
     private fun prompt(q: String, vararg options: String) = Prompt(q, options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) })
 
+    @Test fun openingReturningAndReconnectingCheckTheKeptQuestionInOneRound() = runBlocking {
+        var source = src("open", "p1").copy(connection = Any())
+        val kept = QuestionRead(prompt("Continue?", "Yes"), Any())
+        var live = kept
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(source) }, { reads++; live }, { false }, cached = { kept }) { now }
+        try {
+            feed.show()
+            feed.refreshAfter()
+            assertEquals(1, reads)
+            assertEquals(EntryState.READY, feed.entries.single().state)
+            feed.hide()
+            feed.show()
+            feed.refreshAfter()
+            assertEquals(2, reads)
+            source = source.copy(connection = Any())
+            live = QuestionRead(null, null)
+            feed.refreshAfter()
+            assertEquals(3, reads)
+            assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+        } finally {
+            feed.hide()
+        }
+    }
+
+    @Test fun aPaneThatStartedWorkingIsCheckedEvenIfItsLastReadWasJustNow() = runBlocking {
+        var source = src("open", "p1").copy(connection = Any())
+        val feed = QuestionsFeed(this, { listOf(source) }, {
+            QuestionRead(if (it.candidate) null else prompt("Continue?", "Yes"), Any())
+        }, { false }) { now }
+        feed.refreshNow()
+        source = source.copy(pane = source.pane.copy(status = Status.WORKING), candidate = true)
+        feed.refreshNow()
+        assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+    }
+
     @Test fun reopeningWaitsForTheCancelledReadBeforeRefreshing() = runBlocking {
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
