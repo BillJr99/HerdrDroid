@@ -461,11 +461,12 @@ internal suspend fun AppViewModel.logHasCommand(pane: Pane, command: String): Bo
 }
 
 /**
- * hd235: whether a command row that has already tried must be checked against the log before it is typed. A row that
- * waited (a draft, a question, a lost link) may have been typed at the computer meanwhile; one tap is one run.
+ * hd235: whether a command row that was held back must be checked against the log before it is typed again. A row whose
+ * send typed nothing and went on waiting ([blockedAt]) may have been typed at the computer meanwhile, so the log decides
+ * first: one card is one run. A row that simply failed or was never tried goes as it always did.
  */
 internal fun AppViewModel.waitedCommandNeedsTheLog(q: AppViewModel.QueuedPrompt, p: Pane): Boolean {
-    if (!q.command || q.tries == 0 || q.mayHaveSent) return false
+    if (!q.command || q.blockedAt == 0L || q.mayHaveSent) return false
     withdrawIfAlreadyRun(q.id, p)
     return true
 }
