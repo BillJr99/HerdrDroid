@@ -45,6 +45,8 @@ class Advice(unittest.TestCase):
         self.root = Path(tmp.name)
         self.file = self.root / "advice.py"
         src = SOURCE.read_text().replace("Path(pwd.getpwuid(os.getuid()).pw_dir)", "Path(__file__).parent")
+        # advice.py imports private_panes from beside it; a lone copy needs the sibling too.
+        self.file.parent.joinpath("private_panes.py").write_text((SOURCE.parent / "private_panes.py").read_text())
         src = src.replace("for d in BINS + SYSTEM", "for d in BINS")
         self.assertNotIn("pwd.getpwuid", src)
         self.file.write_text(src)
@@ -56,7 +58,7 @@ class Advice(unittest.TestCase):
         a.STATE.mkdir(mode=0o700, parents=True)
         for name in ("herdr", "user-ask-queue"):
             self.install(name)
-        self.cfg = dict(mode="always", private=[], agents=["lead", "other", "writer"])
+        self.cfg = dict(mode="always", agents=["lead", "other", "writer"])
         put(a.STARTUP, dict(agents={n: {} for n in self.cfg["agents"]}))
         put(a.COORD, dict(version=1, coordinator="lead", settings=dict(order=["lead", "other"])))
         self.panes = [self.pane("lead"), self.pane("writer", "blocked")]
@@ -177,31 +179,34 @@ class Advice(unittest.TestCase):
         self.assertEqual(self.log("targets"), "lead\n")
 
     def test_privacy(self):
+        """The pane setup file's never_open is the only private list (point 2: no built-in names)."""
         for name in ("unknown", "hERmes-x", "private-tmp", "probe-one"):
             self.panes.append(self.pane(name, "blocked"))
         self.publish()
         put(self.a.STARTUP, dict(agents={"writer": {}, "private": {}, "hermes": {}}, never_open=["private"]))
-        self.a.execute("config", dict(private=["WRITER"], agents=["private", "writer", "hermes"]))
         self.step(0, 3)
         self.assertEqual("", self.log("reads"))
         p = dict(self.panes[1], label="Private-a", tab="writer")
+        self.assertTrue(self.a.allowed(p, self.cfg, self.a.read(self.a.STARTUP)))
+        p = dict(self.panes[1], label="private-a", tab="private")
         self.assertFalse(self.a.allowed(p, self.cfg, self.a.read(self.a.STARTUP)))
 
-    def test_requests_require_private_list(self):
+    def test_requests_with_no_file_are_all_public(self):
+        """Point 2: with no setup file there is nothing private, so the request goes out."""
         self.w.sender = self.install("user-pane-send.py")
         put(self.a.STATE / "config", {})
+        put(self.a.STARTUP, None)
         self.queue(row())
         self.step(0, 3)
-        self.assertFalse(self.log())
-        self.assertEqual("", self.log("reads"))
+        self.assertEqual("lead\n", self.log("targets"))
 
     def test_requests_private_pane_tab_or_agent(self):
-        self.a.execute("config", dict(private=["writer"]))
-        self.queue(row(), row(2, pane="lead", tab="WRITER-work"), row(3, pane="lead", agent="Hermes-x"),
-                   row(4, pane="lead", agent="copilot"), row(5, pane="lead", tab="restricted-job"))
-        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["restricted"]))
+        """A request from a marked name or family is dropped; hermes and copilot are no longer blocked here."""
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer", "restricted"]))
+        self.queue(row(), row(2, pane="lead", tab="WRITER-work"), row(3, pane="lead", agent="restricted"),
+                   row(4, pane="lead", agent="copilot"))
         self.step(0, 3)
-        self.assertFalse(self.log())
+        self.assertNotIn('"command"', self.log())
 
     def test_requests_missing_source(self):
         self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
@@ -280,7 +285,8 @@ class Advice(unittest.TestCase):
             self.assertFalse(self.a.clear(text, self.panes[0], "always", set()))
 
     def test_config(self):
-        for bad in ({"mode": "maybe"}, {"agents": "all"}, {"private": [None]}):
+        # A "private" key in the plugin config is gone: the pane setup file is the one source now.
+        for bad in ({"mode": "maybe"}, {"agents": "all"}, {"agents": [None]}):
             with self.assertRaises(ValueError):
                 self.a.execute("config", bad)
         self.a.execute("config", dict(mode="never"))

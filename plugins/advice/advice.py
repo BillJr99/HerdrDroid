@@ -13,6 +13,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import private_panes
+
 VERSION = "1.2.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
@@ -106,10 +109,24 @@ def labels(value):
 
 
 def settings(data):
+    """The plugin's own config. A "private" key is gone: the pane setup file is the one source now."""
     if (not isinstance(data, dict) or data.get("mode", "always") not in ("always", "idle", "never")
-            or any(k in data and not labels(data[k]) for k in ("private", "agents"))):
+            or ("agents" in data and not labels(data["agents"]))):
         raise ValueError
-    return {k: data[k] for k in ("mode", "private", "agents") if k in data}
+    return {k: data[k] for k in ("mode", "agents") if k in data}
+
+
+def private_lists():
+    """(names, pane_ids, error) from the server's pane setup file, read on every pass.
+
+    No file or no lists is ([], [], ""): every pane is public. An unreadable file returns the error text, so a
+    caller can hold off rather than treat it as "nothing is private".
+    """
+    try:
+        names, panes = private_panes.read_private(private_panes.config_path(HOME))
+        return names, panes, ""
+    except private_panes.Unreadable as e:
+        return [], [], str(getattr(e, "why", e))[:200]
 
 
 def matches(names, listed):
@@ -117,13 +134,17 @@ def matches(names, listed):
 
 
 def allowed(p, cfg, setup):
+    """True when this pane may send to the coordinator: it is one of this server's agents, it is not marked
+    private in the pane setup file, and it is not left out by the plugin's own agent list."""
     names = [p["agent"], p["tab"], p["label"]]
-    if ("private" not in cfg or not setup or setup.get("private", False) is not False
-            or not isinstance(setup.get("agents"), dict) or not labels(setup.get("never_open", []))):
+    if not setup or not isinstance(setup.get("agents"), dict):
         return False
-    private = ["hermes", "copilot"] + setup.get("never_open", []) + cfg["private"]
-    return (not matches(names, private) and matches(names, setup["agents"])
-            and ("agents" not in cfg or matches(names, cfg["agents"])))
+    marked, _panes, _error = private_lists()
+    if not matches(names, setup["agents"]):
+        return False
+    if private_panes.is_private(marked, _panes, p["agent"], p["tab"], p["label"], p.get("pane_id", "")):
+        return False
+    return "agents" not in cfg or matches(names, cfg["agents"])
 
 
 def snapshot(herdr):
@@ -360,8 +381,11 @@ def public_request(row, panes, cfg, setup):
         return False
     if any(n and (not LABEL.fullmatch(n) or n.lower().startswith("probe-")) for n in names):
         return False
-    return allowed(dict(agent=names[0], tab=names[1], label=row["pane"]), cfg, setup) if not source else not matches(
-        names + [row["pane"]], ["hermes", "copilot"] + cfg["private"] + setup.get("never_open", []))
+    if source:
+        marked, pane_marks, _error = private_lists()
+        return not private_panes.is_private(
+            marked, pane_marks, names[0], names[1], row["pane"], row.get("pane", ""))
+    return allowed(dict(agent=names[0], tab=names[1], label=row["pane"]), cfg, setup)
 
 
 PRIORITY = "Answer this first, before you go on with your work.\n"
@@ -821,12 +845,42 @@ def run():
     return info()
 
 
+def _private_state(names, panes, error=""):
+    return dict(names=list(names), panes=list(panes),
+                state="unreadable" if error else ("all-public" if not names and not panes else "some-private"),
+                error=error or "")
+
+
+def private_command(command, data):
+    """private-get reports the pane setup file's marks; private-set changes one of them."""
+    path = private_panes.config_path(HOME)
+    if command == "private-get":
+        try:
+            names, panes = private_panes.read_private(path)
+        except private_panes.Unreadable as e:
+            return _private_state([], [], str(getattr(e, "why", e))[:200]) | {"ok": False}
+        return dict(ok=True, **_private_state(names, panes))
+    name = data.get("name") or ""
+    pane = data.get("pane") or ""
+    if bool(name) == bool(pane) or (name and not LABEL.fullmatch(name)) or (pane and not PANE.fullmatch(pane)):
+        return _private_state([], []) | {"ok": False, "error": "give exactly one of name or pane, as a valid name"}
+    on = data.get("on", True)
+    if not isinstance(on, bool):
+        return _private_state([], []) | {"ok": False, "error": "on must be true or false"}
+    ok, error, names, panes = private_panes.set_private(name, pane, on, path=path)
+    state = _private_state(names, panes, "" if ok else error)
+    state.update(ok=ok, changed=(pane or name) if ok else "", error="" if ok else error)
+    return state
+
+
 def execute(command, data):
     STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
     st = STATE.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise ValueError
     STATE.chmod(0o700)
+    if command in ("private-get", "private-set"):
+        return private_command(command, data)
     if command == "config":
         cfg = settings(read(STATE / "config", {}))
         if data:

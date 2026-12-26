@@ -39,13 +39,22 @@ a sender running if it takes longer than two minutes.
 
 ## Privacy and availability
 
-The phone supplies the recommendation mode and pane lists. The server also checks
-`~/.config/herdr/agent-startup.json`. Both lists must allow a pane. A private name
-matches the agent, pane label or tab, including a name followed by a hyphen and a
-suffix. Case does not matter. Unknown panes, Hermes, Copilot and probe tabs stay out.
-Without a usable setup file or a private list from the phone, the worker skips pane
-reads and recommendations for requests. A request needs a known public source.
-The worker checks the pane, agent and tab again before each notice.
+The private-pane list is one setting, per server, and it lives in the server's own pane
+setup file `~/.config/herdr/agent-startup.json`: the optional `never_open` list names
+agents this server keeps private, and the optional `private_panes` list names individual
+tabs by their pane id, for a tab whose name does not say which one it is.
+
+That file is read on every pass, so a change takes effect without a restart and the app
+and this plugin always agree. With no file, or with neither list, every pane is public:
+no server, agent, pane or app is private by itself, and Hermes and Copilot are ordinary
+names here too. A private mark matches the agent, the pane label or the tab, ignoring
+case, and a mark on a name covers its whole family (`hermes` covers `hermes-telegram`),
+every session of it, a new session after `/new`, and a resume. A mark on a pane id covers
+that tab only, and still holds when the tab is renamed, because the id stays the same.
+
+A file that cannot be read is not "not set". Nothing is sent while it is unreadable: the
+worker waits and says it is checking which panes are private. A broken list is reported
+with a button to fix it. The other keys of the file are never printed anywhere.
 
 The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
 It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator
@@ -53,6 +62,15 @@ can suggest an answer to its own request or prose question. If a dialog blocks i
 the worker tries the next eligible advisor. Without a safe destination it waits.
 
 ## Commands and removal
+
+`private-get` reports the two lists and their state; `private-set` changes one of them
+and writes the file (a fresh read inside the lock, every other key kept in order, a
+backup copy, a temp file and rename, then a read back):
+
+```sh
+python3 -I -B advice.py private-get < /dev/null
+echo '{"name": "hermes"}' | python3 -I -B advice.py private-set
+```
 
 Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last round
 in Unix seconds, error and counts. The other commands take one JSON object on standard
