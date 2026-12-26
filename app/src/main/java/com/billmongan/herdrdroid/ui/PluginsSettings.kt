@@ -77,11 +77,15 @@ internal data class PluginButton(val label: String, val enabled: Boolean, val ac
 /** The app may put its own copy in place of this one: never into a Hermes folder that is a link. */
 private fun replaceable(plugin: AppPlugin, s: PluginState.Installed) = s.newer != null && (s.own == null || plugin.host == PluginHost.HERDR)
 
+/** The Update button, with the versions: "Update from 1.0.0 to 1.2.1", or "Update" when one is not known. */
+internal fun updateButton(state: PluginState.Installed): String =
+    if (state.version != null && state.newer != null) "Update from ${state.version} to ${state.newer}" else "Update"
+
 internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWork?): PluginButton = when {
     work?.running == true -> PluginButton("Working…", false)
     state is PluginState.Unknown -> PluginButton("Retry", true)
     state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
-    state is PluginState.Installed && !state.changed && replaceable(plugin, state) -> PluginButton("Update", true, PluginAct.UPDATE)
+    state is PluginState.Installed && !state.changed && replaceable(plugin, state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
     state is PluginState.Installed -> PluginButton("Installed", false)
     else -> PluginButton("Checking…", false)

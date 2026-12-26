@@ -284,7 +284,22 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             link("Usage") { vm.screen = Screen.Usage }
             item(key = "links-app") { HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 4.dp)) }
             link("Servers") { vm.openServers() }
-            link("Plugins") { vm.screen = Screen.Plugins(vm.screen) }
+            // The plugins entry counts the ones a server has an update for, so an outdated server plugin is seen
+            // from the drawer instead of a dialog on app start.
+            item(key = "link-Plugins") {
+                val outdated = vm.pluginChecks.updates.ready.size
+                Row(Modifier.fillMaxWidth().clickable {
+                    vm.drawerOpen = false; vm.cameFrom = emptyList(); vm.seek = null; vm.screen = Screen.Plugins(vm.screen)
+                }.padding(horizontal = 16.dp, vertical = 11.dp).testTag("drawer-plugins")
+                    .semantics { contentDescription = if (outdated == 0) "Plugins" else "Plugins, $outdated to update" },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Plugins", color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    if (outdated > 0) Text(
+                        outdated.toString(), color = Palette.OnBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("drawer-plugins-badge").background(Palette.OrangeInk, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
             link("Voice Control") { vm.openPart(SettingsPart.VOICE) }
             link("Notifications") { vm.openPart(SettingsPart.NOTIFICATIONS) }
             link("Diagnostics") { vm.openPart(SettingsPart.DIAGNOSTICS) }
