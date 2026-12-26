@@ -247,9 +247,6 @@ class TranscriptMemoryCapTest {
     @Test fun liveReadAfterLoadEarlierKeepsTheOldItems() {
         start()
         computer.bulk = bigBulk()
-        computer.live = (OPEN_CHAT_MAX_ITEMS + 101..OPEN_CHAT_MAX_ITEMS + 110).joinToString(",") {
-            """{"k":"c$it","t":"text","text":"live $it","ts":$it}"""
-        }
         try {
             runBlocking {
                 vm.screen = Screen.Agent("p0")
@@ -258,6 +255,9 @@ class TranscriptMemoryCapTest {
                 joinEarlier()
                 assertEquals("c1", vm.transcriptItems.first().key)
                 computer.bulk = null
+                computer.live = (OPEN_CHAT_MAX_ITEMS + 101..OPEN_CHAT_MAX_ITEMS + 110).joinToString(",") {
+                    """{"k":"c$it","t":"text","text":"live $it","ts":$it}"""
+                }
                 assertTrue("live read works", vm.readTranscript("p0"))
                 assertEquals("no trim while earlier content is up", OPEN_CHAT_MAX_ITEMS + 60, vm.transcriptItems.size)
                 assertEquals("c1", vm.transcriptItems.first().key)
