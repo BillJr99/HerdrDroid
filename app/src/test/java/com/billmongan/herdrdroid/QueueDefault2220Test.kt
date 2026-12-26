@@ -117,14 +117,14 @@ class QueueDefault2220Test {
     private fun SendNowVm227Test.Fixture.until(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 8_000_000_000L
         var step = 0
-        while (System.nanoTime() < end) {
-            if (done()) { rule.waitForIdle(); return }
+        while (!done()) {
+            if (System.nanoTime() >= end) fail("$what: writes=$writes queued=${vm.queued} pending=${vm.pendingSends}")
             up()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             if (++step % 10 == 0) watchReads()
             Thread.sleep(2)
         }
-        fail("$what: writes=$writes queued=${vm.queued} pending=${vm.pendingSends}")
+        rule.waitForIdle()
     }
 
     private fun SendNowVm227Test.Fixture.type(text: String) { rule.runOnUiThread { vm.setComposerDraft("p1", text) }; up() }
@@ -445,7 +445,8 @@ class QueueDefault2220Test {
             sendNow.performClick()
             until("queued message sent") { writes.isNotEmpty() }
             passes()
-            assertEquals(listOf("prompt:queued follow-up"), writes)
+            // The screen cleared, but NEEDS_YOU still requires a guarded pane run.
+            assertEquals(listOf("submit:queued follow-up"), writes)
         }
 
     private fun forceHeldMessage(fresh: String) = screen(status = Status.NEEDS_YOU, frame = question) {
