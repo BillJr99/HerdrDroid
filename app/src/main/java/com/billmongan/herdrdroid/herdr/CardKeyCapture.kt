@@ -1,6 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
-<longcat_arg_value>/**
+/**
  * 2.3.6 H1: press the keys under a guard and return the screen as it stood right after, all in one command.
  *
  * The same command [Herdr.cardSendCommand] builds, plus the mark and the dump. Null means the check refused

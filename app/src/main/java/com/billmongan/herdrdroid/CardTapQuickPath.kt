@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
@@ -117,6 +118,12 @@ private fun AppViewModel.afterSend(target: AppViewModel.CardTarget, fresh: Promp
     // the tap's "Sending" mark now, while the read below folds the card in its own time.
     rememberCardAnswer(target.server, target.pane.id, fresh)
     cardCache.drop(target.server, target.pane.id)
+    // Not this coroutine's work any more: the card folds whenever the screen says so.
+    readPaneLater(target)
+}
+
+/** The pane read that folds the card and brings up the next question, off the tap's coroutine. */
+private fun AppViewModel.readPaneLater(target: AppViewModel.CardTarget) {
     viewModelScope.launch { readAfter(target.server, target.pane.id) }
 }
 

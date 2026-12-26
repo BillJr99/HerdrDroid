@@ -7496,7 +7496,7 @@ class AppViewModel internal constructor(
     private fun answeredAt(key: Pair<String, String>): Long? = listOfNotNull(answeredCards[key]?.second, terminalAnswers[key]).maxOrNull()
         ?.takeIf { android.os.SystemClock.elapsedRealtime() - it < ANSWER_HOLD_MS }
 
-    private fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
+    internal fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
         answeredCards[serverId to paneId] = card to android.os.SystemClock.elapsedRealtime()
     }
 
