@@ -9849,6 +9849,19 @@ class AppViewModel internal constructor(
                 } catch (e: CardChanged) {
                     // No keys went through. Only retry after verifying the same question on the redrawn screen.
                     if (!nativeChat && keys == null) throw e
+                    // hd236: the cut box changed under a send. Compare without the fit filter: the
+                    // filter drops a redraw whose command changed, which is exactly the refusal case.
+                    if (cutWait) {
+                        val live = target.freshAnswerGuarded(h, prompt, onViewport = { priorViewport = it }, fits = { _, _ -> true })?.first
+                        val beforeSend = prompt.shownParts().command
+                        val redrawnCommand = live?.shownParts()?.command
+                        if (live != null && beforeSend != null && redrawnCommand != null && beforeSend != redrawnCommand) {
+                            hermesCutStates.remove(target.server to paneId)
+                            readAfter(target.server, paneId)
+                            report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
+                            return@answerOnce
+                        }
+                    }
                     val retried = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it }, onOccupant = { otherOccupant = true },
                         fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }) ?: run {
                         // 2.2.22: another agent took the pane during the check: say that, not "the question changed".
