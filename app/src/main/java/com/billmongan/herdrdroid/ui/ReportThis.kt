@@ -335,7 +335,10 @@ internal fun ReportsList(
                 entries.forEach { r ->
                     key(r.name) {
                         HorizontalDivider(color = Palette.Line)
-                        Text(r.headline.ifBlank { r.kind }, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        // The title is a crash report's stack first line (never the exception's message, which can hold
+                        // a path or host name), or a problem report's own title.
+                        val title = if (r.reviewId == null) stackFirst(r.text) else r.headline
+                        Text(title.ifBlank { r.kind }, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             val acts = mutableListOf<Pair<String, () -> Unit>>()
@@ -343,7 +346,7 @@ internal fun ReportsList(
                             acts += "Copy" to { onCopy(context, r.text); onNote("Copied.") }
                             acts += "Delete" to { deleting = r }
                             acts.forEach { (label, act) -> key(label) {
-                                TextButton(onClick = act, modifier = Modifier.semantics { contentDescription = "$label report: ${r.headline}" }) { Text(label) }
+                                TextButton(onClick = act, modifier = Modifier.semantics { contentDescription = "$label report: $title" }) { Text(label) }
                             } }
                         }
                     }
@@ -387,9 +390,20 @@ internal fun ReportsList(
     }
 }
 
-/** What one row says about when it happened and where it is now. */
+/**
+ * A crash file's stack first line, as a title: "thread main: IllegalStateException". The exception's message is
+ * left out, because it can hold a path or host name the report's own cleaning does not cover.
+ */
+private fun stackFirst(text: String): String {
+    val line = text.lineSequence().firstOrNull { it.startsWith("thread ") } ?: return ""
+    // "thread main: java.lang.IllegalStateException: open /home/x on box failed" -> "IllegalStateException".
+    val kind = Regex("""^thread [^:]*: (?:\w+\.)*(\w+)""").find(line)?.groupValues?.get(1) ?: return ""
+    return Regex("""^thread [^:]*""").find(line)?.value + ": " + kind
+}
+
+/** What one row says under its title: a crash file's time and app version, a problem report's agent and count. */
 private fun listLine(r: ReportEntry): String {
-    val at = if (r.kind == "problem") "" else "${writtenAt(r.name)} · "
+    val at = if (r.kind == "problem") "" else "${writtenAt(r.name)} · ${r.headline} · "
     return at + (r.state ?: "on this phone")
 }
 

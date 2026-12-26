@@ -207,7 +207,7 @@ class ReportThis2233UiTest {
 
     /** A list row for one crash file, as [reportEntries] makes it. */
     private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
-        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", "IllegalStateException", crash.text, null)
+        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", "", crash.text, null)
 
     /** 2.3.6 slice 5: the review's Send to coordinator keeps the review's own words and says where it goes. */
     @Test fun sendToCoordinatorKeepsTheReviewsWords() {
@@ -241,16 +241,16 @@ class ReportThis2233UiTest {
         clip = ""
         val vm = AppViewModel(app)
         try {
-            CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
+            CrashReport.write(app, "crash", "thread main: java.lang.thread main: IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
                     ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> clip = text }, onClose = {})
                 }
             }
-            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(crash.text, clip) }
-            rule.onNodeWithContentDescription("View report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)

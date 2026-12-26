@@ -46,7 +46,7 @@ class CrashReportOfferUiTest {
         File(app.cacheDir, "shared").deleteRecursively()
     }
 
-    private fun one() = CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "claude")
+    private fun one() = CrashReport.write(app, "crash", "thread main: java.lang.thread main: IllegalStateException\n\tat a.B.c(B.kt:1)", "claude")
 
     @Test fun notNowKeepsTheReport() {
         one()
@@ -135,17 +135,17 @@ class CrashReportOfferUiTest {
             rule.setContent {
                 Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = {}, onCopy = { _, text -> copied = text }, onClose = {}) }
             }
-            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, copied) }
             rule.onNodeWithTag("report-list-note").assertExists()
-            rule.onNodeWithContentDescription("View report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
-            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()
             rule.onNodeWithText("Cancel").performClick()
             assertEquals(1, CrashReport.pending(app).size)
-            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()
             rule.onNodeWithText("Delete report").performClick()
             assertTrue(CrashReport.pending(app).isEmpty())
         } finally {
