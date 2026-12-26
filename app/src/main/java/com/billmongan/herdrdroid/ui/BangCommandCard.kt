@@ -169,9 +169,12 @@ internal fun BangCommandCard(
             Text(card.title, color = Palette.OrangeInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("bang-title"))
             Text(card.source, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bang-source"))
-            // 2.3.6: one scroller. A long command is cut at the same cap and opens with the
-            // card's own line, so a drag on it moves the chat rather than the box.
-            CutBody(cap = COMMAND_HEIGHT, tag = "bang-scroll", moreTag = "bang-more") {
+            // 2.3.6: one scroller. A long command is cut at the same cap, shows its START beside the
+            // Run button, and opens with the card's own line, so a drag on it moves the chat.
+            CutBody(
+                cap = COMMAND_HEIGHT, tag = "bang-scroll", moreTag = "bang-more",
+                more = "Show the whole command", fromEnd = false, words = card.preview,
+            ) {
                 Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth()) {
                     Text(commandText(card.preview), color = Palette.Ink, fontSize = 13.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.padding(8.dp).testTag("bang-command"))
