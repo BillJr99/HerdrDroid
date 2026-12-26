@@ -47,6 +47,8 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
+import com.billmongan.herdrdroid.questions.ADVICE_SOON
+import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.ADVICE_OFF
 import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import com.billmongan.herdrdroid.questions.QuestionAdvice
