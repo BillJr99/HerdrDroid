@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.diag.DiagLog
+import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.CardGuard
