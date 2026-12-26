@@ -140,9 +140,8 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         val asked = row.key in askedKeys[row.serverId].orEmpty()
-        // The window opens when the request appears, not when this call happens: a card that was never clocked
-        // must not say "on its way" forever.
-        val sent = now - seen.getOrPut(row.key) { row.since } < ON_THE_WAY_MS
+        // First read clocks the key, so the promise cannot outlive the minute it describes whatever the server says.
+        val sent = now - seen.getOrPut(row.key) { now } < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> if (sent) ADVICE_BUSY else noRecommendation(lead)
