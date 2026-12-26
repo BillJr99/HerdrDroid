@@ -10,7 +10,7 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. It asks a second eligible adviser after a minute without an answer, or immediately when the coordinator cannot take a message. It prefers an idle adviser and leaves out private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups items in one notice and sends each pane at most one notice a minute. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
@@ -56,11 +56,27 @@ It skips public-only recipients and checks for holds, drafts and dialogs. A coor
 can suggest an answer to its own request or prose question. If a dialog blocks it,
 the worker tries the next eligible advisor. Without a safe destination it waits.
 
-## Commands and removal
+## Commands
 
 Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last round
-in Unix seconds, error and counts. The other commands take one JSON object on standard
-input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
+in Unix seconds, error and counts. The `status` command reports the same information. In Always mode,
+`waiting` counts the items the coordinator can review and `oldest` gives the longest
+wait in seconds. Both are zero when the list is empty or unavailable.
+
+Run `python3 -I -B advice.py waiting` to see the oldest items first, including the
+coordinator’s own questions. Each row gives the wait in seconds as `waited`. The
+notice holds up to 8192 characters. Pull again after recommending answers to see
+the next items. The command skips masked requests and reads the worker’s saved
+list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
+when the list is empty. If the worker stopped or the list is over 30 seconds old,
+it reports the problem and shows no items.
+
+When you open a card in Always mode, the phone can send its ID to `now` on standard
+input, for example `{"id":"R-1"}`. The worker checks the item again on its next round.
+It can ask again once a minute has passed since the last ask. An unknown ID returns
+`ok: false`. Only the worker supplies the text of the question.
+
+The remaining commands take one JSON object on standard input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
 a foreground worker. A lock limits the server to one worker.
 
 For example, this setting allows advice while the coordinator is idle.
@@ -70,12 +86,15 @@ For example, this setting allows advice while the coordinator is idle.
 ```
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages
-during a turn can receive them while working. The limit then is one notice every ten seconds
-for questions and one for requests.
+during a turn can receive them while working.
+
+## Removal
 
 Stop the worker before unlinking the plugin. Its settings, lock, process identity,
-status and retry hashes are in `~/.local/state/herdr-advice`. The worker keeps question
-and command text out of these files. Removing that folder clears the retry history.
+status and retry hashes are in `~/.local/state/herdr-advice`. In Always mode the
+`waiting` file also holds the current questions and request details. Only the account
+running the worker can read it (mode 0600). Removing the folder clears the list
+and retry history.
 The worker discards entries for closed items after seven days. A damaged history
 starts over with a warning in the status. Starting an updated version asks the old
 worker to stop first.

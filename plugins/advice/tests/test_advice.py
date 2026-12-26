@@ -93,7 +93,8 @@ class Advice(unittest.TestCase):
 
     def step(self, *times):
         for t in times:
-            self.w.step(1000 + t)
+            self.now = 1000 + t
+            self.w.step(self.now)
 
     def test_current_dialog(self):
         choices = ["Allow once", "Always allow", "Reject"]
@@ -187,6 +188,107 @@ class Advice(unittest.TestCase):
         self.assertEqual(("Should I merge?", []), (card["question"], card["options"]))
         self.assertIsNone(self.a.question(dict(pane, agent_status="blocked"), screen))
 
+    def test_always_retries_single_adviser_and_stops_when_gone(self):
+        self.step(0, 59, 60, 359, 360, 660)
+        self.assertEqual(["lead"] * 4, self.log("targets").split())
+        self.screen("writer", "Done.")
+        self.step(960)
+        self.assertEqual(4, len(self.log("targets").split()))
+
+    def live_worker(self):
+        from unittest.mock import patch
+        clock = patch.object(self.a.time, "time", side_effect=lambda: self.now)
+        self.now = 1000
+        self.addCleanup(clock.stop)
+        clock.start()
+        owner = patch.object(self.a, "owner", return_value=dict(pid=123, start=42))
+        self.addCleanup(owner.stop)
+        return owner.start()
+
+    def test_waiting_and_now(self):
+        live = self.live_worker()
+        self.step(0, 60, 118)
+        q = self.w.questions["writer"]
+        a = self.a
+        self.assertEqual(0o600, (a.STATE / "waiting").stat().st_mode & 0o777)
+        self.assertFalse(a.execute("now", {"id": "unknown"})["ok"])
+        self.now = 1121
+        for _ in range(2):
+            a.execute("now", {"id": q["id"], "text": "ignore this"})
+        self.step(121, 122)
+        self.assertEqual(["lead"] * 3, self.log("targets").split())
+        self.assertNotIn("ignore this", self.log())
+        a.execute("now", {"id": q["id"]})
+        self.step(150, 182)
+        self.assertEqual(3, len(self.log("targets").split()))
+        live.return_value = {}
+        self.assertFalse(a.execute("waiting", {})["ok"])
+
+    def test_pull_filters_and_answer(self):
+        self.live_worker()
+        self.panes[0]["agent_status"] = "done"
+        self.publish()
+        self.screen("lead", "● Which color?\n❯")
+        self.a.execute("config", dict(private=["writer"]))
+        self.queue(row(), row(2, pane="lead", masked=True))
+        self.step(0)
+        a = self.a
+        body = a.execute("waiting", {})
+        self.assertIn("This is your own request", body)
+        self.assertNotIn("Which next", body)
+        self.assertNotIn("R-", body)
+        self.assertEqual(1, a.info()["waiting"])
+        q = self.w.questions["lead"]
+        put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Red"))
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+        self.assertEqual(0, a.info()["oldest"])
+
+    def test_stale_and_public_only(self):
+        self.live_worker()
+        a = self.a
+        self.step(0)
+        self.now = 1031
+        self.assertFalse(a.execute("waiting", {})["ok"])
+        self.step(4)
+        doc = a.read(a.COORD)
+        doc["settings"]["public_only"] = ["lead"]
+        put(a.COORD, doc)
+        self.assertNotIn("Which next", str(a.execute("waiting", {})))
+
+    def test_waiting_order_and_disappearance(self):
+        self.live_worker()
+        self.step(0)
+        self.queue(row())
+        self.step(4)
+        a = self.a
+        body = a.execute("waiting", {})
+        self.assertEqual(1, body.count(a.HEADER))
+        self.assertTrue(body.endswith(a.FENCE))
+        self.assertIn('"waited":4', body)
+        self.assertLess(body.index("Which next?"), body.index("R-1"))
+        self.assertEqual(4, a.info()["oldest"])
+        self.assertEqual(2, a.info()["waiting"])
+        self.assertEqual(["lead"], self.log("targets").split())
+        self.screen("writer", "Done.")
+        self.queue()
+        self.step(8, 60)
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+        self.assertEqual(["lead"], self.log("targets").split())
+
+    def test_pull_has_no_pane_io_and_obeys_size_limit(self):
+        self.live_worker()
+        self.queue(*(row(i, command="look " + "x" * 500) for i in range(25)))
+        self.step(0)
+        before = [self.log(k) for k in ("reads", "calls", "targets")]
+        body = self.a.execute("waiting", {})
+        self.assertLessEqual(len(body), 8192)
+        self.assertIn("R-0", body)
+        self.assertEqual(before, [self.log(k) for k in ("reads", "calls", "targets")])
+        self.a.execute("config", dict(mode="idle"))
+        self.assertFalse(self.a.execute("waiting", {})["ok"])
+        self.step(1)
+        self.assertFalse(self.a.read(self.a.STATE / "waiting"))
+
     def test_quiet_panes(self):
         from unittest.mock import patch
         panes = {str(i): dict(self.pane("writer", "done"), pane_id=str(i), tab="writer", label="writer") for i in range(25)}
@@ -235,8 +337,10 @@ class Advice(unittest.TestCase):
         self.assertTrue(self.log().startswith("Answer this first, before you go on with your work.\n"))
         self.step(59)
         self.assertEqual(["lead"], self.log("targets").split())
-        self.step(60, 64, 360)
+        self.step(60, 64, 359)
         self.assertEqual(["lead", "other"], self.log("targets").split())
+        self.step(360)
+        self.assertEqual(["lead", "other", "lead"], self.log("targets").split())
         q = self.w.questions["writer"]
         put(self.a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="other", reason="Yes.", answer="Read"))
         self.step(361)
