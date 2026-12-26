@@ -497,18 +497,21 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 
-    /** DIAGNOSTIC: what the card says at t=0, +30 s and +90 s with the notice marked sent. */
-    @Test fun diagOnTheWayWindow() = adviceRig {
+    /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
+    @Test fun onTheWayLastsOnlySixtySecondsThenSaysWhoHoldsIt() = adviceRig {
         question(a, menu); a.ask("Q-1")
         look(); later()
         val row = vm.waiting.open().single()
+        // Sent for certain: Answers232Test marks it the same way, so the card's words depend only on the clock.
         vm.waiting.batch.advice.asked(a.server.id, setOf(row.key))
-        val base = android.os.SystemClock.elapsedRealtime()
-        val n0 = vm.waiting.batch.advice.note(row, base)
-        val n30 = vm.waiting.batch.advice.note(row, base + 30_000L)
-        val n90 = vm.waiting.batch.advice.note(row, base + 90_000L)
-        System.err.println("HDIAG n0=[" + n0 + "] n30=[" + n30 + "] n90=[" + n90 + "]")
-        assertTrue(true)
+        assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(row))
+        later(38)
+        assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
+        later(20)
+        val late = vm.waiting.batch.advice.note(row)
+        assertTrue("the promise is gone after the minute: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
+        assertTrue("says who holds it: $late", late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
+        assertEquals(2, a.prompts.size)
     }
 
     @Test fun afterFiveMinutesItSaysSoAndAsksOnceMore() = adviceRig {

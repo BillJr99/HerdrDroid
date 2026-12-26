@@ -150,8 +150,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
                 return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
-            val now = System.currentTimeMillis()
-            // First call clocks the key; after the minute the promise stops, like an approval.
+            // Same clock and window as an approval, so a question and a request never disagree.
+            val now = SystemClock.elapsedRealtime()
             val sent = now - seen.getOrPut(q.key) { now } < ON_THE_WAY_MS
             val asked = awaited[server].orEmpty().any(matches)
             val idle = vm.adviceWaitsForIdle(server, lead)
