@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -523,7 +522,7 @@ class Advice234Test {
         DraftSeal.open = { it }
         val first = AdviceRig()
         try {
-            question(first.a, menu); first.a.ask("Q-1")
+            first.question(first.a, menu); first.a.ask("Q-1")
             first.look(); first.later()
             assertEquals(1, first.a.leadAnswers("Which cleanup", "Keep everything"))
             first.later()
