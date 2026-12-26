@@ -224,6 +224,42 @@ class Advice(unittest.TestCase):
         live.return_value = {}
         self.assertFalse(a.execute("waiting", {})["ok"])
 
+    def test_view_after_two_asks_survives_another_notice(self):
+        self.live_worker()
+        self.step(0, 60)
+        q = self.w.questions["writer"]
+        self.assertEqual([2, 1060], next(iter(self.w.sent.values())))
+        self.queue(row())
+        self.step(115, 120)
+        self.assertTrue(self.a.execute("now", {"id": q["id"]})["ok"])
+        self.step(121, 151, 174)
+        self.assertEqual(2, self.log().count("Which next?"))
+        self.step(175, 235)
+        self.assertEqual(3, self.log().count("Which next?"))
+
+    def test_private_tab_after_source_leaves(self):
+        self.live_worker()
+        self.a.execute("config", dict(private=["writer"]))
+        self.queue(row(tab="writer", agent="lead"))
+        self.step(0)
+        self.panes.pop()
+        self.publish()
+        self.step(4)
+        self.assertEqual({"ok": True, "waiting": 0}, self.a.execute("waiting", {}))
+        self.assertFalse(self.log())
+
+    def test_coordinator_can_resolve_a_pulled_question_without_push(self):
+        self.live_worker()
+        self.panes[0]["draft"] = True
+        self.publish()
+        self.step(0)
+        self.assertFalse(self.log())
+        a = self.a
+        self.assertIn("Which next?", a.execute("waiting", {}))
+        q = self.w.questions["writer"]
+        put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Read"))
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+
     def test_pull_filters_and_answer(self):
         self.live_worker()
         self.panes[0]["agent_status"] = "done"
@@ -249,6 +285,7 @@ class Advice(unittest.TestCase):
         self.step(0)
         self.now = 1031
         self.assertFalse(a.execute("waiting", {})["ok"])
+        self.assertEqual(a.execute("waiting", {})["error"], a.info()["waiting_error"])
         self.step(4)
         doc = a.read(a.COORD)
         doc["settings"]["public_only"] = ["lead"]
