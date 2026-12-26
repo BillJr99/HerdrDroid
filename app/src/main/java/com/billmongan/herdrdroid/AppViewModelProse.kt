@@ -446,7 +446,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 if (ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
                     logRead.remove(who)
                     commandsRead.remove(who)
-                    readCommands(serverId, p, screen)
+                    vm.viewModelScope.launch { readCommands(serverId, p, screen) }
                 }
             }
         }
