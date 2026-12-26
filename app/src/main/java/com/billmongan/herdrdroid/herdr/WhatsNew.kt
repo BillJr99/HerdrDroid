@@ -23,6 +23,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.6",
+        listOf(
+            WhatsNewItem("A drag anywhere on a question card, the text included, scrolls the chat.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A long question shows its end by the answers and opens in place with one line.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Code boxes and command cards open the same way; sideways scrolling stays."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.5",
         listOf(
             WhatsNewItem("After a connection drops, the app reconnects and sends queued messages when the agent is ready."),
@@ -50,56 +58,4 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.PLUGINS),
         ),
     ),
-    WhatsNewVersion(
-        "2.3.3",
-        listOf(
-            WhatsNewItem("Fixed a crash when an agent has used up its quota."),
-        ),
-    ),
 )
-
-/** The entry whose major.minor.patch equals [version]'s, or null when there is none. */
-fun whatsNewEntry(version: String): WhatsNewVersion? {
-    val have = versionParts(version) ?: return null
-    return WHAT_NEW.firstOrNull { versionParts(it.version) == have }
-}
-
-/** Every target a button can open, for the test that each one exists. */
-fun whatsNewTargets(): List<WhatsNewTarget> = WHAT_NEW.flatMap { it.items }.mapNotNull { it.target }.distinct()
-
-private fun versionParts(version: String): List<Int>? {
-    val parts = version.split('.', '-', '+')
-    if (parts.size < 3) return null
-    val nums = parts.take(3).map { it.toIntOrNull() ?: return null }
-    return nums
-}
-
-/** Seen and offer state, stored on the phone. [firstVersion] is the version first installed. */
-class WhatsNewStore(private val prefs: AppPrefs) {
-
-    /**
-     * Call once at start. [updated] is Android's own firstInstallTime != lastUpdateTime: when the
-     * first-version mark is missing (a 2.3.1 install upgrading from 2.3.0), an update offers and a
-     * new install does not.
-     */
-    fun start(version: String, updated: Boolean): Boolean {
-        if (prefs.whatsNewFirstVersion == null) {
-            prefs.whatsNewFirstVersion = if (updated) "" else version
-        }
-        return shouldOffer(version)
-    }
-
-    /** An update offers once per version: not on a first install, not again once seen, and only when
-     * the version has an entry in [WHAT_NEW]. */
-    fun shouldOffer(version: String): Boolean {
-        val first = prefs.whatsNewFirstVersion ?: return false
-        if (first == version) return false
-        if (version in prefs.whatsNewSeen) return false
-        return whatsNewEntry(version) != null
-    }
-
-    /** The user closed the line or opened the page: this version is seen for good. */
-    fun markSeen(version: String) {
-        prefs.whatsNewSeen = prefs.whatsNewSeen + version
-    }
-}
