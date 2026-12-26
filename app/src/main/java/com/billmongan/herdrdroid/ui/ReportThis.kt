@@ -353,13 +353,18 @@ internal fun ReportsSetting(vm: AppViewModel) {
     var listed by rememberSaveable { mutableStateOf(false) }
     // One reviewed row, held here: a row's View closes the list and opens the same review for either kind.
     var viewed by rememberSaveable { mutableStateOf<ReportEntry?>(null) }
-    // A report written while this screen was up, or deleted in its review, shows when the list is opened.
-    androidx.compose.runtime.LaunchedEffect(listed) { if (listed) entries = reportEntries(context, vm) }
+    // A report written while this screen was up, or deleted in its review, shows without closing the list.
+    androidx.compose.runtime.LaunchedEffect(listed, vm.failureReports.version, vm.crashDelivery.ticketsForTest()) {
+        if (listed) entries = reportEntries(context, vm)
+    }
     val count = entries.size
-    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) {
+    OutlinedButton(
+        onClick = { listed = true; viewed = null; entries = reportEntries(context, vm) },
+        modifier = Modifier.fillMaxWidth().testTag("reports"),
+    ) {
         Text(if (vm.failureReports.ready) "Reports ($count)" else "Reports")
     }
-    if (listed) ReportsList(vm, entries, onClose = { listed = false }, onView = { viewed = it })
+    if (listed) ReportsList(vm, entries, onClose = { listed = false; viewed = null }, onView = { viewed = it })
     viewed?.let { entry ->
         if (vm.failureReports.get(entry.name) == null) ReviewCrashReport(vm, entry) { viewed = null }
         else ReportReview(vm, entry.name) { viewed = null }

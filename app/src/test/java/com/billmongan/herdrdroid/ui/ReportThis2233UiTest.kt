@@ -215,12 +215,13 @@ class ReportThis2233UiTest {
         val vm = AppViewModel(app)
         try {
             vm.noteSendProblem("srv", "p1", "Not sent: the pane is busy.")
-            val r = vm.failureReports.find("srv", "p1", "claude", "Not sent: the pane is busy.")
-            checkNotNull(r)
+            // The store reads its files on its own thread, so the report is looked up once they are in.
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.failureReports.ready } }
+            val r = checkNotNull(vm.failureReports.find("srv", "p1", "claude", "Not sent: the pane is busy."))
             vm.failureReports.keep(r.id, r.lines, "")
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
-            rule.onNodeWithContentDescription("View report: ${r.title}").performClick()
+            rule.onNodeWithContentDescription("View report: ${r.title}").performScrollTo().performClick()
             // The problem review is the dialog's own line list and note box, not a crash file's raw text.
             rule.onNodeWithTag("report-line-0").assertExists()
             rule.onNodeWithTag("report-note").assertExists()
@@ -280,7 +281,7 @@ class ReportThis2233UiTest {
             rule.runOnIdle { assertEquals(crash.text, clip) }
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
-            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)

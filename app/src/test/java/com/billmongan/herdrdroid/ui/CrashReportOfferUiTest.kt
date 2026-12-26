@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -135,16 +136,10 @@ class CrashReportOfferUiTest {
         val text = CrashReport.pending(app).single().text
         val vm = AppViewModel(app)
         try {
-            // The row's own Copy, then the same row's review through the screen that owns it.
-            rule.setContent {
-                Column {
-                    ReportsList(vm, reportEntries(app, vm), onCopy = { _, body -> copied = body }, onView = {}, onClose = {})
-                }
-            }
-            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
-            rule.runOnIdle { assertEquals(text, copied) }
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
+            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
+            rule.runOnIdle { assertEquals(text, copied) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             // F1: a crash row's review carries every action a problem report's does.
             for (label in listOf("Send to coordinator", "Share", "Save…", "Delete")) {
@@ -182,7 +177,7 @@ class CrashReportOfferUiTest {
         try {
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
-            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
             rule.onNodeWithText("Send to coordinator").assertExists().assertIsNotEnabled()
             // No coordinator file, so the reason names it in plain words.
             rule.onNodeWithTag("crash-destination").assertTextContains("No coordinator", substring = true)
@@ -206,8 +201,8 @@ class CrashReportOfferUiTest {
             vm.coordinatorSync.files["fixture"] = CoordinatorFile("lead", "p1")
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
-            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
-            rule.onNodeWithTag("crash-coordinator").performClick()
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithTag("crash-coordinator").performScrollTo().performClick()
             assertEquals(1, vm.crashDelivery.ticketsForTest())
             rule.onNodeWithTag("crash-coordinator").assertExists().assertIsNotEnabled()
         } finally {
@@ -219,6 +214,7 @@ class CrashReportOfferUiTest {
     @Test fun eachRowShowsKindTimeWhoAndState() {
         val vm = AppViewModel(app)
         try {
+            one()
             vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
