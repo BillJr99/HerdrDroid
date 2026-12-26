@@ -6,14 +6,18 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.diag.CrashReport
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,33 +120,31 @@ class CrashReportOfferUiTest {
         assertEquals(1, CrashReport.pending(app).size)
     }
 
-    @Test fun withNoReportsTheRowSaysSo() {
-        rule.setContent { Column { CrashReportsRow() } }
-        rule.onNodeWithText("Crash reports (0)").assertExists()
-        rule.onNodeWithText("No crashes recorded").assertExists()
-    }
-
-    @Test fun theListShowsViewsCopiesAndDeletes() {
+    /** 2.3.6 slice 5: the one Diagnostics list holds a crash file too, and deletes it on your word. */
+    @Test fun oneListHoldsACrashFileAndDeletesIt() {
         one()
         CrashReport.markOffered(CrashReport.pending(app).single())
         val text = CrashReport.pending(app).single().text
-        rule.setContent { Column { CrashReportsRow() } }
-        rule.onNodeWithText("Crash reports (1)").performClick()
-        rule.onNodeWithText("· crash · ", substring = true).assertExists()
-        rule.onNodeWithText("thread main: java.lang.IllegalStateException").assertExists()
-        rule.onNodeWithText("Copy").performClick()
-        rule.onNodeWithText("Copied.").assertExists()
-        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        assertEquals(text, clip)
-        rule.onNodeWithText("View").performClick()
-        rule.onNodeWithTag("crash-text").assertExists()
-        rule.onNodeWithText("Done").performClick()
-        assertEquals(1, CrashReport.pending(app).size)
-        rule.onNodeWithText("Delete").performClick()
-        rule.onNodeWithText("Cancel").performClick()
-        assertEquals(1, CrashReport.pending(app).size)
-        rule.onNodeWithText("Delete").performClick()
-        rule.onNodeWithText("Delete report").performClick()
-        assertTrue(CrashReport.pending(app).isEmpty())
+        val vm = AppViewModel(app)
+        try {
+            rule.setContent { Column { ReportsSetting(vm) } }
+            rule.onNodeWithText("Reports (1)").performClick()
+            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
+            val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+            assertEquals(text, clip)
+            rule.onNodeWithTag("report-list-note").assertExists()
+            rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithTag("report-text").assertExists()
+            rule.onNodeWithText("Done").performClick()
+            assertEquals(1, CrashReport.pending(app).size)
+            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithText("Cancel").performClick()
+            assertEquals(1, CrashReport.pending(app).size)
+            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithText("Delete report").performClick()
+            assertTrue(CrashReport.pending(app).isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
     }
 }

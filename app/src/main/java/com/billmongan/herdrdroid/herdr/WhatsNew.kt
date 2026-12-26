@@ -23,6 +23,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.6",
+        listOf(
+            WhatsNewItem("A report copies with one tap and can go to the coordinator from its review.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("Diagnostics holds every crash, freeze and problem report in one list."),
+            WhatsNewItem("The orange dot by the chat menu is gone; its states show where they always did."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.5",
         listOf(
             WhatsNewItem("After a connection drops, the app reconnects and sends queued messages when the agent is ready."),

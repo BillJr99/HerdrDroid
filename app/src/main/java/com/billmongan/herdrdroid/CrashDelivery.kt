@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
 import com.billmongan.herdrdroid.diag.Redact
+import com.billmongan.herdrdroid.diag.issueNumber
 import com.billmongan.herdrdroid.herdr.LongText
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -44,6 +45,33 @@ internal suspend fun reportMessage(kind: String, text: String, save: suspend (St
     return "$intro\nFull report: $path\n" + masked.lineSequence().take(10).joinToString("\n")
 }
 
+/**
+ * 2.3.6 slice 5: what one row of the Diagnostics list shows about either kind of report. [at] orders the list,
+ * newest first. [state] is what the coordinator ticket says, or null when none was asked for.
+ */
+internal data class ReportEntry(
+    val name: String, val kind: String, val at: Long, val headline: String, val detail: String, val text: String,
+    val state: String?, val issue: String? = null, val reviewId: String? = null,
+)
+
+/** The reports of both kinds on this phone, newest first. */
+internal fun reportEntries(context: android.content.Context, vm: AppViewModel): List<ReportEntry> {
+    val crashes = CrashReport.pending(context).map { r ->
+        val lines = r.text.lines()
+        val version = lines.firstOrNull { it.startsWith("app version: ") }?.substringAfter(": ")?.trim().orEmpty()
+            .ifBlank { "unknown version" }
+        ReportEntry(r.name, r.kind, r.file.lastModified(), version,
+            lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() }.orEmpty().trim(),
+            r.text, vm.crashDelivery.status(r.name), CrashReport.issue(r)?.let(::issueNumber))
+    }
+    val problems = vm.failureReports.kept().map { r ->
+        ReportEntry(r.id, "problem", r.lastAt, r.agent,
+            r.lines.firstOrNull { it.isNotBlank() }?.trim().orEmpty().ifBlank { r.title }, r.text(),
+            vm.crashDelivery.status(r.id), r.issue?.let(::issueNumber), reviewId = r.id)
+    }
+    return (crashes + problems).sortedByDescending { it.at }
+}
+
 /** The intent survives a locked start. The normal sealed queue owns the text and the write. */
 internal class CrashDelivery(private val vm: AppViewModel) {
     private val app = vm.getApplication<Application>()
@@ -60,9 +88,17 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             if (key.startsWith("target:")) {
                 val id = key.removePrefix("target:")
                 known[id] = ReportTarget(id, "", data.optString("agent"), data.opt("problem") as? String)
-            } else if (key in existing) tickets[key] = data
+            } else if (key in existing || vm.failureReports.get(key) != null) tickets[key] = data
             else prefs.edit().remove(key).apply()
         }
+    }
+
+    /** The kind and text a ticket sends, or null when its report is gone. */
+    internal fun body(name: String): Pair<String, String>? = when {
+        name.startsWith("crash-") || name.startsWith("freeze-") ->
+            CrashReport.pending(app).firstOrNull { it.name == name }?.let { it.kind to it.text }
+        // A kept report holds what the review showed: lines taken out stayed out, the sentence went along.
+        else -> vm.failureReports.get(name)?.let { "problem" to Redact.text(it.text()) }
     }
 
     fun forget(name: String) {
@@ -102,9 +138,13 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         prefs.edit().putString(name, data.toString()).apply()
     }
 
-    fun request(report: PendingCrashReport, target: ReportTarget) {
-        if (target.problem != null || !canRequest(report.name) || target !in targets()) return
-        record(report.name, JSONObject().put("server", target.server).put("label", target.label).put("agent", target.agent))
+    fun request(report: PendingCrashReport, target: ReportTarget) = request(report.name, target)
+
+    /** 2.3.6 slice 5: the same delivery for a kept problem report. Nothing is sent until [resume]. */
+    fun request(name: String, target: ReportTarget) {
+        if (body(name) == null) return
+        if (target.problem != null || !canRequest(name) || target !in targets()) return
+        record(name, JSONObject().put("server", target.server).put("label", target.label).put("agent", target.agent))
         if (vm.current?.id != target.server && !vm.locked && !vm.lockUnknown && vm.serverLive(target.server))
             vm.switchTo(target.server, null)
         resume()
@@ -178,8 +218,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             vm.viewModelScope.launch {
                 try {
                     val message = withContext(Dispatchers.IO) {
-                        val report = CrashReport.pending(app).first { it.name == name }
-                        reportMessage(report.kind, report.text) { client.uploadVerified(name, it.toByteArray()).path }
+                        val (kind, text) = checkNotNull(body(name)) { "the report is gone" }
+                        reportMessage(kind, text) { client.uploadVerified(name, it.toByteArray()).path }
                     }
                     if (!ready(id) || vm.herdr !== client || tickets[name] !== ticket) return@launch
                     val latest = currentFile(id)

@@ -12,6 +12,8 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QuestionCaptures
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.TmpProbe
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.notify.WidgetState
@@ -309,7 +311,6 @@ class ProseQuestions2233Test {
         }
     }
 
-    /** 2.3.6 row 63: a private pane is never read for a command. */
     /** 2.3.6 row 63: the log read for a command happens on every connected server, not only the open one. */
     @Test fun aCommandToRunIsLookedForOnAServerThatIsNotOpen() {
         fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
@@ -324,6 +325,37 @@ class ProseQuestions2233Test {
             runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
             assertEquals(listOf("touch pump.txt"), vm.bangCards.cards.map { it.request.command })
         }
+    }
+
+    /**
+     * 2.3.6 row 63: a private pane (the server's own `never_open` agent) is never read for a command,
+     * on any server. The probe's answer arrives through its delegate field, as the other tests set state.
+     */
+    @Test fun aPrivatePaneIsNeverReadForACommand() {
+        val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
+        val log = org.json.JSONObject().put("ok", true).put("reset", true).put("items", org.json.JSONArray(
+            listOf(org.json.JSONObject().put("t", "user").put("k", "u").put("text", "mend the pump")
+                .put("ts", System.currentTimeMillis()),
+                org.json.JSONObject().put("t", "text").put("k", "t1").put("text", said).put("ts", System.currentTimeMillis())))).toString()
+        away(listOf(pane(agent = "hermes"))) { vm, far, _ ->
+            vm.herdr = far.client
+            vm.panes = listOf(pane(agent = "hermes"))
+            setProbe(vm, TmpProbeResult.Supported(TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("hermes"))))
+            far.log = log
+            runBlocking { vm.prose.read(server.id, pane(agent = "hermes"), screen("hermes", said, 80)) }
+            assertEquals("a private pane's log was read", 0, far.inputs)
+            assertTrue(vm.bangCards.cards.isEmpty())
+        }
+    }
+
+    /** Sets the temporary-pane probe of [vm] the way the other tests do, by its delegate field. */
+    private fun setProbe(vm: AppViewModel, answer: TmpProbeResult) {
+        val field = AppViewModel::class.java.getDeclaredField("tmpProbeServerId\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val id = field.get(vm) as MutableState<Any?>
+        id.value = server.id
+        val result = AppViewModel::class.java.getDeclaredField("tmpProbeResult\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val value = result.get(vm) as MutableState<Any?>
+        value.value = answer
     }
 
     /** 2.3.5: "Run ! ..." was listed only once the chat had been open. The log is read for it once a turn, and only then. */

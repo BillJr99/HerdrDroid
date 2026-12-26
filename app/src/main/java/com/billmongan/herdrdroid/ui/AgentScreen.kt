@@ -983,7 +983,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // short and grouped (ChatOverflowMenu.kt); the debug tools are in Diagnostics (left menu), Background and
             // Ctrl+Enter in the running pill's view, and Close session on the session's long-press menu in the drawer.
             Box {
-                ChatMoreButton(vm.summaryUnread()) { menu = true }
+                ChatMoreButton { menu = true }
                 // S2: a fresh pinned status match decides whether the temporary close is offered
                 // here; the guarded route re-checks the registry again before its write.
                 var registeredTmp by remember { mutableStateOf<TmpCloseOffer?>(null) }
@@ -1030,7 +1030,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     // With a limit set the dialog stays reachable, to take it off.
                     quotaLimitBlocked = pane?.takeIf { it.agent != null && vm.taskBudget(it.id) == null }?.let { vm.budgetBlocked(it) },
                 ))
-                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }, unread = vm.summaryUnread()) { item ->
+                ChatOverflowMenu(menu, menuItems, onDismiss = { menu = false }) { item ->
                     menu = false
                     when (item.key) {
                         ChatMenuKeys.VIEW -> { fullTerminal = !fullTerminal; vm.pickTerminal(paneId, fullTerminal); if (fullTerminal) follow.reopen() }

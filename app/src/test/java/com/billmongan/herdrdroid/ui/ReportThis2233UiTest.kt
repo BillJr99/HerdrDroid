@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
+import android.app.Application
+import android.content.ClipboardManager
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.verticalScroll
@@ -21,12 +24,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.FailureReport
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,6 +52,7 @@ import org.robolectric.annotation.Config
 class ReportThis2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
+    private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private val noted = mutableListOf<String>()
     private val opened = mutableListOf<String>()
@@ -114,7 +123,8 @@ class ReportThis2233UiTest {
     private fun review(r: FailureReport, leftOut: List<String>? = null, saved: MutableList<Pair<List<String>, String>> = mutableListOf()):
         MutableList<Pair<List<String>, String>> {
         rule.setContent {
-            ReportReviewDialog(r, leftOut, "Desk", saving = false, result = null, { l, n -> saved += l to n }, { l, n -> saved += (l + "shared") to n }, {})
+            ReportReviewDialog(r, leftOut, "Desk", saving = false, result = null,
+                onSave = { l, n -> saved += l to n }, onShare = { l, n -> saved += (l + "shared") to n }, onDone = {})
         }
         return saved
     }
@@ -135,8 +145,8 @@ class ReportThis2233UiTest {
         var shown by mutableStateOf(sample(listOf("one", "two", "three")))
         val shared = mutableListOf<List<String>>()
         rule.setContent {
-            ReportReviewDialog(shown, null, "Desk", saving = false, result = null, { _, _ -> },
-                { l, n -> shared += l; shown = shown.copy(lines = l, note = n, kept = true) }, {})
+            ReportReviewDialog(shown, null, "Desk", saving = false, result = null,
+                onSave = { _, _ -> }, onShare = { l, n -> shared += l; shown = shown.copy(lines = l, note = n, kept = true) }, onDone = {})
         }
         for (line in listOf("one", "two")) {
             rule.onNodeWithText(line).performScrollTo().performClick()
@@ -162,7 +172,8 @@ class ReportThis2233UiTest {
         val saved = mutableListOf<Pair<List<String>, String>>()
         val restoration = StateRestorationTester(rule)
         restoration.setContent {
-            ReportReviewDialog(sample(), null, "Desk", saving = false, result = null, { l, n -> saved += l to n }, { _, _ -> }, {})
+            ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
+                onSave = { l, n -> saved += l to n }, onShare = { _, _ -> }, onDone = {})
         }
         rule.onNodeWithText("Agent: claude").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Mine")
@@ -178,12 +189,40 @@ class ReportThis2233UiTest {
         rule.onNodeWithTag("report-line-199").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun theListViewsSharesAndDeletesAfterAsking() {
-        val done = mutableListOf<String>()
-        rule.setContent { ReportsList(listOf(sample(kept = true)), { done += "view" }, { done += "share" }, { done += "delete" }, {}) }
-        for (label in listOf("View", "Share", "Delete")) rule.onNodeWithContentDescription("$label report: Not sent.").performScrollTo().performClick()
-        rule.runOnIdle { assertEquals(listOf("view", "share"), done) }
-        rule.onNodeWithText("Delete report").performClick()
-        rule.runOnIdle { assertEquals(listOf("view", "share", "delete"), done) }
+    @Test fun theReviewCopiesExactlyWhatItShows() {
+        val saved = review(sample())
+        // Take one line out, add a sentence: that is what the copy holds.
+        rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
+        rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
+        rule.onNodeWithText("Copy").performScrollTo().performClick()
+        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        assertTrue(clip, "Agent: claude" in clip)
+        assertFalse(clip, "Allow this action?" in clip)
+        assertTrue(clip, "Note: Idle." in clip)
+        rule.runOnIdle { assertTrue(saved.isEmpty()) }
+    }
+
+    /**
+     * 2.3.6 slice 5: one Diagnostics list holds both kinds. A crash report's row opens its own text and copies it;
+     * a problem report's row opens the review.
+     */
+    @Test fun oneListHoldsACrashReportAndCopiesIt() {
+        val vm = AppViewModel(app)
+        try {
+            CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
+            val crash = CrashReport.pending(app).single()
+            rule.setContent { Column { ReportsSetting(vm) } }
+            rule.onNodeWithText("Reports (1)").performClick()
+            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
+            val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+            assertEquals(crash.text, clip)
+            rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithTag("report-text").assertExists()
+            rule.onNodeWithText("Done").performClick()
+            assertEquals(1, CrashReport.pending(app).size)
+        } finally {
+            CrashReport.dir(app).deleteRecursively()
+            vm.clearForTest()
+        }
     }
 }

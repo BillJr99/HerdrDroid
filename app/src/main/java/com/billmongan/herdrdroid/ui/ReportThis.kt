@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,13 +47,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.WRONG_CARD
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.FailureReport
 import com.billmongan.herdrdroid.diag.FailureReports
 import com.billmongan.herdrdroid.diag.PaneScreenExport
@@ -58,6 +65,7 @@ import com.billmongan.herdrdroid.diag.issueNumber
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.noteFailure
 import com.billmongan.herdrdroid.openIssue
+import com.billmongan.herdrdroid.reportEntries
 import com.billmongan.herdrdroid.reportOf
 import com.billmongan.herdrdroid.saveReport
 import kotlinx.coroutines.CancellationException
@@ -149,11 +157,35 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
         onDispose { if (store.reviewing == id) store.reviewing = null }
     }
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val server = vm.servers.firstOrNull { it.id == report.serverId }?.label ?: "its server"
     var saving by remember(id) { mutableStateOf(false) }
     var result by remember(id) { mutableStateOf<String?>(null) }
+    var copied by remember(id) { mutableStateOf(false) }
+    val delivery = vm.crashDelivery
+    val targets = delivery.targets()
+    var selected by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
     ReportReviewDialog(
-        report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result,
+        report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result, copied = copied,
+        onCopy = { lines, note ->
+            // Exactly what the review shows: lines taken out stay out, the sentence goes along.
+            clipboard.setText(AnnotatedString(report.text(lines, note)))
+            copied = true
+        },
+        deliveryLine = target?.let { t -> delivery.status(id) ?: t.problem ?: "Goes to ${t.agent} on ${t.label}" }
+            ?: "No coordinator is known.",
+        // The ticket reads the kept report, so the review's own words are kept before it is asked for.
+        onSend = if (target != null && target.problem == null) {
+            { lines, note ->
+                val kept = store.keep(id, lines, note)
+                if (kept != null) delivery.request(kept.id, target!!)
+                result = "Goes to ${target.agent} on ${target.label}. It is sent when you open it."
+            }
+        } else null,
+        otherTargets = targets.filter { it != target && it.problem == null }
+            .map { Triple(it.agent, it.label, it.server) },
+        onChooseTarget = { selected = it },
         onSave = { lines, note ->
             store.keep(id, lines, note)?.let { kept ->
                 saving = true
@@ -187,12 +219,14 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     )
 }
 
-/** What the user may take out of the report and add to it before it goes anywhere. */
+/** What the user may take out of the report and add to it before it goes anywhere. [left] is the screen's own current choice. */
 @Composable
 internal fun ReportReviewDialog(
-    report: FailureReport, leftOut: List<String>?, server: String, saving: Boolean, result: String?,
+    report: FailureReport, leftOut: List<String>?, server: String, saving: Boolean, result: String?, copied: Boolean = false,
     onSave: (List<String>, String) -> Unit, onShare: (List<String>, String) -> Unit, onDone: () -> Unit,
-    onPost: ((List<String>, String) -> Unit)? = null,
+    onPost: ((List<String>, String) -> Unit)? = null, onCopy: ((List<String>, String) -> Unit)? = null,
+    deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
+    otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -204,6 +238,7 @@ internal fun ReportReviewDialog(
     ScreenFixturePreview(
         PaneScreenExport(report.fileName, report.text(lines, note)), failed = false, onDone = onDone,
         onShare = { onShare(left(), note) },
+        onCopy = { onCopy?.invoke(left(), note) },
         onSave = { onSave(left(), note) }.takeIf { !saving && report.path == null },
         doneLabel = if (report.kept) "Close" else "Cancel",
         onPost = onPost?.let { post -> { post(left(), note) } },
@@ -211,12 +246,24 @@ internal fun ReportReviewDialog(
     ) {
         Text(report.times(), color = Palette.Ink, fontSize = 13.sp)
         result?.let { Text(it, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("report-result").semantics { liveRegion = LiveRegionMode.Polite }) }
+        copied.takeIf { it }?.let { Text("Copied.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("report-copied")) }
         if (result == null) Text(
             when {
                 report.path != null -> "Saved on $server: ${report.path}"
                 saving -> "Saving…"
                 else -> "Save puts it on $server. Until you save or share it, it stays on this phone."
             }, color = Palette.Muted, fontSize = 13.sp)
+        if (onSend != null && deliveryLine != null) {
+            Button(onClick = { onSend(left(), note) }, enabled = saving.not(),
+                modifier = Modifier.fillMaxWidth().testTag("report-coordinator")) { Text("Send to coordinator") }
+            Text(deliveryLine, color = Palette.Blue, fontSize = 13.sp,
+                modifier = Modifier.testTag("report-destination").semantics { liveRegion = LiveRegionMode.Polite })
+            otherTargets.forEach { (agent, label, server) -> key(server) {
+                TextButton(onClick = { onChooseTarget(server) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose $agent on $label")
+                }
+            } }
+        }
         report.leftOut?.let { why ->
             Text(why, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("report-left-out"))
             if (leftOut != null) OutlinedButton(onClick = { added = !added }) { Text(if (added) "Leave the screen out" else "Add the screen text") }
@@ -247,48 +294,54 @@ internal fun ReportReviewDialog(
     }
 }
 
-/** Settings: the reports kept on this phone. */
+/**
+ * Settings, Diagnostics: one list of every report on this phone, newest first: crash and freeze reports, and the
+ * problem reports of Report this. Each row opens the same review, so a report saved only on its server still shows.
+ */
 @Composable
 internal fun ReportsSetting(vm: AppViewModel) {
-    val store = vm.failureReports
     val context = LocalContext.current
-    val reports = remember(store.version) { store.kept() }
+    var entries by remember { mutableStateOf(reportEntries(context, vm)) }
     var listed by rememberSaveable { mutableStateOf(false) }
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
-    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) { Text(if (store.ready) "Reports (${reports.size})" else "Reports") }
-    if (listed) ReportsList(
-        reports, onView = { viewed = it.id },
-        onShare = { shareBytes(context, it.text().toByteArray(), it.fileName, "text/plain", open = false) },
-        onDelete = { store.delete(it.id) }, onClose = { listed = false },
-    )
-    viewed?.let { ReportReview(vm, it) { viewed = null } }
+    var note by remember { mutableStateOf<String?>(null) }
+    // A report written while this screen was up, or deleted in its review, shows when the list is opened.
+    androidx.compose.runtime.LaunchedEffect(listed) { if (listed) entries = reportEntries(context, vm) }
+    val count = entries.size
+    OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) {
+        Text(if (vm.failureReports.ready) "Reports ($count)" else "Reports")
+    }
+    if (listed) ReportsList(vm, entries, note = note, onNote = { note = it }, onClose = { listed = false })
+    viewed?.let { id -> ReportReview(vm, id) { viewed = null } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ReportsList(
-    reports: List<FailureReport>, onView: (FailureReport) -> Unit, onShare: (FailureReport) -> Unit,
-    onDelete: (FailureReport) -> Unit, onClose: () -> Unit,
-) {
-    var deleting by remember { mutableStateOf<FailureReport?>(null) }
+internal fun ReportsList(vm: AppViewModel, entries: List<ReportEntry>, note: String? = null, onNote: (String?) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
+    var deleting by remember { mutableStateOf<ReportEntry?>(null) }
+    var viewed by rememberSaveable { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Reports") },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (reports.isEmpty()) "No reports yet. Tap Report this under a note that says something did not go."
-                    else "The last ${FailureReports.KEEP} reports you saved or shared.", color = Palette.Muted, fontSize = 13.sp)
-                reports.forEach { r ->
-                    key(r.id) {
+                Text(if (entries.isEmpty()) "No reports yet. Tap Report this under a note that says something did not go."
+                    else "Crash, freeze and problem reports, newest first. The last ${FailureReports.KEEP} problem reports are kept.",
+                    color = Palette.Muted, fontSize = 13.sp)
+                note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("report-list-note")) }
+                entries.forEach { r ->
+                    key(r.name) {
                         HorizontalDivider(color = Palette.Line)
-                        Text(r.title, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text("${r.agent} · ${r.times()} · ${if (r.path != null) "saved on its server" else "on this phone only"}",
-                            color = Palette.Muted, fontSize = 12.5.sp)
+                        Text(r.headline.ifBlank { r.kind }, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val issue = issueNumber(r.issue)?.let { "Open issue #$it" to { posted: FailureReport -> openWeb(context, posted.issue.orEmpty()); Unit } }
-                            listOfNotNull<Pair<String, (FailureReport) -> Unit>>(issue, "View" to onView, "Share" to onShare, "Delete" to { gone: FailureReport -> deleting = gone }).forEach { (label, act) -> key(label) {
-                                TextButton(onClick = { act(r) }, modifier = Modifier.semantics { contentDescription = "$label report: ${r.title}" }) { Text(label) }
+                            val acts = mutableListOf<Pair<String, () -> Unit>>()
+                            acts += "View" to { viewed = r.name }
+                            acts += "Copy" to { copyToClipboard(context, r.text); onNote("Copied.") }
+                            acts += "Delete" to { deleting = r }
+                            acts.forEach { (label, act) -> key(label) {
+                                TextButton(onClick = act, modifier = Modifier.semantics { contentDescription = "$label report: ${r.headline}" }) { Text(label) }
                             } }
                         }
                     }
@@ -297,13 +350,54 @@ internal fun ReportsList(
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
+    viewed?.takeIf { vm.failureReports.get(it) != null }?.let { id -> ReportReview(vm, id) { viewed = null } }
+    // A crash or freeze file has no review store: its text is what it says, with the same Copy.
+    viewed?.takeIf { vm.failureReports.get(it) == null }?.let { name ->
+        val r = CrashReport.pending(context).firstOrNull { it.name == name }
+        if (r == null) LaunchedEffect(name) { viewed = null } else AlertDialog(
+            onDismissRequest = { viewed = null },
+            title = { Text("${r.kind} report") },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                    Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp, modifier = Modifier.testTag("report-text"))
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = { copyToClipboard(context, r.text); onNote("Copied.") }) { Text("Copy") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewed = null }) { Text("Done") } },
+        )
+    }
     deleting?.let { r ->
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete this report?") },
             text = { Text("It goes from this phone. A copy saved on a server or shared stays there.") },
-            confirmButton = { TextButton(onClick = { deleting = null; onDelete(r) }) { Text("Delete report") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    if (r.reviewId != null) vm.failureReports.delete(r.reviewId!!) else CrashReport.pending(context).firstOrNull { it.name == r.name }?.let(CrashReport::discard)
+                    vm.crashDelivery.forget(r.name)
+                    onNote(null)
+                }) { Text("Delete report") }
+            },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** What one row says about when it happened and where it is now. */
+private fun listLine(r: ReportEntry): String {
+    val at = if (r.kind == "problem") "" else "${writtenAt(r.name)} · "
+    return at + (r.state ?: "on this phone")
+}
+
+/** A crash or freeze file's time, from its name, which holds the phone's own time when it was written. */
+private fun writtenAt(name: String): String =
+    Regex("""(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(name)?.destructured
+        ?.let { (y, m, d, h, min) -> "$y-$m-$d $h:$min" }.orEmpty()
+
+/** The clipboard behind a row's Copy, so the row and the review copy the same bytes. */
+private fun copyToClipboard(context: android.content.Context, text: String) {
+    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("report", text))
 }

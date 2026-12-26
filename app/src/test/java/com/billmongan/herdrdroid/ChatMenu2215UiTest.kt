@@ -35,6 +35,7 @@ import com.billmongan.herdrdroid.ui.TmpCloseOffer
 import com.billmongan.herdrdroid.ui.WorkScreen
 import com.billmongan.herdrdroid.ui.chatMenuItems
 import org.junit.After
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -105,13 +106,15 @@ class ChatMenu2215UiTest {
         assertFalse(items.any { it.key == ChatMenuKeys.CHANGES })
     }
 
-    @Test fun unreadSummaryMarksButtonAndMenu() {
+    /** 2.3.6 (Bill: "Take out the orange notification dot by the three dot menu"): no dot, and no "Unread" line in the menu. */
+    @Test fun theThreeDotMenuHasNoDotAndNoUnreadLine() {
         rule.setContent {
-            com.billmongan.herdrdroid.ui.ChatMoreButton(true) {}
-            ChatOverflowMenu(true, chatMenuItems(full), onDismiss = {}, unread = true) {}
+            com.billmongan.herdrdroid.ui.ChatMoreButton {}
+            ChatOverflowMenu(true, chatMenuItems(full), onDismiss = {}) {}
         }
-        rule.onNodeWithContentDescription("More, unread summary").assertExists()
-        rule.onNodeWithText("Unread").assertExists()
+        rule.onNodeWithContentDescription("More").assertExists()
+        rule.onNodeWithContentDescription("More, unread summary").assertDoesNotExist()
+        rule.onAllNodesWithText("Unread").fetchSemanticsNodes().let { assertEquals(0, it.size) }
     }
 
     @Test fun toolsReturnToTheScreenThatOpenedThem() {

@@ -167,7 +167,7 @@ fun TabsScreen(vm: AppViewModel) {
                 }
                 Box {
                     var menu by remember { mutableStateOf(false) }
-                    ChatMoreButton(vm.summaryUnread()) { menu = true }
+                    ChatMoreButton { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })

@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -114,7 +115,7 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
 @Composable
 internal fun ScreenFixturePreview(
     file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
-    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel",
+    onCopy: (() -> Unit)? = null, onSave: (() -> Unit)? = null, doneLabel: String = "Cancel",
     /** 2.3.2: opens the page before a public issue; [postLabel] names what a tap does. */
     onPost: (() -> Unit)? = null, postLabel: String = "Post to GitHub", body: (@Composable () -> Unit)? = null,
 ) {
@@ -132,6 +133,9 @@ internal fun ScreenFixturePreview(
         confirmButton = {
             onSave?.let { TextButton(onClick = it) { Text("Save") } }
             onPost?.let { TextButton(onClick = it, enabled = file != null) { Text(postLabel) } }
+            onCopy?.let {
+                TextButton(onClick = it, modifier = Modifier.testTag("report-copy")) { Text("Copy") }
+            }
             TextButton(enabled = file != null, onClick = {
                 file?.let(onShare)
                 if (body == null) onDone()
