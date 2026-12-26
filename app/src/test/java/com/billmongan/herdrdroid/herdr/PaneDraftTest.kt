@@ -669,30 +669,32 @@ class PaneDraftTest {
 
     // ---- 2.3.6 (A): the log decides whether a draft went -------------------------------------
 
-    private var userKeys = 0
-    private fun user(text: String, sending: Boolean = false) =
-        com.billmongan.herdrdroid.transcript.UserItem("k" + (userKeys++), text, sending)
+    /** A log item; the keys are made unique per [items] call, since a list can hold the same words twice. */
+    private fun items(vararg texts: Pair<String, Boolean>): List<com.billmongan.herdrdroid.transcript.Item> =
+        texts.mapIndexed { i, (text, sending) ->
+            com.billmongan.herdrdroid.transcript.UserItem("k$i", text, sending)
+        }
 
     @Test fun `the log counts the same words however the box wrapped them`() {
         val sent = "Please draft the reply about the vault push"
         // A long draft lands as one record whose rows break at other words.
-        assertEquals(1, logSends(listOf(user("Please draft the reply\nabout the vault push")), sent))
-        assertEquals(1, logSends(listOf(user(sent)), sent))
-        assertEquals(0, logSends(listOf(user("a different message")), sent))
+        assertEquals(1, logSends(items("Please draft the reply\nabout the vault push" to false), sent))
+        assertEquals(1, logSends(items(sent to false), sent))
+        assertEquals(0, logSends(items("a different message" to false), sent))
     }
 
     /** The brief: the same text sent twice on purpose is two sends, not one "present". */
     @Test fun `the log counts the text sent twice as two`() {
         val sent = "run it again"
-        assertEquals(2, logSends(listOf(user(sent), user(sent)), sent))
-        assertEquals(2, logSends(listOf(user(sent), user(sent), user(sent)), sent))
+        assertEquals(2, logSends(items(sent to false, sent to false), sent))
+        assertEquals(2, logSends(items(sent to false, sent to false, sent to false), sent))
     }
 
     @Test fun `a message still on its way and other items are not counted`() {
         val sent = "run it again"
-        assertEquals(0, logSends(listOf(user(sent, sending = true)), sent))
+        assertEquals(0, logSends(items(sent to true), sent))
         assertEquals(0, logSends(listOf(com.billmongan.herdrdroid.transcript.TextItem("a", "run it again")), sent))
         assertEquals(0, logSends(emptyList(), sent))
-        assertEquals(0, logSends(listOf(user(sent)), "   "))
+        assertEquals(0, logSends(items(sent to false), "   "))
     }
 }
