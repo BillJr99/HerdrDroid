@@ -2,7 +2,6 @@ package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.diag.DiagLog
-import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.CardGuard
@@ -20,6 +19,7 @@ import com.billmongan.herdrdroid.herdr.grantsStandingPermission
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
+import kotlinx.coroutines.launch
 
 /**
  * 2.3.6 wanted item 2 (the user feels this most): as few round trips as the choice needs.
@@ -119,12 +119,8 @@ private fun AppViewModel.afterSend(target: AppViewModel.CardTarget, fresh: Promp
     // the tap's "Sending" mark now, while the read below folds the card in its own time.
     rememberCardAnswer(target.server, target.pane.id, fresh)
     cardCache.drop(target.server, target.pane.id)
-    // Not this coroutine's work any more: the card folds whenever the screen says so.
-    readPaneLater(target)
-}
-
-/** The pane read that folds the card and brings up the next question, off the tap's coroutine. */
-private fun AppViewModel.readPaneLater(target: AppViewModel.CardTarget) {
+    // The fold into the next question, on its own coroutine: this one returns at the send, so answerOnce's
+    // `finally` releases the pane's lane now.
     viewModelScope.launch { readAfter(target.server, target.pane.id) }
 }
 
