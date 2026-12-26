@@ -11,6 +11,9 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.stripAnsi
+import com.billmongan.herdrdroid.plugins.pluginChecks
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** The reasons of reports that no note names. */
 internal const val NO_CARD = "The app could not make a card from this question."
