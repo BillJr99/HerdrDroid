@@ -192,7 +192,7 @@ class PluginTomlTest {
         val expectedFiles = mapOf(
             "board" to listOf("board.py", "herdr-plugin.toml", "README.md"),
             "cogload" to listOf("cogload.py", "herdr-plugin.toml", "README.md"),
-            "advice" to listOf("advice.py", "herdr-plugin.toml", "README.md"),
+            "advice" to listOf("advice.py", "private_panes.py", "herdr-plugin.toml", "README.md"),
             "hermes-telegram" to listOf("hermes_telegram.py", "wsclient.py", "herdr-plugin.toml", "README.md"),
             "approvals" to listOf("approvals.py", "herdr-plugin.toml", "README.md"),
             "approval-code" to listOf("user-totp", "herdr-plugin.toml", "README.md"),
