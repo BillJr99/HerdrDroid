@@ -12,7 +12,6 @@ import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.herdr.stripUntrustedAnsi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -85,22 +84,22 @@ class HermesApproval236Test {
     }
 
     @Test fun theCutCardWithholdsStandingApprovalsWithTheReason() {
-        val c = assertNotNull(card(box()))
+        val c = checkNotNull(card(box()))
         val notes = c.shownParts().details.joinToString("\n")
         assertTrue(notes, "withheld" in notes || "withhold" in notes)
         assertTrue(notes, c.choices.none { it.label == "Allow for this session" || it.label == "Add to permanent allowlist" })
     }
 
     @Test fun denyIsEnterAndAllowOnceMovesUpFromTheFourthRow() {
-        val c = assertNotNull(card(box(cursor = 4)))
+        val c = checkNotNull(card(box(cursor = 4)))
         assertEquals(listOf("enter"), menuKeys(c, c.choices.single { it.label == "Deny" }))
         assertEquals(listOf("up", "up", "up", "enter"), menuKeys(c, c.choices.single { it.label == "Allow once" }))
     }
 
     @Test fun wholeFiveThreeAndCutFormsKeepTheirOptions() {
-        assertEquals(fiveOptions, assertNotNull(card(box(cut = null, options = fiveOptions))).choices.map { it.label })
-        assertEquals(threeOptions, assertNotNull(card(box(cut = null, options = threeOptions))).choices.map { it.label })
-        val cut3 = assertNotNull(card(box(cut = oldCutLine, options = threeOptions)))
+        assertEquals(fiveOptions, checkNotNull(card(box(cut = null, options = fiveOptions))).choices.map { it.label })
+        assertEquals(threeOptions, checkNotNull(card(box(cut = null, options = threeOptions))).choices.map { it.label })
+        val cut3 = checkNotNull(card(box(cut = oldCutLine, options = threeOptions)))
         assertEquals(listOf("Deny", "Show full command"), cut3.choices.map { it.label })
     }
 
@@ -114,7 +113,7 @@ class HermesApproval236Test {
 
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {
         val raw = box()
-        val c = assertNotNull(card(raw))
+        val c = checkNotNull(card(raw))
         assertEquals(c, card(raw.replace("(84966s)", "(84959s)")))
         val guard = cardGuardScreen(raw, c, "hermes")
         assertTrue(cardGuardScreenMatches(raw.replace("(84966s)", "(84959s)"), guard, "hermes"))
@@ -122,7 +121,7 @@ class HermesApproval236Test {
 
     @Test fun anotherCommandOrAMovedMarkerRefusesTheCheck() {
         val raw = box()
-        val c = assertNotNull(card(raw))
+        val c = checkNotNull(card(raw))
         val guard = cardGuardScreen(raw, c, "hermes")
         assertFalse(cardGuardScreenMatches(raw.replace("json.dumps", "os.system"), guard, "hermes"))
         assertFalse(cardGuardScreenMatches(box(cursor = 1), guard, "hermes"))

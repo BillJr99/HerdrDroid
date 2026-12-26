@@ -38,15 +38,15 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 895,
-      "reason": "the app's largest source file (about 888 KB with the 2.2.20 queue, shell mode and pane work); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 900,
+      "reason": "the app's largest source file (about 896 KB with the hd236 cut-approval wait and Deny-supersede work); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
-      "kb": 520,
-      "reason": "the SSH transport and screen parser (about 509 KB after the freehand detector, Grok ghost rule, OpenCode sidebar stripping, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
+      "kb": 525,
+      "reason": "the SSH transport and screen parser (about 522 KB with the hd236 four-option cut-command card); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [
@@ -246,6 +246,31 @@
         "77c77640ca50ac2e"
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
+    },
+    {
+      "paths": [
+        "app/src/test/java/com/billmongan/herdrdroid/HermesApproval236Test.kt"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "lines": [
+        "ae4b05d0d4ddbd34",
+        "d1191cb18c5298c3"
+      ],
+      "reason": "hd236: the test quotes Hermes's literal cut line, which contains U+2014; the parser must match the byte Hermes draws"
+    },
+    {
+      "paths": [
+        "docs/refusals.md"
+      ],
+      "rules": [
+        "em-dash"
+      ],
+      "lines": [
+        "1730ff04d267df3f"
+      ],
+      "reason": "hd236: policy names Hermes's literal cut line, which contains U+2014"
     }
   ],
   "loop_key_exceptions": [
