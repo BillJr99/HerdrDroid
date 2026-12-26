@@ -20,6 +20,8 @@ if [ "$1" = speed ]; then
   on=/sdcard/Android/media/$app/additional_test_output
   mkdir -p "$out"
   status=0
+  before_ok=0
+  reports=()
   for run in 1 2; do
     for version in before now; do
       apks=app/build/outputs/apk
@@ -29,11 +31,24 @@ if [ "$1" = speed ]; then
       adb shell mkdir -p $on
       timeout 9m adb shell am instrument -w -e class $app.tour.SpeedTest -e tour speed -e additionalTestOutputDir $on \
         $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
-      grep -q '^OK' run.txt || { status=1; why "$version-$run"; }
-      adb pull $on/speed.txt speed-$version-$run.txt || status=1
+      result=("${PIPESTATUS[@]}")
+      if [[ $version == before && ${result[0]} == 124 && ${result[1]} == 0 ]]; then
+        echo "Comparison run before-$run timed out after 9 minutes." >&2
+        why "$version-$run"
+        continue
+      fi
+      report=speed-$version-$run.txt
+      if [[ ${result[*]} == "0 0" ]] && grep -q '^OK' run.txt && adb pull "$on/speed.txt" "$report" && [[ -s $report ]]; then
+        reports+=("$report")
+        if [[ $version == before ]]; then before_ok=1; fi
+      else
+        status=1
+        why "$version-$run"
+      fi
     done
   done
-  python3 -I tools/tour/speed.py speed-*.txt | tee "$out/speed.txt"
+  if (( ! before_ok )); then echo "No comparison run finished." >&2; status=1; fi
+  python3 -I tools/tour/speed.py "${reports[@]}" | tee "$out/speed.txt" || status=1
   exit $status
 fi
 if [[ "$1" = still-* ]]; then

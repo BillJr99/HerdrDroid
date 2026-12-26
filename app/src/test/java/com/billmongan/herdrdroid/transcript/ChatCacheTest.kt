@@ -146,4 +146,83 @@ class ChatCacheTest {
         assertNull(s.load("srv", "a"))
         assertEquals(items, s.load("srv", "c")!!.items)
     }
+
+    /** Step 2: a chat past the phone's limits keeps its newest items in memory too. */
+    @Test fun aChatBeyondPhoneLimitsKeepsItsNewestWhenCoerced() {
+        val many = (1..ChatCodec.MAX_ITEMS + 50).map { TextItem("t$it", "reply $it") }
+        val out = chat.copy(items = many, more = false, start = 100L).coercedToPhoneLimits()
+        assertEquals(ChatCodec.MAX_ITEMS, out.items.size)
+        assertEquals("t51", out.items.first().key)
+        assertEquals("t${ChatCodec.MAX_ITEMS + 50}", out.items.last().key)
+        assertTrue(out.more)
+        assertEquals(-1L, out.start)
+        assertEquals("/l.jsonl", out.file)
+    }
+
+    /** Step 2: trimming never drops a message still being sent, nor a question. */
+    @Test fun coercionNeverDropsUnsentTextOrQuestions() {
+        val old = (1..ChatCodec.MAX_ITEMS + 10).map { TextItem("t$it", "reply $it") }
+        val sending = UserItem("send-1", "typing…", sending = true)
+        val asked = QuestionItem("q1", listOf(QPart(question = "run it?")))
+        val c = chat.copy(items = old + sending + asked, more = false)
+        val out = c.coercedToPhoneLimits()
+        assertTrue(out.items.any { it.key == "send-1" })
+        assertTrue(out.items.any { it.key == "q1" })
+        assertEquals("t${ChatCodec.MAX_ITEMS + 10}", out.items.last { it is TextItem }.key)
+    }
+
+    /** Step 2: every known time stays, like the phone copy, so a re-read item keeps its first-seen time. */
+    @Test fun coercionKeepsEveryKnownTime() {
+        val many = (1..ChatCodec.MAX_ITEMS + 10).map { TextItem("t$it", "reply $it") }
+        val times = many.associate { it.key to 1L }
+        val out = chat.copy(items = many, times = times, seen = times, logTimes = times, shown = times).coercedToPhoneLimits()
+        assertEquals(times, out.times)
+        assertEquals(times, out.seen)
+        assertEquals(times, out.logTimes)
+        assertEquals(times, out.shown)
+    }
+
+    /** Step 2: a chat within the limits comes back untouched. */
+    @Test fun aChatWithinLimitsIsNotCoerced() {
+        assertEquals(chat, chat.coercedToPhoneLimits())
+    }
+
+    /** Review H1: the trim forgets the shown start, so Load earlier re-reads the dropped range. */
+    @Test fun trimForgetsTheShownStartSoEarlierReadsTheDroppedRange() {
+        val many = (1..350).map { TextItem("c$it", "line $it") }
+        val out = chat.copy(items = many, more = false, start = 50L).coercedToPhoneLimits()
+        assertEquals(300, out.items.size)
+        assertEquals("c51", out.items.first().key)
+        assertTrue(out.more)
+        assertEquals(-1L, out.start)
+        assertEquals("/l.jsonl" to 52L, Transcript.earlierPoint(out.items, out.cursor, out.file, out.start))
+    }
+
+    /** Review H3: an item weighs its key plus its text fields, never JSON. */
+    @Test fun anItemWeighsItsKeyAndText() {
+        assertEquals(1 + 5, TextItem("k", "hello").memSize())
+        assertEquals(4 + 7, UserItem("send", "typing…", sending = true).memSize())
+        val tool = ToolItem("o1", "t1", "run", "Run it", "exec", "in", null, null, "output here",
+            ToolState.OK, "/w", null, emptyList(), null, null)
+        assertEquals("o1".length + "run".length + "Run it".length + "exec".length + "t1".length +
+            "in".length + "output here".length + "/w".length, tool.memSize())
+    }
+
+    /** Review 2 L1: trimming past the limit still keeps an older unsent message. */
+    @Test fun trimPastTheLimitKeepsAnOlderUnsentMessage() {
+        val sending = UserItem("u-old", "unsent text", sending = true)
+        val items = listOf(sending) + (1..5).map { TextItem("t$it", "line $it") }
+        val out = checkNotNull(takeNewestWithin(items, 3, 10_000_000))
+        assertTrue("the unsent message survives the trim", out.any { it.key == "u-old" })
+        assertEquals(listOf("u-old", "t3", "t4", "t5"), out.map { it.key })
+    }
+
+    /** Review 2 B: trimming past the limit leaves no hole: older items go with the dropped one. */
+    @Test fun trimPastTheLimitLeavesNoHole() {
+        val sending = UserItem("u-old", "unsent text", sending = true)
+        val items = listOf(sending, TextItem("o", "old"), TextItem("h", "x".repeat(1000)), TextItem("n", "new"))
+        val out = checkNotNull(takeNewestWithin(items, 10, 1000))
+        assertEquals("only the newest run survives, plus the unsent message",
+            listOf("u-old", "n"), out.map { it.key })
+    }
 }

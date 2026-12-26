@@ -45,35 +45,38 @@ HerdrDroid is for people who already run agents under herdr on a computer they c
 
 ## Screenshots
 
-Taken on an Android emulator against a demo computer ("demo-box") running herdr with stand-in agents. Every name, path, chat and usage figure in them is made up. Each screen is shown in the light and the dark theme; the app follows the phone's setting, or you can pick one in Settings.
+These pictures come from the 2.3.5 Android tour. The servers, agents and chats use sample data. You can choose a light or dark theme in Settings or follow the phone’s setting.
 
 ### Servers and agents
 
 | | Light | Dark |
 |---|---|---|
-| **Servers** | <img src="docs/screenshots/light-01-servers.png" width="220" alt="The server list with one demo server, light theme"> | <img src="docs/screenshots/dark-01-servers.png" width="220" alt="The server list with one demo server, dark theme"> |
-| **Agents on one computer, with each one's model and usage limits** | <img src="docs/screenshots/light-02-fleet.png" width="220" alt="The agent tabs on a computer, each with its status, model and usage, light theme"> | <img src="docs/screenshots/dark-02-fleet.png" width="220" alt="The agent tabs on a computer, each with its status, model and usage, dark theme"> |
-| **The session drawer** | <img src="docs/screenshots/light-04-drawer.png" width="220" alt="The navigation drawer listing each agent session, light theme"> | <img src="docs/screenshots/dark-04-drawer.png" width="220" alt="The navigation drawer listing each agent session, dark theme"> |
+| **Servers** | <img src="docs/screenshots/light-01-servers.png" width="220" alt="Two servers and the agents on each, light theme"> | <img src="docs/screenshots/dark-01-servers.png" width="220" alt="Two servers and the agents on each, dark theme"> |
+| **The session drawer** | <img src="docs/screenshots/light-04-drawer.png" width="220" alt="Sessions grouped by who needs an answer and who is working, light theme"> | <img src="docs/screenshots/dark-04-drawer.png" width="220" alt="Sessions grouped by who needs an answer and who is working, dark theme"> |
 
 ### Chats
 
 | | Light | Dark |
 |---|---|---|
-| **A Claude Code chat, read from its own log** | <img src="docs/screenshots/light-03-chat-claude.png" width="220" alt="A Claude Code chat with a tool summary and the reply, light theme"> | <img src="docs/screenshots/dark-03-chat-claude.png" width="220" alt="A Claude Code chat with a tool summary and the reply, dark theme"> |
-| **A Muse Code chat** | <img src="docs/screenshots/light-07-chat-muse.png" width="220" alt="A Muse Code chat with a command and the reply, light theme"> | <img src="docs/screenshots/dark-07-chat-muse.png" width="220" alt="A Muse Code chat with a command and the reply, dark theme"> |
+| **A Claude Code chat** | <img src="docs/screenshots/light-03-chat-claude.png" width="220" alt="A command, the files that changed and the test results, light theme"> | <img src="docs/screenshots/dark-03-chat-claude.png" width="220" alt="A command, the files that changed and the test results, dark theme"> |
+| **A reply in progress** | <img src="docs/screenshots/light-13-working.png" width="220" alt="Claude working on a build, light theme"> | <img src="docs/screenshots/dark-13-working.png" width="220" alt="Claude working on a build, dark theme"> |
 
 ### Questions and approvals
 
 | | Light | Dark |
 |---|---|---|
-| **An approval card: one button for each answer, and a standing permission carries a caution** | <img src="docs/screenshots/light-06-card.png" width="220" alt="A question card for a Claude Code command approval, with one button per answer, light theme"> | <img src="docs/screenshots/dark-06-card.png" width="220" alt="A question card for a Claude Code command approval, with one button per answer, dark theme"> |
+| **Waiting on you** | <img src="docs/screenshots/light-09-waiting.png" width="220" alt="A question and a command waiting for your answer, light theme"> | <img src="docs/screenshots/dark-09-waiting.png" width="220" alt="A question and a command waiting for your answer, dark theme"> |
+| **A command approval** | <img src="docs/screenshots/light-06-card.png" width="220" alt="Claude asking to run a command with Yes and No buttons, light theme"> | <img src="docs/screenshots/dark-06-card.png" width="220" alt="Claude asking to run a command with Yes and No buttons, dark theme"> |
 
 ### Usage and settings
 
 | | Light | Dark |
 |---|---|---|
-| **Usage limits for every agent on the computer** | <img src="docs/screenshots/light-05-usage.png" width="220" alt="Usage limits for each agent, with reset times, light theme"> | <img src="docs/screenshots/dark-05-usage.png" width="220" alt="Usage limits for each agent, with reset times, dark theme"> |
-| **Settings** | <img src="docs/screenshots/light-08-settings.png" width="220" alt="Settings: appearance, app lock and palettes, light theme"> | <img src="docs/screenshots/dark-08-settings.png" width="220" alt="Settings: appearance, app lock and palettes, dark theme"> |
+| **Usage** | <img src="docs/screenshots/light-05-usage.png" width="220" alt="Usage alerts before the first quota report arrives, light theme"> | <img src="docs/screenshots/dark-05-usage.png" width="220" alt="Usage alerts before the first quota report arrives, dark theme"> |
+| **Settings** | <img src="docs/screenshots/light-08-settings.png" width="220" alt="Find a setting and the four settings pages, light theme"> | <img src="docs/screenshots/dark-08-settings.png" width="220" alt="Find a setting and the four settings pages, dark theme"> |
+| **Finding a setting** | <img src="docs/screenshots/light-10-find.png" width="220" alt="Search results for quiet, light theme"> | <img src="docs/screenshots/dark-10-find.png" width="220" alt="Search results for quiet, dark theme"> |
+
+In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open Notifications or **Pause messages** to open Coordinator. Clear the search to see the four settings pages again.
 
 ## Features
 
@@ -734,6 +737,8 @@ When the phone sleeps or the app goes to the background, the SSH connection can 
 - **Switching agents.** The kept chat or screen shows in the first frame, with the same **Updating** mark as before. The open agent's own reads no longer wait behind reads for the other agents.
 - **New questions.** One command already watches every agent's screen. The card for a new question now comes straight from it, for the open agent and the others, without waiting for the next reads. A tap on such a card still reads the live screen first. The same question gets your answer, also when it was drawn again; a different one gets nothing.
 - **What is kept.** The **Servers** screen, under **Connection**, shows the size of the cache and has **Clear cache**. Chats take up to 64 MB. The copies are encrypted like the saved chats, are never backed up, can't be read while the app is locked and go when you remove the server. Copies older than 30 days are deleted. Clearing the cache deletes nothing on your computers and keeps your question history.
+
+**Memory (2.3.5).** The chats kept in memory stay within an eighth of the phone's heap (64 MB at most). Past that, the least recently shown chats leave memory first, after their copy is saved on the phone; the chat on screen, a message still being sent, an open question and a chat waiting on a rebind or resume never go. When Android reports memory pressure, half the budget goes the same way. Your drafts, send queue and cards are never touched. Reads never wait for this cleanup, and a chat that left memory is reloaded from the phone copy when its agent finishes, so its question still shows.
 
 **Automatic packet size.** Some Wi-Fi, cellular and VPN paths drop large packets, so a direct SSH connection can sign in successfully but stall on a pane list or chat read. If a direct connection drops unexpectedly, a read times out or a list or chat read gets no first byte for 8 seconds, the app quietly reconnects with smaller packets. It tries this once per session and remembers the smaller size for that server and network type for seven days. A later direct connection on that network starts with the remembered size until it expires. SSH over a WebSocket uses its existing transport.
 
@@ -1609,6 +1614,7 @@ To keep a new test class safe:
 - **Titles fit at large font sizes.** A title shrinks before it breaks a word in two.
 - **Recognize an agent across screens.** Server cards use the same names as the left menu and show each agent’s folder.
 - **Agent notices use the built-in wording.** The app ignores earlier custom text. See the notices for [approvals and questions](#telling-agents-how-you-answer) and [messages between servers](#telling-agents-about-it).
+- Long sessions use less memory, and Android can give the app more memory when needed.
 
 ### 2.3.4
 

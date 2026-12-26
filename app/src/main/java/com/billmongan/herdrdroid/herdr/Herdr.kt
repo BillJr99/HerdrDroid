@@ -15,8 +15,11 @@ import com.billmongan.herdrdroid.transcript.TranscriptRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** The computer had no free channel (sshd takes 10 sessions on one connection): nothing ran, and the link is fine. */
@@ -110,6 +113,12 @@ class Herdr internal constructor(
 
     /** 2.2.6: the connection this client runs on, so a failure can be matched to it. */
     internal val transport: HerdrSsh get() = ssh
+
+    /**
+     * Where pane lists are parsed (2.3.5 step 3). Tests swap in a recorder; the app parses
+     * off the main thread while state is still written where the caller runs.
+     */
+    internal var parseDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     internal interface Commands {
         val connection: Any?
@@ -259,29 +268,14 @@ class Herdr internal constructor(
     /** 2.2.6: the read is named "list-read" in the diagnostic log. */
     suspend fun panes(): List<Pane> = paneSnapshot().panes
 
-    private val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
+    internal val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
         commands?.immediate(command, QUOTA_TIMEOUT_SECONDS, connection)?.let { it.exit to it.out.toByteArray() }
             ?: kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
                 ssh.execBytes(command, QUOTA_TIMEOUT_SECONDS, QUOTA_OUTPUT_LIMIT, expectedConnection = connection)
             } ?: (-2 to ByteArray(0))
     })
 
-    internal suspend fun paneSnapshot(quotaCommand: String? = null): PaneSnapshot =
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("list-read")) {
-            val connection = connectionIdentity
-            val snapshot = panesRead()
-            if (quotaCommand == null || !snapshot.complete) snapshot
-            else snapshot.copy(panes = paneQuotas(snapshot.panes, quotaCommand, connection))
-        }
-
-    internal suspend fun paneQuotas(panes: List<Pane>, command: String, connection: Any?) =
-        paneQuotaSource.decorate(panes, command, connection) {
-            kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
-                tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
-            }.orEmpty()
-        }
-
-    private suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
+    internal suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
         // Panes and tab labels in one round trip; a tab list failure only loses the labels.
         // 2.2.5: the pane list's own exit status comes back after the marker. Before, the line's
         // status was the tab list's (always 0), so a failed pane list reached the parser as empty
@@ -293,7 +287,7 @@ class Herdr internal constructor(
     /** The holds last read, for a list whose hold file could not be read (2.2.32): kept a few minutes, since one may be lifted unseen. */
     @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
 
-    private suspend fun panesRead(): PaneSnapshot {
+    internal suspend fun panesRead(): PaneSnapshot {
         if (core) {
             val panes = corePanes(run(hcCmd("ls", "--json")))
             lastListCounts = PaneListCounts(panes.size, panes.size)
@@ -310,23 +304,32 @@ class Herdr internal constructor(
         // Claude's sessions list with a session awaiting input counts as needing you too.
         // 2.1.2: herdr skips screen detection for OpenCode and calls a pane with a permission dialog
         // done or idle, so those panes are read in the same round trip and marked for display only.
-        synchronized(statesLock) {
-            herdrStates = list.associate { p -> p.id to (turns[p.id]?.takeIf { it.first > turnsBefore }?.second ?: p.status) }
-        }
+        // 2.3.5 step 3: the screen parsing below is the list read's heavy CPU work (a freeze with
+        // much free memory). Heavy screens run on [parseDispatcher] while the state writes
+        // afterwards run where the caller runs; the turn check still drops a read a newer turn
+        // overtook. Small screens stay inline, so a caller draining only the main thread still
+        // sees the result (2.3.5 review 2 A).
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
         val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
             updateReadable(list)
-        val marked = if (askable.isEmpty()) list else {
-            val tails = runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
-            // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
-            try {
+        val tails = if (askable.isEmpty()) emptyMap() else {
+            runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
+        }
+        val marked = if (askable.isEmpty()) list else try {
+            val check: () -> List<Pane> = {
+                // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
                 markScreenNeedsYou(list, tails.mapValues { it.value.tail })
-            } catch (c: kotlinx.coroutines.CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
-                list
             }
+            if (tails.values.sumOf { it.tail.length } > 32 * 1024) withContext(parseDispatcher) { check() }
+            else check()
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
+            list
+        }
+        synchronized(statesLock) {
+            herdrStates = list.associate { p -> p.id to (turns[p.id]?.takeIf { it.first > turnsBefore }?.second ?: p.status) }
         }
         val order = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
         panes0Cache = marked

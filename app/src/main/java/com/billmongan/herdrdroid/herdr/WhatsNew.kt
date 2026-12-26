@@ -36,6 +36,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Usage shows provider spending and each agent’s token totals for today and the last seven days.", WhatsNewTarget.USAGE),
             WhatsNewItem("Use “Find a setting” to open a setting that moved.", WhatsNewTarget.SETTINGS),
             WhatsNewItem("You can send a masked crash report to the coordinator on a server you choose."),
+            WhatsNewItem("Long sessions use less memory, and Android can give the app more memory when needed."),
         ),
     ),
     WhatsNewVersion(
