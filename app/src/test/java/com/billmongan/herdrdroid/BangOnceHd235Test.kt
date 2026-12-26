@@ -87,9 +87,12 @@ class BangOnceHd235Test {
     }
 
     private fun Phone.failedCheck(): BangCard {
-        val card = holdForLink()
+        // Count only the guarded read. Inventory refreshes also read transcripts on reconnect.
+        field("readers").set(vm, emptySet<String>())
+        val card = cards(chat("make test")).single()
         logAvailable = false
-        passes()
+        vm.runBangCommand(card)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (logDelay > 0) 10_100L else 2_100L))
         assertTrue(writes().isEmpty())
         assertEquals(BangState.FAILED, vm.bangRun(card).state)
         assertEquals("The app couldn't read the chat to check whether this already ran. Tap Run to send it anyway.",
@@ -283,7 +286,7 @@ class BangOnceHd235Test {
             return """{"ok":true,"items":$arr}"""
         }
 
-        private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+        fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
 
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any) { (field("${name}\$delegate").get(vm) as MutableState<Any>).value = value }
