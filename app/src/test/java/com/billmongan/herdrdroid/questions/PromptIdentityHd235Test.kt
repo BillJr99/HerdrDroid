@@ -73,4 +73,14 @@ class PromptIdentityHd235Test {
         val left = gatewayPromptsNotInCards(prompts, cards)
         assertEquals(listOf("p2"), left.map { it.promptId })
     }
+
+    @Test fun aSummaryOfACoveredPromptIsNotASecondQuestion() {
+        val summary = PromptWait("srv", sessionId = "tg-one", words = "anything")
+        val named = gateway("srv", "tg-one", "p1")
+        assertEquals(listOf(named), distinctWaits(listOf(summary, named)))
+        assertEquals(listOf(named), distinctWaits(listOf(named, summary)))
+        assertEquals(2, distinctWaits(listOf(named, summary.copy(serverId = "other"))).size)
+        assertEquals(2, distinctWaits(listOf(named, summary.copy(sessionId = "tg-two"))).size)
+        assertEquals(2, distinctWaits(listOf(summary, summary.copy(sessionId = "tg-two"))).size)
+    }
 }

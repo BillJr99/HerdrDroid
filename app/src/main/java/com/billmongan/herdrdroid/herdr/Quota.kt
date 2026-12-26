@@ -8,7 +8,9 @@ data class QuotaItem(val label: String, val usedPercent: Double, val resets: Str
     val estimated: Boolean = false,
     val realPercent: Double? = null,
     /** 2.3.1: a percent of a limit the user set ([ManualLimit]); [realPercent] is 0 unless that limit may hold a pane. */
-    val manual: Boolean = false)
+    val manual: Boolean = false,
+    /** 2.3.5 (hd235-usage): the window's length in seconds, when the reading or the label says it. Needed for pace. */
+    val durationSeconds: Long? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -380,7 +382,8 @@ fun museUsage(json: String): List<QuotaItem> {
         val used = w.optDouble("usedPercent")
         if (used.isNaN()) continue
         val resets = w.optLong("resetsAtMs", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() }
-        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets)
+        // The weekly allowance is a week; the other window's length is not in the JSON, so it carries none (2.3.5).
+        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = if (key == "weekly") 604_800L else null)
     }
     return out
 }
@@ -697,6 +700,22 @@ private val BAR = Regex("[█░▓▒■□▤▦▩▏▎▍▌▋▊▉━]")
 private val PERCENT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%""")
 private val RESET_INLINE = Regex("""resets?:?\s+(?:in\s+)?([^)·•│┃]+)""", RegexOption.IGNORE_CASE)
 
+internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+internal val WINDOW_WEEK = Regex("(?i)week")
+internal val WINDOW_MONTH = Regex("(?i)month")
+internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
+internal val WINDOW_HOUR = Regex("(?i)hour")
+
+/** A window's length in seconds from its label, or null when the label does not say (2.3.5 pace). */
+internal fun durationOf(label: String): Long? = when {
+    WINDOW_FIVE_HOUR.containsMatchIn(label) -> 18_000L
+    WINDOW_WEEK.containsMatchIn(label) -> 604_800L
+    WINDOW_MONTH.containsMatchIn(label) -> 2_592_000L
+    WINDOW_DAY.containsMatchIn(label) -> 86_400L
+    WINDOW_HOUR.containsMatchIn(label) -> 3_600L
+    else -> null
+}
+
 private fun clean(line: String) = line.trim().trim { it in BOX || it.isWhitespace() }
 
 /**
@@ -799,7 +818,7 @@ fun parseQuota(text: String, bareMeansLeft: Boolean = false): List<QuotaItem> {
 
         val sec = section
         val full = if (sec != null && !label.contains(sec, true)) "${titleCase(sec)} · $label" else label
-        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null })
+        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null }, durationSeconds = durationOf(full))
         }
     }
     return found.values.toList()

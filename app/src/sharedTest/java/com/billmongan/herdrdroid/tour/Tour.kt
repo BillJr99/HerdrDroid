@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -34,6 +36,7 @@ import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.MainActivity
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.acceptance.Glass
+import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.UnconfirmedHostKey
@@ -58,13 +61,14 @@ internal interface Phone {
     val folder: File
     fun picture(to: File)
     fun back(scenario: ActivityScenario<MainActivity>)
+    val robolectric: Boolean get() = false
     fun pump() {}
     /** Ends a run that nothing else can end. */
     fun end() {}
 }
 
 /** One walk through a part of the app. [servers] is what each made-up computer shows at the start ([scene]). */
-internal class Scene(val name: String, val servers: Map<String, JSONObject>, val walk: Tour.() -> Unit)
+internal class Scene(val name: String, val servers: Map<String, JSONObject>, val afterCrash: Boolean = false, val walk: Tour.() -> Unit)
 
 internal const val HARBOR = "harbor"
 internal const val MEADOW = "meadow"
@@ -117,6 +121,7 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
                 scene.servers.forEach { (user, state) -> reset(user, state) }
                 forget()
                 if (scene.name == "advice-setting") com.billmongan.herdrdroid.store.AppPrefs(app).coordinatorAdviceOff = setOf(HARBOR)
+                if (scene.afterCrash) CrashReport.write(app, "crash", "IllegalStateException: made-up crash", "")
                 rule.mainClock.autoAdvance = false
                 open()
             }
@@ -282,6 +287,17 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         val at = rule.onAllNodes(box)[0]
         if (replace) at.performTextReplacement(text) else at.performTextInput(text)
         settle(300)
+    }
+
+    fun renameTo(name: String) {
+        // Robolectric can stall on the first semantics lookup after editing this dialog.
+        // Capture the visible button's action while the old name is still in the field.
+        val save = if (phone.robolectric) {
+            val node = button("Save").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            checkNotNull(node.config[SemanticsActions.OnClick].action)
+        } else null
+        type("Name", name, replace = true)
+        if (save == null) go("Save") else onScreen { check(save()) }
     }
 
     fun hold(label: String) {

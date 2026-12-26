@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One part of the tour on the emulator that is running: emulator.sh 2/6, its memory: emulator.sh memory, or its times beside
-# those of the version in the folder "before": emulator.sh speed, or whether a card keeps its place: emulator.sh still (docs/tour.md).
+# One part of the tour on the emulator that is running: emulator.sh 2/10, its memory, half the widths each: emulator.sh
+# memory-1 or memory-2, or its times beside those of the version in the folder "before": emulator.sh speed, or whether a
+# card keeps its place, half the cards each: emulator.sh still-1 or still-2 (docs/tour.md).
 set -uo pipefail
 # The emulator's screen is 320 by 640 and can be at most doubled: at this density that is 411 by 822 dp.
 adb shell wm size 640x1280
@@ -35,7 +36,7 @@ if [ "$1" = speed ]; then
   python3 -I tools/tour/speed.py speed-*.txt | tee "$out/speed.txt"
   exit $status
 fi
-if [ "$1" = still ]; then
+if [[ "$1" = still-* ]]; then
   # With the animations of a real phone: without them a scroll there and back is over within one frame.
   for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 1; done
   app=com.billmongan.herdrdroid
@@ -44,14 +45,14 @@ if [ "$1" = still ]; then
   mkdir -p "$out"
   adb install -g $apks/debug/app-debug.apk && adb install -g $apks/androidTest/debug/app-debug-androidTest.apk || exit 1
   adb shell mkdir -p $on
-  timeout 30m adb shell am instrument -w -e class $app.tour.StillTest -e tour still -e additionalTestOutputDir $on \
+  timeout 30m adb shell am instrument -w -e class $app.tour.StillTest -e tour "$1" -e additionalTestOutputDir $on \
     $app.test/androidx.test.runner.AndroidJUnitRunner | tee run.txt
   adb pull $on "$out/"
-  grep -q '^OK' run.txt || { why still; exit 1; }
+  grep -q '^OK' run.txt || { why "$1"; exit 1; }
   exit 0
 fi
 class=TourTest
-[ "$1" = memory ] && class=MemoryTest
+[[ "$1" = memory-* ]] && class=MemoryTest
 timeout 28m ./gradlew --no-daemon --console=plain connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class="com.billmongan.herdrdroid.tour.$class" \
   "-Pandroid.testInstrumentationRunnerArguments.tour=$1"

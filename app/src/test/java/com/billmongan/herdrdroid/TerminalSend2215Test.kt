@@ -4,7 +4,6 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel.ComposerRoute
 import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.ui.TYPED_INTO_QUESTION
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -126,39 +125,31 @@ class TerminalSend2215Test {
         }
     }
 
-    // 2.2.15 (the user: "I seem to have to hit enter myself ... after hitting the blue send button"): a confirmed question
-    // with a typed-answer row is answered through the Chat view's own guarded typed-answer path ([AppViewModel.answerTyped]:
-    // move to the row, type, read back, one Enter), never pasted into the pane without Enter. The keys sent from the
-    // Terminal view are exactly the ones the Chat view sends for the same card, and the Chat draft is untouched.
-    @Test fun aTypedRowQuestionIsAnsweredThroughTheChatViewsTypedAnswerPath() {
+    @Test fun bothViewsQueueMessagesInOrderBehindATypedRowQuestion() {
         val question = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
-        fun answer(terminalView: Boolean): List<String> {
-            var keys: List<String> = emptyList()
+        for (terminalView in listOf(false, true)) {
             fixture("claude", question) {
                 readSelectedPane()
                 val frame = readTerminal()
                 val card = checkNotNull(detectPrompt(frame.text, true, "claude")).forCard()
                 assertTrue(card.choices.any { it.label == "Type something." })
-                val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.cardTarget("p1"),
-                    terminalView = terminalView, terminal = frame)
-                assertEquals("terminalView=$terminalView", ComposerRoute.ANSWERING, route)
-                assertNotEquals(TYPED_INTO_QUESTION, vm.notice)
-                assertEquals("not queued", 0, vm.queued.size)
-                // A second Send of the same text while the answer is going is the same answer, never a new message.
-                assertEquals(ComposerRoute.ANSWERING, vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.cardTarget("p1"),
-                    terminalView = terminalView, terminal = frame))
-                drainWithTime { !vm.answerInFlight("p1") }
-                assertTrue("never pasted without Enter: $sent", sent.none { it == "TEXT:purple" })
-                assertTrue("moved toward the typed row first: $sent", sent.isEmpty() || sent.first().startsWith("down"))
-                if (terminalView) assertEquals("the Chat view's draft is untouched", "", vm.composerDraft("p1"))
-                keys = sent.toList()
+                val pane = checkNotNull(vm.pane("p1"))
+                val messages = listOf("purple", "check the logs")
+                for ((index, line) in messages.withIndex()) {
+                    vm.setComposerDraft("p1", if (terminalView) "chat draft" else line)
+                    val route = vm.sendComposerText(pane, line, card, vm.cardTarget("p1"),
+                        terminalView = terminalView, terminal = frame)
+                    assertEquals("terminalView=$terminalView", ComposerRoute.QUEUED, route)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    assertNull(vm.notice)
+                    assertEquals(messages.take(index + 1), vm.queued.map { it.text })
+                    assertTrue(vm.queued.all { it.occupant != null })
+                    assertTrue("no text or keys reached the question: $sent", sent.isEmpty())
+                    assertEquals(if (terminalView) "chat draft" else "", vm.composerDraft("p1"))
+                    assertNull(vm.chatAnswerDraft(vm.current?.id, "p1"))
+                }
             }
-            return keys
         }
-        val chat = answer(terminalView = false)
-        val terminal = answer(terminalView = true)
-        assertEquals("the Terminal view's Send answers exactly as Chat does", chat, terminal)
-        assertTrue("the answer path ran: $terminal", terminal.isNotEmpty())
     }
 
     private fun fixture(agent: String, frame: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {

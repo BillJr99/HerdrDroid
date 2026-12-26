@@ -3873,7 +3873,7 @@ fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim
  * reachable through Terminal and the card's keys. [Prompt.choices] keep both rows, so keys, alert
  * identity and option checks are unchanged. With only one of the two, nothing changes.
  */
-const val TYPED_ANSWER_LABEL = "Type your answer"
+const val TYPED_ANSWER_LABEL = "Type an answer or chat about this"
 private val CHAT_INSTEAD_LABEL = Regex("""^chat about this\.?$""", RegexOption.IGNORE_CASE)
 private val CHOICE_BOX = Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+""")
 

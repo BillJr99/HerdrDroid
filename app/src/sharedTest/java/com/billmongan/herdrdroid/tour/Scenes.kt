@@ -1,5 +1,11 @@
 package com.billmongan.herdrdroid.tour
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import com.billmongan.herdrdroid.Screen
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,6 +85,22 @@ internal val SCENES: List<Scene> = listOf(
             go("Remove this server"); see("Remove Harbor?"); picture("remove"); tap("Cancel")
         }
     },
+    Scene("crash-offer", emptyMap(), afterCrash = true) {
+        part("report") {
+            see("crash-coordinator")
+            val dialog = hasAnyAncestor(isDialog())
+            val first = on(dialog and hasClickAction()).first()
+            check((hasTestTag("crash-coordinator") and hasText("Send to coordinator")).matches(first)) {
+                "Send to coordinator should be the first button"
+            }
+            check(on(dialog and hasScrollAction()).isNotEmpty()) { "The crash dialog cannot scroll" }
+            pages("crash report")
+            check(on(dialog and hasTestTag("crash-dismiss") and hasText("Not now")).isNotEmpty())
+            goTag("crash-dismiss")
+            see("No servers yet")
+            check(on(hasTestTag("crash-coordinator")).isEmpty())
+        }
+    },
     Scene("chat", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "garden", chat = CHAT)))) {
         part("sign in") { signIn(); settle(2_000); picture("first screen") }
         part("drawer") { drawer(); pages("open", 4); onScreen { vm.drawerOpen = false }; settle(600) }
@@ -107,6 +129,28 @@ internal val SCENES: List<Scene> = listOf(
         part("sign in") { signIn() }
         CLAUDE_CARDS.forEachIndexed { i, n -> part(n) { openPane("w1:p$i"); pages("card", 3) } }
         part("nothing went out by itself") { check(received().none { it.optString("kind") == "key" }) { "a key went out before a tap: ${received()}" } }
+        part("a message waits behind a question") {
+            val pane = "w1:p0"
+            val text = "Add a border to the sample too."
+            openPane(pane)
+            see("Blue", "Send after the question")
+            send(text)
+            // The queue sits above the question and can be off screen with the keyboard open.
+            reveal("Waits behind the question")
+            see(text, "Waits behind the question")
+            picture("queued")
+            check(received().none { it.optString("pane") == pane && it.optString("kind") in setOf("key", "text", "message") }) {
+                "Something reached the pane before the card was answered"
+            }
+            go("Blue")
+            val answer = key(pane, "enter")
+            val followUp = message(pane, text)
+            arrived("the card answer", test = answer)
+            arrived("the queued message", test = followUp)
+            val events = received().filter { answer(it) || followUp(it) }
+            check(events.size == 2 && answer(events.first()) && followUp(events.last())) { "Expected the answer then the message, got $events" }
+            picture("delivered")
+        }
         part("refuse") { openPane("w1:p7"); go("No"); settle(2_500); picture("after No"); check(received().any { it.optString("pane") == "w1:p7" }) { "nothing arrived" } }
     },
     Scene("cards-others", mapOf(HARBOR to scene(*OTHERS.mapIndexed { i, (agent, screen) -> pane("w1:p$i", "$agent asks", agent = agent, status = "blocked", screen = screen,
@@ -194,7 +238,7 @@ internal val SCENES: List<Scene> = listOf(
     Scene("drawer-hold", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard")))) {
         part("sign in") { signIn(); settle(3_000) }
         part("hold an agent") { drawer(); hold("website"); picture("menu") }
-        part("rename") { go("Rename"); picture("dialog"); type("Name", "shop", replace = true); go("Save"); arrived("the new name", test = { "rename" in it.optString("kind") && "shop" in it.optString("text") }); settle(2_500); drawer(); picture("renamed") }
+        part("rename") { go("Rename"); picture("dialog"); renameTo("shop"); arrived("the new name", test = { "rename" in it.optString("kind") && "shop" in it.optString("text") }); settle(2_500); drawer(); picture("renamed") }
         part("pin") { drawer(); hold("builder"); go("Pin to the top"); settle(1_000); drawer(); picture("pinned") }
         part("tell me when it finishes") { drawer(); hold("builder"); go("Tell me when it finishes"); settle(1_000); drawer(); picture("followed") }
         part("close while it works") { drawer(); hold("builder"); go("Close session…"); picture("asks"); go("Close session"); settle(800); picture("asks again"); go("Keep"); check(received().none { it.optString("kind") == "tab close" }) { "it was closed" } }

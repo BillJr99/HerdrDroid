@@ -68,9 +68,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "speed" times the ways to a screen beside an earlier version, "memory" measures a dialog that stays open, and
-        # "still" checks that a question card keeps its place; the others are the parts of the tour.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory, still]
+        # "speed" times the ways to a screen beside an earlier version, "memory-1" and "memory-2" measure a dialog
+        # that stays open, half the widths each, "still-1" and "still-2" check that a question card keeps its place,
+        # half the cards each; the others are the parts of the tour.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, speed, memory-1, memory-2, still-1, still-2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,7 +117,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory", "still"]'), matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
+          script: bash tools/ci/emulator_boot.sh bash tools/tour/emulator.sh ${{ contains(fromJSON('["speed", "memory-1", "memory-2", "still-1", "still-2"]'), matrix.shard) && matrix.shard || format('{0}/10', matrix.shard) }}
 
       - name: Made-up computers' log
         if: always()
@@ -144,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -220,6 +221,11 @@ jobs:
         with:
           pattern: tour-[es]*
           path: parts
+
+      # The set of checks must be exactly the one of the run the list comes from: a part that quietly
+      # disappeared, or a check that went missing or double, fails the run (tools/tour/check_parts.py).
+      - name: The same parts and checks
+        run: python3 -I tools/tour/check_parts.py tools/tour/parts-before.txt parts
 
       - name: One folder and its index
         run: |

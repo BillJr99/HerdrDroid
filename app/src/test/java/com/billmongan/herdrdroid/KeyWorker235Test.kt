@@ -57,9 +57,9 @@ class KeyWorker235Test {
 
     private fun silent() { KeyWorker.before = { answers.await() } }
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-    private fun until(what: String, done: () -> Boolean) {
+    private fun until(what: String, advanceMs: Long = 10, done: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000L
-        while (!done()) { assertTrue("timed out: $what\n${DiagLog.text().lines().takeLast(30).joinToString("\n")}", System.nanoTime() < end); idle(10); Thread.sleep(5) }
+        while (!done()) { assertTrue("timed out: $what\n${DiagLog.text().lines().takeLast(30).joinToString("\n")}", System.nanoTime() < end); idle(advanceMs); Thread.sleep(5) }
     }
     private fun <T> aside(work: () -> T): Result<T> {
         var got: Result<T>? = null
@@ -115,12 +115,11 @@ class KeyWorker235Test {
         silent()
         val v = AppViewModel(app).also { vm = it }
         v.setComposerDraft("w1:p1", "and the peas")
-        idle(5_000); Thread.sleep(500); idle(5_000)
+        until("said once") { KeyWorker.silent.value && v.notice.orEmpty() == KEYS_SILENT }
         assertEquals("the file", kept, drafts.getString("sealed", null))
         assertEquals("and the peas", v.composerDrafts["|w1:p1"])
-        until("said once") { DiagLog.text().contains("the key store has not answered") }
         answers.countDown()
-        until("both are there") { v.composerDrafts["|w1:p1"] == "the beans\nand the peas" }
+        until("both are there", advanceMs = 0) { v.composerDrafts["|w1:p1"] == "the beans\nand the peas" }
         until("and are kept") {
             drafts.getString("sealed", null).let { it != kept && it != null &&
                 "the beans\\nand the peas" in String(Base64.decode(it, Base64.NO_WRAP).reversedArray()) }
@@ -195,7 +194,8 @@ class KeyWorker235Test {
         assertNull("not read, so not empty either", v.loadedQuestions(f.server.id, "w1:p4"))
         until("said in plain words") { KeyWorker.silent.value && v.notice.orEmpty() == KEYS_SILENT }
         answers.countDown()
-        until("the kept question") { v.questionsFor("w1:p4").any { it.key == "q1" } }
+        // Drain posted work without advancing to the next scheduled key-store probe.
+        until("the kept question", advanceMs = 0) { v.questionsFor("w1:p4").any { it.key == "q1" } }
     }
 
     @Test fun aDeleteThatCannotReadTheKeptPairsWritesNothing() {

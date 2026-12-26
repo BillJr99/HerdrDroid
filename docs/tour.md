@@ -9,6 +9,10 @@ It is not part of a release check. One job builds the app and every part uses th
 name starts with `hd235-tour`. The artifact `tour-pictures` holds every picture and an index, which lists them with the
 screen, state, size, theme and letter size, and what failed.
 
+The emulator taps **Save** after typing a new session name. Robolectric can stall while looking up the button
+after the edit, so the size tests find the visible, enabled button first and use its click action after the edit.
+Both tests check that the server received the new name.
+
 ## The parts
 
 - `tools/tour/host` is the image of the made-up computers: one SSH server with two users, each a server in the app. Its
@@ -29,10 +33,19 @@ screen, state, size, theme and letter size, and what failed.
   fast. The table is `speed.txt` in the artifact `tour-emulator-speed`. The emulator is slower than a phone, so compare
   two versions with each other and never with a phone.
 - `MemoryTest` opens the setup of an approval code at two widths and two letter sizes, leaves it open for a minute, opens
-  it 20 times, and fails when the memory in use grows. Its artifact is `tour-emulator-memory`.
+  it 20 times, and fails when the memory in use grows. The job runs as two parts, `memory-1` (320 dp) and `memory-2`
+  (360 dp), each with every measurement whole. Its artifacts are `tour-emulator-memory-1` and `tour-emulator-memory-2`.
 - `StillTest` keeps a question card on the screen while the made-up agent changes its screen, status and log every 0.8 s,
-  and fails when anything on the screen moves away and back. `still.txt` in `tour-emulator-still` has every move with what
-  changed in that frame. The job `still` turns the phone's animations on, which the other parts leave off.
+  and fails when anything on the screen moves away and back. `still.txt` in `tour-emulator-still-1` and
+  `tour-emulator-still-2` has every move with what changed in that frame, half the cards each, with every watch whole;
+  the waiting checks are part 2. The jobs `still-1` and `still-2` turn the phone's animations on, which the other parts
+  leave off.
+- `TourTimes` holds how long each walk took, measured from the "passed" lines of a run, and `spreadByTime` gives each
+  part about the same time: the heaviest walk goes to the least busy part, and every part computes the same answer from
+  the same list, so each walk runs exactly once however many parts there are. After a run, refresh its numbers from
+  the `.jsonl` the part uploaded.
+- `check_parts.py` checks each artifact and each entry in `parts-before.txt`. The index job reports a new check
+  the first time it appears. A missing artifact, a missing listed check or a duplicate fails the job.
 - A scene also fails when the app uses the network on the main thread.
 
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps

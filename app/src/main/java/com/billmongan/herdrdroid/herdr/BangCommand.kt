@@ -58,7 +58,7 @@ internal object BangCommands {
      * 2.2.20: messages the agent's log keeps as the user's, though nobody typed them: another agent's line or report, a
      * task's end note, a compacted session's summary, a notice this app sent (2.3.0). They do not answer a request.
      */
-    private val AUTOMATIC = Regex("""^\s*(?:\[(?:FROM|TO):|\[SYSTEM NOTIFICATION\b|\[budget notice\b|HerdrDroid notice, for information only|Answer this first, before you go on with your work|From the user's HerdrDroid app,|Recommend only\. Never answer|<[a-z]+(?:-[a-z]+)+[ >]|This session is being continued from a previous conversation|(?:Stop|SubagentStop) hook feedback)""")
+    private val AUTOMATIC = Regex("""^\s*(?:\[(?:FROM|TO):|\[SYSTEM NOTIFICATION\b|\[budget notice\b|HerdrDroid notice, for information only|Answer this first, before you go on with your work|From the user's HerdrDroid app,|Recommend only\. Never answer|<[a-z]+(?:-[a-z]+)+[ >/]|<task-notification\b|This session is being continued from a previous conversation|(?:Stop|SubagentStop) hook feedback)""")
 
     /** A message in the agent's log that you did not write: another agent's, or a notice of the agent's own program. */
     internal fun cameByItself(text: String): Boolean = AUTOMATIC.containsMatchIn(text)
@@ -79,6 +79,8 @@ internal object BangCommands {
     fun requests(items: List<Item>, settled: (String) -> Boolean = { false }, open: (String) -> Boolean = { false },
                  finished: Boolean = true): List<BangRequest> {
         val newestTurn = items.indexOfLast { it is UserItem }
+        // Background jobs can keep the pane busy after Claude ends its reply.
+        val turnedOver = (items.asReversed().takeWhile { it !is UserItem }.firstOrNull { it is TextItem } as? TextItem)?.ends == true
         val note = BooleanArray(items.size)
         var tool = false
         for (i in items.indices.reversed()) when (items[i]) {
@@ -109,7 +111,7 @@ internal object BangCommands {
                 if (ids.count(settled) > 0) { live.remove(r.command); answered += r.command; continue }
                 // "`! make` worked" names an answered command; only a block, a line of its own or "again" asks for it anew.
                 if (r.command in answered && !r.fenced && !r.alone && !AGAIN.containsMatchIn(item.text) && !pleased(item.text, r.command)) continue
-                if ((i <= typed || !finished && i > newestTurn) && ids.none(open)) continue
+                if ((i <= typed || !finished && i > newestTurn && !turnedOver) && ids.none(open)) continue
                 live[r.command] = r.copy(ids = live[r.command]?.ids.orEmpty() + ids, item = item.key, blank = blankIn(r.command, item.text))
             }
         }
@@ -191,12 +193,18 @@ internal object BangCommands {
     fun inNewestTurn(items: List<Item>): List<BangRequest> = requests(items)
 
     /** 2.2.20: the one plain line a card shows over a command that can do lasting harm, or null. */
-    fun warning(command: String): String? = when {
-        DOWNLOAD_TO_SHELL.containsMatchIn(command) -> "Careful: this downloads a script and runs it."
-        ROOT.containsMatchIn(command) -> "Careful: this runs as the administrator (root)."
-        DELETES.containsMatchIn(command) -> "Careful: this deletes or overwrites data."
-        else -> null
+    fun warning(command: String): String? {
+        val risk = when {
+            DOWNLOAD_TO_SHELL.containsMatchIn(command) -> "Careful: this downloads a script and runs it."
+            ROOT.containsMatchIn(command) -> "Careful: this runs as the administrator (root)."
+            DELETES.containsMatchIn(command) -> "Careful: this deletes or overwrites data."
+            else -> null
+        }
+        val rest = PUBLIC_ID.replace(command, " ")
+        if (strictPreview(rest) == rest || shown(command) != command) return risk
+        return listOfNotNull(risk, "This has a long value that may be a key.").joinToString("\n")
     }
+
     private const val AT = """(?:^|[;&|(\n`]|\b(?:sudo|doas|xargs|env|then|do|else)\s|\s-exec(?:dir)?\s)\s*(?:[A-Z_]+=\S*\s+)*(?:\S*/)?"""
     private val DOWNLOAD_TO_SHELL = Regex("""\b(?:curl|wget|fetch)\b[^\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z|da)?sh\s+(?:-c\s+)?["']?(?:<\(|\$\()\s*(?:curl|wget)\b|\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:python3?|perl|ruby|node)\b""")
     private val ROOT = Regex(AT + """(?:sudo|doas|pkexec)\b|(?:^|[;&|\n])\s*su\s+(?:-|root)""")
@@ -224,6 +232,23 @@ internal object BangCommands {
             .map { if (it.trimStart().startsWith("$ ")) it.trimStart().removePrefix("$ ") else it }
     }
     private val BARE = Regex("""(?:[./~][^ ]+|[a-zA-Z0-9_+-]+)(?:[ \t]+[^\r\n]+)?""")
+
+    /**
+     * hd235: a span with no "! " counts as a command only when its first word names a program or a path. A CI run
+     * number, a commit hash, a version, a branch, a file name and a URL are values, not commands.
+     */
+    private fun looksLikeCommand(command: String): Boolean {
+        val program = command.takeWhile { !it.isWhitespace() }
+        if (program.none { it.isLetter() } || COMMIT_ID.matches(program) || VERSION.matches(program)) return false
+        if (program.startsWith("./") || program.startsWith("../")) return true
+        if (program.startsWith('/') || program.startsWith("~/")) return command.length > program.length
+        return '/' !in program && '.' !in program && ':' !in program
+    }
+
+    private val COMMIT_ID = Regex("""(?i)[0-9a-f]{7,40}""")
+    private val VERSION = Regex("""(?i)v?\d+(?:\.\d+)+(?:[-+][\w.-]+)?""")
+    private val NOUN_RUN = Regex("""(?i)(?:\b(?:ci|test|the|this|last|in|of|for|build|pipeline|workflow|job|\d+)|,)\s+run\s*:?\s*$""")
+    private val PURPOSE_ORDER = Regex("""(?i)\bto \w+(?: \w+){0,3},\s+run\s*$""")
     private val PROSE = Regex("""(?i)^(?:the|this|these|your|it|a|an|some|that|tests?)(?=\s+(?!-)|['\u2019,:]|$)| (?:to|for example|because|which|when|if|so that) |(?<![ \t]\.{0,2})[.?!]$""")
 
     /** Who is asked: "run", "execute" and the like as an order to the reader, not as a report or a possibility. */
@@ -232,7 +257,7 @@ internal object BangCommands {
     private val ORDERS = Regex("""(?i)$ORDER$VERB\b|\brun (?:it|this|that|these|them)(?: \w+)? yourself\b|\byourself:\W*$|(?:^|\b(?:$VERB|do|try|use)\b[^.]*?\b)(?:(?:on|from) your (?:own )?(?:machine|computer|side|end|laptop|terminal|shell)|in (?:a|your)(?: \w+)? (?:terminal|shell))\b""")
     private val ORDER_SPAN = Regex("""(?i)$ORDER$VERB(?: (?:this|the following)(?: command)?)?:?\s*$""")
     /** After the span: the sentence ends, or goes on about the reader doing it, not about what the command is for. */
-    private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b)""")
+    private val ORDER_TAIL = Regex("""(?i)^\s*(?:[.:!]?\s*$|[.!]\s|yourself\b|(?:in|from|on) (?:a|your|the)\b|and (?:then )?(?:tell|let|send|paste|reply|share|report|say)\b|,? (?:then|and then)\b|(?:when|once) you\b|now\b|for me\b|once\b|first\b|next\b|too\b)""")
     /** An example, a report of what ran, someone's output or a file's content: never a request. */
     private val NOT_ORDER = Regex("""(?i)\bfor (?:example|instance)\b|\be\.g\.|\bexamples?\b|\bme to (?:run|execute)\b|\bsuch as\b|\b(?:I|we|it|he|she|they|you|CI|which|that|script|hook|job|workflow|test|step|agent)(?:'ve|'ll|'d| have| has| had| will| would| just| already| also| then| can| could)* (?:run|ran|runs|executed?s?|typed?|used|installed)\b(?! it yourself)|\b(?:do not|don't|never|avoid|instead of|rather than|without)\b(?![^,;:.]*[,;:.]\s*(?:so,?\s+)?please\s+(?:run|execute|type|paste)\b)|\bif you (?:ever|want(?! me to)|like|prefer|would)\b|\b(?:contains?|contents?|reads|outputs?|prints?|printed|shows?|showed|says|said|returns?|returned|results?|looks? like|logs?|failed|see|quoted?)\b[^.]*:\W*$""")
     /** "I already ran", "we have run", and what may stand between that and the colon: "this command", "it earlier". */
@@ -334,9 +359,11 @@ internal object BangCommands {
         return SPAN.findAll(line).mapNotNull { m ->
             val c = m.groupValues[2].trim()
             val tail = line.substring(m.range.last + 1)
+            val lead = orderText(line.substring(0, m.range.first))
             val asked = chain >= 0 && CHAIN.matches(line.substring(chain, m.range.first)) ||
-                ORDER_SPAN.containsMatchIn(orderText(line.substring(0, m.range.first)))
-            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) && asked &&
+                ORDER_SPAN.containsMatchIn(lead) && (!NOUN_RUN.containsMatchIn(lead) || PURPOSE_ORDER.containsMatchIn(lead))
+            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) &&
+                asked && looksLikeCommand(c) &&
                 (ORDER_TAIL.containsMatchIn(tail) || NEXT.containsMatchIn(tail))
             chain = if (take) m.range.last + 1 else -1
             c.takeIf { take }?.let { plain(it) }
@@ -362,8 +389,15 @@ internal object BangCommands {
         // A setting such as PasswordAuthentication=no names a password and holds none.
         val rest = HARMLESS.fold(SWITCH.replace(out, "")) { s, re -> re.replace(s, " ") }
         if (Redact.secrets(redactSecrets(rest)) != rest) out = Redact.secrets(redactSecrets(out))
-        val masked = out
-        out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
+        return if (SENSITIVE_CONTEXT.containsMatchIn(out)) strictPreview(out) else out
+    }
+
+    // A random argument alone is a warning. Authentication and URL contexts still hide it.
+    private val SENSITIVE_CONTEXT = Regex("""(?i)://|@|\blogin\b|\bgit\s+(?:config|-c)\b|\b(?:x-auth|authorization|cookie|bearer|token|password|secret|api-key)\b""")
+    private val PUBLIC_ID = Regex("""(?i)\b(?:ocid1\.[\w-]+\.[\w-]+\.[\w-]*\.[a-z0-9]+|(?:sha256:)?[0-9a-f]{64}|[0-9a-f]{40}|arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:\d*:[^\s'"]+|ssh-(?:ed25519|rsa)\s+[a-z0-9+/]+=*)(?![\w+/])""")
+
+    private fun strictPreview(masked: String): String {
+        val out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
         return RelaySecretScan.withoutRandom(out)
     }
 
@@ -479,7 +513,7 @@ internal object BangCommands {
         val body = span?.groupValues?.get(2) ?: rest.takeIf {
             ask.trimEnd().endsWith(':') && BARE.matches(it) && !PROSE.containsMatchIn(it) && '`' !in it
         } ?: return null
-        return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) }?.let { plain(it) }
+        return body.takeUnless { it.isBlank() || it.startsWith("!") || placeholder(it) || !looksLikeCommand(it) }?.let { plain(it) }
     }
 
     /**

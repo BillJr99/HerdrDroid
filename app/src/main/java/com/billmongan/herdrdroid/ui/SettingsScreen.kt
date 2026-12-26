@@ -137,7 +137,7 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
                 SettingsPart.VOICE -> LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) } ?: SettingNote("Voice Control is not available on this phone.")
                 SettingsPart.NOTIFICATIONS -> NotificationSettings(vm)
                 SettingsPart.DIAGNOSTICS -> {
-                    Section("Reports") { ReportsSetting(vm); CrashReportsRow(vm::openIssue, vm::saveCrash) }
+                    Section("Reports") { ReportsSetting(vm); CrashReportsRow(vm::openIssue, vm::saveCrash, vm) }
                     Section("Agent debug tools") { PaneDiagnostics(vm, page.back) }
                     Section("Connection log") { Diagnostics() }
                     Section("Bench mode") {

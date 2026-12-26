@@ -225,7 +225,7 @@ class QuotaRefresh2232Test {
             assertEquals(want, label())
             val shown = vm.quotaFor(claude)
             if (r.items.single().resets != null) {
-                assertEquals("Was below limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
+                assertEquals("Was 0% used", quotaStatus(shownPaneQuota(shown, claude), shown, null))
             } else {
                 assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
             }

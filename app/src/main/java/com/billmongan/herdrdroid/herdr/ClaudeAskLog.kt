@@ -354,13 +354,16 @@ private fun gutterRows(line: String, width: Int): List<String> {
     return out
 }
 
+/** A spinner and its tool output above the question do not replace its missing header. */
+internal fun claudeAskActivity(row: String): Boolean = CLAUDE_SPINNER_ROW.matches(row) || row.trimStart().startsWith("⎿ ")
+
 /** True when a live Claude Ask viewport lost its top header or scrolled inside the dialog frame. */
 internal fun claudeAskTopClipped(askRows: List<String>, askFooter: Int): Boolean {
     if (askFooter <= 0 || askRows.take(askFooter).any(::claudeAskTab)) return false
     if (CLAUDE_SCROLL_INDICATOR.matches(askRows[askFooter - 1].trim())) return true
     val firstOpt = firstOptionRow(askRows, askFooter)
     if (firstOpt == 0) return true
-    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() } ?: return false
+    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() && !claudeAskActivity(it) } ?: return false
     return first.trimStart().startsWith("│") || first.startsWith("   ")
 }
 
@@ -536,9 +539,24 @@ private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
 }
 
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
-internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?, clipped: Boolean = false): Prompt? {
     // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
     ClaudeCompactAsk.card(screen, ask)?.let { return it }
+    if (ClaudeCompactAsk.needsLog(screen)) {
+        // Keep the visible choices readable while the log is in flight. Never guess a hidden row.
+        val rows = stripAnsi(stripUntrustedAnsi(screen)).lines().map { it.trim() }
+        val visible = when (claudeAskRevealKey(screen)) {
+            "esc" -> listOf("A request is waiting for your answer.")
+            "ctrl+end" -> rows.dropWhile { !CLAUDE_ASK_SINGLE_HEADER.matches(it) }.drop(1)
+                .takeWhile { "Waiting for your answer (ctrl+end)" !in it }
+            else -> rows.takeWhile { !CLAUDE_SINGLE_CLIP_COUNT.matches(it) }
+        }
+        val body = visible.joinToString("\n") { it.removePrefix("│").trim() }.trim()
+        val note = if (clipped) "The start is not shown. Use the terminal keys to answer." else "Reading the whole question…"
+        val blocks = listOf(QBlock(QKind.TEXT, note), QBlock(QKind.TEXT, body))
+        return Prompt(body, emptyList(), region = rows, claudeAsk = true, terminalReview = true,
+            topOffScreen = true, parts = QuestionParts(emptyList(), blocks))
+    }
     val logReview = if (ask != null && (card == null || card.topOffScreen)) {
         claudeAskLogReview(screen, ask)
     } else {

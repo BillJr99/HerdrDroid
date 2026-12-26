@@ -89,4 +89,13 @@ class WaitingOrderHd235Test {
         val rows = waitingOrder(listOf(blank, card("tg-one", "p1")))
         assertEquals(2, rows.size)
     }
+
+    @Test fun aConversationSummaryKeepsTheGatewayAnswerPath() {
+        val summary = card("tg-one", "", native = false)
+        val full = gateway("tg-one", "p1")
+        assertEquals(listOf(full), waitingOrder(listOf(summary, full), "srv"))
+        assertEquals(listOf(full), waitingOrder(listOf(full, summary), "srv"))
+        assertEquals(2, waitingOrder(listOf(summary, full), "other").size)
+        assertEquals(listOf(summary), waitingOrder(listOf(summary), "srv"))
+    }
 }

@@ -596,17 +596,20 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         val liveClippedDialog = liveViewport != null && (!probeClaudeAsk || liveCandidate != null) &&
             isClippedDialogViewport(liveViewport, agent) &&
             (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen)
-        val nativeClaudeTall = agent == "claude" && (
+        val longAsk = agent == "claude" && liveCard != null && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(liveCard)
+        val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(liveCard.orEmpty()) == null &&
+            pendingClaudeAsk(serverId, paneId) == null
+        val nativeClaudeTall = history || !longAsk && agent == "claude" && (
             (liveCandidate != null && liveCandidate.topOffScreen && (liveCandidate.choices.isNotEmpty() || liveCandidate.claudeAsk || liveCard?.let {
                 com.billmongan.herdrdroid.herdr.claudeClippedAskReview(it)
             } != null)) ||
             (liveCard != null && com.billmongan.herdrdroid.herdr.claudeTallAskNeedsRecovery(liveCard, liveCandidate))
         )
-        val cachedTall = if (liveCandidate?.claudeExitControl == true) null
+        val cachedTall = if (longAsk && !history || liveCandidate?.claudeExitControl == true) null
             else cachedTallClaudeAsk(serverId, cardOwner?.pane, liveViewport)
-        val useLive = liveCard != null && (staleClaudeAsk || nativeClaudeTall || (forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
+        val useLive = liveCard != null && (longAsk || staleClaudeAsk || nativeClaudeTall || (forceLive && liveCandidate != null) || terminalRead != null || cachedTall != null || liveClippedDialog || recentClippedDialog || recentAgyFiles || verifyVibeRelease || livePrompt != null || recentNativeReview || recentClaudeControl || recentClippedClaudeAsk || preview?.topOffScreen == true || unprovenAnswered || verifyPi && preview != null || liveReport || recentReport || verifiedUsage != null || recentClarify || codexQuestionCleared || verifyOpenCode &&
             (blocked || preview != null || openCodeBackgroundDrawer(agent, recent) || openCodeBackgroundDrawer(agent, liveCard)))
-        val clippedCard = if (liveCandidate?.claudeExitControl != true && (liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
+        val clippedCard = if (!longAsk && liveCandidate?.claudeExitControl != true && (liveClippedDialog || (forceLive && (liveCandidate == null || liveCandidate.terminalReview || liveCandidate.topOffScreen))) && liveViewport != null && cardOwner != null && !nativeClaudeTall && cachedTall == null) {
             quietly { h ->
                 if (h !== cardOwner.client || !canUpgrade()) null
                 else recoverClippedCard(h, cardOwner.pane, cardOwner.connection, liveViewport, agent,
@@ -639,7 +642,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
                         shownText = shownText,
                         blocked = blocked,
                         version = version,
-                        allowArrowScan = autoScanOpenPane,
+                        allowArrowScan = !longAsk && autoScanOpenPane,
                         stillCurrent = { canUpgrade() },
                     )
                 } ?: RecoveredTallAsk(shownText, null, liveViewport)
@@ -731,6 +734,8 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
+        if (agent == "claude" && serverId != null) trackClaudeAsk(serverId, paneId,
+            longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text))
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
@@ -958,7 +963,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
     val card = com.billmongan.herdrdroid.herdr.HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, pane.agent, versionOf(paneId)), pane)?.forCard()
     // 2.2.15: a tall Claude question the screen shows only part of: the whole of it from Claude's log, to read.
     return if (pane.agent.equals("claude", true))
-        com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId))?.forCard()
+        com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId), clippedClaudeAsk(current?.id, paneId))?.forCard()
     else if (pane.agent in OMP_ASK_AGENTS) withPiLogRead(card, current?.id, paneId) else card
 }
 

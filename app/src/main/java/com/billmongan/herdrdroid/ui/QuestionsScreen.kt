@@ -266,7 +266,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
                 onOpen = { vm.waitingSheet = false; vm.openHermesConversation(card.session) },
             ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } } }
         },
-        bang = vm.bangCardsShown().filterNot { mine(it.serverId, it.paneId) },
+        bang = vm.bangCardsShown(includeReceipts = true).filterNot { mine(it.serverId, it.paneId) },
         entryScope = { server, pane, card -> ReportScope(vm, server, pane) { WithQuestionAdvice(vm, server, pane, card) } },
         bangCard = { card -> ReportScope(vm, card.serverId, card.paneId) {
             Column(Modifier.padding(horizontal = 12.dp)) {

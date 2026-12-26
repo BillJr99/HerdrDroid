@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.agentUseSummary
 import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
@@ -298,6 +299,7 @@ fun TabsScreen(vm: AppViewModel) {
                         vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
                         showQuotas = vm.showQuotas,
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(here)),
+                        agentUse = p.agent?.let { vm.agentUseSummary(here, it, p.cwd) },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,
@@ -413,6 +415,7 @@ internal fun PaneCard(
     git: com.billmongan.herdrdroid.herdr.GitInfo? = null,
     onClose: (() -> Unit)? = null,
     paneQuota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
+    agentUse: com.billmongan.herdrdroid.herdr.AgentUseSummary? = null,
     draft: Boolean = false,
     chatDraft: Boolean = false,
     blocked: Boolean = false,
@@ -470,6 +473,7 @@ internal fun PaneCard(
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {
                     AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent, withServer = false)
+                    agentUse?.let { AgentUseLine(it) }
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it, withServer = false) }
             }
         }

@@ -58,7 +58,7 @@ class TourTest(private val name: String) {
         private const val OFF = "not asked for"
         @JvmStatic @Parameterized.Parameters(name = "{0}") fun scenes(): List<String> {
             val (at, of) = InstrumentationRegistry.getArguments().getString("tour")?.split("/")?.map(String::toInt) ?: return listOf(OFF)
-            return ALL_SCENES.map { it.name }.filterIndexed { i, _ -> i % of == at - 1 }
+            return spreadByTime(ALL_SCENES.map { it.name }, at, of) { TourTimes.emulator[it] ?: TourTimes.DEFAULT_SECONDS }
         }
     }
 }

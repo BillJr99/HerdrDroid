@@ -1324,6 +1324,11 @@ private suspend fun AppViewModel.sendNotice(s: Session, text: String, cards: Boo
 
 internal suspend fun AppViewModel.sendVoiceMessageImpl(target: VoiceTarget, text: String, allowed: () -> Boolean): String {
     if (hermesUnconfirmed(target.pane)) return hermesUnconfirmedNote
+    val shown = pane(target.pane)
+    if (shown != null && hasPendingQuestion(shown) && voiceTarget() == target && allowed()) {
+        return if (enqueue(target.pane, text, behindQuestion = true, displayedPane = shown, displayedServer = target.server))
+            VOICE_QUEUED else VOICE_REFUSED
+    }
     fun allowedHere() = allowed() && voiceTarget() == target && promptTurnClear(target.server, target.pane)
     val h = target.client
     var draftSeen = false

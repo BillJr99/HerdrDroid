@@ -149,7 +149,7 @@ class TallDialogCard2216UiTest {
         rule.onNodeWithText("official HTTPS installers (rustup, uv, nvm", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Keep ask; redirect (Rec.)").performClick()
         rule.runOnIdle { assertEquals("Keep ask; redirect (Rec.)", chosenLabel) }
-        rule.onNodeWithText("Type your answer").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Type an answer or chat about this").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, typedTriggered) }
     }
 }

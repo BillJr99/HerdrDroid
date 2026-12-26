@@ -135,8 +135,8 @@ class OpenCodeUsage231UiTest {
     @Test fun anAgentWithoutAFigureSaysSoAndShowsNoZero() {
         show(null, panes = listOf(pane("pi", 2), pane("claude", 3)))
         rule.onAllNodesWithText("Limit unknown").assertCountEquals(2)
-        seen("No use to read")
-        seen("No reading yet")
+        seen("A free route: no usage limit, and its token totals are not read here.")
+        seen("The server has no saved quota report for this agent.")
         gone("%")
         rule.onAllNodesWithContentDescription("Chart", substring = true).assertCountEquals(0)
     }

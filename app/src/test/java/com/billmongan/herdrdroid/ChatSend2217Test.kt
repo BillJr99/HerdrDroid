@@ -83,7 +83,7 @@ class ChatSend2217Test {
 
     private fun sendViaComposer(vm: AppViewModel, pane: Pane, text: String) {
         val questionCard = vm.questionCardFor(pane.id, vm.cardParse(pane.id, vm.paneText), pane.agentName, vm.paneText)
-        val placeholder = if (questionCard != null) "Send after answer" else "Message ${pane.agentName}"
+        val placeholder = if (questionCard != null) "Send after the question" else "Message ${pane.agentName}"
         val working = vm.shownStatus(pane) == Status.WORKING
         val mounted = mutableStateOf(true)
         compose.setContent {

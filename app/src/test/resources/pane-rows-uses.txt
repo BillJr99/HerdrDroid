@@ -97,7 +97,6 @@ ui/AgentScreen.kt: pane?.let { com.billmongan.herdrdroid.herdr.agentErrorNotice(
 ui/AgentScreen.kt: preview = openingPreview != null,
 ui/AgentScreen.kt: preview = openingPreview != null, displayedServer = draftServer)
 ui/AgentScreen.kt: preview = openingPreview != null, steer = steer)
-ui/AgentScreen.kt: preview = openingPreview != null, steer = steer, terminalAnswered = { if (terminalDraft == text) terminalDraft = "" })
 ui/AgentScreen.kt: seenAbove = seenAbove,
 ui/AgentScreen.kt: seenAbove: List<String> = emptyList(),
 ui/AgentScreen.kt: target = terminalFollowTarget(scroll, scrollingScreenText, terminalFocusedLine))
@@ -118,7 +117,7 @@ ui/AgentScreen.kt: val stuckDraftOnScreen = vm.paneReadProblem == null && !com.b
 ui/AgentScreen.kt: val text = (terminalFrame?.text ?: heldRows).orEmpty()
 ui/AgentScreen.kt: val text = vm.openCardText(paneId)
 ui/AgentScreen.kt: val visibleTail = com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(text, history)
-ui/AgentScreen.kt: val writeIn = vm.composerClaudeWriteIn(questionCard, preview = openingPreview != null)
+ui/AgentScreen.kt: val questionOpen = vm.confirmedComposerQuestion(questionCard, openingPreview != null) != null
 ui/AgentScreen.kt: visibleScreen = screenText.takeIf { vm.paneReadProblem == null }, agentId = pane?.agent)
 ui/AgentScreen.kt: vm.paneReadProblem == null && ChatFallback.promptLike(screenText, pane?.agent)
 ui/AgentScreen.kt: vm.sendKeyOnceLive(paneId, heldRows, chorded)

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import com.billmongan.herdrdroid.AppViewModel
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,7 +48,7 @@ typealias SaveCrash = (PendingCrashReport, (String, Boolean) -> Unit) -> Unit
 
 /** On the next start after a crash or freeze, offers to send the report. Each report is offered once, and stays. */
 @Composable
-fun CrashReportOffer(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null) {
+fun CrashReportOffer(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null, vm: AppViewModel? = null) {
     val context = LocalContext.current
     // By name, so a rotation keeps the box that is up although it is already marked as offered.
     var queue by rememberSaveable { mutableStateOf(ArrayList(CrashReport.unoffered(context).map { it.name })) }
@@ -58,11 +60,11 @@ fun CrashReportOffer(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: Sav
         return
     }
     LaunchedEffect(name) { CrashReport.markOffered(report) }
-    key(name) { CrashReportDialog(report, onPost, onSave, done) }
+    key(name) { CrashReportDialog(report, onPost, onSave, vm, done) }
 }
 
 @Composable
-private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrashReport) -> Unit)?, onSave: SaveCrash?, onDone: () -> Unit) {
+private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrashReport) -> Unit)?, onSave: SaveCrash?, vm: AppViewModel?, onDone: () -> Unit) {
     val context = LocalContext.current
     var saving by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -70,36 +72,59 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
         onDismissRequest = onDone,
         title = { Text("Report a problem") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "HerdrDroid found a ${report.kind} report from last time. It holds the stack, the app version, the " +
                         "agent list, the phone's memory and which pages were open, with secrets taken out. No screen text is included. It is kept in Diagnostics.",
                 )
                 result?.let { Said(it, "crash-result") }
-            }
-        },
-        confirmButton = {
-            onSave?.let { save ->
+                if (vm != null) CoordinatorButton(vm, report, onDone)
+                onSave?.let { save ->
+                    TextButton(
+                        enabled = !saving,
+                        onClick = {
+                            saving = true
+                            result = "Saving…"
+                            save(report) { line, _ -> result = line; saving = false }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("crash-save"),
+                    ) { Text("Save on server") }
+                }
+                onPost?.let { post ->
+                    TextButton(onClick = { post(report); onDone() }, modifier = Modifier.fillMaxWidth().testTag("crash-post")) { Text("Post to GitHub") }
+                }
                 TextButton(
-                    enabled = !saving,
-                    onClick = {
-                        saving = true
-                        result = "Saving…"
-                        save(report) { line, _ -> result = line; saving = false }
-                    },
-                    modifier = Modifier.testTag("crash-save"),
-                ) { Text("Save on server") }
+                    onClick = { if (shareCrashReport(context, report)) onDone() },
+                    modifier = Modifier.fillMaxWidth().testTag("crash-send"),
+                ) { Text("Send crash report") }
+                TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("crash-dismiss")) { Text("Not now") }
             }
-            onPost?.let { post ->
-                TextButton(onClick = { post(report); onDone() }, modifier = Modifier.testTag("crash-post")) { Text("Post to GitHub") }
-            }
-            TextButton(
-                onClick = { if (shareCrashReport(context, report)) onDone() },
-                modifier = Modifier.testTag("crash-send"),
-            ) { Text("Send crash report") }
         },
-        dismissButton = { TextButton(onClick = onDone, modifier = Modifier.testTag("crash-dismiss")) { Text("Not now") } },
+        confirmButton = {},
     )
+}
+
+@Composable
+private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, close: () -> Unit) {
+    val delivery = vm.crashDelivery
+    val targets = delivery.targets()
+    var selected by rememberSaveable(report.name) { mutableStateOf<String?>(null) }
+    val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
+    val status = delivery.status(report.name)
+    Button(
+        onClick = { if (target != null) { delivery.request(report, target); close() } },
+        enabled = delivery.canRequest(report.name) && target != null && target.problem == null,
+        modifier = Modifier.fillMaxWidth().testTag("crash-coordinator"),
+    ) { Text("Send to coordinator") }
+    Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
+        else "Goes to ${target.agent} on ${target.label}", "crash-destination")
+    if (delivery.canRequest(report.name)) targets.filter { it != target && it.problem == null }.forEach { other ->
+        key(other.server) {
+            TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
+                Text("Choose ${other.agent} on ${other.label}")
+            }
+        }
+    }
 }
 
 @Composable
@@ -121,7 +146,7 @@ private fun summary(text: String): Pair<String, String> {
 /** Diagnostics: every crash and freeze report on this phone. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null) {
+fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null, vm: AppViewModel? = null) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var reports by remember { mutableStateOf(CrashReport.pending(context).asReversed()) }
@@ -150,6 +175,7 @@ fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: Save
                         HorizontalDivider(color = Palette.Line)
                         Text("${written(r)} · ${r.kind} · $version", color = Palette.Ink, fontSize = 14.sp)
                         Text(first, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (vm != null) CoordinatorButton(vm, r) { listed = false }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             @Composable
                             fun act(label: String, onClick: () -> Unit) = TextButton(
@@ -187,7 +213,7 @@ fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: Save
             title = { Text("Delete this report?") },
             text = { Text("It goes from this phone. A copy saved or shared elsewhere stays there.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; CrashReport.discard(r); reports = CrashReport.pending(context).asReversed() }) { Text("Delete report") }
+                TextButton(onClick = { deleting = null; CrashReport.discard(r); vm?.crashDelivery?.forget(r.name); reports = CrashReport.pending(context).asReversed() }) { Text("Delete report") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

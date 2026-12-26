@@ -20,6 +20,35 @@ class ClaudeQuestions(unittest.TestCase):
             (folder / 'demo.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in records))
             return load(home).claude(cwd, {})['items']
 
+    def test_pending_ask_only_reads_the_live_tail_and_skips_later_tool_output(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            path = Path(home, 'live.jsonl')
+            args = {'questions': [{'question': '• line of text ' * 320, 'options': [{'label': 'A'}, {'label': 'B'}]}]}
+            def ask(key):
+                return {'type': 'assistant', 'message': {'content': [
+                    {'type': 'tool_use', 'id': key, 'name': 'AskUserQuestion', 'input': args}]}}
+            def result(key, size=1):
+                return self.user([{'type': 'tool_result', 'tool_use_id': key, 'content': 'x' * size}])
+            def append(*rows):
+                with path.open('a') as stream:
+                    for row in rows:
+                        stream.write(json.dumps(row) + '\n')
+            def read():
+                return reader.claude('/work', {'askOnly': True})['items']
+            reader.LIVE['ref'] = str(path)
+            with path.open('wb') as stream:
+                stream.seek(175_000_000)
+                stream.write(b'\n')
+            append(ask('old'), result('old'))
+            self.assertEqual([], read())
+            append(ask('new'))
+            self.assertEqual(args, json.loads(read()[0]['input']))
+            append(*(result(str(i), 110000) for i in range(20)), dict(ask('side'), isSidechain=True))
+            self.assertEqual(['new'], [item['id'] for item in read()])
+            append(result('new'))
+            self.assertEqual([], read())
+
     def user(self, text):
         return {'type': 'user', 'message': {'role': 'user', 'content': text}}
 

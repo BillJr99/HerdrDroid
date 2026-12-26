@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.away.over
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -81,6 +83,9 @@ internal data class BangCard(
     val title: String get() = "$agentName asks you to run a command"
 }
 
+/** A submitted command is no longer actionable. Its log entry and output can arrive separately. */
+internal enum class BangReceipt { SENDING, RUNNING, DONE }
+
 /** What became of a tap on Run (2.2.20). */
 internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
 
@@ -93,7 +98,8 @@ internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
  * 2.2.33: [askedAt] and [tries] are for a new Command tab that could not open yet: when you tapped, and how often it was tried.
  */
 internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null,
-    val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0) {
+    val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0,
+    val receipt: BangReceipt? = null, val inputKey: String? = null) {
     /** You tapped Run and the app has the rest to do: nothing waits for you. */
     val tapped: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING || state == BangState.RAN
 }
@@ -225,7 +231,7 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
 
     fun put(card: BangCard, run: BangRun?) { runs = if (run == null) runs - card.key else runs + (card.key to run) }
 
-    private fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id || id in it.value.rows }?.key?.let { k -> cards.firstOrNull { it.key == k } }
+    fun ofRow(id: Long) = runs.entries.firstOrNull { it.value.rowId == id || id in it.value.rows }?.key?.let { k -> cards.firstOrNull { it.key == k } }
 
     /** The queue row [id] is about to be typed, so from here on a lost link means "it may have run". */
     fun beginRow(id: Long) { ofRow(id)?.let(::begin) }
@@ -233,7 +239,11 @@ internal class BangCardStore(load: () -> String? = { null }, private val save: (
     /** The row [id] went in ([ran]), or provably nothing of it was typed. */
     fun endRow(id: Long, ran: Boolean): BangCard? = ofRow(id)?.also { card ->
         val i = runs[card.key]?.rows?.indexOf(id) ?: -1
-        if (i < 0) return@also end(card, ran)
+        if (i < 0) {
+            end(card, ran)
+            if (ran && card.request.item != null) put(card, BangRun(BangState.RAN, receipt = BangReceipt.SENDING))
+            return@also
+        }
         if (!ran) {
             if (card.request.steps.indices.none { step(card, it) != null }) end(card, ran = false)
             return@also
@@ -305,19 +315,43 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
     for (card in bangCards.cards.filter { it.serverId == serverId && it.paneId == pane.id && it.sameOccupant(pane) }) {
         val run = bangRun(card)
         // A list is settled command by command, by its rows below.
-        if (card.several || run.state != BangState.MAYBE && run.state != BangState.READY) continue
+        if (card.several || run.receipt == BangReceipt.DONE || run.state == BangState.RAN && run.receipt == null) continue
+        if (run.state == BangState.SENDING && run.rowId == null || card.key in bangCards.shells) continue
         val uncertain = run.state == BangState.MAYBE || bangCards.begun(card)
         val row = queued.firstOrNull { it.id == run.rowId }?.takeIf { it.sentAt > 0 }
-        val at = row?.let(::typedAt) ?: -1
-        // An entry the log gives no time counts by its place, after the request.
-        val ran = at >= 0 || BangCommands.ranSince(if (row == null) items else items.filter {
-            it.key == card.request.item || (times[it.key] ?: Long.MAX_VALUE) >= row.sentAt - CLOCK_SLACK_MS
-        }, card.request)
-        if (!ran && !(uncertain && held(card.request.one))) continue
-        DiagLog.log("command", "taken ${pane.id} card")
-        run.rowId?.let { leaveQueue(it) }
-        bangCards.settle(card)
-        if (uncertain && ran && row?.recovering != true) tell(at)
+        val asked = items.indexOfLast { it.key == card.request.item }
+        val at = when {
+            run.inputKey != null -> items.indexOfFirst { it.key == run.inputKey }
+            card.request.item == null -> row?.let(::typedAt) ?: -1
+            else -> items.indices.firstOrNull { i ->
+                val item = items[i]
+                i > asked && item is UserItem && !item.sending && item.text.startsWith("! ") &&
+                    (item.text.trim() == card.request.one || item.text.substring(2).trim() == card.request.command) &&
+                    (row == null || (times[item.key] ?: Long.MAX_VALUE) >= row.sentAt - CLOCK_SLACK_MS)
+            } ?: -1
+        }
+        if (at < 0 && !(uncertain && held(card.request.one))) continue
+        if (run.receipt == null) {
+            DiagLog.log("command", "taken ${pane.id} card")
+            run.rowId?.let { leaveQueue(it) }
+            if (uncertain && at >= 0 && row?.recovering != true) tell(at)
+        }
+        if (at < 0 || !card.composer || card.request.item == null) {
+            bangCards.settle(card)
+            continue
+        }
+        if (run.receipt == null) bangCards.end(card, ran = true)
+        val output = (items.getOrNull(at + 1) as? NoteItem)?.text
+        val done = when {
+            output == null -> false
+            output.startsWith("Moved to the background (ID ") -> {
+                val id = output.substringAfter("(ID ").substringBefore(')')
+                items.drop(at + 2).any { it is NoteItem && it.text.startsWith("Background command (ID $id) ") }
+            }
+            else -> true
+        }
+        bangCards.put(card, BangRun(BangState.RAN, inputKey = items[at].key,
+            receipt = if (done) BangReceipt.DONE else BangReceipt.RUNNING))
     }
     for (row in queued) {
         if (!row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
@@ -326,7 +360,7 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         if (at < 0 && !(row.command && held(row.text))) continue
         DiagLog.log("command", "taken ${pane.id} row")
         // 2.3.2: a message whose delivery was not confirmed: the log shows it sent, so its row goes and nothing offers it again.
-        if (!row.command) { askTwoRowLeft(row.copy(leaving = true)); leaveQueue(row.id); continue }
+        if (!row.command) { askTwoRowLeft(row.copy(leaving = true)); leaveQueue(row.id, delivered = true); continue }
         bangCards.endRow(row.id, ran = true)
         leaveQueue(row.id)
         if (at >= 0 && !row.recovering) tell(at)
@@ -342,7 +376,8 @@ internal fun AppViewModel.heldBangs(paneId: String): List<String> =
  * waits, so a tap never leaves you guessing. No card shows either for what the agent holds already (typed at the computer, say),
  * or for a command of an approval queue that the app reads itself: the requests are there as cards, with nothing to run.
  */
-internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(card).state == BangState.RAN && card.key !in bangCards.shells ||
+internal fun AppViewModel.bangCardDismissed(card: BangCard, includeReceipts: Boolean = false): Boolean =
+    bangRun(card).state == BangState.RAN && card.key !in bangCards.shells && !(includeReceipts && bangCards.runs[card.key]?.receipt != null) ||
     card.request.one?.let { c -> heldBangs(card.paneId).any { sameBang(it, c) } } == true ||
     isQueueCommand(card.request.command) && waiting.fresh(card.serverId)
 
@@ -350,20 +385,20 @@ internal fun AppViewModel.bangCardDismissed(card: BangCard): Boolean = bangRun(c
  * The cards the Questions view shows: on the open server, for a pane that is still there with the same agent session,
  * whatever it is doing (2.2.20).
  */
-internal fun AppViewModel.bangCardsShown(): List<BangCard> {
+internal fun AppViewModel.bangCardsShown(includeReceipts: Boolean = false): List<BangCard> {
     val server = current?.id ?: return emptyList()
     val cards = bangCards.cards.filter { it.serverId == server }
     if (cards.isEmpty()) return emptyList()
     val panes = sessions().filter { it.server.id == server }.associateBy { it.pane.id }
     return cards.filter { c -> panes[c.paneId]?.let { s -> !s.pane.isProbe && c.sameOccupant(s.pane) } == true }
-        .filterNot { bangCardDismissed(it) }
+        .filterNot { bangCardDismissed(it, includeReceipts) }
 }
 
 /** The open cards of [pane] in the Chat. */
-internal fun AppViewModel.bangCardsInPane(pane: Pane): List<BangCard> {
+internal fun AppViewModel.bangCardsInPane(pane: Pane, includeReceipts: Boolean = false): List<BangCard> {
     val server = current?.id ?: return emptyList()
     return bangCards.cards.filter { it.serverId == server && it.paneId == pane.id && it.sameOccupant(pane) }
-        .filterNot { bangCardDismissed(it) }
+        .filterNot { bangCardDismissed(it, includeReceipts) }
 }
 
 /** The cards that still wait for you: not the ones that ran, nor the ones already queued or sending (2.2.22). */
@@ -399,14 +434,25 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
             else -> BangState.QUEUED
         })
     }
-    if (now.state != BangState.QUEUED) return now
+    if (now.state != BangState.QUEUED || now.note != null) return now
+    val row = now.rowId?.let { id -> queued.firstOrNull { it.id == id } }
     // A row that waits for a tap holds every later row of its pane.
     val before = now.rowId?.let { id -> queued.take(queued.indexOfFirst { it.id == id }.coerceAtLeast(0)) }.orEmpty()
         .firstOrNull { it.serverId == card.serverId && it.paneId == card.paneId && it.stuck }
     if (before != null) return now.copy(note = "Waits for your answer on the ${if (before.command) "command" else "message"} before it.")
-    if (!linkDown) return now
-    // Neither a tap that waits for a new tab nor a queued row runs on by itself after the app is closed.
-    return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    // hd235: a queued command never sits silent. Each thing that can hold it has its own line; what none of them names
+    // goes at once, and a card that has said nothing for two seconds says so.
+    if (linkDown) return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (row != null) {
+        pane(card.paneId)?.let { live ->
+            if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
+            if (waiting.open().any { it.serverId == card.serverId && it.item.pane == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
+        }
+        if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
+        val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
+        if (held >= 2_000L) return now.copy(note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
+    }
+    return now
 }
 
 internal const val MAY_HAVE_RUN = "This may already have run. Check the chat before you run it again."
@@ -453,6 +499,53 @@ internal fun AppViewModel.confirmFromLog(rowId: Long, pane: Pane) {
     }
 }
 
+internal const val CHAT_UNREADABLE = "The app couldn't read the chat to check whether this already ran. Tap Run to send it anyway."
+
+/** Check again under the pane lock in case someone pasted the command while the row waited. */
+internal suspend fun AppViewModel.checkBangLog(
+    q: AppViewModel.QueuedPrompt, target: AppViewModel.CardTarget, allowed: () -> Boolean, allowUnreadable: Boolean,
+): Boolean {
+    val card = bangCards.ofRow(q.id) ?: return true
+    if (card.several || card.request.item == null) return true
+    fun currentRow() = allowed() && queuedById(q.id)?.sending == true && bangCards.ofRow(q.id) == card
+    // A tap after the warning authorizes one send without proof. Still honor a recovered log.
+    val read = kotlinx.coroutines.withTimeoutOrNull(if (allowUnreadable) 1_000L else 10_000L) {
+        repeat(if (allowUnreadable) 1 else 3) { attempt ->
+            if (attempt > 0) delay(1_000)
+            if (!currentRow()) return@withTimeoutOrNull null
+            val result = try {
+                target.client.transcript(paneForLogRead(target.pane), "", transcriptScript)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            if (result?.ok == true) return@withTimeoutOrNull result
+        }
+        null
+    }
+    if (!currentRow()) return false
+    if (read == null) {
+        if (allowUnreadable) return true
+        updateQueued(q.id) { it.copy(sending = false, leaving = false, needsTap = true, note = CHAT_UNREADABLE) }
+        return false
+    }
+    val items = Transcript.merge(emptyList(), read.items, true)
+    if (!BangCommands.ranSince(items, card.request)) return true
+    settleTakenBangs(q.serverId, target.pane, items, Transcript.labelTimesOf(read.items), emptyList())
+    flashNote("Already in ${target.pane.agentName}'s chat, so nothing was sent again.")
+    return false
+}
+
+internal fun bangWaitNote(why: Herdr.BangSend?, agent: String, force: Boolean): String? = when (why) {
+    Herdr.BangSend.DRAFT -> "Waits until $agent's input box is empty."
+    Herdr.BangSend.NOT_IDLE -> if (force) "$agent is working. The command runs when it is ready." else null
+    Herdr.BangSend.ASKING -> if (force) "$agent is asking a question. The command runs once it is answered." else null
+    Herdr.BangSend.HELPER_VIEW -> "Waits while Claude Code shows a helper's view. Switch it back to main in Terminal, and it runs."
+    Herdr.BangSend.NO_SHELL_MODE -> bangNoShellMode(agent)
+    else -> if (force) "The app couldn't read $agent's input box, so nothing ran. It tries again by itself." else null
+}
+
 /** Why a command could not be typed, on its row and card. Every other reason waits and is tried again. */
 internal fun bangNoShellMode(agentName: String): String =
     "Not sent: $agentName did not show its shell mode after the ! key, so the command was not typed. Clear any ! left in its input box in Terminal, then try again."
@@ -479,7 +572,10 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
         BangState.QUEUED, BangState.FAILED, BangState.MAYBE -> {
             val row = queued.firstOrNull { it.id == now.rowId }
             // Run again is this same row, so there are never two of them.
-            if (row != null && !newTab) { if (now.state != BangState.QUEUED) runRowAgain(row.id); return }
+            if (row != null && !newTab) {
+                if (now.state != BangState.QUEUED) runRowAgain(row.id, allowUnreadable = row.needsTap && row.note == CHAT_UNREADABLE)
+                return
+            }
             if (row != null && !cancelQueued(row)) return
         }
         BangState.READY -> {}
@@ -628,7 +724,7 @@ internal fun AppViewModel.editBangCard(card: BangCard) {
         ?: return flashNote("That pane is gone or holds another session now.")
     if ((screen as? Screen.Agent)?.paneId != live.id) openPane(live.id, "edit command")
     if (composerDraft(live.id).isNotBlank()) return flashNote("Your message box has text. Send or clear it, then tap Edit.")
-    setComposerDraft(live.id, card.displayed)
+    setComposerDraft(live.id, card.preview)
 }
 
 private fun AppViewModel.openCard(pane: Pane, card: BangCard) = bangCards.cards.firstOrNull { it.key == card.key && it.sameOccupant(pane) }

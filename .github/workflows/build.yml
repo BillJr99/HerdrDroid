@@ -117,7 +117,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: lintDebug
-        run: ./gradlew --no-daemon --console=plain lintDebug || true
+        run: ./gradlew --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" lintDebug || true
 
       - name: Lint error count against the baseline
         run: python3 -I tools/ci/lint_gate.py app/build/reports/lint-results-debug.txt

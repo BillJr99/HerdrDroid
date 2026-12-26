@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.claudeAskActivity
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.isOpenCode
@@ -71,13 +72,23 @@ private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !
 
 private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
 
+/** Keep the full card for display only when a shorter read still shows the same question rows and every option. */
+private fun Prompt.coversTail(tail: Prompt): Boolean {
+    if (!tail.topOffScreen || !tail.claudeAsk || !claudeAsk || topOffScreen || shownParts().tabs.size != 1 ||
+        choices != tail.choices || selected != tail.selected || preview != tail.preview) return false
+    val rows = tail.dialogRows?.rows ?: return false
+    val visible = rows.dropWhile(::claudeAskActivity)
+    return visible.firstOrNull()?.startsWith("│ ") == true && dialogRows?.rows?.takeLast(visible.size) == visible
+}
+
 /** A confirmed read of [pane] showed [prompt] (null for none). */
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
     if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
     // The agent may not have redrawn yet: the card just answered is not a question to come back to.
     if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
-    cardCache.put(server, CachedCard(pane, prompt, screen, readAt))
+    val full = if (prompt.topOffScreen) cardCache.get(server, pane.id, pane)?.takeIf { it.prompt.coversTail(prompt) } else null
+    cardCache.put(server, full?.copy(at = readAt) ?: CachedCard(pane, prompt, screen, readAt))
 }
 
 /** What the open pane's read showed, confirmed or not yet. */
@@ -91,7 +102,7 @@ internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prom
         // Another question is being drawn: the old one is over, whatever the next read says.
         CardShows.READING -> cardCache.get(server, paneId, pane)?.let { old ->
             if (prompt != null && prompt.worthKeeping()) {
-                if (!sameAsk(old.prompt, prompt)) cardCache.drop(server, paneId)
+                if (!sameAsk(old.prompt, prompt) && !old.prompt.coversTail(prompt)) cardCache.drop(server, paneId)
                 // 2.2.32: the same question, still open while rows around it move: seen now.
                 else cardCache.put(server, old.copy(at = android.os.SystemClock.elapsedRealtime()))
             }
@@ -122,17 +133,21 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
 
 /**
  * The card to draw for the open pane before its fresh read has settled, or while it can't be read: the kept one.
- * Null once this visit's read confirmed a card or its absence, which is then what shows.
+ * A confirmed card replaces it unless the pane now shows only the end of the same question.
  */
 internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     val server = current?.id ?: return null
-    val shows = cardDecisions["$server|$paneId"]?.verdict?.shows
+    val decision = cardDecisions["$server|$paneId"]
+    val shows = decision?.verdict?.shows
     val now = paneOn(server, paneId)
     // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
         (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
-    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) return null
-    return if (now == null && serverLive(server)) null else cardCache.get(server, paneId, now)?.takeUnless { cached ->
+    val cached = cardCache.get(server, paneId, now) ?: return null
+    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
+        if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
+    }
+    return if (now == null && serverLive(server)) null else cached.takeUnless {
         val last = questionsFor(paneId).lastOrNull()
         last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
             com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(last, cached.prompt, last)

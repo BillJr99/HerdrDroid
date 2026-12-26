@@ -41,6 +41,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.SHELL_APPROVAL
 import com.billmongan.herdrdroid.questions.AsMe
 import com.billmongan.herdrdroid.questions.BangCard
+import com.billmongan.herdrdroid.questions.BangReceipt
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.MAY_HAVE_RUN
@@ -61,11 +62,20 @@ import com.billmongan.herdrdroid.questions.runBangCommand
 
 internal const val REDACTION_NOTICE = "Redacted for display. Running or copying uses the original text."
 
-internal const val HIDDEN_PART = "Part of this is hidden here (a key, token or password), so it can't run from here. Copy includes the original text. Review it before running."
+internal fun hiddenPart(command: String): String {
+    val kind = when {
+        "PRIVATE KEY" in command -> "a private key"
+        Regex("""(?i)\banswer\s+\d{3}\s?\d{3}\b""").containsMatchIn(command) -> "an approval code"
+        Regex("""(?i)passw(?:or)?d|passphrase""").containsMatchIn(command) -> "a password"
+        Regex("""(?i)bearer|token|gh[pousr]_|github_pat_""").containsMatchIn(command) -> "a token"
+        else -> "a key or credential"
+    }
+    return "Part of this is hidden here ($kind), so it can't run from here. Copy includes the original text."
+}
 
 /** Why a card offers Copy and not Run, or null when it can run. */
 internal fun bangCopyOnlyWhy(card: BangCard): String? = when {
-    card.masked -> HIDDEN_PART
+    card.masked -> hiddenPart(card.displayed)
     card.blank != null -> "Fill in ${card.blank} first. Edit puts the line in the message box."
     card.runnable -> null
     else -> "The app will not run this command: it is too long, or it has characters that can't be seen or that look like other ones. Copy it and check it first."
@@ -76,7 +86,12 @@ internal fun bangStateText(card: BangCard, run: BangRun): String = if (card.seve
     BangState.READY -> run.note ?: if (card.composer) "Run sends it to ${card.agentName}, at once or as soon as ${card.agentName} can take it."
         else "Run opens a new Command tab for it."
     BangState.QUEUED -> run.note ?: "Waiting for ${card.agentName} to be ready. It runs by itself."
-    BangState.SENDING, BangState.RAN -> "Running…"
+    BangState.SENDING -> if (run.rowId != null) "Sending…" else "Running…"
+    BangState.RAN -> when (run.receipt) {
+        BangReceipt.SENDING -> "Sending…"
+        BangReceipt.DONE -> "Done"
+        BangReceipt.RUNNING, null -> "Running…"
+    }
     BangState.MAYBE, BangState.FAILED -> run.note ?: "Not run."
 }
 
@@ -123,6 +138,17 @@ internal fun BangCommandCard(
     onCopyText: (String) -> Unit = {},
     onEdit: () -> Unit = {},
 ) {
+    if (run.receipt != null) {
+        Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, modifier = modifier.fillMaxWidth().testTag("bang-card")) {
+            Column(Modifier.padding(12.dp)) {
+                Text(bangStateText(card, run), color = Palette.OrangeInk, modifier = Modifier.testTag("bang-state"))
+                Text(card.preview, color = Palette.Ink, fontFamily = Fonts.Mono, maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
+            }
+        }
+        return
+    }
     if (run.state == BangState.RAN && shell == null) return
     // 2.2.33: after a command that may have run, another run is asked for twice.
     val mayHaveRun = !card.several && (run.state == BangState.MAYBE || run.state == BangState.READY && run.note == MAY_HAVE_RUN)
@@ -174,7 +200,7 @@ internal fun BangCommandCard(
                             BangState.READY, BangState.FAILED -> if (rest) "Run the rest" else "Run"
                             BangState.MAYBE -> if (card.several) "Run the rest" else "Run again"
                             BangState.QUEUED -> "Queued"
-                            BangState.SENDING, BangState.RAN -> "Running"
+                            BangState.SENDING, BangState.RAN -> if (!card.several && run.rowId != null) "Sending" else "Running"
                         }, maxLines = 1)
                     }
                 }
@@ -186,7 +212,7 @@ internal fun BangCommandCard(
                     }
                 }
                 shell?.stop?.takeIf { shell.running }?.let { OutlinedButton(onClick = it, modifier = Modifier.testTag("shell-stop")) { Text("Stop") } }
-                if (card.blank != null && card.composer && !card.masked) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
+                if (card.masked || card.blank != null && card.composer) Button(onClick = onEdit, modifier = Modifier.testTag("bang-edit")) { Text("Edit") }
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
@@ -218,6 +244,10 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard, t
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val run = vm.bangRun(card)
+    if (run.receipt == BangReceipt.DONE) LaunchedEffect(card, run) {
+        kotlinx.coroutines.delay(5_000)
+        if (vm.bangCards.cards.contains(card) && vm.bangRun(card) == run) vm.dismissBangCard(card)
+    }
     // Whether the server can check a code, for the button's words. The form asks again.
     LaunchedEffect(card.serverId, card.serverId in vm.runAsMeServers, vm.link) {
         if (card.serverId in vm.runAsMeServers && vm.link == Link.CONNECTED) vm.waiting.code.refresh(card.serverId)
@@ -273,7 +303,7 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
         if (held.isNotEmpty()) LaunchedEffect(server, paneId, held, vm.queued) { vm.settleTakenBangs(server, pane, emptyList(), emptyMap(), held) }
         HeldCommands(pane.agentName, held)
     }
-    val cards = vm.bangCardsInPane(pane)
+    val cards = vm.bangCardsInPane(pane, includeReceipts = true)
     val shown = cards.filter { !questionOpen || it.key in places.below }
         .filter { places.below.getOrPut(it.key) { places.scrolledUp() } == below }
     if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
