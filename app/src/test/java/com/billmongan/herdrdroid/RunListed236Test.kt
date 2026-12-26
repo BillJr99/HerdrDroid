@@ -40,6 +40,23 @@ class RunListed236Test {
         }
     }
 
+    /** The read really lists it: the turn's screen asks, so the log's card is on Waiting on you. */
+    @Test fun theListedCommandIsOnWaitingOnYou() {
+        val rig = AdviceRig()
+        try {
+            val side = rig.a
+            side.worker.status = "idle"
+            side.worker.frame = "The beds are dug. Run `! rake beds` yourself.\n❯ "
+            side.logReads = 0
+            rig.look()
+            settle(rig)
+            assertEquals(1, side.logReads)
+            assertTrue("no command card", rig.vm.bangCards.cards.any { it.serverId == side.server.id && it.request.command == "rake beds" })
+        } finally {
+            rig.ask.close()
+        }
+    }
+
     @Test fun aScreenThatAsksCostsOneReadAndListsTheCommand() {
         val rig = AdviceRig()
         try {
