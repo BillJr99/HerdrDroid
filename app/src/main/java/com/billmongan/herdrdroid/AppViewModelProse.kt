@@ -337,6 +337,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         newest.replace(key(serverId, p.id), screen)
         if (!p.atPrompt || p.agent == null) return
         looked[Follows.key(serverId, p)] = clock()
+        // 2.3.6 row 63: this screen's log decides, on any connected server, whether the turn asked you to
+        // run something; [readCommands] keeps it to one read per finished turn.
         readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
@@ -433,22 +435,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (!atWork.add(who)) continue
             logRead.remove(who)
             failedLooks.remove(who)
-            val turn = (turns[who] ?: 0) + 1
-            turns[who] = turn
+            turns[who] = (turns[who] ?: 0) + 1
             if (!vm.locked && vm.inFront && p.agent != null && left(serverId, p)) vm.viewModelScope.launch { readLog(serverId, p) }
-            // 2.3.6 row 63: a command a finished turn asks you to run is listed without its chat having
-            // been open. Once per turn, on the turn's own screen, and only when that screen says it may hold
-            // one: the read is the log this list's pane already named, so no second look decides it. A private
-            // pane stays out.
-            if (!vm.locked && vm.inFront && p.agent != null && !vm.paneOnScreen(serverId, p.id) &&
-                vm.paneIsPrivate(serverId, p) != true
-            ) {
-                val screen = newest[who].orEmpty()
-                if (screen.isNotEmpty() && ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
-                    logRead.remove(who)
-                    vm.viewModelScope.launch { readCommands(serverId, p, screen) }
-                }
-            }
         }
         if (complete) panes.mapTo(HashSet()) { Follows.key(serverId, it) }.let { now -> logs.keys.removeAll { it.startsWith("$serverId|") && it !in now } }
         if (gone) vm.refreshWaitingSummaryAndTile()
