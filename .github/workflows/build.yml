@@ -17,7 +17,8 @@ name: build
 
 on:
   push:
-    branches: ["**"]
+    # A try/ branch only carries a commit for quick-tests.yml, which runs a few named test classes.
+    branches: ["**", "!try/**"]
     tags: ["v*"]
     paths-ignore:
       - "release/*.apk"

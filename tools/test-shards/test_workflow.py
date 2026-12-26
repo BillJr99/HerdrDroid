@@ -172,6 +172,19 @@ class WorkflowTest(unittest.TestCase):
                     if os.path.isdir(os.path.join(plugins, n, "tests")) and f"plugins/{n}/tests" not in runs]
         self.assertEqual([], left_out)
 
+    def test_a_try_branch_does_not_start_the_full_build(self):
+        on = load()[True]  # YAML reads the key `on` as true
+        self.assertEqual(["**", "!try/**"], on["push"]["branches"])
+
+    def test_quick_tests_are_started_by_hand_only_and_check_the_names(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "quick-tests.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(["workflow_dispatch"], list(yaml.safe_load(text)[True]))
+        # The names reach the shell through the environment, never through the script text.
+        steps = yaml.safe_load(text)["jobs"]["quick"]["steps"]
+        self.assertFalse([st for st in steps if "inputs." in str(st.get("run", ""))])
+        self.assertIn("^[A-Za-z0-9_.]+$", text)
+
 
 if __name__ == "__main__":
     unittest.main()
