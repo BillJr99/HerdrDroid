@@ -102,7 +102,10 @@ the next items. The command skips masked requests and reads the worker’s saved
 list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
 when the list is empty. If no complete item fits, the command returns the count
 and IDs so you can open the pane. For example, one oversized request returns
-`{"ok": true, "waiting": 1, "ids": ["R-1"], "message": "too long for a notice, open the pane"}`.
+`{"ok": true, "waiting": 1, "ids": ["R-1"],
+"items": [{"id": "R-1", "pane": "writer", "tab": "writer"}],
+"message": "too long for a notice, open the pane"}`. `items` names each item and the pane to open it
+in, with no question or command text, and leaves out a pane the setup file marks private.
 
 In Idle or Never mode, a running worker reports that the list
 requires Always mode. In Always mode, a list older than 30 seconds is stale.

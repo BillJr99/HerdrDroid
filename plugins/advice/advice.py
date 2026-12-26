@@ -125,23 +125,15 @@ PRIVATE_UNREADABLE = "The private list cannot be read. Nothing is sent."
 def private_lists():
     """(names, pane_ids) from the pane setup file, or None when it cannot be used.
 
-    No file and no lists are ([], []): every pane is public. A broken file is None, never an empty list, so a
-    caller can tell "nothing is private" from "we cannot tell". The last good answer is kept in
-    [_LAST_GOOD_PRIVATE] for this process only, and only until the file reads again.
+    No file and no lists are ([], []): every pane is public. A broken file is None on EVERY unreadable read,
+    never an empty list and never the last good answer: a mark added while the file was broken would otherwise be
+    missed and that pane would still be sent to.
     """
-    global _LAST_GOOD_PRIVATE
     try:
         names, panes = private_panes.read_private(private_panes.config_path(HOME))
     except private_panes.Unreadable:
-        if _LAST_GOOD_PRIVATE is None:
-            return None
-        # Same process only: a later pass re-reads the file, so a repair takes effect at once.
-        return _LAST_GOOD_PRIVATE
-    _LAST_GOOD_PRIVATE = (list(names), list(panes))
-    return names, panes
-
-
-_LAST_GOOD_PRIVATE = None
+        return None
+    return list(names), list(panes)
 
 
 def matches(names, listed):
@@ -844,6 +836,22 @@ def update_views(change):
         os.close(lockfile)
 
 
+def waiting_items(items):
+    """The too-long answer names each item by id and the pane to open it in.
+
+    A private pane is never named here: its own pane id would say which tab is private. Only the panes this
+    server's file leaves public get an entry, so a mark that appeared while the file was broken is honored.
+    """
+    out = []
+    listed = private_lists()
+    for item in items:
+        agent, tab = item.get("agent", ""), item.get("tab", "")
+        if listed is not None and private_panes.is_private(listed[0], listed[1], agent, tab, tab, item["pane"]):
+            continue
+        out.append(dict(id=item["id"], pane=item["pane"], tab=tab or agent or item["pane"]))
+    return out
+
+
 def pull(command, data, current):
     items, target, error = backlog(current)
     if error:
@@ -855,6 +863,7 @@ def pull(command, data, current):
         if not items:
             return dict(ok=True, waiting=0)
         return dict(ok=True, waiting=len(items), ids=[item["id"] for item in items],
+                    items=waiting_items(items),
                     message="too long for a notice, open the pane")
     item = next((r for r in items if r["id"] == data.get("id")), None)
     if not item:

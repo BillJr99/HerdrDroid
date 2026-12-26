@@ -320,9 +320,23 @@ class Advice(unittest.TestCase):
         self.queue(row(command="x" * 8192), row(2, command="y" * 8192))
         self.step(0)
         self.assertEqual(2, self.a.info()["waiting"])
+        out = self.a.execute("waiting", {})
         self.assertEqual({"ok": True, "waiting": 2, "ids": ["R-1", "R-2"],
-                          "message": "too long for a notice, open the pane"},
-                         self.a.execute("waiting", {}))
+                          "items": [{"id": "R-1", "pane": "writer", "tab": "writer"},
+                                    {"id": "R-2", "pane": "writer", "tab": "writer"}],
+                          "message": "too long for a notice, open the pane"}, out)
+
+    def test_too_long_answer_never_names_a_private_pane(self):
+        """A private mark hides the pane's own id from the too-long answer, not just the text."""
+        self.live_worker()
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.screen("writer", "Ready.")
+        self.queue(row(pane="writer", agent="writer", tab="writer", command="x" * 8192),
+                   row(2, pane="other", agent="lead", tab="lead", command="y" * 8192))
+        self.step(0)
+        out = self.a.execute("waiting", {})
+        self.assertEqual(["R-2"], [item["id"] for item in out["items"]])
+        self.assertEqual({"id": "R-2", "pane": "other", "tab": "lead"}, out["items"][0])
 
     def test_waiting_outside_always_after_worker_clears_list(self):
         self.live_worker()
@@ -607,7 +621,25 @@ class Advice(unittest.TestCase):
         self.assertNotIn('"command"', self.log())
         put(self.a.STARTUP, None)
         self.step(6, 9)
-        self.assertTrue(self.a.allowed(self.panes[1], self.cfg, None) or True)
+        self.assertFalse(self.a.allowed(dict(self.panes[1], tab="writer", label="writer"), self.cfg, None))
+
+    def test_a_mark_added_while_the_file_was_broken_is_honored(self):
+        """No last good list: a mark written during the break must be seen once the file reads."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+        put(self.a.STARTUP, "{not json")
+        self.step(6, 9)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.step(12, 15)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        self.assertFalse(self.a.allowed(dict(self.panes[1], tab="writer", label="writer"), self.cfg,
+                                        self.a.read(self.a.STARTUP)))
 
     def test_no_setup_file_and_no_agents_key_sends(self):
         """H2 and point 13: neither a file nor an agents key refuses anything."""
