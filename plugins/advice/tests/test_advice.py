@@ -312,6 +312,26 @@ class Advice(unittest.TestCase):
         self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
         self.assertEqual(["lead", "lead"], self.log("targets").split())
 
+    def test_waiting_when_no_request_fits(self):
+        self.live_worker()
+        self.screen("writer", "Ready.")
+        self.queue(row(command="x" * 8192))
+        self.step(0)
+        self.assertEqual(1, self.a.info()["waiting"])
+        self.assertEqual({"ok": True, "waiting": 0}, self.a.execute("waiting", {}))
+
+    def test_waiting_outside_always_after_worker_clears_list(self):
+        self.live_worker()
+        for mode in ("idle", "never"):
+            with self.subTest(mode=mode):
+                self.a.execute("config", dict(mode="always"))
+                self.step(0)
+                self.a.execute("config", dict(mode=mode))
+                self.step(1)
+                reason = "Waiting for an Always mode update."
+                self.assertEqual({"ok": False, "error": reason}, self.a.execute("waiting", {}))
+                self.assertEqual(reason, self.a.info()["waiting_error"])
+
     def test_pull_has_no_pane_io_and_obeys_size_limit(self):
         self.live_worker()
         self.queue(*(row(i, command="look " + "x" * 500) for i in range(25)))
