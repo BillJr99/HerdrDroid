@@ -146,4 +146,46 @@ class ChatCacheTest {
         assertNull(s.load("srv", "a"))
         assertEquals(items, s.load("srv", "c")!!.items)
     }
+
+    /** Step 2: a chat past the phone's limits keeps its newest items in memory too. */
+    @Test fun aChatBeyondPhoneLimitsKeepsItsNewestWhenCoerced() {
+        val many = (1..ChatCodec.MAX_ITEMS + 50).map { TextItem("t$it", "reply $it") }
+        val out = chat.copy(items = many, more = false, start = 100L).coercedToPhoneLimits()
+        assertEquals(ChatCodec.MAX_ITEMS, out.items.size)
+        assertEquals("t51", out.items.first().key)
+        assertEquals("t${ChatCodec.MAX_ITEMS + 50}", out.items.last().key)
+        assertTrue(out.more)
+        assertEquals(-1L, out.start)
+        assertEquals("/l.jsonl", out.file)
+    }
+
+    /** Step 2: trimming never drops a message still being sent, nor a question. */
+    @Test fun coercionNeverDropsUnsentTextOrQuestions() {
+        val old = (1..ChatCodec.MAX_ITEMS + 10).map { TextItem("t$it", "reply $it") }
+        val sending = UserItem("send-1", "typing…", sending = true)
+        val asked = QuestionItem("q1", listOf(QPart(question = "run it?")))
+        val c = chat.copy(items = old + sending + asked, more = false)
+        val out = c.coercedToPhoneLimits()
+        assertTrue(out.items.any { it.key == "send-1" })
+        assertTrue(out.items.any { it.key == "q1" })
+        assertEquals("t${ChatCodec.MAX_ITEMS + 10}", out.items.last { it is TextItem }.key)
+    }
+
+    /** Step 2: every known time stays, like the phone copy, so a re-read item keeps its first-seen time. */
+    @Test fun coercionKeepsEveryKnownTime() {
+        val many = (1..ChatCodec.MAX_ITEMS + 10).map { TextItem("t$it", "reply $it") }
+        val times = many.associate { it.key to 1L }
+        val out = chat.copy(items = many, times = times, seen = times, logTimes = times, shown = times).coercedToPhoneLimits()
+        assertEquals(times, out.times)
+        assertEquals(times, out.seen)
+        assertEquals(times, out.logTimes)
+        assertEquals(times, out.shown)
+    }
+
+    /** Step 2: a chat within the limits comes back untouched. */
+    @Test fun aChatWithinLimitsIsNotCoerced() {
+        val out = chat.coercedToPhoneLimits()
+        assertEquals(chat.items, out.items)
+        assertFalse(out.more)
+    }
 }
