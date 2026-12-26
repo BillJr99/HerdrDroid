@@ -78,9 +78,7 @@ class ApprovalCodeRest235Test {
         fun asked() = listOf(rig.a, rig.b).map { it.codeTool.commands.size + it.codeTool.finders.size + it.codeTool.besideRan.size + it.others.size }
         // 2.3.6: the Approval code plugin's settings are on its own page.
         rule.runOnUiThread { rig.vm.openPlugin(AppPlugin.APPROVAL_CODE) }
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
-            PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs)
-        } }
+        rule.setContent { PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { rig.vm.pluginChecks.state(it.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } && code.status[rig.a.server.id]?.waits == true } }
             rule.mainClock.autoAdvance = false

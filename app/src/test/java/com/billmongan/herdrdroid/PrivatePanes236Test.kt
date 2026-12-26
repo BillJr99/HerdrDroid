@@ -80,6 +80,20 @@ class PrivatePanes236Test {
         assertEquals(false, vm.paneIsPrivate("other", pane(agent = "hermes")))
     }
 
+    /** The report rule: an ordinary pane on a server that answered is public, one that did not answer is unknown,
+     * and Hermes is private by itself (point 7 does not get looser). */
+    @Test fun theReportRuleKeepsTheOldStrictness() = fixture {
+        // The fixture server has answered: an ordinary pane there is public.
+        state("tmpProbeServerId", "fixture")
+        state("tmpProbeResult", com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
+            com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList())))
+        marks("fixture", listOf("hermes"))
+        assertEquals(false, vm.paneIsPrivateForReport("fixture", pane(tab = "claude", agent = "claude")))
+        assertEquals(true, vm.paneIsPrivateForReport("fixture", pane(agent = "hermes")))
+        // A server that has not answered is unknown, not public.
+        assertEquals(null, vm.paneIsPrivateForReport("silent", pane(tab = "claude", agent = "claude")))
+    }
+
     /** Point 7: the same rule in a report, where a private pane's screen stays out. */
     @Test fun aMarkedPaneIsPrivateInAReportToo() = fixture {
         marks("fixture", listOf("hermes"))

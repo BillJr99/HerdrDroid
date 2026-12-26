@@ -44,9 +44,8 @@ class ApprovalCodePlugins231UiTest {
         // 2.3.6: the approval-code settings are on the plugin's own page, so these tests open it, which is
         // what the Plugins row does for a person.
         rule.runOnUiThread { rig.vm.openPlugin(AppPlugin.APPROVAL_CODE) }
-        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
-            PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs)
-        } }
+        // PluginScreen scrolls itself, so it is set directly (2.3.6).
+        rule.setContent { PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { s ->
                 rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } } }

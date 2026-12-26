@@ -54,8 +54,7 @@ internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, 
         it.equals(name, true) || it?.startsWith("$name-", true) == true
     }
     if (named("hermes") || named("copilot")) return true
-    val marked = paneIsPrivateForReport(serverId, pane, probe)
-    return marked ?: null
+    return paneIsPrivate(serverId, pane, probe)
 }
 
 /**
