@@ -174,6 +174,40 @@ def content(line):
     return line.strip().strip("┃│").strip()
 
 
+#: A screen that shows a prompt rather than work in progress. A spinner or a
+#: command echo is never one of these.
+DIALOG = re.compile(r"(?i)\b(?:approve|approve\?|proceed|proceed\?|allow|allow this|"
+                    r"which (?:one|next)|summarize .{0,40}\?|esc to cancel|enter to select)\b")
+
+
+def dialog_open(p, text):
+    """Whether the pane's screen shows a choice, whatever herdr's status says.
+
+    herdr can be stale for half an hour after an agent restarts inside its pane,
+    so the screen decides too: a real option list or a bullet that marks one,
+    with no running spinner or shell prompt, means a dialog is open.
+    """
+    if not text:
+        return False
+    rows = ANSI.sub("", text).splitlines()
+    lines = [content(row) for row in rows]
+    if any(LIMIT.search(line) for line in lines):
+        return False
+    # Work in progress and a shell are not answers waiting on Bill.
+    if any(re.match(r"(?i)^\s*(?:●\s*)?(?:working|running|thinking|brewing|scanning)", line)
+           for line in lines):
+        return False
+    if any(line.startswith(("$ ", "> ", "❯ ", "❯")) for line in lines[-3:]):
+        return False
+    choices = [i for i, line in enumerate(lines) if OPTION.match(line)]
+    marked = [i for i, line in enumerate(lines) if line.startswith(("● ", "• ", "⏺ "))]
+    if p.get("agent") == "pi" and not choices:
+        choices = [i for i, row in enumerate(rows) if row.startswith(" ")]
+    if not (choices or marked):
+        return False
+    return any(DIALOG.search(line) or line.endswith("?") for line in lines)
+
+
 def question(p, text):
     if not text or len(text) > 65536:
         return None
@@ -455,6 +489,7 @@ class Worker:
         self.send_error = ""
         self.requests = {}
         self.seen = {}
+        self.rows = {}
         self.questions = {}
         self.since = None
         self.busy = {}
@@ -493,18 +528,27 @@ class Worker:
                 return False
             status = p["agent_status"]
             event = (p.get("terminal_id"), p["agent"], p["tab"], status, p.get("completion_seq"), p.get("state_change_seq"))
-            same = self.seen.get(pid) == event
-            if same:
+            # herdr's numbers can be stale for half an hour after an agent
+            # restarts inside its pane, so a changed screen also counts as an
+            # event: remember the last rows seen and re-read when they differ.
+            last_rows = self.rows.get(pid)
+            if same and last_rows is not None:
                 checks = self.rechecks.get(pid, [])
                 if not checks or now < checks[0]:
                     continue
                 checks.pop(0)
-            else:
+            elif not same:
                 self.rechecks[pid] = [now + n for n in (1, 3, 10)] if status == "blocked" else []
             self.questions.pop(pid, None)
             if status in ("blocked", "done") or status == "idle" and p.get("completion_seq") is not None:
                 text = screen(self.herdr, pid)
-                q = question(p, text)
+                self.rows[pid] = digest(text[-4096:])
+                dialog = dialog_open(p, text)
+                if dialog and status != "blocked":
+                    # The screen shows a prompt herdr has not reported yet.
+                    p = dict(p, agent_status="blocked")
+                    status = "blocked"
+                q = question(dict(p, agent_status=status), text)
                 if q:
                     self.questions[pid] = q
                     if status == "blocked":
