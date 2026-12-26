@@ -216,4 +216,13 @@ class ChatCacheTest {
         assertTrue("the unsent message survives the trim", out.any { it.key == "u-old" })
         assertEquals(listOf("u-old", "t3", "t4", "t5"), out.map { it.key })
     }
+
+    /** Review 2 B: trimming past the limit leaves no hole: older items go with the dropped one. */
+    @Test fun trimPastTheLimitLeavesNoHole() {
+        val sending = UserItem("u-old", "unsent text", sending = true)
+        val items = listOf(sending, TextItem("o", "old"), TextItem("h", "x".repeat(1000)), TextItem("n", "new"))
+        val out = checkNotNull(takeNewestWithin(items, 10, 1000))
+        assertEquals("only the newest run survives, plus the unsent message",
+            listOf("u-old", "n"), out.map { it.key })
+    }
 }

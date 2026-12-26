@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Step 3 (hd235-memory): the pane-list read's screen parsing runs off the main thread.
+ * Step 3 (hd235-memory): the pane-list read's heavy screen parsing runs off the main thread,
+ * while small screens stay inline so a caller draining only the main thread still sees them.
  * A Claude pane whose tail shows a question dialog is promoted, proving the detection ran;
  * the recording dispatcher proves where it ran.
  */
@@ -38,7 +39,7 @@ class PaneListThreadsTest {
         }
     }
 
-    private class Computer : Herdr.Commands {
+    private class Computer(val big: Boolean) : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) =
             ExecResult(0, if ("@@herdrdroid@@w:" in command) tails() else panes(), "")
@@ -52,20 +53,27 @@ class PaneListThreadsTest {
             {"pane_id":"w:p1","tab_id":"w:t0","workspace_id":"w","terminal_id":"t1","agent":"claude","agent_status":"idle","terminal_title_stripped":"u@h: ~/w","foreground_cwd":"/w"}
             ]}}""" + "\n@@herdrdroid-tabs@@ 0\n" + """{"result":{"tabs":[{"tab_id":"w:t0","label":"w"}]}}"""
 
-        private fun tails() = "@@herdrdroid@@w:p0\nidle screen\n" + "@@herdrdroid@@w:p1\n" + """
+        private fun dialog() = """
             working on the plan
             ❯ 1. yes
               2. no
             Enter to select · ↑/↓ to navigate · Esc to cancel
-        """.trimIndent() + "\n"
+        """.trimIndent()
+
+        private fun tails(): String {
+            // The reader only sends the last 80 lines, so a heavy tail is long lines, not many.
+            val screen = if (big) ("x".repeat(900) + "\n").repeat(40) + dialog() else dialog()
+            return "@@herdrdroid@@w:p0\nidle screen\n@@herdrdroid@@w:p1\n$screen\n"
+        }
     }
 
-    private fun herdr() = Herdr(
+    private fun herdr(big: Boolean) = Herdr(
         HerdrSsh("192.0.2.20", 22, "u", Credentials(null, null), null, { null }),
-        "herdr", Backend.TUI, null, Computer())
+        "herdr", Backend.TUI, null, Computer(big))
 
-    @Test fun theListReadParsesOffTheMainThread() {
-        val h = herdr()
+    /** Review 2 A: a heavy screen parses off the main thread. */
+    @Test fun aHeavyScreenParsesOffTheMainThread() {
+        val h = herdr(big = true)
         assertEquals("production parses on Default", Dispatchers.Default, h.parseDispatcher)
         val rec = Recording()
         h.parseDispatcher = rec
@@ -78,5 +86,17 @@ class PaneListThreadsTest {
         val main = Looper.getMainLooper().thread
         assertTrue("no list parsing on ${main.name}: ${rec.threads.map { it.name }}",
             rec.threads.none { it === main })
+    }
+
+    /** Review 2 A: a small screen stays inline, with the same promotion. */
+    @Test fun aSmallScreenStaysInline() {
+        val h = herdr(big = false)
+        val rec = Recording()
+        h.parseDispatcher = rec
+        val snapshot = runBlocking { h.paneSnapshot() }
+        assertTrue("the list read completes", snapshot.complete)
+        assertEquals(listOf("w:p1", "w:p0"), snapshot.panes.map { it.id })
+        assertEquals(Status.NEEDS_YOU, snapshot.panes[0].status)
+        assertEquals("small screens never leave the caller", 0, rec.threads.size)
     }
 }
