@@ -8102,7 +8102,7 @@ class AppViewModel internal constructor(
                 }
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
-                    rememberCard(src.serverId, fresh, parsed, plain)
+                    rememberCard(src.serverId, fresh, parsed, plain, guard = cardGuardFor(fresh, plain))
                     if (session.current) autoReadOmpAsk(target, parsed) { listOnScreen }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
@@ -9566,6 +9566,24 @@ class AppViewModel internal constructor(
             // Retry a mismatch once. Carry a stale tap for confirmation, never send it to a new question.
             val fitsRule: (Prompt, Prompt) -> Boolean =
                 { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }
+
+            // 2.3.6 wanted item 2 (the user feels this most): one round trip for the normal case.
+            // The card already holds the proof of what was on screen; the computer's own check is run again
+            // from that same read inside the one command, so a dialog that moved since is still refused.
+            // A fresh read is kept only when the card cannot stand in for it.
+            val standing = if (nativeChat) null else cardCache.get(target?.server ?: "", paneId, target?.pane)
+                ?.takeIf { it.guard != null && fitsRule(prompt, it.prompt) }
+            if (standing != null) {
+                val heldGuard = standing.guard
+                if (heldGuard != null) {
+                    DiagLog.log("answer", "$paneId: sending on the card's own guard (${standing.pane.id})", target?.server)
+                    sendCheckedCardInput(h, target!!.server, paneId, prompt,
+                        CardInput.Keys(com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)), heldGuard,
+                        target.connection, remembered = false)
+                    return@answerOnce
+                }
+            }
+
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
                 fits = fitsRule,
                 onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })
@@ -11797,7 +11815,7 @@ class AppViewModel internal constructor(
                     val askedText = text
                     withContext(Dispatchers.Main) { if (asked != null && asked.choices.isNotEmpty()) {
                         observeQuestion(serverId, p.id, asked, p.status, p.agentName, askedText)
-                        rememberCard(serverId, p, asked.forCard(), askedText)
+                        rememberCard(serverId, p, asked.forCard(), askedText, guard = cardGuardFor(p, askedText))
                     } }
                     if (!isActive || probePane(serverId, p.id)) return@launch
                     // 2.1.2: the alert offers the card's own options (Hermes's clarify and OpenCode's
@@ -11950,7 +11968,7 @@ class AppViewModel internal constructor(
                         prompt = settled, quietUpdate = true, origin = token)
                     if (settled.choices.isNotEmpty()) {
                         observeQuestion(server, paneId, settled, Status.NEEDS_YOU, second.pane.agentName, second.raw)
-                        rememberCard(server, second.pane, settled.forCard(), second.raw)
+                        rememberCard(server, second.pane, settled.forCard(), second.raw, guard = cardGuardFor(second.pane, second.raw))
                     }
                     return@launch
                 } catch (c: CancellationException) {
