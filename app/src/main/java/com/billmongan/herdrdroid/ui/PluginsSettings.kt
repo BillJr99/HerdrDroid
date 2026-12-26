@@ -96,6 +96,82 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
 internal fun awayText(signIn: Boolean, known: Boolean?): String = (if (signIn) "Sign in needed." else "Not connected.") +
     when (known) { true -> " It was there at the last look."; false -> " It was not there at the last look."; null -> "" }
 
+/**
+ * 2.3.6: the short list of the Plugins screen. Every plugin, folded to its name, one sentence and how it stands;
+ * a tap opens its own page. No plugin's settings are here.
+ */
+@Composable
+internal fun PluginsSettings(vm: AppViewModel, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
+    val checks = vm.pluginChecks
+    if (vm.servers.isEmpty()) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
+    vm.servers.forEach { s -> key(s.id) { LaunchedEffect(vm.serverLive(s.id)) { checks.onOpen(s.id); vm.discoverBoard(s.id) } } }
+    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Tap a name for its page.", color = Palette.Muted, fontSize = 13.sp)
+    AppPlugin.entries.forEach { p -> key(p) { PluginRow(vm, p, scroll) } }
+}
+
+/** One line that shows the choice and opens the others; [choices] are id and text. */
+@Composable
+internal fun ChoiceMenu(text: String, description: String, tag: String, choices: List<Pair<String, String>>, enabled: Boolean = true, onChoice: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Surface(color = Palette.Card, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Palette.Line),
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList) { open = true }.testTag(tag)) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(text, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = description, tint = Palette.Muted)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { (id, label) -> key(id) {
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onChoice(id) }, modifier = Modifier.testTag("$tag-$id"))
+            } }
+        }
+    }
+}
+
+/** 2.3.6: whether the plugin's settings show for [id]. The plugin's own page uses this for its list of servers. */
+internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p) != false && has(id, p)
+
+/**
+ * 2.3.6: the short row of the Plugins screen: the name, one sentence, how it stands and each server's state. A tap
+ * opens the plugin's own page ([Screen.Plugin]); no settings are here.
+ */
+@Composable
+private fun PluginRow(vm: AppViewModel, plugin: AppPlugin, scroll: androidx.compose.foundation.ScrollState) {
+    val checks = vm.pluginChecks
+    val alert = vm.servers.any { checks.needsYou(it.id, plugin) }
+    Surface(color = Palette.Card, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Palette.Line),
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openPlugin(plugin) }.testTag("plugin-row-${plugin.key}")) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            Text(plugin.does, color = Palette.Muted, fontSize = 13.sp)
+            Text(pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }),
+                color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("plugin-stands-${plugin.key}"))
+            vm.servers.forEach { s -> key(s.id) {
+                Row(Modifier.fillMaxWidth().testTag("plugin-status-${plugin.key}-${s.id}"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(s.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Text(pluginStatus(checks.state(s.id, plugin), !vm.serverLive(s.id), checks.work(s.id, plugin)),
+                        color = if (!vm.serverLive(s.id) || checks.needsYou(s.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp)
+                }
+            } }
+        }
+    }
+}
+
+/** 2.3.6: the settings of one plugin, drawn on its own page. */
+@Composable
+internal fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, having: List<Server>) {
+    if (having.isEmpty()) return
+    if (plugin.settings.isEmpty()) { Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp); return }
+    Column(Modifier.testTag("plugin-settings-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (PluginSetting.APPROVAL_NOTICE in plugin.settings) Column(Modifier.testTag("plugin-setting-APPROVAL_NOTICE"), verticalArrangement = Arrangement.spacedBy(8.dp)) { ApprovalNoticeSettings(vm, having) }
+        if (plugin == AppPlugin.APPROVAL_CODE) ApprovalCodeSettings(vm, having)
+        if (PluginSetting.COORDINATOR_ADVICE in plugin.settings) CoordinatorAdviceSettings(vm, having)
+        if (PluginSetting.MESSAGE_PAUSE in plugin.settings) MessagePauseSettings(vm)
+    }
+}
+
 /** What few people need: where it shows, the versions, what it works with and what it leaves on a server. */
 @Composable
 internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin) {

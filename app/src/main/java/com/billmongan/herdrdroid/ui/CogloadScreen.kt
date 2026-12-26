@@ -92,6 +92,7 @@ import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.store.Server
 import org.json.JSONObject

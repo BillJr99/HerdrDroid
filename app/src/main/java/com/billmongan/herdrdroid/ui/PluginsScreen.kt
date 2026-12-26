@@ -81,7 +81,7 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
                 PluginCheckResult(vm)
             }
             SectionHead("On your servers")
-            PluginsList(vm, scroll)
+            PluginsSettings(vm, scroll)
             SectionHead("Built in")
             FoldCard("Agent messaging", "Lets an agent send a message to an agent on another server.",
                 if (vm.agentMessagingEnabled) "On" else "Off", "messaging", scroll, open = MESSAGING in vm.pluginChecks.unfolded || vm.seek == SEEK_MESSAGING,
