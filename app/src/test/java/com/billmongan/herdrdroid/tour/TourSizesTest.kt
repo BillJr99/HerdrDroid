@@ -28,7 +28,7 @@ import org.robolectric.shadows.ShadowDialog
 
 /**
  * The tour in other sizes, letter sizes and themes, without an emulator. It runs only with TOUR in the environment, such as 2/5:
- * the second of five parts (docs/tour.md).
+ * the second of five parts, each of about the same time (docs/tour.md).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -101,7 +101,8 @@ class TourSizesTest(private val name: String, private val look: Look?) {
 
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
             val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
-            return ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.filter { s.name !in SMALL || it.size == "320dp" }.map { arrayOf<Any?>(s.name, it) } }.filterIndexed { i, _ -> i % of == at - 1 }
+            val walks = ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.filter { s.name !in SMALL || it.size == "320dp" }.map { s.name to it } }
+            return spreadByTime(walks, at, of, scene = { (name, _) -> name }) { (name, look) -> TourTimes.sizes["$name|${look.size}|${look.font}"] ?: TourTimes.DEFAULT_SECONDS }.map { arrayOf<Any?>(it.first, it.second) }
         }
     }
 }
