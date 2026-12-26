@@ -72,7 +72,8 @@ class OneTapYes231UiTest {
 
     @Test fun oneYesSendsALongApprovalWhoseStartWasNeverSeen() {
         show(approval(long))
-        // 2.3.6: the card shows the question's END next to the answers, and has no scroll of its own.
+        // 2.3.6: the cut shows the question's END next to the answers, and the card has no scroll
+        // box of its own.
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
@@ -110,8 +111,10 @@ class OneTapYes231UiTest {
         sent("1")
     }
 
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxGoesWithOneTapUnread() {
+    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatIsCutInItsBoxGoesWithOneTapUnread() {
         show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
+        // 2.3.6: a long script is cut with one line, not scrolled in its own box.
+        rule.onNodeWithTag("card-code-more").assertExists()
         tap("Yes")
         sent("1")
         assertEquals(0, told())

@@ -69,8 +69,8 @@ class LongQuestionCard2233UiTest {
             }
         }
         rule.waitForIdle()
-        // 2.3.6: the cut shows the question's END next to the answers, and the whole text stays
-        // composed for a screen reader. The card has no scroll of its own any more.
+        // 2.3.6: the cut shows the question's END next to the answers, the whole text stays composed
+        // for a screen reader, and the card has no scroll box of its own.
         val end = question(n).takeLast(40)
         rule.onNodeWithTag("card-headline", useUnmergedTree = true).assertTextContains(end, substring = true)
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config

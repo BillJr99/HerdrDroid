@@ -71,18 +71,18 @@ class ScrollRun232UiTest {
     private fun frames(n: Int = 2) = repeat(n) { rule.mainClock.advanceTimeByFrame() }
     private fun saysChanged(tag: String) = assertTrue("It changed" in
         rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null }.orEmpty())
-
+    /** 2.3.6: the whole command is on the card, and Run sends it without any scrolling. */
     @Test fun aSixtyLineCommandRunsWholeWithoutBeingScrolled() {
         val ran = mutableListOf<String>()
         val long = card(script)
         rule.setContent { BangCommandCard(long, BangRun(BangState.READY), { ran += long.request.command }, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals(script)
-        rule.onNodeWithTag("bang-more").assertDoesNotExist()
+        rule.onNodeWithTag("bang-more").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(listOf(script), ran) }
     }
 
-    /** 2.3.6: the command is cut with one line, and the line opens all of it; Run still works. */
+    /** 2.3.6: a command is cut with one line, shows its START beside Run, and the line opens all of it. */
     @Test fun theCommandIsCutWithOneLineThatOpensIt() {
         rule.setContent { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) }
         // The command box has no vertical scroll range of its own any more.
@@ -90,14 +90,16 @@ class ScrollRun232UiTest {
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the command box has no vertical scroll range: $axis", axis == null)
         rule.onNodeWithTag("bang-more").assertIsDisplayed()
-        rule.onNodeWithText("echo step 60", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("echo step 1", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("echo step 1", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("echo step 60", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("bang-more").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(script, substring = true).assertExists()
         rule.onNodeWithText("Show less").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
+
+<longcat_arg_value>
 
     @Test fun runWorksRightAfterTheCardMoved() {
         var above by mutableStateOf(0.dp)

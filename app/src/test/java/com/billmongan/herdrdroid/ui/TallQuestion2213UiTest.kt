@@ -98,6 +98,7 @@ class TallQuestion2213UiTest {
         noTruncationUi()
         // 2.3.6: the body is cut, not clamped, and holds every block for a screen reader.
         rule.onNodeWithTag("card-body").assertExists()
+        // Every text block of the question is composed (no 3-line clamp).
         val blocks = prompt.shownParts().blocks.filter { it.text.isNotBlank() }
         assertTrue(blocks.isNotEmpty())
         blocks.forEach { b ->

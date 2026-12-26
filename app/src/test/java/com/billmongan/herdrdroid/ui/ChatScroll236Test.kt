@@ -54,6 +54,9 @@ class ChatScroll236Test {
     private val longQuestion = (1..60).joinToString("\n") { "question line $it" }
     private val script = (1..60).joinToString("\n") { "echo line$it" }
 
+    private fun questionParts(text: String = longQuestion, kind: QKind = QKind.HEADING) =
+        QuestionParts(emptyList(), listOf(QBlock(kind, text)))
+
     /** A transcript whose card sits part way down, so the list can be dragged. */
     @Composable
     private fun Transcript(parts: QuestionParts) {
@@ -69,17 +72,18 @@ class ChatScroll236Test {
         listState = state
     }
 
+    /** The card alone, on screen. */
     @Composable
     private fun Question(parts: QuestionParts) {
         MaterialTheme { CardBody(parts, null) }
     }
 
+    /** A @Test body is not a composable context, so every setContent goes through these. */
     private fun question(parts: QuestionParts) {
         rule.setContent { Question(parts) }
         rule.waitForIdle()
     }
 
-    /** The transcript, on screen. A @Test body is not a composable context, so this wraps it. */
     private fun chat(parts: QuestionParts) {
         rule.setContent { Transcript(parts) }
         rule.waitForIdle()
@@ -88,7 +92,7 @@ class ChatScroll236Test {
     /** A drag that starts on the question text must move the chat, not the card. */
     @Test
     fun aDragOnTheQuestionTextScrollsTheChat() {
-        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+        chat(questionParts())
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-headline").performTouchInput { swipeUp() }
         rule.waitForIdle()
@@ -96,17 +100,15 @@ class ChatScroll236Test {
         assertTrue("the chat moved when the drag started on the question: $start -> $after", start != after)
     }
 
-    /** A fling on the card scrolls the chat too, and the card has no scroll of its own. */
+    /** A fling on the card scrolls the chat too, and the card has no scroller of its own. */
     @Test
     fun aFlingOnTheCardScrollsTheChatAndTheCardHasNoScroller() {
-        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        rule.waitForIdle()
+        chat(questionParts())
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-body").performTouchInput { swipeUp() }
         rule.waitForIdle()
         val after = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         assertTrue("a fling on the card moved the chat: $start -> $after", start != after)
-        // The card itself has no scroller: its body is cut, not scrollable.
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
@@ -115,7 +117,7 @@ class ChatScroll236Test {
     /** A tall question is cut at the cap, shows its end, and has one line to open it. */
     @Test
     fun aLongQuestionIsCutAtTheEndAndHasOneLineToOpenIt() {
-        question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+        question(questionParts())
         rule.onNodeWithTag("card-body-more").assertIsDisplayed()
         rule.onNodeWithText("question line 60").assertIsDisplayed()
         rule.onNodeWithText("question line 1").assertDoesNotExist()
@@ -127,11 +129,10 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show less").assertIsDisplayed()
     }
 
-    /** Opening and closing holds the place: the chat does not move, and the same words stay under the finger. */
+    /** Opening and closing holds the place: the chat does not move, and the same line is there. */
     @Test
     fun openingAndClosingHoldsThePlace() {
-        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        rule.waitForIdle()
+        chat(questionParts())
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
@@ -141,17 +142,29 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show the whole question").assertIsDisplayed()
     }
 
-    /** A command is never cut without saying so: the card shows the line and opens all of it. */
+    /** A new question starts shut, even when the last one was left open. */
     @Test
-    fun aLongCommandIsNotHiddenWithoutSayingSo() {
-        question(QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, script))))
-        rule.onNodeWithTag("card-body-more").assertIsDisplayed()
-        rule.onNodeWithTag("card-body-more-edge").assertIsDisplayed()
-        rule.onNodeWithText(script).assertDoesNotExist()
-        rule.onNodeWithTag("card-body", useUnmergedTree = true).assertTextContains(script, substring = true)
-        rule.onNodeWithTag("card-body-more").performClick()
+    fun anotherQuestionStartsShut() {
+        question(questionParts())
+        rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText(script).assertExists()
+        rule.onNodeWithText("Show less").assertIsDisplayed()
+        question(questionParts(text = (1..60).joinToString("\n") { "another line $it" }))
+        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
+        rule.onNodeWithText("Show less").assertDoesNotExist()
+    }
+
+    /** A command shows its START beside the Run button, and its line opens all of it. */
+    @Test
+    fun aCommandShowsItsStartAndOpensWithItsOwnLine() {
+        question(questionParts(text = script, kind = QKind.COMMAND))
+        rule.onNodeWithTag("card-code-more").assertIsDisplayed()
+        rule.onNodeWithText("echo line1", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("echo line60", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("card-code-cut", useUnmergedTree = true).assertTextContains(script, substring = true)
+        rule.onNodeWithTag("card-code-more").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(script, substring = true).assertExists()
         rule.onNodeWithText("Show less").assertIsDisplayed()
     }
 
@@ -159,7 +172,7 @@ class ChatScroll236Test {
     @Test
     fun aLongCodeRowStillScrollsSideways() {
         val row = "echo " + "x".repeat(400)
-        question(QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, row))))
+        question(questionParts(text = row, kind = QKind.COMMAND))
         val before = rule.onNodeWithTag("card-code").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
         assertTrue("the code box has a sideways scroll range", before != null && before.maxValue() > 0f)
@@ -170,12 +183,12 @@ class ChatScroll236Test {
         assertTrue("the sideways scroll moved: $before -> $after", after != null && after.value() > 0f)
     }
 
-    /** At 360 dp with a large font, the cut still shows its end and one line, and the answers stay in reach. */
+    /** At 360 dp with a large font, the cut still shows its end and one line. */
     @Test
     fun aLargeFontStillCutsAtTheEndWithOneLine() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
-                Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+                Question(questionParts())
             }
         }
         rule.waitForIdle()
@@ -186,7 +199,7 @@ class ChatScroll236Test {
     /** A card that fits has no edge and no line. */
     @Test
     fun aCardThatFitsHasNoEdgeAndNoLine() {
-        question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, "Short question?"))))
+        question(questionParts(text = "Short question?"))
         rule.onNodeWithTag("card-body-more").assertDoesNotExist()
         rule.onNodeWithTag("card-body-more-edge").assertDoesNotExist()
     }
@@ -195,7 +208,7 @@ class ChatScroll236Test {
     @Test
     @Config(qualifiers = "w360dp-h320dp")
     fun withTheKeyboardUpTheCutStillShowsTheEnd() {
-        question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+        question(questionParts())
         rule.onNodeWithText("question line 60").assertIsDisplayed()
         rule.onNodeWithTag("card-body").assertHeightIsAtLeast(1.dp)
         rule.onNodeWithTag("card-body-more").assertIsDisplayed()
