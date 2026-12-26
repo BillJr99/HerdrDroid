@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -115,9 +114,10 @@ private val COMMAND_HEIGHT = 180.dp
 
 /**
  * An agent asked you to run a command (2.2.15; every clear request since 2.2.20). Like a question card: the exact
- * command in monospace (long lines wrap, and a tall one scrolls by finger inside its box; Run never waits for that),
- * which pane asked, where it runs and in which folder, one plain line for a command that can do harm, then Run, Copy and Dismiss. One tap on Run is the
- * approval. The same card then says how the run stands, in a line whose room is always kept, so no button moves.
+ * command in monospace (long lines wrap, and a tall one is cut with one line that opens all of it; Run never waits
+ * for that), which pane asked, where it runs and in which folder, one plain line for a command that can do harm, then
+ * Run, Copy and Dismiss. One tap on Run is the approval. The same card then says how the run stands, in a line whose
+ * room is always kept, so no button moves.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -310,9 +310,8 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
     if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
     if (shown.isEmpty()) return
     // This is the pane's own list of commands, not a card body: it keeps scrolling.
-        // This is the pane's own list of commands, not a card body: it keeps scrolling.
-        val list = rememberScrollState()
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(list, reverseScrolling = true)) {
+    val list = rememberScrollState()
+    Column(Modifier.heightIn(max = 420.dp).verticalScroll(list, reverseScrolling = true)) {
         shown.forEach { card -> androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) } }
     }
 }

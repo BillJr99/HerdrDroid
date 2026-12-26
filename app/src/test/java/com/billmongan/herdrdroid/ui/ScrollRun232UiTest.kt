@@ -28,7 +28,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,13 +80,20 @@ class ScrollRun232UiTest {
         rule.runOnIdle { assertEquals(listOf(script), ran) }
     }
 
-    @Test fun theCommandScrollsByFinger() {
+    /** 2.3.6: the command is cut with one line, and the line opens all of it; Run still works. */
+    @Test fun theCommandIsCutWithOneLineThatOpensIt() {
         rule.setContent { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) }
-        fun at() = rule.onNodeWithTag("bang-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-        assertEquals(0f, at())
-        rule.onNodeWithTag("bang-scroll").performTouchInput { swipeUp() }
+        // The command box has no vertical scroll range of its own any more.
+        val axis = rule.onNodeWithTag("bang-scroll").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the command box has no vertical scroll range: $axis", axis == null)
+        rule.onNodeWithTag("bang-more").assertIsDisplayed()
+        rule.onNodeWithText("echo step 60", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("echo step 1", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("bang-more").performClick()
         rule.waitForIdle()
-        assertTrue("${at()}", at() > 0f)
+        rule.onNodeWithText(script, substring = true).assertExists()
+        rule.onNodeWithText("Show less").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 

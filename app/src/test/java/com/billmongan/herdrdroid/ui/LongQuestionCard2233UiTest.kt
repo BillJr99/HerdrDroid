@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -66,25 +67,23 @@ class LongQuestionCard2233UiTest {
             }
         }
         rule.waitForIdle()
-        val shown = rule.onNodeWithTag("card-headline", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
-        assertEquals("every character of the question", question(n), shown)
-        fun range() = rule.onNodeWithTag("card-body-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertEquals("it opens at its end, next to the answers", range().maxValue(), range().value())
-        if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
+        // 2.3.6: the cut shows the question's END next to the answers, and the whole text stays
+        // composed for a screen reader.
+        val end = question(n).takeLast(40)
+        rule.onNodeWithTag("card-headline", useUnmergedTree = true).assertTextContains(end, substring = true)
+        // The card has no scroller of its own: a drag on it moves the chat, so there is no range.
+        val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the card body has no vertical scroll range: $axis", axis == null)
         val cue = rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isNotEmpty()
-        assertEquals("a word that it scrolls exactly when it does", range().maxValue() > 0f, cue)
-        if (n >= 3000) assertTrue(cue)
+        if (n >= 1000) assertTrue("a long question says that it is cut", cue)
         if (cue) {
+            rule.onNodeWithTag("card-body", useUnmergedTree = true).assertTextContains(question(n), substring = true)
             rule.onNodeWithTag("card-body-more").performScrollTo().performClick()
             rule.waitForIdle()
-            assertEquals("a tap goes to its start, and it stays there", 0f, range().value())
-            repeat(30) {
-                if (range().value() < range().maxValue()) { rule.onNodeWithTag("card-body-more").performScrollTo().performClick(); rule.waitForIdle() }
-            }
-            assertEquals("the taps reach the end", range().maxValue(), range().value())
-            rule.onNodeWithTag("card-body-more").performScrollTo().assertIsDisplayed()
-            rule.onNode(hasText("End of the question", substring = true)).assertExists()
+            rule.onNodeWithText("Show less").assertIsDisplayed()
         }
+        if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         for (label in listOf("River", "Hill", "Submit")) {
             val b = rule.onNode(hasText(label, substring = true) and hasClickAction())
             b.performScrollTo().assertIsDisplayed()

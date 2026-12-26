@@ -96,8 +96,8 @@ class TallQuestion2213UiTest {
             }
         }
         noTruncationUi()
-        rule.onNodeWithTag("card-body-scroll").assertExists()
-        // Every text block of the question is composed (no 3-line clamp).
+        // 2.3.6: the body is cut, not clamped, and holds every block for a screen reader.
+        rule.onNodeWithTag("card-body").assertExists()
         val blocks = prompt.shownParts().blocks.filter { it.text.isNotBlank() }
         assertTrue(blocks.isNotEmpty())
         blocks.forEach { b ->
@@ -122,8 +122,10 @@ class TallQuestion2213UiTest {
             }
         }
         noTruncationUi()
-        rule.onNodeWithTag("card-body-scroll").assertExists()
+        // 2.3.6: the END shows by the answers, the line opens all of it, and the answers stay clickable.
         rule.onNodeWithText("Line 120 of a very long question", substring = true).assertExists()
+        rule.onNodeWithText("Show the whole question").performScrollTo().performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Line 1 of a very long question", substring = true).assertExists()
         rule.onNodeWithText("Yes", substring = true).performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf("1"), picked) }

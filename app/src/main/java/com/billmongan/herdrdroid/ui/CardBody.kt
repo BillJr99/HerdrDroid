@@ -7,12 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -69,6 +69,7 @@ internal fun CutBody(
 ) {
     var whole by remember { mutableStateOf(false) }
     var taller by remember { mutableStateOf(false) }
+    val capPx = with(androidx.compose.ui.platform.LocalDensity.current) { cap.roundToPx() }
     val room = if (whole) Modifier else Modifier.heightIn(max = cap)
     Box(room.clipToBounds()) {
         Column(
@@ -76,13 +77,13 @@ internal fun CutBody(
                 .fillMaxWidth()
                 // Bottom-aligned inside a cut box: the END of the text is what shows.
                 .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                .onSizeChanged { size -> if (!whole) taller = size.height > cap.roundToPx() }
+                .onSizeChanged { size -> if (!whole) taller = size.height > capPx }
                 .testTag(tag),
         ) { content() }
     }
     if (taller) {
         // The edge says something was cut; the line opens all of it.
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Line))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Line).testTag("$moreTag-edge"))
         TextButton(onClick = { whole = !whole }, modifier = Modifier.testTag(moreTag)) {
             Text(if (whole) "Show less" else "Show the whole question",
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -103,12 +104,12 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
     // scroll box of its own any more.
     SelectionContainer {
         CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more") {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (raw) parts.blocks.forEach { b ->
-                Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
-                    modifier = Modifier.testTag("card-raw"))
-            } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
-        }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (raw) parts.blocks.forEach { b ->
+                    Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
+                        modifier = Modifier.testTag("card-raw"))
+                } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
+            }
         }
     }
     if (!raw) {

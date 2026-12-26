@@ -104,7 +104,7 @@ class NoCardsInTerminal2233UiTest {
     @Test fun anOhMyPiForm() = onlyInChat(res("screens/omp/live-2026-11-24-ask/ask-open-other.ansi"), "omp", "Submit")
 
     private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
-    private val cardTags = listOf("card-title", "card-body-scroll", "question-place", "raw-answer", "terminal-question", "terminal-permission", "bang-card")
+    private val cardTags = listOf("card-title", "card-body", "question-place", "raw-answer", "terminal-question", "terminal-permission", "bang-card")
     private fun noCards() = assertEquals("cards in Terminal view", emptyList<String>(), cardTags.filter { count(it) > 0 })
     private fun back() { rule.onNodeWithText("Back to chat").performScrollTo().performClick(); rule.waitForIdle() }
 

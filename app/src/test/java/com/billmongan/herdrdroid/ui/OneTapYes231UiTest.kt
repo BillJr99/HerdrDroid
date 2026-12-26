@@ -66,17 +66,18 @@ class OneTapYes231UiTest {
 
     private fun answer(label: String): SemanticsNodeInteraction = rule.onNode(hasText(label, substring = true) and hasClickAction())
     private fun tap(label: String) { answer(label).performScrollTo().performClick(); rule.waitForIdle() }
-    private fun range() = rule.onNodeWithTag("card-body-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
     private fun told() = rule.onAllNodesWithText("Read from the start", substring = true).fetchSemanticsNodes().size
     private fun sent(vararg keys: String) = rule.runOnIdle { assertEquals(keys.toList(), picked) }
 
     @Test fun oneYesSendsALongApprovalWhoseStartWasNeverSeen() {
         show(approval(long))
-        assertTrue("it is longer than its room", range().maxValue() > 0f)
-        assertEquals("it opens at its end", range().maxValue(), range().value())
+        // 2.3.6: the card shows the question's END next to the answers, and has no scroll of its own.
+        val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the card body has no vertical scroll range: $axis", axis == null)
+        rule.onNodeWithTag("card-body-more").assertExists()
         tap("Yes")
         sent("1")
-        assertEquals("and stays where it was", range().maxValue(), range().value())
         assertEquals(0, told())
     }
 
@@ -108,8 +109,10 @@ class OneTapYes231UiTest {
         sent("1")
     }
 
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxGoesWithOneTapUnread() {
+    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatIsCutInItsBoxGoesWithOneTapUnread() {
         show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
+        // 2.3.6: a long script is cut with the card's line, not scrolled in its own box.
+        rule.onNodeWithTag("card-body-more").assertExists()
         tap("Yes")
         sent("1")
         assertEquals(0, told())
