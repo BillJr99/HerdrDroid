@@ -137,7 +137,7 @@ class CrashReportOfferUiTest {
         try {
             // The row's count is what the list reads now, so it does not depend on the store having loaded.
             rule.setContent {
-                Column { ReportsList(vm, reportEntries(app, vm), onCopy = { _, text -> copied = text }, onClose = {}) }
+                Column { ReportsList(vm, reportEntries(app, vm), onCopy = { _, body -> copied = body }, onView = {}, onClose = {}) }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, copied) }
@@ -177,7 +177,7 @@ class CrashReportOfferUiTest {
     @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
         val vm = AppViewModel(app)
         try {
-            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onView = {}, onClose = {}) } }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithText("Send to coordinator").assertExists().assertIsNotEnabled()
             // No coordinator file, so the reason names it in plain words.
@@ -200,7 +200,7 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             vm.coordinatorSync.files["fixture"] = CoordinatorFile("lead", "p1")
-            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onView = {}, onClose = {}) } }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("crash-coordinator").performClick()
             assertEquals(1, vm.crashDelivery.ticketsForTest())
@@ -215,7 +215,7 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
-            rule.setContent { Column { ReportsList(vm, reportEntries(app, vm), onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, reportEntries(app, vm), onView = {}, onClose = {}) } }
             rule.onNodeWithText("problem · claude · on this phone", substring = true).assertExists()
             rule.onNodeWithText("crash · ", substring = true).assertExists()
         } finally {
