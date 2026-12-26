@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.questions.AdviceMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +43,10 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private val jobs = mutableStateMapOf<String, Job>()
     private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
+    /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
+    private val pulled = mutableMapOf<String, Long>()
+    /** The plugin's own open list, by server, for at most thirty seconds. */
+    private val waiting = mutableMapOf<String, Pair<Long, Map<String, String>>>()
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
@@ -57,6 +62,59 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
 
     private fun key(info: JSONObject, source: String) = info.optJSONObject("keys")?.optString(adviceHash(source)).orEmpty()
+
+    /**
+     * hd236 "he is looking at it": a card with no recommendation yet tells the running plugin to ask
+     * at once. Once per card a minute, in the background; an older plugin has no `now` and its refusal
+     * is ignored. The plugin knows a question by its own id, so its `waiting` list supplies it.
+     */
+    fun pull(server: String, paneId: String, question: String) {
+        if (vm.locked || !vm.serverLive(server)) return
+        val wanted = question.norm()
+        val key = "$server|$paneId|$wanted"
+        val now = SystemClock.elapsedRealtime()
+        if (now - (pulled[key] ?: -60_000L) < 60_000L) return
+        pulled[key] = now
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
+        val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return
+        vm.viewModelScope.launch {
+            val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@launch
+            runCatching { client.adviceCall(root, "now", connection, JSONObject().put("id", id)) }
+            // The answer lands in the suggestion folder; read it again soon, without a touch.
+            delay(1_500)
+            runCatching { vm.waiting.batch.tend() }
+        }
+    }
+
+    private suspend fun waitingIds(server: String, client: Herdr, connection: Any, root: String): Map<String, Map<String, String>> {
+        val now = SystemClock.elapsedRealtime()
+        waiting[server]?.let { (at, ids) -> if (now - at < 30_000L) return ids }
+        val shell = pluginCommand(root, "advice.py", "waiting")
+        val out = runCatching {
+            client.commands?.input(shell, ByteArray(0), connection)?.out ?: client.ssh.execNow(shell, 10L, connection).out
+        }.getOrNull().orEmpty()
+        val ids = mutableMapOf<String, MutableMap<String, String>>()
+        var fence = false
+        for (line in out.lines()) {
+            val t = line.trim()
+            when {
+                t.startsWith("```") -> if (fence) break else fence = true
+                fence && t.startsWith("{") -> {
+                    val o = runCatching { JSONObject(t) }.getOrNull() ?: continue
+                    val id = o.optString("id").takeIf { it.startsWith("P-") } ?: continue
+                    val q = o.optString("question").takeIf { it.isNotBlank() } ?: continue
+                    val pane = o.optString("pane")
+                    ids.getOrPut(pane) { mutableMapOf() }[q.norm()] = id
+                }
+            }
+        }
+        val done = ids.mapValues { (_, v) -> v.toMap() }
+        waiting[server] = now to done
+        return done
+    }
+
+    private fun String.norm() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 
     fun progress(server: String, source: String): String? {
         val info = status(server)?.info ?: return null

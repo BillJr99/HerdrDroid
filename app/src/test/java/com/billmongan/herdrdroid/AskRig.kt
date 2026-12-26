@@ -170,6 +170,13 @@ internal open class AskSide(id: String) : Herdr.Commands {
     override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
         plugins.immediate(command)?.let { return it }
         if (" suggestions " in command) return readHints(command)
+        if ("user-suggestions" in command && "P-[0-9a-f]" in command) {
+            val folder = java.io.File(home, ".local/share/user-suggestions/coordinator")
+            val files = folder.listFiles { f -> f.name.matches(Regex("P-[0-9a-f]{16}[.]json")) }?.sortedByDescending { it.lastModified() } ?: emptyArray()
+            return ExecResult(0, files.joinToString("") {
+                "coordinator/${it.name.removeSuffix(".json")} ${it.readText().replace("\n", "").replace("\r", "")}\n"
+            }, "")
+        }
         if (" find-tool " in command) return codeTool.find(command, hasTool)
         if (" ask-queue " !in command) { others += command; return ExecResult(0, "", "") }
         check(expectedConnection === connection) { "a queue command on another connection" }
@@ -326,6 +333,8 @@ internal class FakePlugins {
     val uploaded = LinkedHashMap<String, ByteArray>()
     /** Answers a plugin's own script: its command and the request. */
     var script: (String, JSONObject) -> JSONObject? = { command, _ -> if (command == "info") JSONObject().put("ok", true) else null }
+    /** A plugin command whose real answer is not JSON, such as the advice `waiting` list. */
+    var raw: ((String, JSONObject) -> String?)? = null
 
     private fun asset(name: String) = ApplicationProvider.getApplicationContext<Application>().assets.open(name).use { it.readBytes() }
     private fun hashes(p: AppPlugin): String {
@@ -341,7 +350,9 @@ internal class FakePlugins {
     }
 
     private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
-    suspend fun immediate(command: String): ExecResult? = when {
+    suspend fun immediate(command: String): ExecResult? {
+        raw?.invoke(command.substringAfterLast(' '), JSONObject())?.let { return ExecResult(0, it, "") }
+        return when {
         "# needs-look" in command -> ExecResult(0, needsLook, "")
         "# needs-install" in command -> {
             needsRan += command
@@ -404,6 +415,7 @@ internal class FakePlugins {
             }
         }
         else -> null
+        }
     }
 
     fun input(command: String, input: ByteArray): ExecResult? {
@@ -415,7 +427,9 @@ internal class FakePlugins {
             return ExecResult(0, "", "")
         }
         ran += command
-        val reply = script(command.substringAfterLast(' '), JSONObject(input.toString(Charsets.UTF_8))) ?: throw java.io.IOException("broken pipe")
+        val body = JSONObject(input.toString(Charsets.UTF_8))
+        raw?.invoke(command.substringAfterLast(' '), body)?.let { return ExecResult(0, it, "") }
+        val reply = script(command.substringAfterLast(' '), body) ?: throw java.io.IOException("broken pipe")
         return ExecResult(if (reply.opt("ok") == true) 0 else 2, reply.toString(), "")
     }
 }

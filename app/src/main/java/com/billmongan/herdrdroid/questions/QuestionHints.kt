@@ -145,6 +145,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null) return null
         vm.adviceHold(server)?.let { return it }
+        // hd236 "he is looking at it": a card with no recommendation yet asks the running plugin to
+        // pull it at once, once a minute, in the background and without a touch.
+        if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.installed(server))
+            known[server].orEmpty().firstOrNull(matches)?.let { q -> vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) } }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN

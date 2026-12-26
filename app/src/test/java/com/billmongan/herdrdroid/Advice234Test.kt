@@ -552,6 +552,54 @@ class Advice234Test {
         }
     }
 
+    /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
+    @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() {
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.2.0", true, "/srv/advice")
+        val pid = "P-" + "a".repeat(16)
+        val digest = "a".repeat(64)
+        val pulls = mutableListOf<String>()
+        lateinit var asked: String
+        a.plugins.raw = { command, _ -> if (command == "waiting")
+            "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", digest) + "\n```" else null }
+        a.plugins.script = { command, body -> when (command) {
+            "info" -> JSONObject().put("ok", true).put("interface", 1).put("running", true).put("last_round", System.currentTimeMillis() / 1000)
+            "now" -> {
+                pulls += body.optString("id")
+                val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+                java.io.File(folder, "$pid.json").writeText(JSONObject().put("v", 2).put("id", pid).put("digest", digest)
+                    .put("pane", "p1").put("question", asked).put("answer", "Keep everything").put("reason", "It fits the plan.").put("by", "lead").toString())
+                JSONObject().put("ok", true)
+            }
+            else -> JSONObject().put("ok", true)
+        } }
+        question(a, menu); look()
+        asked = checkNotNull(entry(a).prompt).question
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        // The same card in the same minute pulls nothing again.
+        vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
+        settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
+        assertEquals(listOf(pid), pulls)
+        val p = checkNotNull(entry(a).prompt)
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
+        } }
+        rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
+    }
+
+    /** hd236: a plugin with no `now` answers nothing, and the card is no worse for it. */
+    @Test fun anOlderPluginWithoutNowIsLeftAlone() {
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.1.0", true, "/srv/advice")
+        val pid = "P-" + "a".repeat(16)
+        lateinit var asked: String
+        a.plugins.raw = { command, _ -> if (command == "waiting")
+            "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", "a".repeat(64)) + "\n```" else null }
+        question(a, menu); look()
+        asked = checkNotNull(entry(a).prompt).question
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        settle { false }
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+    }
+
     /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
     @Test fun onTheWayLastsOnlySixtySecondsThenSaysWhoHoldsIt() = adviceRig {
         question(a, menu); a.ask("Q-1")
