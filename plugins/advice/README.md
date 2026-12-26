@@ -70,8 +70,10 @@ coordinator’s own questions. Each row gives the wait in seconds as `waited`. T
 notice holds up to 8192 characters. Pull again after recommending answers to see
 the next items. The command skips masked requests and reads the worker’s saved
 list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
-when the list is empty. If the worker stopped or the list is over 30 seconds old,
-it reports the problem and shows no items.
+when the list is empty or no complete item fits. An oversized request still counts
+in the status total. In Idle or Never mode, a running worker reports that the list
+requires Always mode. In Always mode, a list older than 30 seconds is stale.
+A stopped worker reports that it is not running.
 
 When you open a card in Always mode, the phone can send its ID to `now` on standard
 input, for example `{"id":"R-1"}`. The worker checks the item again on its next round.

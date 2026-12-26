@@ -725,13 +725,15 @@ def policy_key(cfg, setup, doc, holds):
 def backlog(current):
     if not current:
         return [], {}, "The recommendation worker is not running."
+    cfg = settings(read(STATE / "config", {}))
+    if cfg.get("mode", "always") != "always":
+        return [], {}, "Waiting for an Always mode update."
     state = read(STATE / "waiting") or {}
     now = int(time.time())
     if state.get("owner") != current or not 0 <= now - state.get("at", 0) <= 30:
         return [], {}, "The recommendation list is stale."
-    cfg = settings(read(STATE / "config", {}))
     policy = policy_key(cfg, read(STARTUP), read(COORD), read(HOLDS, {}))
-    if cfg.get("mode", "always") != "always" or state.get("policy") != policy:
+    if state.get("policy") != policy:
         return [], {}, "Waiting for an Always mode update."
     items = []
     for row in state["items"]:
@@ -758,9 +760,8 @@ def pull(command, data, current):
     if error:
         return dict(ok=False, error=error)
     if command == "waiting":
-        if not items:
-            return dict(ok=True, waiting=0)
-        return notice(items, target)[0]
+        body, selected = notice(items, target)
+        return body if selected else dict(ok=True, waiting=0)
     item = next((r for r in items if r["id"] == data.get("id")), None)
     if not item:
         return dict(ok=False, error="Unknown question or request.")
