@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * hd236 (the user, 2026-12-26: Hermes "has a question it can't render and won't let me answer"):
@@ -73,7 +74,7 @@ class HermesApproval236Test {
 
     @Test fun theFourOptionCutBoxIsACardWithDenyAndAllowOnce() {
         for (cursor in 1..4) {
-            val c = assertNotNull("cursor $cursor", card(box(cursor = cursor)))
+            val c = checkNotNull(card(box(cursor = cursor))) { "cursor $cursor" }
             assertFalse("cursor $cursor", c.terminalReview)
             assertEquals("cursor $cursor", listOf("Deny", "Allow once"), c.choices.map { it.label })
             assertEquals("cursor $cursor", "$cursor", c.selected)
@@ -106,7 +107,7 @@ class HermesApproval236Test {
     @Test fun wrappedRowsAndNarrowPanesStillRead() {
         val long = listOf("execute_code <<'PY' --some-very-long-argument-that-wraps " + "x".repeat(60), "print(1)")
         for (width in listOf(68, 40)) {
-            val c = assertNotNull("width $width", card(box(command = long, width = width)))
+            val c = checkNotNull(card(box(command = long, width = width))) { "width $width" }
             assertEquals("width $width", listOf("Deny", "Allow once"), c.choices.map { it.label })
         }
     }
