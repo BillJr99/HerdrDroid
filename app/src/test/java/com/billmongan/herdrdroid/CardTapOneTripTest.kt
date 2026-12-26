@@ -29,8 +29,8 @@ class CardTapOneTripTest {
             val row = rig.tap()
             // What the user waits for is the tap to its keys: one trip for this dialog's single key. The
             // card's whole settle keeps its own ceiling, so a slow read afterwards cannot hide here.
-            assertTrue("the answer took ${rig.tripsToSend} round trips to the keys, target 1 (diag: ${rig.tapDiag})",
-                rig.tripsToSend == 1)
+            assertTrue("the answer took ${rig.tripsToSend} round trips to the keys, target 1, " +
+                "card guard=${rig.cardGuardPresent} (diag: ${rig.tapDiag})", rig.tripsToSend == 1)
             assertTrue("the tap itself took ${row.roundTrips} round trips, target 2", row.roundTrips <= 2)
         } finally {
             rig.close()
