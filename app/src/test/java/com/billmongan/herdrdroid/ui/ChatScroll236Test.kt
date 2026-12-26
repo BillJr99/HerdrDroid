@@ -79,11 +79,16 @@ class ChatScroll236Test {
         rule.waitForIdle()
     }
 
+    /** The transcript, on screen. A @Test body is not a composable context, so this wraps it. */
+    private fun chat(parts: QuestionParts) {
+        rule.setContent { Transcript(parts) }
+        rule.waitForIdle()
+    }
+
     /** A drag that starts on the question text must move the chat, not the card. */
     @Test
     fun aDragOnTheQuestionTextScrollsTheChat() {
-        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        rule.waitForIdle()
+        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-headline").performTouchInput { swipeUp() }
         rule.waitForIdle()
@@ -94,7 +99,7 @@ class ChatScroll236Test {
     /** A fling on the card scrolls the chat too, and the card has no scroll of its own. */
     @Test
     fun aFlingOnTheCardScrollsTheChatAndTheCardHasNoScroller() {
-        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         rule.waitForIdle()
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-body").performTouchInput { swipeUp() }
@@ -125,7 +130,7 @@ class ChatScroll236Test {
     /** Opening and closing holds the place: the chat does not move, and the same words stay under the finger. */
     @Test
     fun openingAndClosingHoldsThePlace() {
-        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
+        chat(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         rule.waitForIdle()
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithText("Show the whole question").performClick()
