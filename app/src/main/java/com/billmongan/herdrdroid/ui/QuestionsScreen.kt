@@ -497,6 +497,7 @@ internal fun QuestionsList(
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e),
+                        tapped = tapped,
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e), carriedChange = carriedChange(),
@@ -653,6 +654,8 @@ internal fun AlwaysAllowButton(
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
+    /** 2.3.6: the rows already tapped on this card, as (pane, server, keys, label). */
+    tapped: List<AppViewModel.TappedChoice> = emptyList(),
     carried: String?,
     carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },
