@@ -71,7 +71,7 @@ class PrivatePanes236Test {
     @Test fun anUnreadableListIsTheLastKnownOneAndSaysSo() = fixture {
         marks("fixture", listOf("hermes"), unreadable = true)
         val got = vm.privateMarks("fixture")
-        assertTrue("the read said it could not be used", got.unreadable)
+        assertEquals(true, got.unreadable)
         assertEquals(true, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
         // Two servers hold different lists.
         marks("other", listOf("claude"))
@@ -84,6 +84,6 @@ class PrivatePanes236Test {
     @Test fun aMarkedPaneIsPrivateInAReportToo() = fixture {
         marks("fixture", listOf("hermes"))
         val r = vm.noteFailure("fixture", "p1", "Not sent.", mark = "m1")
-        assertTrue("a private pane's screen stays out", r?.leftOut == PRIVATE_SCREEN)
+        assertEquals(PRIVATE_SCREEN, r?.leftOut)
     }
 }
