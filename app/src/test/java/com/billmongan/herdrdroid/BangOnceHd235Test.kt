@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.herdr.Backend
@@ -121,7 +122,8 @@ class BangOnceHd235Test {
     @Test fun aStalledReadStopsAtTenSeconds() = phone {
         logDelay = 30_000L
         failedCheck()
-        assertEquals(1, logReads)
+        // Background reads can start during the wait. Only the guarded read should time out.
+        assertEquals(listOf(10_000L), cancelledReadsMs)
     }
 
     @Test fun aSpecificHoldReasonSurvivesTheGenericTwoSecondHint() = phone {
@@ -188,6 +190,7 @@ class BangOnceHd235Test {
         private var status = "idle"
         private val commands = mutableListOf<String>()
         var logReads = 0
+        val cancelledReadsMs = mutableListOf<Long>()
         var logDelay = 0L
         var submittedAt: Long? = null
         var logAvailable = true
@@ -253,7 +256,13 @@ class BangOnceHd235Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("transcript" in command) {
                 logReads++
-                kotlinx.coroutines.delay(logDelay)
+                val start = SystemClock.uptimeMillis()
+                try {
+                    kotlinx.coroutines.delay(logDelay)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    cancelledReadsMs += SystemClock.uptimeMillis() - start
+                    throw e
+                }
                 if (logAvailable) return ExecResult(0, encode(log), "")
             }
             return ExecResult(3, "", "")
