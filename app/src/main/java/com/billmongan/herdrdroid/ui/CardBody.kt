@@ -69,13 +69,14 @@ internal fun CutBody(
 ) {
     var whole by remember { mutableStateOf(false) }
     var taller by remember { mutableStateOf(false) }
-    Box(Modifier.heightIn(max = if (whole) androidx.compose.ui.unit.Dp.Unspecified else cap).clipToBounds()) {
+    val room = if (whole) Modifier else Modifier.heightIn(max = cap)
+    Box(room.clipToBounds()) {
         Column(
             Modifier
                 .fillMaxWidth()
                 // Bottom-aligned inside a cut box: the END of the text is what shows.
                 .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                .onSizeChanged { size -> taller = !whole && size.height > cap.roundToPx() }
+                .onSizeChanged { size -> if (!whole) taller = size.height > cap.roundToPx() }
                 .testTag(tag),
         ) { content() }
     }
@@ -98,12 +99,16 @@ internal fun CutBody(
 internal fun CardBody(parts: QuestionParts, screen: String?) {
     val blocks = remember(parts, screen) { CardFormat.format(parts, screen) }
     var raw by remember(parts) { mutableStateOf(false) }
-    CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more") {
+    // Long-press still selects the question's text (2.2.19); the card just has no
+    // scroll box of its own any more.
+    SelectionContainer {
+        CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (raw) parts.blocks.forEach { b ->
                 Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                     modifier = Modifier.testTag("card-raw"))
             } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
+        }
         }
     }
     if (!raw) {

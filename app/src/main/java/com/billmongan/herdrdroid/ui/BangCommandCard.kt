@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -309,7 +310,9 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
     if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
     if (shown.isEmpty()) return
     // This is the pane's own list of commands, not a card body: it keeps scrolling.
-        Column(Modifier.heightIn(max = 420.dp).androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState(), reverseScrolling = true)) {
+        // This is the pane's own list of commands, not a card body: it keeps scrolling.
+        val list = rememberScrollState()
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(list, reverseScrolling = true)) {
         shown.forEach { card -> androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) } }
     }
 }
