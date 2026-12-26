@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks on .github/workflows/build.yml (run: python3 -I tools/test-shards/test_workflow.py)."""
 import os
+import re
 import unittest
 
 import yaml
@@ -158,6 +159,18 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("< shard-classes.txt", script)
         self.assertEqual(script.count('testDebugUnitTest "${args[@]}"'), 2)
         self.assertIn("MavenArtifactFetcher", script)
+
+    def test_every_plugin_with_tests_is_in_the_build(self):
+        """The recommendations plugin's own tests were in no job until 2.3.6, and red tests went unseen."""
+        runs = " ".join(str(st.get("run", "")) + " " + str(st.get("working-directory", ""))
+                        for job in load()["jobs"].values() for st in job.get("steps", []))
+        # plugins/{a,b}/tests is written out as plugins/a/tests plugins/b/tests before the search.
+        for names in re.findall(r"plugins/\{([a-z,-]+)\}/tests", runs):
+            runs += "".join(f" plugins/{n}/tests" for n in names.split(","))
+        plugins = os.path.join(ROOT, "plugins")
+        left_out = [n for n in sorted(os.listdir(plugins))
+                    if os.path.isdir(os.path.join(plugins, n, "tests")) and f"plugins/{n}/tests" not in runs]
+        self.assertEqual([], left_out)
 
 
 if __name__ == "__main__":
