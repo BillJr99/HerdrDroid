@@ -78,14 +78,18 @@ class CardTap236MeasureTest {
      * its ceiling down once the counts are measured.
      */
     @Test fun theNormalAnswerIsTwoRoundTripsOrFewer() {
+        val out = StringBuilder()
         val failures = mutableListOf<String>()
         for ((agent, path) in captures) {
             val rig = CardLatency230Test.LatencyRig(agent, res(path), 150)
             val trial = try { rig.run() } finally { rig.close() }
+            out.appendLine("TAP-GUARD $agent | ${trial.tapRealMs} ms | ${trial.tapRoundTrips} rt")
             if (trial.tapRoundTrips > 2) {
                 failures += "$agent: ${trial.tapRoundTrips} round trips, target 2"
             }
         }
+        // Printed as well as asserted so the CI log carries the numbers this test measures.
+        println(out.toString().trimEnd())
         assertTrue("answers still take more than two round trips:\n" + failures.joinToString("\n"),
             failures.isEmpty())
     }
