@@ -186,4 +186,25 @@ class ChatCacheTest {
     @Test fun aChatWithinLimitsIsNotCoerced() {
         assertEquals(chat, chat.coercedToPhoneLimits())
     }
+
+    /** Review H1: the trim forgets the shown start, so Load earlier re-reads the dropped range. */
+    @Test fun trimForgetsTheShownStartSoEarlierReadsTheDroppedRange() {
+        val many = (1..350).map { TextItem("c$it", "line $it") }
+        val out = chat.copy(items = many, more = false, start = 50L).coercedToPhoneLimits()
+        assertEquals(300, out.items.size)
+        assertEquals("c51", out.items.first().key)
+        assertTrue(out.more)
+        assertEquals(-1L, out.start)
+        assertEquals("/l.jsonl" to 50L, Transcript.earlierPoint(out.items, out.cursor, out.file, out.start))
+    }
+
+    /** Review H3: an item weighs its key plus its text fields, never JSON. */
+    @Test fun anItemWeighsItsKeyAndText() {
+        assertEquals(1 + 5, TextItem("k", "hello").memSize())
+        assertEquals(4 + 7, UserItem("send", "typing…", sending = true).memSize())
+        val tool = ToolItem("o1", "t1", "run", "Run it", "exec", "in", null, null, "output here",
+            ToolState.OK, "/w", null, emptyList(), null, null)
+        assertEquals("o1".length + "run".length + "Run it".length + "exec".length + "t1".length +
+            "in".length + "output here".length + "/w".length, tool.memSize())
+    }
 }

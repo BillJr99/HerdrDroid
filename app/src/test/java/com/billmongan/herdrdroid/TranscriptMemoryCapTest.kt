@@ -14,6 +14,8 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.OPEN_CHAT_MAX_ITEMS
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
 import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -44,18 +46,33 @@ class TranscriptMemoryCapTest {
     private lateinit var vm: AppViewModel
     private val computer = Computer()
 
-    /** One turn per read: user, assistant, 2 KB tool output. The pane id rides in the cursor. */
+    /**
+     * One turn per read by default: user, assistant, 2 KB tool output. The pane id rides in the cursor.
+     * Bulk mode answers every fresh read with a long line-keyed log; an "earlier" read gets the old
+     * chunk; live mode appends. Every command is captured for offset assertions.
+     */
     private class Computer : Herdr.Commands {
         override val connection: Any? = Any()
         private val turns = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private val paneIn = Pattern.compile(""""pane":"(p\d+)"""")
-        /** When set, every read answers with this bulk instead of a turn (a chat longer than the open limit). */
+        val captured = mutableListOf<String>()
+        /** When set, a fresh read answers with this bulk instead of a turn (a chat longer than the open limit). */
         var bulk: String? = null
+        var bulkCursor = """{"from":"/l.jsonl","start":50}"""
+        /** When set, reads append this chunk instead (a live session after earlier content loaded). */
+        var live: String? = null
+        val liveCursor = """{"from":"/l.jsonl","off":9999}"""
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) =
             ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-            bulk?.let { return ExecResult(0, """{"ok":true,"cur":{"off":1500},"reset":true,"more":false,"items":[$it]}""", "") }
+            captured += command
+            live?.let { return ExecResult(0, """{"ok":true,"cur":$liveCursor,"reset":false,"items":[$it]}""", "") }
+            if ("\"earlier\"" in command) {
+                val old = (1..50).joinToString(",") { """{"k":"c$it","t":"text","text":"old $it","ts":$it}""" }
+                return ExecResult(0, """{"ok":true,"cur":{"from":"/l.jsonl","start":-1},"reset":false,"more":true,"items":[$old]}""", "")
+            }
+            bulk?.let { return ExecResult(0, """{"ok":true,"cur":$bulkCursor,"reset":true,"more":false,"items":[$it]}""", "") }
             val m = paneIn.matcher(command)
             if (!m.find()) return ExecResult(1, "", "no pane")
             val pane = m.group(1)
@@ -174,8 +191,125 @@ class TranscriptMemoryCapTest {
                 assertEquals("g${OPEN_CHAT_MAX_ITEMS + 300}", shown.last().key)
                 assertEquals("g301", shown.first().key)
                 assertTrue("the trimmed chat still says there is more", vm.transcriptMore)
-                assertEquals("the live cursor is kept", """{"off":1500}""", field("transcriptCursor").get(vm))
+                assertEquals("the live cursor is kept", computer.bulkCursor, field("transcriptCursor").get(vm))
                 assertNotNull("newest times are kept", vm.transcriptTimes["g${OPEN_CHAT_MAX_ITEMS + 300}"])
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private suspend fun joinEarlier() {
+        val deadline = System.nanoTime() + 30_000_000_000L
+        while ((field("loadingEarlier").get(vm) as Boolean) && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            kotlinx.coroutines.delay(5)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun bigBulk(): String = (1..OPEN_CHAT_MAX_ITEMS + 100).joinToString(",") {
+        """{"k":"c$it","t":"text","text":"line $it","ts":$it}"""
+    }
+
+    /** Review H1: after a trim, Load earlier asks for the offset of the first kept item, no gap. */
+    @Test fun loadEarlierAfterATrimAsksForTheFirstKeptItem() {
+        start()
+        computer.bulk = bigBulk()
+        try {
+            runBlocking {
+                vm.screen = Screen.Agent("p0")
+                assertTrue("bulk read works", vm.readTranscript("p0"))
+                assertEquals(OPEN_CHAT_MAX_ITEMS, vm.transcriptItems.size)
+                vm.loadEarlier("p0")
+                joinEarlier()
+                val earlier = computer.captured.last { "\"earlier\"" in it }
+                assertTrue("earlier reads from the first kept line: $earlier", "\"earlier\":100" in earlier)
+                assertEquals("c1", vm.transcriptItems.first().key)
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Review H2: a live read after Load earlier keeps the old items; the trim waits. */
+    @Test fun liveReadAfterLoadEarlierKeepsTheOldItems() {
+        start()
+        computer.bulk = bigBulk()
+        computer.live = (OPEN_CHAT_MAX_ITEMS + 101..OPEN_CHAT_MAX_ITEMS + 110).joinToString(",") {
+            """{"k":"c$it","t":"text","text":"live $it","ts":$it}"""
+        }
+        try {
+            runBlocking {
+                vm.screen = Screen.Agent("p0")
+                assertTrue("bulk read works", vm.readTranscript("p0"))
+                vm.loadEarlier("p0")
+                joinEarlier()
+                assertEquals("c1", vm.transcriptItems.first().key)
+                computer.bulk = null
+                assertTrue("live read works", vm.readTranscript("p0"))
+                assertEquals("no trim while earlier content is up", OPEN_CHAT_MAX_ITEMS + 110, vm.transcriptItems.size)
+                assertEquals("c1", vm.transcriptItems.first().key)
+                assertEquals("c${OPEN_CHAT_MAX_ITEMS + 110}", vm.transcriptItems.last().key)
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Review H3: reads of an unchanged cache recount nothing. */
+    @Test fun unchangedReadsDoNotRecountSizes() {
+        start()
+        try {
+            runBlocking {
+                repeat(3) {
+                    vm.prefetchChats()
+                    joinPrefetch()
+                    vm.evictChatsIfNeeded()
+                }
+                assertEquals("one sizing per chat", 3, vm.chatSizeComputations.get())
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Review M3: a chat with a message still being sent is not evicted. */
+    @Test fun aChatWithAnUnsentMessageIsNotEvicted() {
+        start()
+        try {
+            runBlocking {
+                vm.memoryBudgetForTest = 1L
+                vm.keepCached("mem|p0", CachedChat(listOf(UserItem("s", "typing…", sending = true)),
+                    "cur", false, null))
+                vm.evictChatsIfNeeded()
+                assertEquals("the unsent message stays", 1, cache().size)
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Review M1: with no phone store, nothing leaves memory. */
+    @Test fun aMissingPhoneStoreKeepsChatsInMemory() {
+        start()
+        try {
+            vm.chatStoreForTest = null
+            runBlocking {
+                vm.memoryBudgetForTest = 1L
+                vm.keepCached("mem|p0", CachedChat(listOf(TextItem("t", "kept")), "cur", false, null))
+                vm.evictChatsIfNeeded()
+                assertEquals("no phone copy, no eviction", 1, cache().size)
             }
         } finally {
             vm.clearForTest()

@@ -3828,7 +3828,7 @@ class AppViewModel internal constructor(
     /** When each kept chat was last shown, by "server|pane" (2.3.5 step 2: eviction drops the least recently shown first). */
     internal val shownAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** 2.3.5 step 2: test budget for the chats kept in memory (the budget machinery lives in AppViewModelMemory.kt). */
+    /** 2.3.5 step 2: test budget for the chats kept in memory (the budget machinery lives in AppViewModelChatMemory.kt). */
     internal var memoryBudgetForTest: Long? = null
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
