@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
@@ -98,7 +100,7 @@ class ChatScroll236Test {
         assertTrue("a fling on the card moved the chat: $start -> $after", start != after)
         // The card itself has no scroller: its body is cut, not scrollable.
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
-            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
     }
 
@@ -153,12 +155,12 @@ class ChatScroll236Test {
         val row = "echo " + "x".repeat(400)
         question(QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, row))))
         val before = rule.onNodeWithTag("card-code").fetchSemanticsNode().config
-            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
+            .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
         assertTrue("the code box has a sideways scroll range", before != null && before.maxValue() > 0f)
         rule.onNodeWithTag("card-code").performTouchInput { swipeLeft() }
         rule.waitForIdle()
         val after = rule.onNodeWithTag("card-code").fetchSemanticsNode().config
-            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
+            .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
         assertTrue("the sideways scroll moved: $before -> $after", after != null && after.value() > 0f)
     }
 
