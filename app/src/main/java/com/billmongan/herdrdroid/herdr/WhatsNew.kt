@@ -25,11 +25,13 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.6",
         listOf(
+            WhatsNewItem("The coordinator sees the command in an open permission dialog and ignores notes above it.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("An answer to one command cannot carry over to a different command.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A recommendation waits only for the minute the coordinator is asked; after that the card says who holds it.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A recommendation the phone kept shows at once in Chat and Waiting on you, also after the app starts again.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A command echo, tool output or code is never shown as a question."),
             WhatsNewItem("After an agent restarts in the same tab, the chat follows the new session and the old one is not read as a question."),
-            WhatsNewItem("A message's delivery is checked against the log the running agent writes, so a restart does not offer a resend."),
+            WhatsNewItem("A message's delivery is checked against the log the running agent writes, so a restart does not offer a resend.")
         ),
     ),
     WhatsNewVersion(

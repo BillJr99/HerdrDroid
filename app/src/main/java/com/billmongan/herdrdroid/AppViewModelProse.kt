@@ -248,6 +248,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun of(serverId: String, p: Pane): ProseWait? {
         val w = held[key(serverId, p.id)] ?: return null
         if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark)) return null
+        if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         return w.copy(moved = w.moved || working, working = working).takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
     }
@@ -322,7 +323,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         // hd236 B4: while herdr still names the session the pane was in before a restart, the log is
         // not the one the running process writes, so its last sentence is never a question.
         if (vm.liveSession(p.id)?.herdrStale == true) return
-        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt) }.getOrNull() }
+        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt, p.agent) }.getOrNull() }
         val key = key(serverId, p.id)
         val was = held[key]?.takeIf { same(serverId, it.pane, p) }
         val at = open?.let { times[it.item] }?.plus(offset)
@@ -340,6 +341,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         newest.replace(key(serverId, p.id), screen)
         if (!p.atPrompt || p.agent == null) return
         looked[Follows.key(serverId, p)] = clock()
+        // 2.3.6 row 63: this screen's log decides, on any connected server, whether the turn asked you to
+        // run something; [readCommands] keeps it to one read per finished turn.
         readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
@@ -364,11 +367,13 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /**
      * 2.3.5: an agent that asks you to run a command is listed without its chat having been open. Its log is read for that
-     * once for each finished turn, and only when [screen] looks like it. Commands are listed for the open server alone.
+     * once for each finished turn, and only when [screen] looks like it. 2.3.6: on every connected server, not only the
+     * one that is open.
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
-        if (serverId != vm.current?.id || !p.status.over || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
+        if (!p.status.over || vm.paneOnScreen(serverId, p.id) || vm.paneIsPrivate(serverId, p) == true ||
+            !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
         val h = vm.clientFor(serverId) ?: return
         val connection = h.connectionIdentity
         val turn = turns[who] ?: 0
@@ -517,7 +522,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (items.isNullOrEmpty()) return drawn to null
             // The log goes further back than the screen: you may have written in this session.
             val yours = drawn?.let { q -> if (q.forAgent && items.any(TextQuestion::saidByYou)) q.copy(forAgent = false) else q }
-            val logged = TextQuestion.inLog(items)
+            val logged = TextQuestion.inLog(items, agent)
             if (logged != null) {
                 // The kept log of a pane that was not open may be old: its question counts while the screen has it.
                 val tail = TextQuestion.key(logged.question).takeLast(40)

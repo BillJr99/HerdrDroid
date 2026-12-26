@@ -135,6 +135,13 @@ object OmpAsk {
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
     private val PI_FOLDER = Regex("""^~?/\S*$""")
 
+    /**
+     * 2.3.6 row 76: omp's live status row (" π > ⬢ model > 📁 dir ▶────"), which sits right above
+     * its input box. In a chat without a log the screen view draws it as ordinary text, so it
+     * stands above the question card; it is a row about the pane, not part of the turn.
+     */
+    fun statusRow(row: String): Boolean = OMP_STATUS.matches(row.trim())
+
     internal fun onlyStatusRows(rows: List<String>): Boolean {
         val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
         return r.indices.all { i ->
@@ -465,14 +472,20 @@ object OmpAsk {
         if (!onlyStatusRows(screen.drop(end + 1))) return null
         val box = screen.subList(start + 1, end).map { it.trim() }
         if (box.isEmpty() || box.any { it.length < 2 || !it.startsWith("│") || !it.endsWith("│") }) return null
-        val scrolled = box.count { RAIL.containsMatchIn(it) } >= 2 && box.any(THUMB::containsMatchIn)
+        val marks = box.map { RAIL.find(it)?.range?.first }
+        val column = marks.filterNotNull().groupingBy { it }.eachCount().entries
+            .firstOrNull { it.value >= 2 && it.value > box.size / 2 }?.key
+        val scrolled = column != null && box.indices.any { marks[it] == column && box[it][column] == '█' }
         val head = HEADER.matchEntire(screen[start])!!.groupValues
-        return OmpAskWhole.Box(box.map { (if (scrolled) it.replace(RAIL, "") else it.removeSuffix("│")).removePrefix("│").removePrefix(" ").trimEnd() },
-            head[1].toIntOrNull(), head[2].toIntOrNull() ?: 1, scrolled && THUMB.containsMatchIn(box[0]), scrolled)
+        val rows = box.mapIndexed { i, line ->
+            val text = if (scrolled && column != null && marks[i] == column) line.take(column) else line.dropLast(1)
+            text.removePrefix("│").removePrefix(" ").trimEnd()
+        }
+        val atTop = scrolled && column != null && marks.first() == column && box.first()[column] == '█'
+        return OmpAskWhole.Box(rows, head[1].toIntOrNull(), head[2].toIntOrNull() ?: 1, atTop, scrolled)
     }
 
-    private val RAIL = Regex("""[█│] ?│\s*$""")
-    private val THUMB = Regex("""█ ?│\s*$""")
+    private val RAIL = Regex("""[█│] ?│$""")
 
     private fun promptCore(plain: String): Prompt? {
         val box = box(plain)

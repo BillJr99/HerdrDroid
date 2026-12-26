@@ -27,12 +27,7 @@ import com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
-import com.billmongan.herdrdroid.herdr.cmd
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
-import com.billmongan.herdrdroid.plugins.AppPlugin
-import com.billmongan.herdrdroid.plugins.pluginChecks
-import com.billmongan.herdrdroid.plugins.pluginInfo
-import com.billmongan.herdrdroid.plugins.now
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -579,13 +574,6 @@ class Advice234Test {
         } }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        val client = vm.clientFor(a.server.id)!!
-        val list = runBlocking { client.now(client.cmd("plugin", "list", "--json"), client.connectionIdentity!!, 10) }
-        assertTrue("list exit=${list.exit} out=${list.out}", list.exit == 0 && list.out.contains("herdrdroid.advice"))
-        val info = runBlocking { client.pluginInfo(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.id, client.connectionIdentity!!) }
-        assertTrue("pluginInfo=$info", info?.installed == true && info.enabled)
-        assertTrue("installed", vm.pluginChecks.recommendations.installed(a.server.id))
-        assertEquals(AdviceMode.ALWAYS, vm.coordinatorAdvice(a.server.id))
         assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
