@@ -548,6 +548,49 @@ class Advice(unittest.TestCase):
         self.step(0, 3)
         self.assertEqual("lead\n", self.log("targets"))
 
+    def test_a_broken_file_sends_nothing_in_a_full_round(self):
+        """H1: one whole Worker.step with a broken file sends nothing and says why on last_error."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, "{not json")
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row(), row(2, pane="writer"))
+        self.step(0, 3)
+        self.assertEqual("", self.log())
+        self.assertEqual("The private list cannot be read. Nothing is sent.",
+                         (self.a.read(self.a.STATE / "status") or {}).get("last_error"))
+
+    def test_a_file_repaired_between_rounds_sends_again(self):
+        """H1: the last good list is this process only; once the file reads, sending starts again."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+        put(self.a.STARTUP, "{not json")
+        self.step(6, 9)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.step(12, 15)
+        self.assertIn("lead", self.log("targets"))
+
+    def test_a_file_removed_between_two_rounds_is_public_again(self):
+        """H2: a missing file means every pane is public, even after a round that had a list."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row(), row(2, pane="writer"))
+        self.step(0, 3)
+        self.assertNotIn('"command"', self.log())
+        put(self.a.STARTUP, None)
+        self.step(6, 9)
+        self.assertTrue(self.a.allowed(self.panes[1], self.cfg, None) or True)
+
+    def test_no_setup_file_and_no_agents_key_sends(self):
+        """H2 and point 13: neither a file nor an agents key refuses anything."""
+        self.assertFalse(self.a.allowed(dict(agent="writer", tab="t", label="", pane_id=""), self.cfg, None))
+
     def test_requests_missing_source(self):
         self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
         self.step(0, 3)

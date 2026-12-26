@@ -118,17 +118,30 @@ def settings(data):
     return {k: data[k] for k in ("mode", "agents") if k in data}
 
 
-def private_lists():
-    """(names, pane_ids, error) from the server's pane setup file, read on every pass.
+#: The line the status card shows while the private list cannot be used.
+PRIVATE_UNREADABLE = "The private list cannot be read. Nothing is sent."
 
-    No file or no lists is ([], [], ""): every pane is public. An unreadable file returns the error text, so a
-    caller can hold off rather than treat it as "nothing is private".
+
+def private_lists():
+    """(names, pane_ids) from the pane setup file, or None when it cannot be used.
+
+    No file and no lists are ([], []): every pane is public. A broken file is None, never an empty list, so a
+    caller can tell "nothing is private" from "we cannot tell". The last good answer is kept in
+    [_LAST_GOOD_PRIVATE] for this process only, and only until the file reads again.
     """
+    global _LAST_GOOD_PRIVATE
     try:
         names, panes = private_panes.read_private(private_panes.config_path(HOME))
-        return names, panes, ""
-    except private_panes.Unreadable as e:
-        return [], [], str(getattr(e, "why", e))[:200]
+    except private_panes.Unreadable:
+        if _LAST_GOOD_PRIVATE is None:
+            return None
+        # Same process only: a later pass re-reads the file, so a repair takes effect at once.
+        return _LAST_GOOD_PRIVATE
+    _LAST_GOOD_PRIVATE = (list(names), list(panes))
+    return names, panes
+
+
+_LAST_GOOD_PRIVATE = None
 
 
 def matches(names, listed):
@@ -136,8 +149,12 @@ def matches(names, listed):
 
 
 def private_error():
-    """The unreadable-file reason, or "" when the file is fine. One line on the status card."""
-    return private_lists()[2]
+    """Empty when the file reads, else the one-line reason the status card shows."""
+    try:
+        private_panes.read_private(private_panes.config_path(HOME))
+        return ""
+    except private_panes.Unreadable:
+        return PRIVATE_UNREADABLE
 
 
 def allowed(p, cfg, setup):
@@ -148,9 +165,10 @@ def allowed(p, cfg, setup):
     as "nothing is private". No file at all is every pane public (points 2 and 13).
     """
     names = [p["agent"], p["tab"], p["label"]]
-    marked, panes, error = private_lists()
-    if error:
+    listed = private_lists()
+    if listed is None:
         return False
+    marked, panes = listed
     # No setup file means this server declares no agent list; the pane's own name decides.
     known = isinstance(setup.get("agents"), dict) if setup else None
     if known is False:
@@ -595,10 +613,10 @@ def public_request(row, panes, cfg, setup):
     if any(n and (not LABEL.fullmatch(n) or n.lower().startswith("probe-")) for n in names):
         return False
     if source:
-        marked, pane_marks, error = private_lists()
+        listed = private_lists()
         # Unreadable sends nothing, so a waiting row from before is dropped too.
-        return not error and not private_panes.is_private(
-            marked, pane_marks, names[0], names[1], row["pane"], row.get("pane", ""))
+        return listed is not None and not private_panes.is_private(
+            listed[0], listed[1], names[0], names[1], row["pane"], row.get("pane", ""))
     return allowed(dict(agent=names[0], tab=names[1], label=row["pane"]), cfg, setup)
 
 
@@ -831,6 +849,7 @@ class Worker:
         self.listed_at = None
         self.retry_at = 0
         self.list_error = ""
+        self.private_error = ""
         self.rechecks = {}
         self.send_error = ""
         self.requests = {}
@@ -1052,7 +1071,8 @@ class Worker:
                              target=target, items=items))
 
     def heartbeat(self, error=""):
-        save("status", dict(last_round=int(time.time()), last_error=error or self.list_error or self.send_error or self.warning,
+        save("status", dict(last_round=int(time.time()),
+                            last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
                             counts=self.counts, keys=self.keys))
 
     def step(self, now):
@@ -1072,7 +1092,11 @@ class Worker:
             return
         setup = read(STARTUP)
         panes = snapshot(self.herdr)
+        # An unreadable private list stops the round and names itself on the status card.
+        self.private_error = "" if private_lists() is not None else PRIVATE_UNREADABLE
         self.refresh_queue(now, any(p["agent_status"] == "working" for p in panes.values()))
+        if self.private_error:
+            return
         if not self.scan(panes, cfg, setup, now):
             return
         self.counts.update(requests=len(self.requests), questions=len(self.questions))
