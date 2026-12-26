@@ -9626,7 +9626,7 @@ class AppViewModel internal constructor(
         val cutAsk = if (prompt.hermesCutApproval && choice.label == "Allow once" && !confirmed) {
             val k = com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)
             com.billmongan.herdrdroid.herdr.ApproveAllAsk(choice.label, k,
-                k?.let { null } ?: "Not sent: the app can't tell which keys pick this option. Use the terminal.")
+                if (k == null) "Not sent: the app can't tell which keys pick this option. Use the terminal." else null)
         } else null
         val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice) ?: cutAsk
         if (ask != null && (!confirmed || voiceAllowed != null)) {
@@ -9821,8 +9821,17 @@ class AppViewModel internal constructor(
                 // highlight; taps meanwhile only retarget it. Its nulls are already reported.
                 val cutWait = fresh.hermesCutApproval
                 val focused = if (cutWait) {
-                    target.cutApprovalWait(h, fresh, choice, keys, checkNotNull(guard), { priorViewport = it }, { report(it) })
-                        ?: return@answerOnce
+                    try {
+                        target.cutApprovalWait(h, fresh, choice, keys, checkNotNull(guard), { priorViewport = it }, { report(it) })
+                            ?: return@answerOnce
+                    } catch (e: CardChanged) {
+                        // hd236: the box changed under the cut wait's send. The wait's keys are
+                        // stale: never send them, drop the pane's state, and say what changed.
+                        hermesCutStates.remove(target.server to paneId)
+                        readAfter(target.server, paneId)
+                        report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
+                        return@answerOnce
+                    }
                 } else if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
                 else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it })
                     ?: run {
