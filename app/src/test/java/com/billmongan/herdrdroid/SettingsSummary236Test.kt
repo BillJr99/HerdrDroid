@@ -35,6 +35,8 @@ class SettingsSummary236Test {
         // word by word ("checkpoints / on"); commas keep each part whole, so the
         // row stays the 56 dp it is designed to be.
         vm = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }
+        // The count is the only part the test app's own saved messages could disturb.
+        rule.runOnUiThread { vm!!.savedMessages.all.toList().forEach { vm!!.savedMessages.delete(it.id) } }
         val summary = vm!!.settingsSummary(SettingsPart.CHATS)
         assertEquals("0 saved messages, proof on, checkpoints on", summary)
         rule.setContent { SettingsPartScreen(vm!!, Screen.Part(SettingsPart.CHATS, Screen.Home)) }
