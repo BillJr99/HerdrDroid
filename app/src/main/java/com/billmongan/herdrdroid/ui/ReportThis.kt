@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -220,6 +221,44 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     )
 }
 
+/**
+ * The review of a crash or freeze file, which has no store of its own: the same actions the file's old dialog had,
+ * over the same text, with Send to coordinator on the file's own ticket.
+ */
+@Composable
+private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val r = remember(entry.name) { CrashReport.pending(context).firstOrNull { it.name == entry.name } }
+    if (r == null) {
+        LaunchedEffect(entry.name) { onDone() }
+        return
+    }
+    val delivery = vm.crashDelivery
+    val targets = delivery.targets()
+    var selected by rememberSaveable(r.name) { mutableStateOf<String?>(null) }
+    val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
+    val save = rememberTextSave({}) { r.text }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("${r.kind} report") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp,
+                    modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
+                ReportCoordinatorActions(vm, r.name)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CrashReport.issue(r)?.let { n -> ReportAction("Open issue #${issueNumber(n)}", "${r.kind} report") { openWeb(context, n) } }
+                    ReportAction("Copy", "${r.kind} report") { copyToClipboard(context, r.text) }
+                    ReportAction("Share", "${r.kind} report") { shareCrashReport(context, r) }
+                    ReportAction("Save…", "${r.kind} report") { save("herdrdroid-${r.name}") }
+                    ReportAction("Delete", "${r.kind} report") { CrashReport.discard(r); onDone() }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+    )
+}
+
 /** What the user may take out of the report and add to it before it goes anywhere. [left] is the screen's own current choice. */
 @Composable
 internal fun ReportReviewDialog(
@@ -229,8 +268,6 @@ internal fun ReportReviewDialog(
     deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
     otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
     onDelete: (() -> Unit)? = null,
-    /** The crash or freeze file this review stands for, when the row came from a file rather than the store. */
-    rowActions: Pair<PendingCrashReport, (PendingCrashReport) -> Unit>? = null,
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -273,14 +310,6 @@ internal fun ReportReviewDialog(
             TextButton(onClick = onDelete, enabled = saving.not(),
                 modifier = Modifier.fillMaxWidth().testTag("report-delete")) { Text("Delete", color = Palette.OrangeInk) }
         }
-        // A crash or freeze file has no store of its own: the row's own issue, share and save ride along here, so the
-        // one review holds the same actions a problem report has.
-        rowActions?.let { (r, share) -> key(r.name) {
-            CrashReport.issue(r)?.let { n -> TextButton(onClick = { openWeb(context, n) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Open issue #${issueNumber(n)}") } }
-            TextButton(onClick = { share(r) }, modifier = Modifier.fillMaxWidth().testTag("report-share-file")) { Text("Share ${r.kind} report") }
-            TextButton(onClick = { save(r.file.name) }, modifier = Modifier.fillMaxWidth().testTag("report-save-file")) { Text("Save ${r.kind} report") }
-        } }
         report.leftOut?.let { why ->
             Text(why, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("report-left-out"))
             if (leftOut != null) OutlinedButton(onClick = { added = !added }) { Text(if (added) "Leave the screen out" else "Add the screen text") }
@@ -320,7 +349,6 @@ internal fun ReportsSetting(vm: AppViewModel) {
     val context = LocalContext.current
     var entries by remember { mutableStateOf(reportEntries(context, vm)) }
     var listed by rememberSaveable { mutableStateOf(false) }
-    // One reviewed row: the list is closed while it is up, so a row's View reaches the same review here.
     // One reviewed row, held here: a row's View closes the list and opens the same review for either kind.
     var viewed by rememberSaveable { mutableStateOf<ReportEntry?>(null) }
     // A report written while this screen was up, or deleted in its review, shows when the list is opened.
@@ -331,23 +359,15 @@ internal fun ReportsSetting(vm: AppViewModel) {
     }
     if (listed) ReportsList(vm, entries, onClose = { listed = false }, onView = { viewed = it })
     viewed?.let { entry ->
-        val store = vm.failureReports
-        val kept = store.get(entry.name)
-        if (kept != null) ReportReviewDialog(
-            kept, leftOut = store.leftOutScreen(entry.name),
-            server = vm.servers.firstOrNull { it.id == kept.serverId }?.label ?: "its server",
-            saving = false, result = null,
-            onSave = { _, _ -> },
-            onShare = { _, _ -> shareBytes(context, entry.text.toByteArray(), entry.name + ".txt", "text/plain", open = false) },
-            onDone = { viewed = null },
-        ) else ReviewCrashReport(vm, entry) { viewed = null }
+        if (vm.failureReports.get(entry.name) == null) ReviewCrashReport(vm, entry) { viewed = null }
+        else ReportReview(vm, entry.name) { viewed = null }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReportsList(
-    vm: AppViewModel, entries: List<ReportEntry>, note: String? = null, onNote: (String?) -> Unit = {},
+    vm: AppViewModel, entries: List<ReportEntry>,
     /** Where a Copy goes, so a test can read it; the clipboard by default. */
     onCopy: (android.content.Context, String) -> Unit = { context, text -> copyToClipboard(context, text) },
     onClose: () -> Unit,
@@ -357,7 +377,7 @@ internal fun ReportsList(
     val context = LocalContext.current
     var deleting by remember { mutableStateOf<ReportEntry?>(null) }
     // Save… writes through the phone's own picker, so a row and the connection log save the same way.
-    val save = rememberTextSave({ onNote(it) }) { name -> entries.firstOrNull { it.name + ".txt" == name }?.text }
+    val save = rememberTextSave({}) { name -> entries.firstOrNull { it.name + ".txt" == name }?.text }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Reports") },
@@ -366,7 +386,6 @@ internal fun ReportsList(
                 Text(if (entries.isEmpty()) "No reports yet. Tap Report this under a note that says something did not go."
                     else "Crash, freeze and problem reports, newest first. The last ${FailureReports.KEEP} problem reports are kept.",
                     color = Palette.Muted, fontSize = 13.sp)
-                note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("report-list-note")) }
                 entries.forEach { r ->
                     key(r.name) {
                         HorizontalDivider(color = Palette.Line)
@@ -378,7 +397,9 @@ internal fun ReportsList(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             // Every row opens the same review, so each kind has the same actions.
                             ReportAction("View", "$title") { onView(r) }
-                            ReportAction("Copy", "$title") { onCopy(context, r.text); onNote("Copied.") }
+                            IconButton(onClick = { onCopy(context, r.text) }, modifier = Modifier.semantics { contentDescription = "Copy report: $title" }) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = Palette.Muted)
+                            }
                             // F6: a posted issue is an action of its own, on either kind.
                             r.issue?.let { n -> ReportAction("Open issue #$n", "report") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
                             ReportAction("Share", "$title") { shareBytes(context, r.text.toByteArray(), r.name + ".txt", "text/plain", open = false) }
@@ -404,7 +425,6 @@ internal fun ReportsList(
                     if (r.reviewId != null) vm.failureReports.delete(r.reviewId!!)
                     else CrashReport.pending(context).firstOrNull { it.name == r.name }?.let(CrashReport::discard)
                     vm.crashDelivery.forget(r.name)
-                    onNote(null)
                 }) { Text("Delete report") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
@@ -436,13 +456,12 @@ internal fun stackFirst(text: String): String {
 private fun listLine(r: ReportEntry): String {
     // A crash file's headline is the app version it was written by; a problem report's is its agent.
     val state = r.issue?.let { "issue #$it" } ?: r.state ?: "on this phone"
-    return listOfNotNull(r.kind, writtenAt(r.name).ifBlank { null }, r.headline.ifBlank { null }, state).joinToString(" · ")
+    return listOfNotNull(r.kind, writtenAt(r.at).ifBlank { null }, r.headline.ifBlank { null }, state).joinToString(" · ")
 }
 
-/** A crash or freeze file's time, from its name, which holds the phone's own time when it was written. */
-private fun writtenAt(name: String): String =
-    Regex("""(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(name)?.destructured
-        ?.let { (y, m, d, h, min) -> "$y-$m-$d $h:$min" }.orEmpty()
+/** A report's time, from when it was written: a file's own time, or a kept report's last moment. */
+private fun writtenAt(at: Long): String =
+    if (at <= 0L) "" else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(at))
 
 /** Puts [text] on this phone's clipboard, as a share would read it. */
 internal fun copyToClipboard(context: android.content.Context, text: String) {

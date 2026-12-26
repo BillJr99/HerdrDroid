@@ -42,9 +42,8 @@ class CrashReportOfferUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** What the list's last Copy put down, and what the list said about it. */
+    /** What the list's last Copy put down. */
     private var copied = ""
-    private var copiedNote: String? = null
 
     @After fun clean() {
         CrashReport.dir(app).deleteRecursively()
@@ -130,7 +129,7 @@ class CrashReportOfferUiTest {
 
     /** 2.3.6 slice 5: the one Diagnostics list holds a crash file too, and deletes it on your word. */
     @Test fun oneListHoldsACrashFileAndDeletesIt() {
-        copied = ""; copiedNote = null
+        copied = ""
         one()
         CrashReport.markOffered(CrashReport.pending(app).single())
         val text = CrashReport.pending(app).single().text
@@ -138,11 +137,10 @@ class CrashReportOfferUiTest {
         try {
             // The row's count is what the list reads now, so it does not depend on the store having loaded.
             rule.setContent {
-                Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = { copiedNote = it }, onCopy = { _, text -> copied = text }, onClose = {}) }
+                Column { ReportsList(vm, reportEntries(app, vm), onCopy = { _, text -> copied = text }, onClose = {}) }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, copied) }
-            rule.runOnIdle { assertEquals("Copied.", copiedNote) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             // F1: a crash row's review carries every action a problem report's does.
@@ -179,7 +177,7 @@ class CrashReportOfferUiTest {
     @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
         val vm = AppViewModel(app)
         try {
-            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), note = null, onNote = {}, onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onClose = {}) } }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithText("Send to coordinator").assertExists().assertIsNotEnabled()
             // No coordinator file, so the reason names it in plain words.
@@ -202,7 +200,7 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             vm.coordinatorSync.files["fixture"] = CoordinatorFile("lead", "p1")
-            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), note = null, onNote = {}, onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), onClose = {}) } }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("crash-coordinator").performClick()
             assertEquals(1, vm.crashDelivery.ticketsForTest())
@@ -217,7 +215,7 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
-            rule.setContent { Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = {}, onClose = {}) } }
+            rule.setContent { Column { ReportsList(vm, reportEntries(app, vm), onClose = {}) } }
             rule.onNodeWithText("problem · claude · on this phone", substring = true).assertExists()
             rule.onNodeWithText("crash · ", substring = true).assertExists()
         } finally {

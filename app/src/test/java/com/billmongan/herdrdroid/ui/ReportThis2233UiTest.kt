@@ -271,7 +271,7 @@ class ReportThis2233UiTest {
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
-                    ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> clip = text }, onClose = {})
+                    ReportsList(vm, listOf(entry(crash)), onCopy = { _, text -> clip = text }, onClose = {})
                 }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()

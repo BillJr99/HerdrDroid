@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import com.billmongan.herdrdroid.AppViewModel
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,10 +72,10 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
                 result?.let { Said(it, "crash-result") }
                 if (vm != null) CoordinatorButton(vm, report, onDone)
                 // 2.3.6 slice 5: a copy of the report, before it is kept anywhere.
-                TextButton(
+                IconButton(
                     onClick = { copyToClipboard(context, report.text); result = "Copied." },
-                    modifier = Modifier.fillMaxWidth().testTag("crash-copy"),
-                ) { Text("Copy") }
+                    modifier = Modifier.testTag("crash-copy"),
+                ) { Icon(Icons.Filled.ContentCopy, contentDescription = "Copy report", tint = Palette.Muted) }
                 onSave?.let { save ->
                     TextButton(
                         enabled = !saving,
