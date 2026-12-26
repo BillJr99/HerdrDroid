@@ -669,32 +669,33 @@ class PaneDraftTest {
 
     // ---- 2.3.6 (A): the log decides whether a draft went -------------------------------------
 
-    /** A log item; the keys are made unique per [items] call, since a list can hold the same words twice. */
-    private fun items(vararg texts: Pair<String, Boolean>): List<com.billmongan.herdrdroid.transcript.Item> =
-        texts.mapIndexed { i, (text, sending) ->
-            com.billmongan.herdrdroid.transcript.UserItem("k$i", text, sending)
-        }
+    /** Log items; each gets its own key, since a log can hold the same words twice. */
+    private fun items(vararg rows: String): List<com.billmongan.herdrdroid.transcript.Item> =
+        rows.mapIndexed { i, text -> com.billmongan.herdrdroid.transcript.UserItem("k$i", text) }
+
+    /** One logged message that is still on its way. */
+    private fun sending(text: String) = com.billmongan.herdrdroid.transcript.UserItem("s1", text, sending = true)
 
     @Test fun `the log counts the same words however the box wrapped them`() {
         val sent = "Please draft the reply about the vault push"
         // A long draft lands as one record whose rows break at other words.
-        assertEquals(1, logSends(items("Please draft the reply\nabout the vault push" to false), sent))
-        assertEquals(1, logSends(items(sent to false), sent))
-        assertEquals(0, logSends(items("a different message" to false), sent))
+        assertEquals(1, logSends(items("Please draft the reply\nabout the vault push"), sent))
+        assertEquals(1, logSends(items(sent), sent))
+        assertEquals(0, logSends(items("a different message"), sent))
     }
 
     /** The brief: the same text sent twice on purpose is two sends, not one "present". */
     @Test fun `the log counts the text sent twice as two`() {
         val sent = "run it again"
-        assertEquals(2, logSends(items(sent to false, sent to false), sent))
-        assertEquals(2, logSends(items(sent to false, sent to false, sent to false), sent))
+        assertEquals(2, logSends(items(sent, sent), sent))
+        assertEquals(3, logSends(items(sent, sent, sent), sent))
     }
 
     @Test fun `a message still on its way and other items are not counted`() {
         val sent = "run it again"
-        assertEquals(0, logSends(items(sent to true), sent))
+        assertEquals(0, logSends(listOf(sending(sent)), sent))
         assertEquals(0, logSends(listOf(com.billmongan.herdrdroid.transcript.TextItem("a", "run it again")), sent))
         assertEquals(0, logSends(emptyList(), sent))
-        assertEquals(0, logSends(items(sent to false), "   "))
+        assertEquals(0, logSends(items(sent), "   "))
     }
 }
