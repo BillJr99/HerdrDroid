@@ -202,6 +202,33 @@ class ReportThis2233UiTest {
         rule.runOnIdle { assertTrue(saved.isEmpty()) }
     }
 
+    /** 2.3.6 slice 5: the review's Send to coordinator keeps the review's own words and says where it goes. */
+    @Test fun sendToCoordinatorKeepsTheReviewsWords() {
+        rule.setContent {
+            ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
+                onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {},
+                onCopy = { lines, note -> clipboard(lines, note) },
+                deliveryLine = "Goes to lead on Desk.", onSend = { lines, note -> sent += lines to note })
+        }
+        rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
+        rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
+        rule.onNodeWithTag("report-coordinator").performScrollTo().performClick()
+        rule.runOnIdle {
+            val (lines, note) = sent.single()
+            assertFalse("the taken-out line went", "Allow this action?" in lines)
+            assertEquals("Idle.", note)
+        }
+        // And Copy puts the same words on the clipboard.
+        rule.onNodeWithText("Copy").performScrollTo().performClick()
+        assertTrue("the sentence went", "Note: Idle." in clipboardText())
+        assertFalse("the taken-out line went", "Allow this action?" in clipboardText())
+    }
+
+    private val sent = mutableListOf<Pair<List<String>, String>>()
+    private var clip = ""
+    private fun clipboard(lines: List<String>, note: String) { clip = lines.joinToString("\n") + "\nNote: $note" }
+    private fun clipboardText(): String = clip
+
     /**
      * 2.3.6 slice 5: one Diagnostics list holds both kinds. A crash report's row opens its own text and copies it;
      * a problem report's row opens the review.
