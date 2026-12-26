@@ -75,7 +75,7 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     part(SettingsPart.NOTIFICATIONS, "Tell me when an agent needs me" to "alerts sound watching battery", "Watch my other servers too" to "alerts",
         "Morning summary" to "daily", "Quiet hours" to "night sound silent days")
     part(SettingsPart.VOICE, "Voice Control" to "speak microphone hands-free", "Voice audio route" to "bluetooth speaker", "Voice commands" to "speak help")
-    part(SettingsPart.DIAGNOSTICS, "Reports" to "failure problem", "Crash reports" to "freeze", "Agent debug tools" to "bundle export pane screen reads", "Connection log" to "ssh copy save clear", "Bench mode" to "release checks")
+    part(SettingsPart.DIAGNOSTICS, "Reports" to "failure problem freeze crash report", "Agent debug tools" to "bundle export pane screen reads", "Connection log" to "ssh copy save clear", "Bench mode" to "release checks")
     part(SettingsPart.TIMED, "Pick a reversible recommended option after a wait" to "automatic answer minutes")
     add(SettingEntry("Tell me when a limit passes 80% or 95%, or resets", "Usage", "quota alerts notifications", seek = SEEK_USAGE))
     add(SettingEntry("Keep connected in the background", "Servers", "connection battery", seek = SEEK_CONNECTION))

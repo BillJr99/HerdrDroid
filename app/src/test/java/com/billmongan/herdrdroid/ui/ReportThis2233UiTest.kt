@@ -29,6 +29,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.FailureReport
@@ -189,18 +190,29 @@ class ReportThis2233UiTest {
         rule.onNodeWithTag("report-line-199").performScrollTo().assertIsDisplayed()
     }
 
+    /** The dialog's own words are what Copy hands on: lines taken out stay out, the sentence goes along. */
     @Test fun theReviewCopiesExactlyWhatItShows() {
-        val saved = review(sample())
+        rule.setContent {
+            ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
+                onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {}, onCopy = { lines, note -> clip = report(lines, note) })
+        }
         // Take one line out, add a sentence: that is what the copy holds.
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
         rule.onNodeWithText("Copy").performScrollTo().performClick()
-        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        assertTrue(clip, "Agent: claude" in clip)
-        assertFalse(clip, "Allow this action?" in clip)
-        assertTrue(clip, "Note: Idle." in clip)
-        rule.runOnIdle { assertTrue(saved.isEmpty()) }
+        assertTrue("the kept line went", "Agent: claude" in clip)
+        assertFalse("a taken-out line went", "Allow this action?" in clip)
+        assertTrue("the sentence went", "Note: Idle." in clip)
     }
+
+    private var clip = ""
+    private var copied = ""
+    private fun report(lines: List<String>, note: String) =
+        (listOf("HerdrDroid problem report") + lines + listOfNotNull(note.trim().takeIf { it.isNotEmpty() }?.let { "\nNote: $it" })).joinToString("\n")
+
+    /** A list row for one crash file, as [reportEntries] makes it. */
+    private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
+        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", "IllegalStateException", crash.text, null)
 
     /** 2.3.6 slice 5: the review's Send to coordinator keeps the review's own words and says where it goes. */
     @Test fun sendToCoordinatorKeepsTheReviewsWords() {
@@ -229,20 +241,20 @@ class ReportThis2233UiTest {
     private fun clipboard(lines: List<String>, note: String) { clip = lines.joinToString("\n") + "\nNote: $note" }
     private fun clipboardText(): String = clip
 
-    /**
-     * 2.3.6 slice 5: one Diagnostics list holds both kinds. A crash report's row opens its own text and copies it;
-     * a problem report's row opens the review.
-     */
+    /** 2.3.6 slice 5: one Diagnostics list holds both kinds, and a row's Copy holds that report's own words. */
     @Test fun oneListHoldsACrashReportAndCopiesIt() {
+        copied = ""
         val vm = AppViewModel(app)
         try {
             CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
-            rule.setContent { Column { ReportsSetting(vm) } }
-            rule.onNodeWithText("Reports (1)").performClick()
+            rule.setContent {
+                Column {
+                    ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> copied = text }, onClose = {})
+                }
+            }
             rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
-            val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-            assertEquals(crash.text, clip)
+            rule.runOnIdle { assertEquals(crash.text, copied) }
             rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()

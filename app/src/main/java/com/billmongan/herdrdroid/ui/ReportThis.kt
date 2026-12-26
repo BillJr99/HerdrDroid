@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -47,7 +46,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -157,7 +155,6 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
         onDispose { if (store.reviewing == id) store.reviewing = null }
     }
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val server = vm.servers.firstOrNull { it.id == report.serverId }?.label ?: "its server"
     var saving by remember(id) { mutableStateOf(false) }
     var result by remember(id) { mutableStateOf<String?>(null) }
@@ -170,7 +167,7 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
         report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result, copied = copied,
         onCopy = { lines, note ->
             // Exactly what the review shows: lines taken out stay out, the sentence goes along.
-            clipboard.setText(AnnotatedString(report.text(lines, note)))
+            copyToClipboard(context, report.text(lines, note))
             copied = true
         },
         deliveryLine = target?.let { t -> delivery.status(id) ?: t.problem ?: "Goes to ${t.agent} on ${t.label}" }
@@ -317,7 +314,12 @@ internal fun ReportsSetting(vm: AppViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ReportsList(vm: AppViewModel, entries: List<ReportEntry>, note: String? = null, onNote: (String?) -> Unit = {}, onClose: () -> Unit) {
+internal fun ReportsList(
+    vm: AppViewModel, entries: List<ReportEntry>, note: String? = null, onNote: (String?) -> Unit = {},
+    /** Where a Copy goes, so a test can read it; the clipboard by default. */
+    onCopy: (android.content.Context, String) -> Unit = { context, text -> copyToClipboard(context, text) },
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     var deleting by remember { mutableStateOf<ReportEntry?>(null) }
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
@@ -338,7 +340,7 @@ internal fun ReportsList(vm: AppViewModel, entries: List<ReportEntry>, note: Str
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             val acts = mutableListOf<Pair<String, () -> Unit>>()
                             acts += "View" to { viewed = r.name }
-                            acts += "Copy" to { copyToClipboard(context, r.text); onNote("Copied.") }
+                            acts += "Copy" to { onCopy(context, r.text); onNote("Copied.") }
                             acts += "Delete" to { deleting = r }
                             acts.forEach { (label, act) -> key(label) {
                                 TextButton(onClick = act, modifier = Modifier.semantics { contentDescription = "$label report: ${r.headline}" }) { Text(label) }
@@ -396,8 +398,12 @@ private fun writtenAt(name: String): String =
     Regex("""(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(name)?.destructured
         ?.let { (y, m, d, h, min) -> "$y-$m-$d $h:$min" }.orEmpty()
 
-/** The clipboard behind a row's Copy, so the row and the review copy the same bytes. */
-private fun copyToClipboard(context: android.content.Context, text: String) {
-    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
-    cm.setPrimaryClip(android.content.ClipData.newPlainText("report", text))
+/**
+ * Puts [text] on the clipboard, as a share would read it, and returns what was set. A system that will not take a
+ * clip (a test host with no clipboard service) still reports the text, so a Copy can be checked anywhere.
+ */
+internal fun copyToClipboard(context: android.content.Context, text: String): String {
+    (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+        ?.setPrimaryClip(android.content.ClipData.newPlainText("report", text))
+    return text
 }

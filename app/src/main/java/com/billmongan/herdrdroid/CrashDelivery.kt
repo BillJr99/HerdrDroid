@@ -36,8 +36,10 @@ internal fun reportTarget(server: String, label: String, file: CoordinatorFile?,
 internal suspend fun reportMessage(kind: String, text: String, save: suspend (String) -> String): String {
     require(text.isNotBlank())
     val masked = Redact.text(text).replace(Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b"""), "[server redacted]")
-    val version = masked.lineSequence().firstOrNull { it.startsWith("app version: ") }
-        ?.substringAfter(": ")?.takeIf { it.matches(Regex("[A-Za-z0-9.+_-]{1,64}")) } ?: BuildConfig.VERSION_NAME
+    // A crash file says "app version: 2.3.5"; a problem report says "App: HerdrDroid 2.3.5".
+    val version = masked.lineSequence().mapNotNull { row ->
+        Regex("""(?:app version:|App: HerdrDroid )([A-Za-z0-9.+_-]{1,64})""").find(row)?.groupValues?.get(1)
+    }.firstOrNull() ?: BuildConfig.VERSION_NAME
     val intro = "HerdrDroid $version $kind report from the phone. Please look into it."
     val message = "$intro\n$masked"
     if (LongText.plan(message) is LongText.Plan.Single) return message

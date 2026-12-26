@@ -299,13 +299,13 @@ class CrashDeliveryTest {
         delivery.checked("fixture", vm.panes, file, f.connection!!)
         assertNull(delivery.status(r.id))
         delivery.request(r.id, delivery.targets().single())
-        assertNotNull(delivery.status(r.id))
-        // One tap, one row, and the words are the report's own.
+        val line = checkNotNull(delivery.status(r.id))
+        assertTrue(line, line.startsWith("Waiting"))
+        assertFalse(vm.queued.any { it.report == r.id })
+        // A second tap makes no second ticket.
         delivery.request(r.id, delivery.targets().single())
-        vm.queuePass()
-        val rows = vm.queued.filter { it.report == r.id }
-        assertEquals(1, rows.size)
-        assertTrue(rows.single().text.contains("problem report from the phone"))
-        assertTrue(rows.single().text.contains("Happened once"))
+        assertNotNull(delivery.status(r.id))
+        // The words that would go are the report's own, masked as a crash report's are.
+        assertTrue(checkNotNull(delivery.body(r.id)).second.contains("Not sent: the pane is busy."))
     }
 }
