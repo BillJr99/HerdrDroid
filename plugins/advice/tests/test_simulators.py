@@ -14,7 +14,7 @@ spec.loader.exec_module(advice)
 class Screens(unittest.TestCase):
     def test_simulators(self):
         self.assertTrue(SCREENS.is_dir())
-        count = 0
+        history, ordinary = [], []
         for folder in sorted(SCREENS.iterdir()):
             if folder.name.startswith("hermes"):
                 continue
@@ -31,8 +31,10 @@ class Screens(unittest.TestCase):
                     # A subagent preview needs a key to open its menu. An incomplete
                     # Ask list has no usable selection. Neither supplies answer labels.
                     if expected["kind"] not in ("question", "approval") or expected["card"] in ("terminal-review", "none"):
+                        ordinary.append((folder.name, path.name, text))
                         self.assertIsNone(card)
                     else:
+                        history.append((folder.name, path.name, text))
                         cards += 1
                         self.assertIsNone(advice.question(pane, text + "\n❯ "))
                         self.assertIsNotNone(card)
@@ -43,8 +45,17 @@ class Screens(unittest.TestCase):
                     passed += 1
             if total:
                 print(folder.name, passed, "of", total, "including", cards, "cards")
-                count += total
-        self.assertGreater(count, 0)
+
+        self.assertTrue(history and ordinary)
+        # A stale blocked status must not revive a menu printed above later work.
+        for source, name, old in history:
+            quoted = "\n".join("  │ " + row for row in old.split("\n"))
+            for agent, current, text in ordinary:
+                pane = dict(agent=agent, pane_id="sample", agent_status="blocked")
+                for prefix, is_quote in ((old, False), (quoted, True)):
+                    with self.subTest(previous=(source, name), current=(agent, current), quoted=is_quote):
+                        self.assertIsNone(advice.question(pane, prefix + "\n" + text))
+        print("History combinations:", 2 * len(history) * len(ordinary))
 
     def test_omp_status_below_tool(self):
         pane = dict(agent="omp", pane_id="sample", agent_status="blocked")

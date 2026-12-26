@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "5c097fe200f17d296136046244f446a7068ef9d40772292be0b5a6bccc86d690"
+sha256 = "cf1ee44c201dab47576553e60e708b0cc95788043003072386b582ef2ef88857"
 
 [[files]]
 path = "herdr-plugin.toml"

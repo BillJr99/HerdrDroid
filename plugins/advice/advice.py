@@ -316,6 +316,11 @@ def dialog(p, rows):
         return None
     if agent == "omp":
         return omp_dialog(lines)
+    if agent == "pi":
+        # The working indicator is drawn on a border. Only a later menu can be live.
+        resumed = last(lines, r"^─+.*\bWorking\b")
+        if resumed is not None:
+            lines, rows = lines[resumed+1:], rows[resumed+1:]
     while lines and (not lines[-1] or EDGE.match(lines[-1]) or lines[-1].startswith("[home]")):
         lines.pop()
     if not lines:
