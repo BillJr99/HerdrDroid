@@ -2866,6 +2866,62 @@ class SuccessiveCardAnswerTest {
         fail("Draft action did not finish")
     }
 
+    /** Runs until the draft send watch for "p1" has ended. */
+    private fun Fixture.waitForDraftWatch() {
+        val deadline = System.nanoTime() + 12_000_000_000L
+        do {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+            Thread.sleep(1)
+            if (vm.draftWatchJobs.none { it.key.second == "p1" }) return
+        } while (System.nanoTime() < deadline)
+        fail("The draft watch never ended")
+    }
+
+    // ---- 2.3.6 (A): after Enter, look in the log; press again only while the box still holds it ----
+
+    /**
+     * The log reader's answer: a user item per row of [text], as the agent's chat logs a sent message.
+     * Wrapped in [body] so a test can return a failed read too.
+     */
+    private fun Fixture.logRead(text: String) {
+        val items = text.lines().filter { it.isNotBlank() }.mapIndexed { i, r ->
+            """{"k":"u$i","t":"user","text":${org.json.JSONObject.quote(r)}}"""
+        }.joinToString(",")
+        logRead = { """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}""" }
+    }
+
+    /** The watcher's card line for "p1", or null when no watch runs. */
+    private fun Fixture.watchLine(): String? = vm.draftWatches[vm.current?.id to "p1"]?.text
+
+    /**
+     * 2.3.6 A: the log decides. When it already holds the draft's words, no second Enter goes and the
+     * card says so; the box still holding the text is not proof on its own.
+     */
+    @Test fun theLogProvesTheDraftWentSoNoSecondEnterGoes() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        logRead("run the build")
+        vm.sendPaneDraft(draft)
+        waitForDraftAction()
+        assertEquals(listOf("enter"), sent.filter { it == "enter" })
+        drainWithTime { watchLine()?.startsWith("Sent.") == true }
+        assertEquals("one Enter only: the log already has it", 1, sent.count { it == "enter" })
+    }
+
+    /** 2.3.6 A: a log that cannot be read leaves the screen in charge, and nothing more is pressed. */
+    @Test fun anUnreadableLogLeavesTheScreenInChargeAndPressesNothingMore() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        logRead("someone else's words")
+        vm.sendPaneDraft(draft)
+        waitForDraftAction()
+        // The screen keeps the box full, so the watch presses again while it runs.
+        drainWithTime { sent.count { it == "enter" } >= 2 }
+        assertTrue("the watch presses while the box holds the same words", sent.count { it == "enter" } >= 2)
+    }
+
     @Test fun hermesDraftIsShownAndSendDraftPressesEnterOnce() = fixture("hermes", hermesBox("❯ Please draft the reply", "about the vault push")) {
         status(Status.IDLE)
         readSelectedPane()

@@ -643,6 +643,18 @@ internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean {
     return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && GROK_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
 }
 
+/**
+ * How many user messages in an agent's log say [text] (2.3.6, hd236-drafts A). The log is what
+ * proves a draft went: a wrapped draft lands as one record whose rows break at other words, so the
+ * words are compared ([sameDraftText]) rather than the exact characters. Counted, not merely present,
+ * because the user may have sent the same words twice on purpose.
+ */
+internal fun logSends(items: List<com.billmongan.herdrdroid.transcript.Item>, text: String): Int {
+    val want = text.trim()
+    if (want.isEmpty()) return 0
+    return items.count { it is com.billmongan.herdrdroid.transcript.UserItem && !it.sending && sameDraftText(it.text, want) }
+}
+
 /** What the chat says after Send draft or Clear draft (2.1.0). */
 internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
     PaneDraftAction.Outcome.SENT -> "Draft sent to $agent."

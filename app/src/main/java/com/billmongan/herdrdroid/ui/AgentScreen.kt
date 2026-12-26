@@ -823,6 +823,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 blockedNote = blockedDraft,
                 literalLabel = checked?.literalLabel == true,
                 automaticNotice = checked?.automaticNotice == true,
+                watching = vm.draftWatches[vm.current?.id to paneId]?.text,
             )
         }
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)

@@ -873,6 +873,14 @@ class AppViewModel internal constructor(
         internal set(value) { paneDraftShown = value }
     /** "send" or "clear" while a draft action runs, per (server, pane). */
     internal var draftActions by mutableStateOf<Map<Pair<String, String>, String>>(emptyMap())
+    /**
+     * 2.3.6 (hd236-drafts A): what the card says while the app looks in the agent's log for a Send draft,
+     * per (server, pane). The log decides; a box read empty alone is not proof.
+     */
+    internal var draftWatches by mutableStateOf<Map<Pair<String, String>, com.billmongan.herdrdroid.herdr.DraftWatch>>(emptyMap())
+        private set
+    /** 2.3.6 A: the send watch still running per (server, pane), so a second tap does not start another. */
+    internal val draftWatchJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
     fun paneDraftBusy(paneId: String): String? = current?.id?.let { draftActions[it to paneId] }
     /**
      * The last styled verdict and what it was read for (2.1.0): the pane, the input line on the plain

@@ -72,6 +72,8 @@ internal fun <T> PaneDraftCard(
     literalLabel: Boolean = false,
     /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
     automaticNotice: Boolean = false,
+    /** 2.3.6 A: the app is looking in the agent's log to see whether the draft went. */
+    watching: String? = null,
     /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
     sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
@@ -150,6 +152,10 @@ internal fun <T> PaneDraftCard(
                     enabled = interact && canClear, modifier = Modifier.testTag("pane-draft-clear")) {
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
+            }
+            // 2.3.6 A: the log's verdict on the send that just went, as one plain row with no toast.
+            watching?.let {
+                Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("pane-draft-watching"))
             }
             if (busy == DRAFT_WAITS) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Waiting for the pane. It goes by itself.", color = Palette.Muted, fontSize = 12.5.sp)
