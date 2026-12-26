@@ -241,7 +241,7 @@ class ReportThis2233UiTest {
         clip = ""
         val vm = AppViewModel(app)
         try {
-            CrashReport.write(app, "crash", "thread main: java.lang.thread main: IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
+            CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
