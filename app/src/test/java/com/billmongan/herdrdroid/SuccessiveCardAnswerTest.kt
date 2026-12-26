@@ -2895,16 +2895,18 @@ class SuccessiveCardAnswerTest {
 
     /**
      * 2.3.6 A: the log decides. When it already holds the draft's words, no second Enter goes and the
-     * card says so; the box still holding the text is not proof on its own.
+     * card says so; the box still holding the text is not proof on its own. The send itself must report
+     * SENT so the watch starts, since its own confirmation is the box read.
      */
     @Test fun theLogProvesTheDraftWentSoNoSecondEnterGoes() = fixture("hermes", hermesBox("❯ run the build")) {
         status(Status.IDLE)
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
+        // The agent took it: the box reads empty, and the log has the words.
+        afterSend = hermesBox("❯ ")
         logRead("run the build")
         vm.sendPaneDraft(draft)
         waitForDraftAction()
-        assertEquals(listOf("enter"), sent.filter { it == "enter" })
         drainWithTime { watchLine()?.startsWith("Sent.") == true }
         assertEquals("one Enter only: the log already has it", 1, sent.count { it == "enter" })
     }

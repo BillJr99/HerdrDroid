@@ -669,8 +669,9 @@ class PaneDraftTest {
 
     // ---- 2.3.6 (A): the log decides whether a draft went -------------------------------------
 
+    private var userKeys = 0
     private fun user(text: String, sending: Boolean = false) =
-        com.billmongan.herdrdroid.transcript.UserItem("k" + text.hashCode(), text, sending)
+        com.billmongan.herdrdroid.transcript.UserItem("k" + (userKeys++), text, sending)
 
     @Test fun `the log counts the same words however the box wrapped them`() {
         val sent = "Please draft the reply about the vault push"
