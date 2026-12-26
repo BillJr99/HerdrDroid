@@ -88,6 +88,9 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
 
 private const val NOTICE_MOST = 8192
 
+/** How long a notice may call itself "on its way": Bill's "brief moment", not the five minutes 2.3.4 used. */
+internal const val ON_THE_WAY_MS = 60_000L
+
 /** Match the queue's pane id, tab id or tab label. */
 private fun AskItem.asksAs(target: Pane): Boolean =
     namesPane(target) || pane == target.id || pane.equals(target.coordinatorTab, true) || tab.equals(target.coordinatorTab, true)
@@ -121,23 +124,36 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
 
     private val late = mutableStateMapOf<String, Set<String>>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
+    /** When each key was first seen open, so "on its way" cannot outlive the moment it describes. */
+    private val seen = mutableMapOf<String, Long>()
 
-    /** The one line for a request with no advice of the coordinator: why there is none yet. */
-    fun note(row: AskRow): String? {
+    /**
+     * 2.3.6, the user: "It shouldn't say on the way except for that brief moment when it is considering."
+     * "On its way" is for a notice that really went out and is younger than [ON_THE_WAY_MS]; after that the card
+     * says the plain state instead of leaving a stale promise on screen.
+     */
+    internal fun note(row: AskRow, now: Long = SystemClock.elapsedRealtime()): String? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
         val service = vm.pluginChecks.recommendations
         if (service.active(row.serverId) && vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS)
             return service.progress(row.serverId, row.sourceKey)
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
+        val asked = row.key in askedKeys[row.serverId].orEmpty()
+        val at = seen[row.key] ?: now.also { seen[row.key] = it }
+        val sent = now - at < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
-            row.key !in askedKeys[row.serverId].orEmpty() && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
+            !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> if (sent) ADVICE_BUSY else noRecommendation(lead)
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
-            row.key in askedKeys[row.serverId].orEmpty() -> ADVICE_WAITING
-            else -> ADVICE_SOON
+            asked -> if (sent) ADVICE_WAITING else noRecommendation(lead)
+            else -> if (sent) ADVICE_SOON else noRecommendation(lead)
         }
     }
+
+    /** The plain state when the brief "on its way" window has passed: who holds it, and what they are doing. */
+    private fun noRecommendation(lead: Pane): String =
+        "No recommendation yet: ${lead.coordinatorTab} is ${if (lead.adviceBusy) "on hold" else "not answering"}."
 
     fun tend(server: String) {
         fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && !vm.pluginChecks.recommendations.handles(server) && vm.coordinatorAdviceEnabled(server) &&
@@ -148,6 +164,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
         val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
+        seen.keys.retainAll(unadvised.map { it.key }.toSet())
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)

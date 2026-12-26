@@ -497,6 +497,21 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 
+    /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
+    @Test fun onTheWayLastsOnlySixtySecondsThenSaysWhoHoldsIt() = adviceRig {
+        question(a, menu); a.ask("Q-1")
+        look(); later()
+        val row = vm.waiting.open().single()
+        assertEquals(setOf(ADVICE_WAITING), setOf(vm.waiting.batch.advice.note(row)))
+        later(38)
+        assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
+        later(20)
+        val late = vm.waiting.batch.advice.note(row)
+        assertTrue("not on its way any more: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
+        assertTrue(late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
+        assertEquals(2, a.prompts.size)
+    }
+
     @Test fun afterFiveMinutesItSaysSoAndAsksOnceMore() = adviceRig {
         question(a, menu); a.ask("Q-1")
         look(); later(); later()
@@ -504,7 +519,7 @@ class Advice234Test {
         val row = vm.waiting.open().single()
         fun notes() = setOf(vm.waiting.batch.advice.note(row), vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         later(200)
-        assertEquals(setOf(ADVICE_WAITING), notes())
+        assertEquals(setOf(ADVICE_LATE), notes())
         later(120); later(30); later(70)
         assertEquals(setOf(ADVICE_LATE), notes())
         assertEquals("each once more", 4, a.prompts.size)
