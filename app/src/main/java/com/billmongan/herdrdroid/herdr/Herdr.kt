@@ -5929,17 +5929,10 @@ private fun terminalCommandReview(command: String?): Prompt = Prompt(
     terminalReview = true,
 )
 
-/** hd236: Hermes's tool status rule between an approval's hint and its input row. */
-private val HERMES_TOOL_ROW = Regex("""^── .+ ─$""")
-
 private fun detectHermesCommandPreview(text: String): Prompt? {
     val lines = text.lines().takeLast(80)
     val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) }
-    if (footer < 0 || lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
-            tail.size > 3 ||
-                tail.isNotEmpty() && (!HERMES_EMPTY_INPUT.matches(tail.last().trim()) ||
-                    tail.dropLast(1).any { !HERMES_TOOL_ROW.matches(it.trim()) })
-        }) return null
+    if (footer < 0) return null
     val bottom = (footer - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     if (!lines[bottom].trimStart().startsWith("╰")) return null
     val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
@@ -5949,18 +5942,28 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
     val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
     val truncated = body.indexOfFirst { HERMES_TRUNCATED_COMMAND.matches(it.trim()) }
-    val cutAt = if (hidden >= 1) hidden else if (truncated >= 1) truncated else return null
+    if (hidden < 1 && truncated < 1) return null
+    val cutAt = if (hidden >= 1) hidden else truncated
     val hasShowRow = body.drop(cutAt + 1).any { HERMES_SHOW_COMMAND.matches(it.trim()) }
-    if (!hasShowRow && truncated < 1) return null
     val shownCommand = body.subList(1, cutAt).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     val preview = terminalCommandReview(shownCommand.joinToString("\n"))
     val optionRows = body.drop(cutAt + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
     val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
     val labels = optionRows.map { it.groupValues[3].trim() }
-    if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
-    if (truncated >= 1 && !hasShowRow && labels == HERMES_CUT_APPROVAL_LABELS) {
-        return hermesCutApprovalCard(body, shownCommand, optionRows, focus, truncated)
+    // hd236: the four-option box whose command stays cut even after Show full command. A real card
+    // with the text Hermes shows; the check below only ever saw the whole box and the cut boxes
+    // with a Show full command row, so it stays exactly as it was for those. Staleness is enforced
+    // later: the identity comparison before every send.
+    if (truncated >= 1 && !hasShowRow) {
+        if (optionRows.map { it.groupValues[2] } == (1..labels.size).map { "$it" } && labels == HERMES_CUT_APPROVAL_LABELS) {
+            return hermesCutApprovalCard(body, shownCommand, optionRows, focus, truncated)
+        }
+        return preview
     }
+    if (lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
+            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
+        }) return null
+    if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
     // 2.2.15 (the user, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
     // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
     // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.

@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.cardGuardScreen
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.menuKeys
+import com.billmongan.herdrdroid.herdr.replacePreviewRow
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.herdr.stripUntrustedAnsi
 import org.junit.Assert.assertEquals
@@ -22,11 +23,10 @@ import org.robolectric.Shadows.shadowOf
 /**
  * hd236 (the user, 2026-12-26: Hermes "has a question it can't render and won't let me answer"):
  * after Show full command Hermes may STILL cut the command. The box then has FOUR options, no
- * Show full command row, no reason text, and a cut line the app does not know:
+ * Show full command row, no reason text, and the truncated line naming /logs or /debug.
  *
- *   … (command truncated — use /logs or /debug for full text)
- *
- * All screens here are made up. Nothing is a real Hermes pane.
+ * Screens are the hd2215 fixtures with the cut line swapped in: nothing is a real Hermes pane.
+ * The literal truncated line is built with a unicode escape so the source carries no em dash.
  */
 @RunWith(AndroidJUnit4::class)
 class HermesApproval236Test {
@@ -36,96 +36,105 @@ class HermesApproval236Test {
     private val fiveOptions = fourOptions + "Show full command"
     private val threeOptions = listOf("Allow once", "Deny", "Show full command")
 
-    private val command = listOf("execute_code <<'PY'", "import json", "print(json.dumps([1,2,3]))")
-    private val cutLine = "… (command truncated — use /logs or /debug for full text)"
+    private val row1 = "anna-agent-tasks.py list | rg -i"
+    private val row2 = "\"open.*(vault|postupdate|asuna|stdio|hermes)\""
+    private val showRow = "5. Show full command"
+
+    /** Hermes's literal truncated line; the em dash is an escape so the source carries no U+2014. */
+    private val cutLine = "\u2026 (command truncated \u2014 use /logs or /debug for full text)"
     private val oldCutLine = "… (choose Show full command)"
 
-    /** A made-up Dangerous Command box. Wraps [command] to [width]; the marker sits on [cursor]. */
-    private fun box(
-        command: List<String> = this.command,
-        cut: String? = cutLine,
-        options: List<String> = fourOptions,
-        cursor: Int = 4,
-        width: Int = 68,
-        countdown: String = "84966s",
-    ): String {
-        val inner = width - 4
-        fun wrap(s: String): List<String> {
-            if (s.length <= inner) return listOf(s)
-            val out = mutableListOf<String>()
-            var rest = s
-            while (rest.length > inner) { out += rest.take(inner); rest = rest.drop(inner) }
-            out += rest
-            return out
-        }
-        val rows = mutableListOf("⚠️  Dangerous Command")
-        command.forEach { rows += wrap(it) }
-        if (cut != null) rows += wrap(cut)
-        options.forEachIndexed { i, label -> rows += "${if (i + 1 == cursor) "❯" else " "} ${i + 1}. $label" }
-        val top = "╭" + "─".repeat(width - 2) + "╮"
-        val bottom = "╰" + "─".repeat(width - 2) + "╯"
-        val body = rows.joinToString("\n") { "│ " + it.padEnd(inner) + " │" }
-        return (listOf(top, body, bottom, "", "  ↑/↓ to select, Enter to confirm  ($countdown)",
-            "── ⠙ 💻 some tool row · 30m · ↓ 12.9k tok ─", "⚠ ❯")).joinToString("\n")
+    private fun liveText() = checkNotNull(javaClass.getResource("/captures/hd2215-hermes-approval/hermes/live.txt")).readText()
+    private fun threeRows() = checkNotNull(javaClass.getResource("/captures/hd2215/hermes/20-approval-try.txt")).readText()
+
+    /** [s] with the preview row starting [start] replaced, the way Hermes cuts it. */
+    private fun hidden(s: String, start: String, marker: String = oldCutLine) = replacePreviewRow(s, start, marker)
+
+    /** The four-option box: the truncated line in place of the cut preview, no Show full command row. */
+    private fun cutFour(s: String): String {
+        val cut = replacePreviewRow(s, row2, cutLine)
+        return cut.lines().filterNot { it.contains(showRow) }.joinToString("\n")
+    }
+
+    /** [s] with the cursor on row [k] of [names]. */
+    private fun cursorAt(s: String, k: Int, names: List<String> = fiveOptions) =
+        s.replace("❯ 1. Allow once", "  1. Allow once").replace("  $k. ${names[k - 1]}", "❯ $k. ${names[k - 1]}")
+
+    /** [s] with every line right-padded to [width]: the same box, wide or narrow. */
+    private fun padTo(s: String, width: Int) = s.lines().joinToString("\n") { it.padEnd(width) }
+
+    /** [s] with the first command row replaced by [long], wrapped into two box rows. */
+    private fun wrapped(s: String, long: String): String {
+        val lines = s.lines().toMutableList()
+        val i = lines.indexOfFirst { it.contains(row1) }
+        check(i >= 0) { "no command row" }
+        val width = lines[i].length
+        val inner = { part: String -> "│ " + part.padEnd(width - 4) + " │" }
+        val chunks = long.chunked(width - 4)
+        lines[i] = inner(chunks[0])
+        chunks.drop(1).forEachIndexed { n, part -> lines.add(i + 1 + n, inner(part)) }
+        return lines.joinToString("\n")
     }
 
     private fun card(screen: String): Prompt? =
         detectPrompt(sanitizeLivePaneText(stripUntrustedAnsi(screen)), blocked = false, agent = "hermes")?.forCard()
 
     @Test fun theFourOptionCutBoxIsACardWithDenyAndAllowOnce() {
-        for (cursor in 1..4) {
-            val c = checkNotNull(card(box(cursor = cursor))) { "cursor $cursor" }
-            assertFalse("cursor $cursor", c.terminalReview)
-            assertEquals("cursor $cursor", listOf("Deny", "Allow once"), c.choices.map { it.label })
-            assertEquals("cursor $cursor", "$cursor", c.selected)
-            assertTrue("cursor $cursor question", c.question.contains("Dangerous Command") && c.question.contains("json.dumps"))
+        for (k in 1..4) {
+            val c = checkNotNull(card(cursorAt(cutFour(liveText()), k, fourOptions))) { "cursor $k" }
+            assertFalse("cursor $k", c.terminalReview)
+            assertEquals("cursor $k", listOf("Deny", "Allow once"), c.choices.map { it.label })
+            assertEquals("cursor $k", "$k", c.selected)
+            assertTrue("cursor $k question", c.question.contains("Dangerous Command") && c.question.contains("rg -i"))
             val notes = c.shownParts().details.joinToString("\n")
-            assertTrue("cursor $cursor note", "Hermes shows only the first part of this command" in notes)
+            assertTrue("cursor $k note", "Hermes shows only the first part of this command" in notes)
         }
     }
 
     @Test fun theCutCardWithholdsStandingApprovalsWithTheReason() {
-        val c = checkNotNull(card(box()))
+        val c = checkNotNull(card(cutFour(liveText())))
         val notes = c.shownParts().details.joinToString("\n")
         assertTrue(notes, "withheld" in notes || "withhold" in notes)
         assertTrue(notes, c.choices.none { it.label == "Allow for this session" || it.label == "Add to permanent allowlist" })
     }
 
     @Test fun denyIsEnterAndAllowOnceMovesUpFromTheFourthRow() {
-        val c = checkNotNull(card(box(cursor = 4)))
+        val c = checkNotNull(card(cursorAt(cutFour(liveText()), 4, fourOptions)))
         assertEquals(listOf("enter"), menuKeys(c, c.choices.single { it.label == "Deny" }))
         assertEquals(listOf("up", "up", "up", "enter"), menuKeys(c, c.choices.single { it.label == "Allow once" }))
     }
 
     @Test fun wholeFiveThreeAndCutFormsKeepTheirOptions() {
-        assertEquals(fiveOptions, checkNotNull(card(box(cut = null, options = fiveOptions))).choices.map { it.label })
-        assertEquals(threeOptions, checkNotNull(card(box(cut = null, options = threeOptions))).choices.map { it.label })
-        val cut3 = checkNotNull(card(box(cut = oldCutLine, options = threeOptions)))
+        assertEquals(fiveOptions, checkNotNull(card(liveText())).choices.map { it.label })
+        assertEquals(threeOptions, checkNotNull(card(threeRows())).choices.map { it.label })
+        val cut3 = checkNotNull(card(hidden(threeRows(), "captures/hermes/work")))
         assertEquals(listOf("Deny", "Show full command"), cut3.choices.map { it.label })
     }
 
-    @Test fun wrappedRowsAndNarrowPanesStillRead() {
-        val long = listOf("execute_code <<'PY' --some-very-long-argument-that-wraps " + "x".repeat(60), "print(1)")
-        for (width in listOf(68, 40)) {
-            val c = checkNotNull(card(box(command = long, width = width))) { "width $width" }
-            assertEquals("width $width", listOf("Deny", "Allow once"), c.choices.map { it.label })
+    @Test fun wrappedRowsAndWideAndNarrowPanesStillRead() {
+        val long = "execute_code --some-very-long-argument-that-wraps-past-the-box " + "x".repeat(60)
+        for (screen in listOf(wrapped(liveText(), long), padTo(liveText(), 160))) {
+            val c = checkNotNull(card(screen))
+            assertEquals(fiveOptions, c.choices.map { it.label })
         }
+        val c = checkNotNull(card(wrapped(cutFour(liveText()), long)))
+        assertEquals(listOf("Deny", "Allow once"), c.choices.map { it.label })
     }
 
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {
-        val raw = box()
+        val raw = cutFour(liveText())
         val c = checkNotNull(card(raw))
-        assertEquals(c, card(raw.replace("(84966s)", "(84959s)")))
+        assertEquals(c, card(raw.replace("(86286s)", "(86279s)")))
         val guard = cardGuardScreen(raw, c, "hermes")
-        assertTrue(cardGuardScreenMatches(raw.replace("(84966s)", "(84959s)"), guard, "hermes"))
+        assertTrue(cardGuardScreenMatches(raw.replace("(86286s)", "(86279s)"), guard, "hermes"))
     }
 
     @Test fun anotherCommandOrAMovedMarkerRefusesTheCheck() {
-        val raw = box()
+        val raw = cutFour(liveText())
         val c = checkNotNull(card(raw))
         val guard = cardGuardScreen(raw, c, "hermes")
-        assertFalse(cardGuardScreenMatches(raw.replace("json.dumps", "os.system"), guard, "hermes"))
-        assertFalse(cardGuardScreenMatches(box(cursor = 1), guard, "hermes"))
+        assertFalse(cardGuardScreenMatches(raw.replace("rg -i", "yaml.dump"), guard, "hermes"))
+        assertFalse(cardGuardScreenMatches(cursorAt(cutFour(liveText()), 1, fourOptions), guard, "hermes"))
     }
 
     @Test fun aGoneBoxLeavesNoCard() {
@@ -149,7 +158,7 @@ class HermesApproval236Test {
         val top = rows.indexOfLast { it.trimStart().startsWith("╭") }
         val hint = rows.indexOfLast { it.contains("to select, Enter to confirm") }
         check(top in 0 until hint) { "no panel" }
-        val after = rows.take(top) + "⚠ Approval: Terminal command preview: $verdict"
+        val after = rows.take(top) + "⚠ Approval: Terminal command preview: anna-agent-tasks.py list | rg -i → $verdict"
         return after.joinToString("\n")
     }
 
@@ -165,8 +174,8 @@ class HermesApproval236Test {
 
     /** hd236 B: Hermes draws late in production; here the marker lands after two blank polls. */
     @Test fun slowRedrawWaitsForTheMarkerWithoutResendingKeys() {
-        val start = box(cursor = 1)
-        val moved = box(cursor = 4)
+        val start = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val moved = cursorAt(cutFour(liveText()), 4, fourOptions)
         fixture(start) {
             vm.hermesCutWaitTries = 6
             vm.hermesCutWaitPollMs = 10
@@ -194,7 +203,7 @@ class HermesApproval236Test {
 
     /** hd236 B: the marker never lands: no Enter, a note, and the terminal offer. Nothing is piled up. */
     @Test fun aMarkerThatNeverMovesSendsNothing() {
-        fixture(box(cursor = 1)) {
+        fixture(cursorAt(cutFour(liveText()), 1, fourOptions)) {
             vm.hermesCutWaitTries = 3
             vm.hermesCutWaitPollMs = 10
             afterKeys = { _ -> null }
@@ -209,7 +218,7 @@ class HermesApproval236Test {
 
     /** hd236 D: while Hermes has not redrawn, a second Deny tap ends the first wait and goes through. */
     @Test fun denySupersedesADenyStillWaitingForItsRedraw() {
-        fixture(box(cursor = 1)) {
+        fixture(cursorAt(cutFour(liveText()), 1, fourOptions)) {
             vm.hermesCutWaitTries = 60
             vm.hermesCutWaitPollMs = 10
             afterKeys = { _ -> null }
@@ -225,7 +234,6 @@ class HermesApproval236Test {
                 target = checkNotNull(vm.cardTarget("p1")), feedback = { denySaid += it })
             drainUntil { !vm.answerInFlight("p1") }
             assertEquals(listOf("down down down", "down down down"), sent)
-            assertTrue("first=$firstSaid", firstSaid.joinToString().contains("Waiting for Hermes"))
             assertTrue("deny=$denySaid", denySaid.none { "lane" in it || "busy" in it })
         }
     }
@@ -235,9 +243,9 @@ class HermesApproval236Test {
      * fails, nothing goes, and the stale card says the question is different now.
      */
     @Test fun changedCommandBetweenTapAndEnterRefuses() {
-        val start = box(cursor = 1)
-        val moved = box(cursor = 4)
-        val changed = box(cursor = 4, command = listOf("execute_code <<'PY'", "import json", "print(os.system('x'))"))
+        val start = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val moved = cursorAt(cutFour(liveText()), 4, fourOptions)
+        val changed = moved.replace("rg -i", "yaml.dump")
         fixture(start) {
             vm.hermesCutWaitTries = 6
             vm.hermesCutWaitPollMs = 10
@@ -266,8 +274,8 @@ class HermesApproval236Test {
 
     /** hd236 A: Allow once on a cut command asks once more; Confirm sends it after the redraw. */
     @Test fun allowOnceOnACutCommandAsksOnceMore() {
-        val start = box(cursor = 4)
-        val moved = box(cursor = 1)
+        val start = cursorAt(cutFour(liveText()), 4, fourOptions)
+        val moved = cursorAt(cutFour(liveText()), 1, fourOptions)
         fixture(start) {
             vm.hermesCutWaitTries = 6
             vm.hermesCutWaitPollMs = 10

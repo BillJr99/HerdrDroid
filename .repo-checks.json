@@ -246,31 +246,6 @@
         "77c77640ca50ac2e"
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
-    },
-    {
-      "paths": [
-        "app/src/test/java/com/billmongan/herdrdroid/HermesApproval236Test.kt"
-      ],
-      "rules": [
-        "em-dash"
-      ],
-      "lines": [
-        "ae4b05d0d4ddbd34",
-        "d1191cb18c5298c3"
-      ],
-      "reason": "hd236: the test quotes Hermes's literal cut line, which contains U+2014; the parser must match the byte Hermes draws"
-    },
-    {
-      "paths": [
-        "docs/refusals.md"
-      ],
-      "rules": [
-        "em-dash"
-      ],
-      "lines": [
-        "1730ff04d267df3f"
-      ],
-      "reason": "hd236: policy names Hermes's literal cut line, which contains U+2014"
     }
   ],
   "loop_key_exceptions": [
