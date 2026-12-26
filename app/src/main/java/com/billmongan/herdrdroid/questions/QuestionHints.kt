@@ -146,9 +146,13 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null) return null
         vm.adviceHold(server)?.let { return it }
         // hd236 "he is looking at it": a card with no recommendation yet asks the running plugin to
-        // pull it at once, once a minute, in the background and without a touch.
-        if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.installed(server))
-            known[server].orEmpty().firstOrNull(matches)?.let { q -> vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) } }
+        // pull it at once, once a minute, in the background and without a touch. An older plugin
+        // answers nothing and the pull says nothing about it.
+        if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
+            val pane = vm.paneOn(server, paneId)
+            val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
+            if (q != null) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
+        }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN

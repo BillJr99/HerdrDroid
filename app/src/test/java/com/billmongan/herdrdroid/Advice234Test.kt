@@ -596,7 +596,8 @@ class Advice234Test {
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
         assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
-        settle { false }
+        // Let the pull run, but do not idle far enough to make the question late.
+        repeat(3) { ask.idle(); Thread.sleep(20) }
         assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
     }
 
