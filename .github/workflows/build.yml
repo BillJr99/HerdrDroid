@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -41,6 +41,7 @@ jobs:
   # Read-only (PR #31 review 8): it runs Python from the candidate tree, so it gets no write token and the
   # checkout keeps no credentials.
   repo-checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -95,6 +96,9 @@ jobs:
   # Compiles the app and its tests once. The jobs below wait for it, so a compile error costs one machine
   # instead of eleven, and they take the compiled code from it instead of compiling again.
   compile:
+    # A branch of this repository already had its run when it was pushed. Its pull request would run the same
+    # commit again, so only a pull request from a fork runs here. The jobs that need this one follow it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -324,9 +328,21 @@ jobs:
           name: compiled
           path: ~/.gradle/caches/build-cache-1
 
+      # Two test classes talk to a real server. Only the shard that holds one of them starts its server.
+      - name: This shard's test classes
+        id: classes
+        run: |
+          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
+          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
+          for need in ws=WsBridgeTest herdr=BackendE2ETest; do
+            grep -q "[.]${need#*=}$" shard-classes.txt && echo "${need%%=*}=true" >> "$GITHUB_OUTPUT"
+          done
+          true
+
       # Docker Hub rate-limits the official Debian and Ubuntu base image pulls for the fixture
       # images; the Google mirror caches them and misses fall back to Docker Hub.
       - name: Docker Hub registry mirror
+        if: steps.classes.outputs.ws == 'true' || steps.classes.outputs.herdr == 'true'
         uses: docker/setup-docker-action@v5
         with:
           daemon-config: |
@@ -336,6 +352,7 @@ jobs:
 
       # A throwaway sshd behind websockify, for the SSH-over-WebSocket end-to-end test.
       - name: WebSocket test server
+        if: steps.classes.outputs.ws == 'true'
         run: |
           docker build -q -t hdws-test tools/ws-test-server
           docker run -d --name hdws-srv -p 8080:8080 hdws-test
@@ -353,6 +370,7 @@ jobs:
       # A throwaway SSH server running both the herdr TUI and herdr-core (the Herdr App's server),
       # for the backend end-to-end test.
       - name: herdr test server
+        if: steps.classes.outputs.herdr == 'true'
         run: |
           docker build -q -t hc-e2e tools/hc-e2e
           mkdir -p e2e/hckeys && chmod 777 e2e/hckeys
@@ -401,8 +419,6 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail
-          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
-          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
           args=()
           while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
           log=$(mktemp)
@@ -469,7 +485,7 @@ jobs:
   unit-tests-summary:
     name: unit tests summary
     needs: unit-tests
-    if: always()
+    if: always() && (needs.unit-tests.result != 'skipped' || github.event_name != 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

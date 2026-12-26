@@ -18,7 +18,7 @@ The precheck takes a few minutes. It catches compile errors and broken tests bef
 
 ### 2. Gate: the full suite
 
-The gate is the `build` workflow (`.github/workflows/build.yml`). It runs on every pushed branch and every pull request, and by hand with `workflow_dispatch`. The **compile** job compiles the app and its tests first, so a compile error stops the run on one machine. The other jobs that need the compiled code start after it and take that code from it. The jobs:
+The gate is the `build` workflow (`.github/workflows/build.yml`). It runs on every pushed branch and every pull request, and by hand with `workflow_dispatch`. The **compile** job compiles the app and its tests first, so a compile error stops the run on one machine. The other jobs that need the compiled code start after it and take that code from it. A pull request from a branch of this repository starts no second run, because the push of the same commit already had one. The jobs:
 
 - **repo-checks**: the leak and house-style checks and the refusal registry.
 - **lint**: Android lint, which fails only when the error count rises above the baseline.
@@ -34,6 +34,7 @@ A change passes the gate when every job passes.  A v* tag release publishes only
 The unit tests run in eight shards at once. In 2.3.0 the test classes take about 48 minutes of test time together, so each shard has about 6 minutes of tests, plus the build.
 
 - `tools/test-shards/shards.py` finds every top-level test class in `app/src/test` and `app/src/sharedTest`, and deals them out slowest first, each to the shard with the least time so far. `seconds.txt` in the same folder holds the measured seconds of the slow classes. Add a class there when it takes more than about 5 seconds; a class that is not listed counts as 1. Every class runs in exactly one shard.
+- `WsBridgeTest` and `BackendE2ETest` talk to a real server. Only the shard that holds one of them starts its server; `test_workflow.py` fails when another class reads a server's address.
 - Each shard passes its classes to Gradle as `--tests` filters and uploads its JUnit XML as `test-results-shard-N`.
 - The **unit tests summary** job first checks the split: `shards.py check` fails if a file with `@Test` has no class it could place, or if a shard is empty. It then downloads every shard's XML and prints one line with the totals, for example `TESTS total=4071 failures=0 errors=0 skipped=15 shards=4 classes=462`. It fails if any shard failed or uploaded nothing, if a class ran in two shards, or if no test ran at all. The shard-failed signal is the `needs.unit-tests.result` of the shard matrix, and `shards.py aggregate` exits non-zero when a shard uploaded no results, so the step stops before the summary can print green. It uploads the merged results as `test-results`.
 - To see which classes a shard runs: `python3 -I tools/test-shards/shards.py list --shard 2 --of 8`. To run its tests: `python3 -I tools/test-shards/test_shards.py` and `python3 -I tools/test-shards/test_workflow.py`.
