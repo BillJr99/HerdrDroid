@@ -398,12 +398,8 @@ private fun writtenAt(name: String): String =
     Regex("""(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(name)?.destructured
         ?.let { (y, m, d, h, min) -> "$y-$m-$d $h:$min" }.orEmpty()
 
-/**
- * Puts [text] on the clipboard, as a share would read it, and returns what was set. A system that will not take a
- * clip (a test host with no clipboard service) still reports the text, so a Copy can be checked anywhere.
- */
-internal fun copyToClipboard(context: android.content.Context, text: String): String {
+/** Puts [text] on this phone's clipboard, as a share would read it. */
+internal fun copyToClipboard(context: android.content.Context, text: String) {
     (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
         ?.setPrimaryClip(android.content.ClipData.newPlainText("report", text))
-    return text
 }
