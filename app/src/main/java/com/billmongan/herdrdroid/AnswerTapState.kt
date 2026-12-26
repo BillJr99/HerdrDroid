@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.herdr.Choice
 
 /**
