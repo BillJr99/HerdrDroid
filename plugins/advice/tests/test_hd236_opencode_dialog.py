@@ -16,7 +16,7 @@ DIALOG = (
 
 #: An agent's own notes above that dialog: prose, not a question.
 NOTES = (
-    "Tips for this brief (bill-tips):\n"
+    "Notes for this task:\n"
     "- Close a card only with a `verified:` note that names the evidence.\n"
     "- Never report on a file you did not open.\n"
 )
@@ -47,14 +47,14 @@ class OpenCodeDialog(unittest.TestCase):
         """The reported fault: a quoted brief line became the question and its
         '- ' bullets became options."""
         found = self.a.question(self.pane(), NOTES + DIALOG)
-        self.assertNotIn("bill-tips", found["question"])
+        self.assertNotIn("Notes for this task", found["question"])
         for choice in found["options"]:
             self.assertNotIn("verified:", choice)
             self.assertFalse(choice.startswith("- "))
 
     def test_a_line_ending_in_a_colon_with_one_bullet_is_not_a_question(self):
         """With no dialog on screen that prose is nothing at all."""
-        text = ("Tips for this brief (bill-tips):\n"
+        text = ("Notes for this task:\n"
                 "- Close a card only with a `verified:` note\n❯")
         self.assertIsNone(self.a.question(self.pane("done"), text))
 
