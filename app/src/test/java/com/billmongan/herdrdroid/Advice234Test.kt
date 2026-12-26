@@ -504,7 +504,10 @@ class Advice234Test {
         val row = vm.waiting.open().single()
         // Sent for certain: Answers232Test marks it the same way, so the card's words depend only on the clock.
         vm.waiting.batch.advice.asked(a.server.id, setOf(row.key))
-        assertEquals(setOf(ADVICE_WAITING), setOf(vm.waiting.batch.advice.note(row)))
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val n0 = vm.waiting.batch.advice.note(row)
+        val n1 = vm.waiting.batch.advice.note(row)
+        assertTrue("DIAG t0=$t0 asked=${row.key in vm.waiting.batch.advice.let { it.toString().let { _ -> true } }} n0=$n0 n1=$n1", false)
         later(38)
         assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
         later(20)
