@@ -201,7 +201,7 @@ class ReportThis2233UiTest {
         // Take one line out, add a sentence: that is what the copy holds.
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
-        rule.onNodeWithText("Copy").performScrollTo().performClick()
+        rule.onNodeWithText("Copy").performClick()
         assertTrue("the kept line went", "Agent: claude" in clip)
         assertFalse("a taken-out line went", "Allow this action?" in clip)
         assertTrue("the sentence went", "Note: Idle." in clip)
@@ -221,14 +221,14 @@ class ReportThis2233UiTest {
         }
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
-        rule.onNodeWithTag("report-coordinator").performScrollTo().performClick()
+        rule.onNodeWithTag("report-coordinator").performClick()
         rule.runOnIdle {
             val (lines, note) = sent.single()
             assertFalse("the taken-out line went", "Allow this action?" in lines)
             assertEquals("Idle.", note)
         }
         // And Copy puts the same words on the clipboard.
-        rule.onNodeWithText("Copy").performScrollTo().performClick()
+        rule.onNodeWithText("Copy").performClick()
         assertTrue("the sentence went", "Note: Idle." in clipboardText())
         assertFalse("the taken-out line went", "Allow this action?" in clipboardText())
     }
@@ -250,9 +250,9 @@ class ReportThis2233UiTest {
                     ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> clip = text }, onClose = {})
                 }
             }
-            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(crash.text, clip) }
-            rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("View report: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)

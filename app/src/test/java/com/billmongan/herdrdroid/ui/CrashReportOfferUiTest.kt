@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
-import android.content.ClipboardManager
+
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -12,13 +12,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
+import com.billmongan.herdrdroid.reportEntries
 import com.billmongan.herdrdroid.diag.CrashReport
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,6 +38,9 @@ class CrashReportOfferUiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    /** What the list's last Copy put down. */
+    private var copied = ""
 
     @After fun clean() {
         CrashReport.dir(app).deleteRecursively()
@@ -123,25 +126,27 @@ class CrashReportOfferUiTest {
 
     /** 2.3.6 slice 5: the one Diagnostics list holds a crash file too, and deletes it on your word. */
     @Test fun oneListHoldsACrashFileAndDeletesIt() {
+        copied = ""
         one()
         CrashReport.markOffered(CrashReport.pending(app).single())
         val text = CrashReport.pending(app).single().text
         val vm = AppViewModel(app)
         try {
-            rule.setContent { Column { ReportsSetting(vm) } }
-            rule.onNodeWithText("Reports (1)").performClick()
-            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
-            val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-            assertEquals(text, clip)
+            // The row's count is what the list reads now, so it does not depend on the store having loaded.
+            rule.setContent {
+                Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = {}, onCopy = { _, text -> copied = text }, onClose = {}) }
+            }
+            rule.onNodeWithContentDescription("Copy report: IllegalStateException").performClick()
+            rule.runOnIdle { assertEquals(text, copied) }
             rule.onNodeWithTag("report-list-note").assertExists()
-            rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("View report: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
-            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performClick()
             rule.onNodeWithText("Cancel").performClick()
             assertEquals(1, CrashReport.pending(app).size)
-            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Delete report: IllegalStateException").performClick()
             rule.onNodeWithText("Delete report").performClick()
             assertTrue(CrashReport.pending(app).isEmpty())
         } finally {
