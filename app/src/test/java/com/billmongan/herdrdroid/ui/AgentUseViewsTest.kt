@@ -22,9 +22,9 @@ class AgentUseViewsTest {
     private fun dollars(total: Double, estimated: Boolean, known: Boolean = true) =
         UseDollars(total, KindDollars(0.0, 0.0, 0.0, 0.0), estimated, known, missing = !known, unpriced = if (known) emptyList() else listOf("m"))
 
-    @Test fun a_first_read_says_it_is_counting() {
-        rule.setContent { AgentUseLine(AgentUseSummary(0, 0, null, counting = true, read = true)) }
-        rule.onNodeWithText("Counting tokens, older days follow…").assertIsDisplayed()
+    @Test fun a_first_read_shows_the_numbers_so_far() {
+        rule.setContent { AgentUseLine(AgentUseSummary(10, 20, null, counting = true, read = true)) }
+        rule.onNodeWithText("so far · still counting", substring = true).assertIsDisplayed()
     }
 
     @Test fun a_free_route_shows_zero_dollars() {

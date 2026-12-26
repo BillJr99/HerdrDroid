@@ -176,7 +176,7 @@ def codex_row(p):
             u.get("output_tokens", 0) or 0, 0.0, 1]
 
 
-def process_line(agent, line, fst, st):
+def process_line(agent, path, line, fst, st):
     if not line.strip():
         return
     try:
@@ -228,7 +228,8 @@ def process_line(agent, line, fst, st):
             # A resumed or forked session copied this entry into another file: count it once.
             return
         else:
-            ids[rid] = day
+            if day != "unknown":
+                ids[rid] = [path, day]
     old = sums.get(key)
     if old is None:
         sums[key] = list(row)
@@ -250,6 +251,9 @@ def read_file(agent, path, fst, deadline, st):
         fst.clear()
         fst.update({"off": 0, "sums": {}, "prev": None, "model": None})
         off = 0
+        # The file was rewritten shorter: its old entries are gone, so their ids count again (F1).
+        for rid in [r for r, v in st.get("ids", {}).items() if isinstance(v, list) and v and v[0] == path]:
+            del st["ids"][rid]
     if off >= size:
         return True
     complete = True
@@ -283,7 +287,7 @@ def read_file(agent, path, fst, deadline, st):
                 off += nl + 1 - pos
                 fst["off"] = off
                 pos = nl + 1
-                process_line(agent, line, fst, st)
+                process_line(agent, path, line, fst, st)
                 since += 1
                 if since % 500 == 0 and time.monotonic() >= deadline:
                     complete = False
@@ -323,7 +327,8 @@ def prune(agent, st, files):
             del st["cwd"][path]
     ids = st.get("ids") or {}
     for rid in list(ids):
-        if old_day(str(ids[rid])):
+        v = ids[rid]
+        if isinstance(v, list) and len(v) > 1 and old_day(str(v[1])):
             del ids[rid]
 
 

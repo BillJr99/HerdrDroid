@@ -57,4 +57,18 @@ class AgentUseSummaryTest {
         assertFalse(s.read)
         assertFalse(s.counting)
     }
+
+    @Test fun an_agent_the_reader_cannot_read_is_not_a_zero() {
+        val use = AgentUse("grok", emptyList(), complete = true, why = "no session log in this folder")
+        val s = summarizeAgentUse("grok", use, settings)
+        assertFalse(s.read)
+        assertFalse(s.counting)
+    }
+
+    @Test fun a_free_route_with_a_recorded_cost_shows_it() {
+        val use = AgentUse("omp", listOf(row(day(0), "some/paid-model", 1000, 100, cost = 0.4)), complete = true)
+        val s = summarizeAgentUse("omp", use, settings)
+        assertEquals(0.4, s.dollars!!.total, 0.0001)
+        assertFalse(s.dollars.estimated)
+    }
 }

@@ -155,6 +155,29 @@ class AgentUseTest(unittest.TestCase):
             row = t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]
             self.assertEqual(row["input"], 100)
 
+    def test_f1_a_log_rewritten_shorter_keeps_its_counts(self):
+        with tempfile.TemporaryDirectory() as home:
+            p = os.path.join(home, ".claude", "projects", "-w-x", "s.jsonl")
+            lines(p, [claude_row("m1")])
+            t = load(home)
+            self.assertEqual(t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]["input"], 100)
+            # A shake rewrites the log shorter with the same entry id.
+            lines(p, [{"timestamp": "2026-12-25T10:00:00Z", "message": {"id": "m1", "model": "m", "usage": {"input_tokens": 50}}}])
+            self.assertEqual(t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]["input"], 50)
+            # A copy of the same entry in another file still counts once.
+            q = os.path.join(home, ".claude", "projects", "-w-x", "copy.jsonl")
+            lines(q, [claude_row("m1")])
+            self.assertEqual(t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]["input"], 50)
+
+    def test_f5_unknown_days_are_not_kept_as_ids(self):
+        with tempfile.TemporaryDirectory() as home:
+            p = os.path.join(home, ".claude", "projects", "-w-x", "s.jsonl")
+            lines(p, [{"message": {"id": "u1", "model": "m", "usage": {"input_tokens": 100}}}])
+            t = load(home)
+            t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})
+            with open(state_file(home, "claude", "/w/x")) as fh:
+                self.assertEqual(json.load(fh)["ids"], {})
+
     def test_m2_gone_files_and_old_days_are_dropped(self):
         with tempfile.TemporaryDirectory() as home:
             p = os.path.join(home, ".claude", "projects", "-w-x", "s.jsonl")

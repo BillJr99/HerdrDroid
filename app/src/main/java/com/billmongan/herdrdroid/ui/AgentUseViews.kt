@@ -21,7 +21,12 @@ import com.billmongan.herdrdroid.herdr.amountText
 internal fun AgentUseLine(summary: AgentUseSummary, modifier: Modifier = Modifier) {
     if (!summary.read) return
     if (summary.counting) {
-        Text("Counting tokens, older days follow…", color = Palette.Muted, fontSize = 12.sp, modifier = modifier)
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Tokens today ${amountText(summary.today.toDouble(), LimitUnit.TOKENS)} · 7 days ${amountText(summary.week.toDouble(), LimitUnit.TOKENS)} so far · still counting",
+                color = Palette.Muted, fontSize = 12.sp,
+            )
+        }
         return
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {

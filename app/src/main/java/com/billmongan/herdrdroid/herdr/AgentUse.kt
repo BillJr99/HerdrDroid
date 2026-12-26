@@ -67,14 +67,19 @@ internal data class AgentUseSummary(
 /** Sums [use] over today and the seven days, and prices them by the one order. A free route is $0. */
 internal fun summarizeAgentUse(agent: String, use: AgentUse?, settings: UseSettings, now: Long = System.currentTimeMillis()): AgentUseSummary {
     if (use == null) return AgentUseSummary(0, 0, null, false, false)
+    // A folder the reader cannot read says why; it is not a zero (F2).
+    if (use.rows.isEmpty() && use.why != null) return AgentUseSummary(0, 0, null, false, false)
     val today = LocalDate.now()
     val cutoff = today.minusDays(6)
     fun day(r: AgentUseRow) = runCatching { LocalDate.parse(r.day) }.getOrNull()
     val week = use.rows.filter { day(it)?.isBefore(cutoff) == false }
     val todays = week.filter { day(it) == today }
     val tokens = { rows: List<AgentUseRow> -> rows.sumOf { it.kinds() } }
+    val recorded = use.rows.sumOf { it.cost }
     val dollars = if (QuotaProfiles.noPlan(agent)) {
-        UseDollars(0.0, KindDollars(0.0, 0.0, 0.0, 0.0), estimated = false, known = true, missing = false, unpriced = emptyList())
+        // A free route is $0 unless its log recorded a real cost (F4).
+        if (recorded > 0.0) UseDollars(recorded, null, estimated = false, known = true, missing = false, unpriced = emptyList())
+        else UseDollars(0.0, KindDollars(0.0, 0.0, 0.0, 0.0), estimated = false, known = true, missing = false, unpriced = emptyList())
     } else {
         useDollars(week.map { agentUseRow(agent, it) }, settings)
     }

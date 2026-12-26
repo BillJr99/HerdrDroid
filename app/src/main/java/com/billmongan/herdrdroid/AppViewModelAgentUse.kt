@@ -15,19 +15,28 @@ import kotlinx.coroutines.CancellationException
 /** The agent token totals are read from logs that can be large, so not with every round. */
 internal const val AGENT_USE_EVERY_MS = 5 * 60_000L
 
+/** While a first read is still counting, it is asked again soon, not in five minutes (F3). */
+internal const val AGENT_USE_AGAIN_MS = 20_000L
+
+/** The agents whose session logs the reader knows how to read. The rest are never asked (F2). */
+internal val AGENT_USE_READABLE = setOf("claude", "codex", "pi", "omp")
+
 /** 2.3.5: the token totals each server's agent session logs hold, per agent and folder. */
 internal class AgentUseStore {
     var use by mutableStateOf<Map<String, Map<String, AgentUse>>>(emptyMap())
         private set
     private val tried = mutableMapOf<String, Long>()
+    private val incomplete = mutableSetOf<String>()
 
     fun due(key: String, every: Long, now: Long): Boolean {
-        if (now - (tried[key] ?: 0L) < every) return false
+        val wait = if (key in incomplete) minOf(every, AGENT_USE_AGAIN_MS) else every
+        if (now - (tried[key] ?: 0L) < wait) return false
         tried[key] = now
         return true
     }
 
     fun took(serverId: String, key: String, read: AgentUse) {
+        if (read.complete) incomplete.remove(key) else incomplete.add(key)
         val map = use[serverId] ?: emptyMap()
         use = use + (serverId to (map + (key to read)))
     }
@@ -42,6 +51,8 @@ internal suspend fun AppViewModel.readAgentUse(serverId: String, h: Herdr, panes
         val agent = pane.agent.orEmpty()
         // OpenCode's own reader already reads its tokens; never read them twice.
         if (agent.isEmpty() || agent == "opencode") continue
+        // Only the agents the reader knows are asked; the rest would answer with a false zero (F2).
+        if (agent !in AGENT_USE_READABLE) continue
         val key = "$agent|${pane.cwd}"
         if (!seen.add(key)) continue
         if (!agentUse.due("$serverId|$key", AGENT_USE_EVERY_MS, now)) continue
