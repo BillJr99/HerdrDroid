@@ -504,8 +504,9 @@ class Advice234Test {
         vm.waiting.batch.advice.asked(a.server.id, setOf(vm.waiting.open().single().key))
         bar()
         rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
-        // Nothing else happens: only the clock moves past the minute (the rig idles the looper in real duration).
-        later(70)
+        // Nothing else happens: only the clock moves past the minute (shifted, not idled for a real one).
+        vm.waiting.batch.advice.clockShiftForTest = 61_000L
+        rule.mainClock.advanceTimeBy(61_000)
         rule.waitForIdle()
         val shown = vm.waiting.batch.advice.note(vm.waiting.open().single())
         assertTrue("the VM says so: $shown", shown != ADVICE_WAITING && shown != ADVICE_SOON)

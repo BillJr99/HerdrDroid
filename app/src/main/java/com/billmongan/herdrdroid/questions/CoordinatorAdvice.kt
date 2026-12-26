@@ -113,6 +113,8 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
 
 /** One attempt per server at a time. The next queue refresh retries a hold, never an uncertain write. */
 internal class CoordinatorAdvice(private val vm: AppViewModel) {
+    /** Test hook: shifts the minute's zero, so a UI test can cross it without idling the looper for a real minute. */
+    @Volatile internal var clockShiftForTest: Long = 0L
     @Volatile internal var beforeWriteForTest: (() -> Unit)? = null
     private val jobs = mutableMapOf<String, Job>()
     private val clocks = mutableMapOf<String, AdviceClock>()
@@ -143,7 +145,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val asked = row.key in askedKeys[row.serverId].orEmpty()
         // The clock starts where the open item is first noticed (tend), never here: opening a card late must not
         // buy another minute of "on its way". No entry means not yet noticed, which counts as now and stores nothing.
-        val noticed = seen[row.serverId]?.get(row.key)
+        val noticed = seen[row.serverId]?.get(row.key)?.minus(clockShiftForTest)
         val sent = noticed == null || now - noticed < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
@@ -168,7 +170,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val at = SystemClock.elapsedRealtime()
         val open = unadvised.associateBy { it.key }
         seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
-            .apply { open.forEach { (key, _) -> putIfAbsent(key, at) } }
+            .apply { open.forEach { (key, _) -> putIfAbsent(key, at + clockShiftForTest) } }
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)
