@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -176,6 +176,9 @@ def content(line):
 
 #: A screen that shows a prompt rather than work in progress. A spinner or a
 #: command echo is never one of these.
+PERMISSION = re.compile(r"(?i)^\s*(?:△\s*)?(?:permission required|approval required|"
+                        r"do you want to|allow .{0,40}\?)$")
+
 DIALOG = re.compile(r"(?i)\b(?:approve|approve\?|proceed|proceed\?|allow|allow this|"
                     r"which (?:one|next)|summarize .{0,40}\?|esc to cancel|enter to select)\b")
 
@@ -239,6 +242,32 @@ def question(p, text):
     # captured text must itself ask something. A trailing "?" on prose alone is
     # not enough: an idle pane ends in many shapes, and the answer to those would
     # be sent into a request nobody made.
+    # A permission box names itself; OpenCode prints "Permission required" with
+    # the command under it and three choices. That is the card even when the
+    # agent's own notes sit above it, because those notes are prose.
+    prompt = next((i for i, line in enumerate(lines) if PERMISSION.match(line)), None)
+    if prompt is not None:
+        rows_after = [line for line in lines[prompt + 1:] if line]
+        command = next((line for line in rows_after if line.startswith(("$ ", "❯ "))), "")
+        picks = []
+        for line in rows_after:
+            match = OPTION.match(line)
+            if match:
+                picks.append(match[1])
+            elif (line.split() and len(line.split()) >= 2
+                  and not line.startswith(("─", "△", "$ ", "❯ "))):
+                # The choices share one row: " Allow once   Always allow   Reject".
+                words = line.strip().split("  ")
+                picks.extend(part.strip() for part in words if part.strip())
+        picks = [pick for pick in dict.fromkeys(picks) if pick]
+        if not picks:
+            return None
+        # The id is about the ask and its choices, not about a spinner or the
+        # exact command text: four ids for one screen were sent in three minutes.
+        key = digest(p["pane_id"] + "\n" + lines[prompt] + "\n" + "|".join(picks))
+        return dict(id="P-" + key[:16], digest=key, pane=p["pane_id"],
+                    question=lines[prompt], options=picks[:6],
+                    context="" if SENSITIVE.search("\n".join(lines[:prompt])) else "\n".join(lines[:prompt])[-640:])
     asks = next((i for i in reversed(range(len(lines)))
                  if lines[i].endswith("?") and not OPTION.match(lines[i])), None)
     if asks is None:
@@ -531,8 +560,11 @@ class Worker:
             # herdr's numbers can be stale for half an hour after an agent
             # restarts inside its pane, so a changed screen also counts as an
             # event: remember the last rows seen and re-read when they differ.
+            same = self.seen.get(pid) == event
             last_rows = self.rows.get(pid)
-            if same and last_rows is not None:
+            # A pane whose herdr numbers are unchanged still gets read when its
+            # screen changed: herdr can be stale after an agent restarts.
+            if same and last_rows is None:
                 checks = self.rechecks.get(pid, [])
                 if not checks or now < checks[0]:
                     continue

@@ -21,8 +21,10 @@ are open, and every thirty seconds otherwise. If the list fails, it keeps the la
 result and still checks panes. It reads a pane when a turn ends or a dialog opens.
 A dialog that is still drawing gets another look after one, three and ten seconds.
 Once a dialog appears the worker checks it every fifteen seconds for a new question.
-It recognizes a question ending in a
-question mark and common numbered or bulleted choices. It can miss a question above
+It recognizes a selectable choice: a numbered, arrowed or bulleted list, or a
+permission box that names itself, with the question text it captures from the
+screen rather than from herdr's status alone. A screen that merely ends in a
+question mark is prose and is not asked about. It can miss a question above
 the visible screen or in an unfamiliar dialog.
 
 The worker collects items for three seconds and sends up to 8192 characters at once.
