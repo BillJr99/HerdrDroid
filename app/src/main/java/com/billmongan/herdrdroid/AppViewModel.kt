@@ -3820,53 +3820,8 @@ class AppViewModel internal constructor(
     /** When each kept chat was last shown, by "server|pane" (2.3.5 step 2: eviction drops the least recently shown first). */
     internal val shownAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** 2.3.5 step 2: test budget for the chats kept in memory; the app uses at most an eighth of its heap, and never more than 64 MB. */
+    /** 2.3.5 step 2: test budget for the chats kept in memory (the budget machinery lives in AppViewModelMemory.kt). */
     internal var memoryBudgetForTest: Long? = null
-    internal fun chatBudgetBytes(): Long =
-        memoryBudgetForTest ?: minOf(Runtime.getRuntime().maxMemory() / 8, 64L * 1024 * 1024)
-
-    /** Rough retained bytes of one kept chat: its items as the phone measures them, plus the four per-item time maps. */
-    internal fun estimateChatBytes(c: CachedChat): Long {
-        var n = 256L + (c.cursor.length + (c.title?.length ?: 0)) * 2L
-        for (i in c.items) n += 128L + (com.billmongan.herdrdroid.transcript.ChatCodec.toJson(i)?.toString()?.length ?: 64) * 2L
-        for (m in listOf(c.times, c.seen, c.logTimes, c.shown)) n += m.size * 160L
-        return n
-    }
-
-    /** Rough retained bytes of all chats kept in memory, with their keys. */
-    internal fun cachedBytesTotal(): Long =
-        transcriptCache.entries.sumOf { (k, c) -> k.length * 2L + estimateChatBytes(c) }
-
-    /** Keeps a chat in memory held to the phone copy's limits (2.3.5 step 2). */
-    private fun keepCached(key: String, c: CachedChat): CachedChat =
-        c.coercedToPhoneLimits().also { transcriptCache[key] = it }
-
-    /**
-     * Drops kept chats past [chatBudgetBytes], least recently shown first, until the total fits
-     * (2.3.5 step 2). Disk first: a chat leaves memory only after its copy is safely on the phone;
-     * a failed write keeps it in memory. Keys in [except] (the chat on screen) never go.
-     */
-    internal suspend fun evictChatsIfNeeded(except: Set<String> = emptySet()) {
-        val budget = chatBudgetBytes()
-        if (cachedBytesTotal() <= budget) return
-        val ordered = transcriptCache.keys
-            .filter { it !in except && !chatDiskEvicting.containsKey(it) }
-            .sortedBy { shownAt[it] ?: 0L }
-        for (key in ordered) {
-            if (cachedBytesTotal() <= budget) break
-            val c = transcriptCache[key] ?: continue
-            val sid = key.substringBefore('|')
-            val pid = key.substringAfter('|')
-            val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
-            chatDiskEvictEpoch[key] = gen
-            chatDiskEvicting[key] = gen
-            val saved = withContext(chatSaveDispatcher) { chatStore?.save(sid, pid, c) ?: true }
-            // A failed write keeps the chat in memory; a concurrent forget owns the outcome instead.
-            if (saved && chatDiskEvictEpoch[key] == gen) transcriptCache.remove(key)
-            chatDiskEvicting.remove(key, gen)
-            if (!saved) break
-        }
-    }
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
     private val realChatStore by lazy { sealedChatStore(getApplication()) }
@@ -3883,12 +3838,12 @@ class AppViewModel internal constructor(
     internal var saveLaneForTest: CoroutineDispatcher? = null
     internal val chatSaveDispatcher: CoroutineDispatcher get() = saveLaneForTest ?: saveLane
     /** The newest save asked for, per file: an older one still waiting is dropped (1.3.2, from a code review). */
-    private val saveGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val saveCounter = java.util.concurrent.atomic.AtomicLong()
+    internal val saveGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val saveCounter = java.util.concurrent.atomic.AtomicLong()
     /** In-memory disk-restore fence kept while a persisted-chat eviction is still queued on [chatSaveDispatcher]. */
-    private val chatDiskEvicting = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val chatDiskEvicting = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** Per-key monotonic generation of the latest persisted-chat eviction, retained after fence lift. */
-    private val chatDiskEvictEpoch = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val chatDiskEvictEpoch = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     internal val deletedServers = mutableSetOf<String>()
 
