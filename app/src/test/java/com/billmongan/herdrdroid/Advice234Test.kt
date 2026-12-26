@@ -502,6 +502,8 @@ class Advice234Test {
         question(a, menu); a.ask("Q-1")
         look(); later()
         val row = vm.waiting.open().single()
+        // Sent for certain: Answers232Test marks it the same way, so the card's words depend only on the clock.
+        vm.waiting.batch.advice.asked(a.server.id, setOf(row.key))
         assertEquals(setOf(ADVICE_WAITING), setOf(vm.waiting.batch.advice.note(row)))
         later(38)
         assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
