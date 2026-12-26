@@ -9566,8 +9566,15 @@ class AppViewModel internal constructor(
             // Only a card that has just been read, and whose pane has not answered anything since, can
             // stand in for a fresh read. A card that follows an answer keeps the full path so its "already
             // answered" and "the highlight moved" checks still run.
+            //
+            // A quick path that could not finish (its guard refused, or its arrows landed somewhere the
+            // next read could not confirm) returns false with nothing sent, so the full path below runs in
+            // this same tap and re-reads the screen: the tap is never lost and never answered blind.
             if (answerQuickPath(h, paneId, prompt, choice, target,
                     nativeChat = nativeChat, expandOnly = expandOnly, fitsRule = fitsRule)) {
+                // The keys are out and nothing after them waits for the button: answerOnce's finally
+                // releases the pane's lane now. The quick path keeps its "Sending" mark until its own read
+                // of the same pane lands, so the row folds with the card.
                 return@answerOnce
             }
 

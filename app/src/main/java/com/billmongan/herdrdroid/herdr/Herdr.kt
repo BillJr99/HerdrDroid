@@ -685,7 +685,7 @@ class Herdr internal constructor(
 
     // Card reads (including recovery) and dispatch must agree on the serializer. Plain
     // visible text trims row endings, which can change the exact command identity.
-    private fun visibleSnapshot(paneId: String, ansi: Boolean, lines: Int? = null): String {
+    internal fun visibleSnapshot(paneId: String, ansi: Boolean, lines: Int? = null): String {
         val args = mutableListOf("pane", "read", paneId, "--source", "visible")
         if (lines != null) args += listOf("--lines", lines.toString())
         if (ansi) args += listOf("--format", "ansi")

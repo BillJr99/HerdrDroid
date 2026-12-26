@@ -21,14 +21,17 @@ class CardTapOneTripTest {
 
     private fun res(path: String) = checkNotNull(javaClass.getResource("/$path")) { path }.readText()
 
-    @Test fun aTapOnAStandingCardSendsInTwoRoundTripsOrFewer() {
+    @Test fun aTapOnAStandingCardSendsItsKeysInOneRoundTrip() {
         val rig = CardLatency230Test.LatencyRig("omp", res(frame), 150)
         try {
             rig.screenToCard()
             shadowOf(android.os.Looper.getMainLooper()).idle()
             val row = rig.tap()
-            assertTrue("the answer took ${row.roundTrips} round trips, target 2 (diag: ${rig.tapDiag})",
-                row.roundTrips <= 2)
+            // What the user waits for is the tap to its keys: one trip for this dialog's single key. The
+            // card's whole settle keeps its own ceiling, so a slow read afterwards cannot hide here.
+            assertTrue("the answer took ${rig.tripsToSend} round trips to the keys, target 1 (diag: ${rig.tapDiag})",
+                rig.tripsToSend == 1)
+            assertTrue("the tap itself took ${row.roundTrips} round trips, target 2", row.roundTrips <= 2)
         } finally {
             rig.close()
         }

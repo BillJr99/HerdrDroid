@@ -45,7 +45,14 @@ class CardLatency230CountsTest {
             if (t.screenParses > 8) failures += "$agent: screen-to-card parsed ${t.screenParses} times, ceiling 8"
             if (t.screenRoundTrips > 9) failures += "$agent: screen-to-card took ${t.screenRoundTrips} round trips, ceiling 9"
             if (t.tapRealMs < 0) failures += "$agent: the tap never reached the server"
+            // 2.3.6: what the user waits for is the tap to its keys, not the card's whole settle.
+            val allowed = if (rig.moveThenConfirms) 2 else 1
+            if (rig.tripsToSend > allowed) failures += "$agent: the answer took ${rig.tripsToSend} round trips to the keys, ceiling $allowed"
+            // The whole tap stays inside today's ceiling minus what the quick path saves; a regression that
+            // adds work after the keys is still caught by this number.
             if (t.tapRoundTrips > 13) failures += "$agent: the answer took ${t.tapRoundTrips} round trips, ceiling 13"
+            // 2.3.6 item 1: the card showed the tapped row as tapped before the tap settled.
+            if (!rig.tapShown) failures += "$agent: the tapped row was never marked on the card"
             if (t.switchRoundTrips > 6) failures += "$agent: the pane switch took ${t.switchRoundTrips} round trips, ceiling 6"
             if (t.switchParses > 8) failures += "$agent: the pane switch parsed ${t.switchParses} times, ceiling 8"
         }

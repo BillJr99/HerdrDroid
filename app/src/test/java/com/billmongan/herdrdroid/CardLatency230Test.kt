@@ -229,6 +229,10 @@ class CardLatency230Test {
                 drainUntil { !vm.answerInFlight(id) }
             }.first
             val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
+            tripsToSend = if (lastSendAt == 0L) -1 else commandsSince(mark)
+            moveThenConfirms = card.movesThenConfirms &&
+                com.billmongan.herdrdroid.herdr.menuKeys(card, choice)?.size?.let { it > 1 } == true
+            tapShown = vm.tappedChoices.any { it.paneId == id && it.keys == choice.keys && it.label == choice.label }
             val diag = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
                 .filter { "answer" in it || "prompt" in it }.takeLast(12).joinToString(" / ")
             return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0, kindsSince(mark)).also { tapDiag = diag }
@@ -320,6 +324,15 @@ class CardLatency230Test {
 
         /** When the last key or text was handed to the made-up server, for the tap's real time. */
         var lastSendAt = 0L
+            private set
+        /** Commands served from the tap's start to its last send: what the user waited for. */
+        var tripsToSend = -1
+            private set
+        /** The tapped card is a menu that moves then confirms: arrows, then Enter under a second guard. */
+        var moveThenConfirms = false
+            private set
+        /** The tapped row was marked on the card by the time the tap settled (2.3.6 item 1). */
+        var tapShown = false
             private set
 
         /** 2.3.0: the combined read answers with a broken reply, so the caller falls back to the two reads. */

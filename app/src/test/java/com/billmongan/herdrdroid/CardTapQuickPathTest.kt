@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.sameAsk
 import com.billmongan.herdrdroid.herdr.grantsStandingPermission
 import com.billmongan.herdrdroid.herdr.chosenRowFocused
 import org.junit.Assert.assertFalse
@@ -45,6 +47,20 @@ class CardTapQuickPathTest {
     @Test fun h4AStandingApprovalNeverTakesTheQuickPath() {
         assertTrue(grantsStandingPermission("Yes, and don't ask again"))
         assertFalse(grantsStandingPermission("No"))
+    }
+
+    /**
+     * H2's rule as the quick path applies it: the card that stands in for a fresh read must still be the
+     * question on the card. A card that no longer fits (a redraw, or another question) is not sent on, so
+     * a guard mismatch falls through to the full path instead of refusing the user.
+     */
+    @Test fun h2ACardThatNoLongerFitsIsNeverSentOn() {
+        val shown = menu()
+        val redrawn = shown.copy(question = "Pick another colour")
+        assertFalse(cardAnswerStillFits(shown, redrawn))
+        // The same rows and highlight, only the question changed: still not the same question.
+        assertFalse(sameAsk(shown, redrawn))
+        assertTrue("the same question still fits", sameAsk(shown, shown.copy(selected = "2")))
     }
 
     @Test fun h4AnExpandOnlyAnswerIsNotSentOnTheCardPath() {

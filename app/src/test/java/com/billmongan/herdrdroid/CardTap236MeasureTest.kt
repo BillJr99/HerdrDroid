@@ -59,7 +59,8 @@ class CardTap236MeasureTest {
                 try {
                     val rig = CardLatency230Test.LatencyRig(agent, frame, rtt)
                     val trial = try { rig.run() } finally { rig.close() }
-                    line("CARD-TAP $agent $rtt | ${trial.tapRealMs} ms | ${trial.tapRoundTrips} rt | " +
+                    line("CARD-TAP $agent $rtt | ${trial.tapRealMs} ms | to keys ${rig.tripsToSend} rt, " +
+                        "total ${trial.tapRoundTrips}${if (rig.moveThenConfirms) ", two trips allowed" else ""} | " +
                         "${trial.screenRoundTrips} reads | ${trial.screenParses} parses | ${trial.screenEmissions} emit | " +
                         "${trial.switchRoundTrips} switch rt")
                 } catch (t: Throwable) {
@@ -83,9 +84,17 @@ class CardTap236MeasureTest {
         for ((agent, path) in captures) {
             val rig = CardLatency230Test.LatencyRig(agent, res(path), 150)
             val trial = try { rig.run() } finally { rig.close() }
-            out.appendLine("TAP-GUARD $agent | ${trial.tapRealMs} ms | ${trial.tapRoundTrips} rt")
+            out.appendLine("TAP-GUARD $agent | ${trial.tapRealMs} ms | to keys ${rig.tripsToSend} rt of ${trial.tapRoundTrips}")
+            // What the user waits for is the tap to its last key. A move-then-confirm menu needs two
+            // (arrows under one guard, Enter under the next screen's); every other answer needs one.
+            val allowed = if (rig.moveThenConfirms) 2 else 1
+            if (rig.tripsToSend > allowed) {
+                failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed"
+            }
+            // The tap's whole settle stays within what the full path spent, so a quick path cannot hide a
+            // second, slower answer behind its own number.
             if (trial.tapRoundTrips > 2) {
-                failures += "$agent: ${trial.tapRoundTrips} round trips, target 2"
+                failures += "$agent: ${trial.tapRoundTrips} round trips in the tap, target 2"
             }
         }
         // Printed as well as asserted so the CI log carries the numbers this test measures.
