@@ -98,6 +98,16 @@ class TextQuestion2219Test {
         for (message in silent) assertNull(message, TextQuestion.inLog(listOf(TextItem("t", message))))
     }
 
+    /** hd236 B5: pi's own command echo, tool output or a working spinner line is never a question, whatever herdr's status says. */
+    @Test fun aCommandEchoOrSpinnerLineIsNeverAQuestion() {
+        val echo = "\$ cd /work && python3 - <<'EOF'\nimport re\nprint('ready?')\nEOF"
+        assertNull(echo, TextQuestion.of(echo))
+        assertNull(echo, TextQuestion.onScreen("  " + echo.replace("\n", "\n  ") + "\n", "pi"))
+        assertNull(TextQuestion.of("Shall I wait?\n\n✳ Working… (12s)"))
+        assertNull(TextQuestion.onScreen("  Shall I wait?\n\n  ✳ Working… (12s)\n", "pi"))
+        assertNull(TextQuestion.of("● Ran ls\nfile1\nfile2"))
+    }
+
     @Test fun anAnsweredQuestionOrOneFollowedByWorkIsNotAsked() {
         val ask = TextItem("t", asks.keys.first())
         assertNull(TextQuestion.inLog(listOf(ask, UserItem("u", "yes"))))

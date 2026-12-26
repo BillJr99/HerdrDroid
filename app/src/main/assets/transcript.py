@@ -749,9 +749,7 @@ def pi(cwd, cur, root=(".pi", "agent")):
     pi names a session folder "--home-user-projects-pi--". Oh My Pi names a folder inside the home
     directory relative to it ("-agents-omp" for ~/agents/omp) and others the pi way.
     """
-    names = ["--" + cwd.strip("/").replace("/", "-") + "--"]
-    if cwd.startswith(HOME + "/"):
-        names.append("-" + cwd[len(HOME) + 1:].replace("/", "-"))
+    names = pi_folder_names(cwd)
     files = []
     for d in names:
         files += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
@@ -2434,6 +2432,7 @@ def live_session(agent, cwd, pane, hsid):
     which the agent's own herdr integration reported, names it. Only files are read; nothing is written.
     """
     pids = set()
+    procs = []
     if pane:
         try:
             procs, pids = pane_procs(pane)
@@ -2511,6 +2510,21 @@ def live_session(agent, cwd, pane, hsid):
                 logs = mine or logs
             if len(logs) == 1:
                 own = {"ref": logs[0], "sid": "-".join(os.path.basename(logs[0])[:-6].split("-")[-5:]), "how": "codex-open"}
+        elif agent in ("pi", "omp"):
+            # hd236 B4/B6: herdr's path can name a session this pane's process outlived (a restart in
+            # the same pane). The log the running process really writes is the newest session for
+            # this folder that began after the pane's process started; an older one is the stale
+            # log herdr still names, and following it showed its last sentence as a question.
+            root = (".pi", "agent") if agent == "pi" else (".omp", "agent")
+            logs = []
+            for d in pi_folder_names(cwd):
+                logs += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
+            started = pane_process_start(procs)
+            if started:
+                live = [f for f in logs if (log_head(f)[1] or 0) >= started * 1000 - STALE_SESSION_MS]
+                pick = newest(live)
+                if pick:
+                    own = {"ref": pick, "sid": log_sid(pick), "how": "pi-live"}
     except Exception:
         own = None
     if own and own.get("ref") and (own.get("db") or os.path.isfile(own["ref"])):
@@ -2562,7 +2576,7 @@ def live_session(agent, cwd, pane, hsid):
 
 # How [live_session] found the session: from the agent's own record of its process (these are exact),
 # or from herdr's agent_session.
-OWN_RECORD = ("claude-pid", "grok-active", "copilot-lock", "vibe-lock", "muse-runtime", "codex-open")
+OWN_RECORD = ("claude-pid", "grok-active", "copilot-lock", "vibe-lock", "muse-runtime", "codex-open", "pi-live")
 
 
 def live_report(found, hsid):
@@ -2612,6 +2626,25 @@ def pi_session(path):
     except Exception:
         pass
     return {}
+
+
+def pi_folder_names(cwd):
+    """The session folder names pi (and Oh My Pi) gives [cwd]: the whole path, or the part under $HOME."""
+    names = ["--" + cwd.strip("/").replace("/", "-") + "--"]
+    if cwd.startswith(HOME + "/"):
+        names.append("-" + cwd[len(HOME) + 1:].replace("/", "-"))
+    return names
+
+
+# A session that began less than this long before the pane's process still counts as its own: a
+# clock step or a slow start must not make a live log look older than the process that writes it.
+STALE_SESSION_MS = 30_000
+
+
+def pane_process_start(procs):
+    """When the pane's oldest process started (epoch seconds), or None when it has none."""
+    ages = [r.get("age") for r in procs if isinstance(r.get("age"), int)]
+    return time.time() - max(ages) if ages else None
 
 
 def earlier_log(agent, cwd, path, chain):

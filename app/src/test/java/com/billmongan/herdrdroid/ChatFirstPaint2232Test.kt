@@ -406,6 +406,19 @@ class ChatFirstPaint2232Test {
         assertEquals(1, vm.transcriptItems.size)
     }
 
+    /** hd236 B4: herdr still names the session the pane was in before a restart. The old log's last
+     *  sentence is history, not a question. */
+    @Test fun theOldSessionsLastSentenceIsNotAQuestionWhenHerdrIsBehind() {
+        start(listOf(pane("p1", "pi", session = "a")))
+        state("liveSessions", mapOf("paint|p1" to LiveSession("b", null, null, "pi-live", true, "a")))
+        computer.log.complete(answer("Shall I wait?"))
+        content()
+        open("p1")
+        settle("p1")
+        repeat(60) { tick(100) }
+        assertTrue(vm.prose.open().none { it.question.question == "Shall I wait?" })
+    }
+
     /** Fourth delta review: a read that changes nothing does not make the old chat the new session's. */
     @Test fun anEmptyReadDoesNotStampTheShownChatWithANewSession() {
         val a = pane("p1", session = "a")

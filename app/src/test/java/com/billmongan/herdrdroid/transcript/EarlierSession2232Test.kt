@@ -10,6 +10,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -86,6 +87,24 @@ class EarlierSession2232Test {
             val r = live(agent, c, a, b, c)
             assertEquals(agent, listOf("ask two", "reply two", "--", "ask three", "reply three"), words(r).takeLast(5))
             assertTrue("$agent: the one before is a Load earlier away", r.more)
+        }
+    }
+
+    /** hd236 B4/B6/B7: pi restarted in the same pane. herdr still names the old session, but the log the
+     *  running process writes is the new one, so the chat follows it and the old one is never a question. */
+    @Test fun aPiRestartInSamePaneFollowsTheNewSession() {
+        val child = ProcessBuilder("sleep", "30").apply { environment()["HERDR_PANE_ID"] = "w1:p1" }.start()
+        try {
+            log("pi", a, 0, chat("one"))
+            val nowMinutes = Duration.between(t0, Instant.now()).toMinutes() + 2
+            log("pi", b, nowMinutes, chat("two"))
+            val r = live("pi", a, a)
+            assertEquals(listOf("ask two", "reply two"), words(r))
+            assertEquals("b", r.live?.sid)
+            assertTrue("herdr is behind", r.live?.herdrStale == true)
+            assertEquals("a", r.live?.herdrSid)
+        } finally {
+            child.destroy()
         }
     }
 

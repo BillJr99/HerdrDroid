@@ -4412,7 +4412,12 @@ class AppViewModel internal constructor(
             // doesn't show more than ten seconds after it was sent was not delivered. It stays,
             // marked, with Resend and Dismiss, instead of disappearing.
             // A send still waiting for the input line to clear (1.4.4) was never typed, so it can't be stale.
-            val stale = if (idle) mine.filter { it !in seen && !it.removable && now - it.at > 10_000 && !agentHolds(paneId, it.text) } else emptyList()
+            // hd236 B6: while herdr still names the session the pane was in before a restart, the log
+            // is not the one the running process writes, so it cannot prove a message undelivered.
+            val stale = if (idle) mine.filter {
+                it !in seen && !it.removable && now - it.at > 10_000 && !agentHolds(paneId, it.text) &&
+                    liveSession(paneId)?.herdrStale != true
+            } else emptyList()
             if (stale.isNotEmpty()) DiagLog.log("pending", "${stale.size} sent message(s) not in the agent's log after it went idle: marked as not seen")
             if (seen.isNotEmpty() || stale.isNotEmpty()) {
                 pendingSends = pendingSends.filter { it !in seen }.map { if (it in stale) it.copy(undelivered = true) else it }
