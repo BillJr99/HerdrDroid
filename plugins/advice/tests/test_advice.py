@@ -269,6 +269,24 @@ class Advice(unittest.TestCase):
         put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Read"))
         self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
 
+    def test_private_change_invalidates_waiting_even_through_a_link(self):
+        self.live_worker()
+        target = self.root / "setup.json"
+        self.a.STARTUP.rename(target)
+        self.a.STARTUP.symlink_to(target)
+        self.step(0)
+        self.assertIn("Which next?", self.a.execute("waiting", {}))
+        self.assertTrue(self.a.execute("private-set", dict(name="writer", on=True))["ok"])
+        self.assertNotIn("Which next?", str(self.a.execute("waiting", {})))
+
+    def test_broken_file_invalidates_waiting_after_no_file(self):
+        self.live_worker()
+        self.a.STARTUP.rename(self.root / "saved-setup")
+        self.step(0)
+        self.assertIn("Which next?", self.a.execute("waiting", {}))
+        self.a.STARTUP.write_text("{")
+        self.assertNotIn("Which next?", str(self.a.execute("waiting", {})))
+
     def test_pull_filters_and_answer(self):
         self.live_worker()
         self.panes[0]["agent_status"] = "done"
