@@ -8689,7 +8689,7 @@ class AppViewModel internal constructor(
      * the check on the computer typed nothing, the card is no longer held as answered (a new tap on
      * the same question can go), and the error says so: [answerOnce] reports it and reads the card again.
      */
-    private suspend fun sendCheckedCardInput(
+    internal suspend fun sendCheckedCardInput(
         h: Herdr, server: String, paneId: String, fresh: Prompt?, input: CardInput,
         guard: CardGuard?, connection: Any, permit: WritePermit? = null,
         remembered: Boolean = true,
