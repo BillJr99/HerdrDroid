@@ -49,7 +49,7 @@ class PrivatePanes236Test {
         // Reports keep only Hermes private by itself: a Copilot coordinator still gets its requests.
         val open = TmpProbeResult.Supported(TmpProbe(launcher = true, agents = emptyList(), workspace = null, tmp = emptyList(), privateAgents = emptyList()))
         assertEquals(true, vm.paneIsPrivateForReport("fixture", pane(agent = "hermes"), open))
-        assertEquals(false, vm.paneIsPrivateForReport("fixture", pane(agent = "copilot"), open))
+        assertEquals(false, vm.paneIsPrivateForReport("fixture", pane(tab = "copilot", agent = "copilot"), open))
         assertEquals(false, vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
         // A pane the app does not know at all stays unknown, not public.
         assertEquals(null, vm.paneIsPrivate("fixture", null))
