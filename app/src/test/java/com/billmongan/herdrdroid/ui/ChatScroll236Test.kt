@@ -204,6 +204,17 @@ class ChatScroll236Test {
         rule.onNodeWithTag("card-body-more-edge").assertDoesNotExist()
     }
 
+    /** One line of question: the card is exactly the text's height, with no spare room. */
+    @Test
+    fun aOneLineQuestionTakesOnlyItsOwnHeight() {
+        val one = "One line?"
+        question(questionParts(text = one))
+        val body = rule.onNodeWithTag("card-body").fetchSemanticsNode().size.height
+        val text = rule.onNodeWithTag("card-headline").fetchSemanticsNode().size.height
+        assertEquals("the card body is the text's height, not the cap", text, body)
+        rule.onNodeWithTag("card-body-more").assertDoesNotExist()
+    }
+
     /** The keyboard up shrinks the window: the cut follows it and the card still opens. */
     @Test
     @Config(qualifiers = "w360dp-h320dp")

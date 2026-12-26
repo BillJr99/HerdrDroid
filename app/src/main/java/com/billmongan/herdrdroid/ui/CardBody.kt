@@ -101,16 +101,21 @@ internal fun CutBody(
                 .fillMaxWidth()
                 .then(
                     if (opened.open) Modifier
-                    // Exactly the cut height; the graphics layer clips what draws outside it, and
-                    // the content keeps its full size in the semantics tree.
-                    else Modifier.height(cap).graphicsLayer { clip = true },
+                    // At most the cap, so a short body takes only its own height. The graphics
+                    // layer clips what draws outside, and the content keeps its full size in the
+                    // semantics tree.
+                    else Modifier.heightIn(max = cap).graphicsLayer { clip = true },
                 ),
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    // A question shows its END next to the answers; a command shows its START.
-                    .let { if (fromEnd) it.wrapContentHeight(align = Alignment.Bottom, unbounded = true) else it }
+                    // Unbounded, so a body taller than the cap measures at its full height and the
+                    // line knows it. A question shows its END next to the answers; a command its START.
+                    .wrapContentHeight(
+                        align = if (fromEnd) Alignment.Bottom else Alignment.Top,
+                        unbounded = true,
+                    )
                     .onSizeChanged { size -> if (!opened.open) taller = size.height > capPx }
                     .testTag(tag),
             ) { content() }
