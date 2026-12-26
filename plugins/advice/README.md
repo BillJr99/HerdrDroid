@@ -5,7 +5,9 @@ the worker when it loads the plugin. The coordinator can then suggest answers wh
 phone is off. You decide whether to send an answer.
 
 When OpenCode asks for permission, the notice shows the command and the buttons
-in the permission box. A list in the notes above it supplies no choices.
+in the permission box. Without a dialog, a question ending in a question
+mark above a bulleted list gets a typed reply. The notice includes the question
+alone. A list under a heading alone creates no request.
 
 For an Oh My Pi Ask box, the worker joins wrapped lines and ignores the scroll bar.
 Moving the highlight or resizing the terminal keeps the same request ID when the

@@ -286,7 +286,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      * [askedAt]: when, on this phone's clock, if the log says it.
      */
     fun note(serverId: String, p: Pane, q: TextQuestion, item: String?, moved: Boolean = false, askedAt: Long? = null) {
-        if (!q.waits || p.agent == null || q.noteList(p.agent)) return
+        if (!q.waits || p.agent == null) return
         val key = key(serverId, p.id)
         val was = held[key]
         val read = markOf(q, item)
@@ -320,7 +320,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The log of [p] was just read: [items], with their [times] on the computer's clock, which is [offset] ms behind this phone's. */
     suspend fun logged(serverId: String, p: Pane, items: List<Item>, times: Map<String, Long>, offset: Long) {
         if (p.agent == null || items.isEmpty()) return
-        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt) }.getOrNull() }
+        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt, p.agent) }.getOrNull() }
         val key = key(serverId, p.id)
         val was = held[key]?.takeIf { same(serverId, it.pane, p) }
         val at = open?.let { times[it.item] }?.plus(offset)
@@ -519,7 +519,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (items.isNullOrEmpty()) return drawn to null
             // The log goes further back than the screen: you may have written in this session.
             val yours = drawn?.let { q -> if (q.forAgent && items.any(TextQuestion::saidByYou)) q.copy(forAgent = false) else q }
-            val logged = TextQuestion.inLog(items)?.takeUnless { it.noteList(agent) }
+            val logged = TextQuestion.inLog(items, agent)
             if (logged != null) {
                 // The kept log of a pane that was not open may be old: its question counts while the screen has it.
                 val tail = TextQuestion.key(logged.question).takeLast(40)

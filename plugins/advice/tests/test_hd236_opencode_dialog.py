@@ -61,6 +61,8 @@ class OpenCodeDialog(unittest.TestCase):
             text = "• " + lead + "\n- Alpha\n- Beta\n"
             self.assertEqual(permission, self.a.question(pane, text + DIALOG))
             found = self.a.question(pane, text)
+            self.assertEqual(found, self.a.question(pane, text[2:]))
+            self.assertEqual(found, self.a.question(pane, text.replace("- ", "• ")))
             if lead.endswith("?"):
                 self.assertIsNotNone(found)
                 self.assertEqual("Which one do you want?", found["question"])

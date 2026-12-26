@@ -527,7 +527,18 @@ def question(p, text):
             return None
         # A completed assistant paragraph can ask a question without a dialog.
         lines = [line.strip() for line in rows]
+        # A trailing OpenCode list is prose. Only the line above it can ask for a typed reply.
+        listed = False
+        if p["agent"].lower().split("-")[0] == "opencode":
+            tail = len(lines)
+            while tail > 1 and lines[tail-1].startswith(("- ", "* ", "• ")):
+                tail -= 1
+            if tail < len(lines):
+                listed = True
+                lines = lines[:tail]
         marked = next((i for i in reversed(range(len(lines))) if lines[i].startswith(("● ", "• ", "⏺ "))), None)
+        if marked is None and listed:
+            marked = 0
         if marked is None or any(FENCE in line or FRAME.match(line) for line in lines[marked:]):
             return None
         if any(s.startswith(("╰", "└", "├")) for s in lines[marked:]) or sum(s.startswith(FENCE) for s in lines[:marked]) % 2:
@@ -543,9 +554,6 @@ def question(p, text):
         start = end-1
         while start > marked and lines[start-1]:
             start -= 1
-        if p["agent"].lower().split("-")[0] == "opencode" and any(
-                line.startswith(("- ", "* ", "• ")) for line in lines[start+1:end]):
-            return None
         ask = " ".join(lines[start:end]).lstrip(" ●⏺•")
         if (not ask.endswith("?") or len(ask) > 300 or SENSITIVE.search(ask)
                 or ask.startswith(("- ", "$ ", "Running ", "Working ")) or FENCE in ask):
