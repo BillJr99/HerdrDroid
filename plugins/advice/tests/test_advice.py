@@ -144,8 +144,8 @@ class Advice(unittest.TestCase):
 
     def test_changed_command_refuses_saved_answer(self):
         pane = self.pane("opencode", "done")
-        old = self.a.question(pane, self.permission("git status &&\\n  echo one"))
-        new = self.a.question(pane, self.permission("git status &&\\n  echo two"))
+        old = self.a.question(pane, self.permission("git status &&\n  echo one"))
+        new = self.a.question(pane, self.permission("git status &&\n  echo two"))
         answer = dict(old, v=2, answer="Allow once")
         put(self.a.SUGGESTIONS / (old["id"] + ".json"), answer)
         self.assertTrue(self.a.answered(old))
