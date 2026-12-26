@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.changePrivatePane
+import com.billmongan.herdrdroid.privateMarks
+import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.discoverBoard

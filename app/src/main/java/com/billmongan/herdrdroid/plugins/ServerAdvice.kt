@@ -79,7 +79,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
 
     /** Reads `private-get` from the plugin. Null when the plugin is not there: the phone's own list still holds. */
-    fun privatePanes(server: String, force: Boolean = false): PrivatePanes? {
+    suspend fun privatePanes(server: String, force: Boolean = false): PrivatePanes? {
         val client = vm.clientFor(server) ?: return null
         val connection = client.connectionIdentity ?: return null
         val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return null
@@ -94,7 +94,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
 
     /** Writes one change with `private-set`; returns the server's list after it, or null when it could not. */
-    fun setPrivatePane(server: String, name: String?, pane: String?, on: Boolean): PrivatePanes? {
+    suspend fun setPrivatePane(server: String, name: String?, pane: String?, on: Boolean): PrivatePanes? {
         val client = vm.clientFor(server) ?: return null
         val connection = client.connectionIdentity ?: return null
         val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return null
