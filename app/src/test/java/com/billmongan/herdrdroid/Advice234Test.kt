@@ -574,6 +574,11 @@ class Advice234Test {
         } }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
+        val client = vm.clientFor(a.server.id)!!
+        val info = runBlocking { client.pluginInfo(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.id, client.connectionIdentity!!) }
+        assertTrue("pluginInfo=$info", info?.installed == true && info.enabled)
+        assertTrue("installed", vm.pluginChecks.recommendations.installed(a.server.id))
+        assertEquals(AdviceMode.ALWAYS, vm.coordinatorAdvice(a.server.id))
         assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
