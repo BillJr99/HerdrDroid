@@ -7520,6 +7520,13 @@ class AppViewModel internal constructor(
         get() = answerTaps.choices
         set(value) = answerTaps.replaceAll(value)
 
+    /** Mark the choice the user tapped on this card, so the row shows it at once (2.3.6). */
+    fun markTapped(server: String?, paneId: String, choice: Choice) =
+        answerTaps.mark(server, paneId, choice)
+
+    /** The answer settled; the card's "Sending" mark goes with it. */
+    fun clearTapped(server: String, paneId: String) = answerTaps.clear(server, paneId)
+
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
@@ -9559,7 +9566,7 @@ class AppViewModel internal constructor(
             // Only a card that has just been read, and whose pane has not answered anything since, can
             // stand in for a fresh read. A card that follows an answer keeps the full path so its "already
             // answered" and "the highlight moved" checks still run.
-            if (answerQuickPath(this, h, paneId, prompt, choice, target,
+            if (answerQuickPath(h, paneId, prompt, choice, target,
                     nativeChat = nativeChat, expandOnly = expandOnly, fitsRule = fitsRule)) {
                 return@answerOnce
             }

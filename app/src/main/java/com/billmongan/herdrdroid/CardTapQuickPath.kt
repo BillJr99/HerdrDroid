@@ -10,10 +10,9 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.grantsStandingPermission
 import com.billmongan.herdrdroid.herdr.menuKeys
-import com.billmongan.herdrdroid.herdr.sameAsk
 
 internal fun AppViewModel.answerQuickPath(
-    h: Herdr, paneId: String, prompt: Prompt, choice: Choice, target: CardTarget?,
+    h: Herdr, paneId: String, prompt: Prompt, choice: Choice, target: AppViewModel.CardTarget?,
     nativeChat: Boolean, expandOnly: Boolean,
     fitsRule: (Prompt, Prompt) -> Boolean,
 ): Boolean {
