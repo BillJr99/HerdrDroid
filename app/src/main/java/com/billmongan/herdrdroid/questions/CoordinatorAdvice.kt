@@ -124,8 +124,8 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
 
     private val late = mutableStateMapOf<String, Set<String>>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
-    /** When each key was first seen open, so "on its way" cannot outlive the moment it describes. */
-    private val seen = mutableMapOf<String, Long>()
+    /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
+    private val seen = mutableStateMapOf<String, Long>()
 
     /**
      * 2.3.6, the user: "It shouldn't say on the way except for that brief moment when it is considering."
@@ -140,8 +140,9 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         val asked = row.key in askedKeys[row.serverId].orEmpty()
-        val at = seen[row.key] ?: now.also { seen[row.key] = it }
-        val sent = now - at < ON_THE_WAY_MS
+        // The window opens when the request appears, not when this call happens: a card that was never clocked
+        // must not say "on its way" forever.
+        val sent = now - seen.getOrPut(row.key) { row.since } < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> if (sent) ADVICE_BUSY else noRecommendation(lead)

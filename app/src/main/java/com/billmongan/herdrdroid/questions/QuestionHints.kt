@@ -137,8 +137,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private val late = mutableStateMapOf<String, Set<String>>()
     private val probes = mutableStateMapOf<String, TmpProbeResult>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
-    /** When each open key was first seen, for the same sixty-second "on its way" window as an approval. */
-    private val seen = mutableMapOf<String, Long>()
+    /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
+    private val seen = mutableStateMapOf<String, Long>()
 
     /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
@@ -150,8 +150,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
                 return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
-            val at = seen[q.key] ?: SystemClock.elapsedRealtime().also { seen[q.key] = it }
-            val sent = SystemClock.elapsedRealtime() - at < ON_THE_WAY_MS
+            val now = System.currentTimeMillis()
+            // First call clocks the key; after the minute the promise stops, like an approval.
+            val sent = now - seen.getOrPut(q.key) { now } < ON_THE_WAY_MS
             val asked = awaited[server].orEmpty().any(matches)
             val idle = vm.adviceWaitsForIdle(server, lead)
             return when {

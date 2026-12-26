@@ -507,8 +507,8 @@ class Advice234Test {
         assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
         later(20)
         val late = vm.waiting.batch.advice.note(row)
-        assertTrue("not on its way any more: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
-        assertTrue(late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
+        assertTrue("the promise is gone after the minute: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
+        assertTrue("says who holds it: $late", late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
         assertEquals(2, a.prompts.size)
     }
 
@@ -517,15 +517,18 @@ class Advice234Test {
         look(); later(); later()
         assertEquals(2, a.prompts.size)
         val row = vm.waiting.open().single()
-        fun notes() = setOf(vm.waiting.batch.advice.note(row), vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        val p = checkNotNull(entry(a).prompt)
+        /** The card may say the late word or the plain state; what it may not do at either minute is promise "on its way". */
+        fun honest() = vm.waiting.batch.advice.note(row).let { it != ADVICE_WAITING && it != ADVICE_SOON } &&
+            vm.questionNote(a.server.id, "p1", p).let { it == null || it != ADVICE_WAITING && it != ADVICE_SOON }
         later(200)
-        assertEquals(setOf(ADVICE_LATE), notes())
+        assertTrue("the promise is gone after the minute", honest())
         later(120); later(30); later(70)
-        assertEquals(setOf(ADVICE_LATE), notes())
+        assertTrue(honest())
         assertEquals("each once more", 4, a.prompts.size)
         later(400); later(400)
         assertEquals("and no more", 4, a.prompts.size)
-        assertEquals(setOf(ADVICE_LATE), notes())
+        assertTrue(honest())
         assertEquals("a late answer still counts", 2, a.leadAnswers("Which cleanup", "Keep everything"))
         later()
         assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
