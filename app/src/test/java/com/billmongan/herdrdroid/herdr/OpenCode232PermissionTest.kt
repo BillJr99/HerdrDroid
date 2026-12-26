@@ -27,6 +27,24 @@ class OpenCode232PermissionTest {
         return p!!
     }
 
+    @Test fun permissionOwnsWrappedCommandBelowNotes() {
+        val notes = "     - Reviewed three samples with\n       several formats\n     - Read the report\n" +
+            "     - Updated the index\n\n  ┃  ⠦ git log …\n  ┃\n     press ctrl+b to move running work to the background\n"
+        val box = "  ┃  △ Permission required\n  ┃\n  ┃  $ git log\n  ┃  --oneline\n  ┃  --stat\n  ┃\n" +
+            "  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃\n"
+        val p = card(notes + box)
+        assertTrue(p.openCodePermission)
+        assertEquals("Permission required", p.question)
+        assertEquals(listOf("Allow once", "Always allow", "Reject"), p.choices.map { it.label })
+        assertTrue(p.shownParts().command.orEmpty().contains("--stat"))
+        assertNull(com.billmongan.herdrdroid.ui.TextQuestion.onScreen(notes + box, "opencode"))
+    }
+
+    @Test fun noteBulletsAreNotASelector() {
+        val notes = "Which samples changed?\n- Read the index\n- Updated the report"
+        assertNull(com.billmongan.herdrdroid.ui.TextQuestion.onScreen(notes, "opencode"))
+    }
+
     @Test fun theShellPermissionIsAnActionableCardWhileHerdrSaysDone() {
         for (agent in listOf("opencode", "opencode-work")) {
             val p = card(frame, agent)
