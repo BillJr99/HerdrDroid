@@ -23,6 +23,13 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.6",
+        listOf(
+            WhatsNewItem("The coordinator sees the command in an open permission dialog and ignores notes above it.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("An answer to one command cannot carry over to a different command.", WhatsNewTarget.QUESTIONS),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.5",
         listOf(
             WhatsNewItem("After a connection drops, the app reconnects and sends queued messages when the agent is ready."),

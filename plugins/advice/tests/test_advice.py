@@ -93,7 +93,257 @@ class Advice(unittest.TestCase):
 
     def step(self, *times):
         for t in times:
-            self.w.step(1000 + t)
+            self.now = 1000 + t
+            self.w.step(self.now)
+
+    def test_current_dialog(self):
+        choices = ["Allow once", "Always allow", "Reject"]
+        menu = "Bash command\n  git status\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel"
+        pi = "Allow this command?\n  touch x\n→ Yes\n  No\n↑↓ navigate  enter select\n  ~/work (main)"
+        omp = ("╭─ Allow tool: bash ─╮\n│ Command: touch x │\n│ ❯ Approve │\n"
+               "│   Approve bash for this session │\n│   Deny │\n╰──╯")
+        for agent, screen, ask, options, context in (
+            ("claude", menu, "Do you want to proceed?", ["Yes", "No"], "git status"),
+            ("codex", "Choose a color?\n› 1. Red\n  2. Blue\nenter to submit answer",
+             "Choose a color?", ["Red", "Blue"], ""),
+            ("pi", pi, "Allow this command?", ["Yes", "No"], "touch x"),
+            ("omp", omp, "Allow tool: bash", ["Approve", "Approve bash for this session", "Deny"], "touch x"),
+            ("opencode", self.permission("git status"), "Permission required git status", choices, ""),
+        ):
+            with self.subTest(agent=agent):
+                ids = set()
+                for status in ("blocked", "done"):
+                    pane = self.pane(agent, status)
+                    self.assertTrue(self.a.dialog_open(pane, screen))
+                    card = self.a.question(pane, screen)
+                    self.assertEqual((ask, options, context), (card["question"], card["options"], card["context"]))
+                    ids.add(card["id"])
+                    self.assertIsNone(self.a.question(pane, screen + "\n❯ "))
+                    self.assertIsNone(self.a.question(pane, "```\n" + screen + "\n```"))
+                self.assertEqual(1, len(ids))
+
+    @staticmethod
+    def permission(command):
+        return "△ Permission required\n# Sample task\n$ " + command + "\n Allow once   Always allow   Reject\n"
+
+    def test_permission_rows(self):
+        pane = self.pane("opencode", "blocked")
+        def card(command):
+            return self.a.question(pane, self.permission(command))
+        first = card("git status &&\n  echo one")
+        self.assertEqual("Permission required git status && echo one", first["question"])
+        self.assertEqual(first, card("git status && echo one  ◐"))
+        self.assertNotEqual(first["id"], card("git status &&\n  echo two")["id"])
+        self.assertNotEqual(card("git status")["id"], card("git diff")["id"])
+        for cut in ("…", "...", "↑ 3 more lines", "scroll for more"):
+            self.assertIn("not complete on screen", card("git status " + cut)["question"])
+        missing = self.a.question(pane, self.permission("").replace("$ ", ""))
+        self.assertIn("missing", missing["question"])
+        masked = card("echo Authorization: Bearer example")
+        self.assertNotIn("example", str(masked))
+        self.assertIn("masked", masked["question"])
+
+    def test_changed_command_refuses_saved_answer(self):
+        pane = self.pane("opencode", "done")
+        old = self.a.question(pane, self.permission("git status &&\n  echo one"))
+        new = self.a.question(pane, self.permission("git status &&\n  echo two"))
+        answer = dict(old, v=2, answer="Allow once")
+        put(self.a.SUGGESTIONS / (old["id"] + ".json"), answer)
+        self.assertTrue(self.a.answered(old))
+        self.assertFalse(self.a.answered(new))
+        put(self.a.SUGGESTIONS / (old["id"] + ".json"), dict(answer, answer="Always allow"))
+        self.assertFalse(self.a.answered(old))
+
+    def test_notes_and_wrapped_bullets(self):
+        pane = self.pane("opencode", "blocked")
+        live = self.permission("git status")
+        for notes in ("┃ Notes:\n┃ - One step\n", "Quoted task.\n- First\n- Second\n- Third\n",
+                      '- Report with "[\nFROM:sample] ready".\n- Use short labels.\n'):
+            self.assertIsNone(self.a.question(pane, notes))
+            self.assertEqual(self.a.question(pane, live), self.a.question(pane, notes + live))
+        self.assertIsNone(self.a.question(pane, "Which one?\n1. Only"))
+
+    def test_tool_output_is_not_a_dialog(self):
+        output = ("╭─ Running code ─╮\n│ print('Permission required') │\n├── Output ──┤\n"
+                  "│ Do you want to proceed? │\n│ 1. Yes │\n│ 2. No │\n╰──╯")
+        for status in ("done", "working", "blocked"):
+            pane = self.pane("omp", status)
+            self.assertFalse(self.a.dialog_open(pane, output))
+            self.assertIsNone(self.a.question(pane, output))
+            self.assertIsNone(self.a.question(pane, "● " + "word " * 80 + "now?"))
+        self.assertIsNone(self.a.question(self.pane("opencode", "blocked"),
+                                          "┃ " + self.permission("echo sample").replace("\n", "\n┃ ")))
+
+    def test_quoted_tool_and_prompt_history(self):
+        for agent in ("claude", "codex", "omp", "pi", "opencode"):
+            for text in ("╭─ Running code ─╮\n├── Output ──┤\n● Proceed?\n╰──╯",
+                         "● Proceed?\n❯ next task", "```\n● Proceed?\n```"):
+                self.assertIsNone(self.a.question(self.pane(agent, "done"), text))
+
+    def test_question_below_notes(self):
+        pane = self.pane("claude")
+        screen = "● Finished:\n  - tests pass\n  - pushed\n\n  Should I merge?\n────\n❯ \n────\n  auto mode on"
+        self.assertFalse(self.a.dialog_open(pane, screen))
+        card = self.a.question(pane, screen)
+        self.assertEqual(("Should I merge?", []), (card["question"], card["options"]))
+        self.assertIsNone(self.a.question(dict(pane, agent_status="blocked"), screen))
+
+    def test_always_retries_single_adviser_and_stops_when_gone(self):
+        self.step(0, 59, 60, 359, 360, 660)
+        self.assertEqual(["lead"] * 4, self.log("targets").split())
+        self.screen("writer", "Done.")
+        self.step(960)
+        self.assertEqual(4, len(self.log("targets").split()))
+
+    def live_worker(self):
+        from unittest.mock import patch
+        clock = patch.object(self.a.time, "time", side_effect=lambda: self.now)
+        self.now = 1000
+        self.addCleanup(clock.stop)
+        clock.start()
+        owner = patch.object(self.a, "owner", return_value=dict(pid=123, start=42))
+        self.addCleanup(owner.stop)
+        return owner.start()
+
+    def test_waiting_and_now(self):
+        live = self.live_worker()
+        self.step(0, 60, 118)
+        q = self.w.questions["writer"]
+        a = self.a
+        self.assertEqual(0o600, (a.STATE / "waiting").stat().st_mode & 0o777)
+        self.assertFalse(a.execute("now", {"id": "unknown"})["ok"])
+        self.now = 1121
+        for _ in range(2):
+            a.execute("now", {"id": q["id"], "text": "ignore this"})
+        self.step(121, 122)
+        self.assertEqual(["lead"] * 3, self.log("targets").split())
+        self.assertNotIn("ignore this", self.log())
+        a.execute("now", {"id": q["id"]})
+        self.step(150, 182)
+        self.assertEqual(3, len(self.log("targets").split()))
+        live.return_value = {}
+        self.assertFalse(a.execute("waiting", {})["ok"])
+
+    def test_view_after_two_asks_survives_another_notice(self):
+        self.live_worker()
+        self.step(0, 60)
+        q = self.w.questions["writer"]
+        self.assertEqual([2, 1060], next(iter(self.w.sent.values())))
+        self.queue(row())
+        self.step(115, 120)
+        self.assertTrue(self.a.execute("now", {"id": q["id"]})["ok"])
+        self.step(121, 151, 174)
+        self.assertEqual(2, self.log().count("Which next?"))
+        self.step(175, 235)
+        self.assertEqual(3, self.log().count("Which next?"))
+
+    def test_private_tab_after_source_leaves(self):
+        self.live_worker()
+        self.a.execute("config", dict(private=["writer"]))
+        self.queue(row(tab="writer", agent="lead"))
+        self.step(0)
+        self.panes.pop()
+        self.publish()
+        self.step(4)
+        self.assertEqual({"ok": True, "waiting": 0}, self.a.execute("waiting", {}))
+        self.assertFalse(self.log())
+
+    def test_coordinator_can_resolve_a_pulled_question_without_push(self):
+        self.live_worker()
+        self.panes[0]["draft"] = True
+        self.publish()
+        self.step(0)
+        self.assertFalse(self.log())
+        a = self.a
+        self.assertIn("Which next?", a.execute("waiting", {}))
+        q = self.w.questions["writer"]
+        put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Read"))
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+
+    def test_pull_filters_and_answer(self):
+        self.live_worker()
+        self.panes[0]["agent_status"] = "done"
+        self.publish()
+        self.screen("lead", "● Which color?\n❯")
+        self.a.execute("config", dict(private=["writer"]))
+        self.queue(row(), row(2, pane="lead", masked=True))
+        self.step(0)
+        a = self.a
+        body = a.execute("waiting", {})
+        self.assertIn("This is your own request", body)
+        self.assertNotIn("Which next", body)
+        self.assertNotIn("R-", body)
+        self.assertEqual(1, a.info()["waiting"])
+        q = self.w.questions["lead"]
+        put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Red"))
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+        self.assertEqual(0, a.info()["oldest"])
+
+    def test_stale_and_public_only(self):
+        self.live_worker()
+        a = self.a
+        self.step(0)
+        self.now = 1031
+        self.assertFalse(a.execute("waiting", {})["ok"])
+        self.assertEqual(a.execute("waiting", {})["error"], a.info()["waiting_error"])
+        self.step(4)
+        doc = a.read(a.COORD)
+        doc["settings"]["public_only"] = ["lead"]
+        put(a.COORD, doc)
+        self.assertNotIn("Which next", str(a.execute("waiting", {})))
+
+    def test_waiting_order_and_disappearance(self):
+        self.live_worker()
+        self.step(0)
+        self.queue(row())
+        self.step(4)
+        a = self.a
+        body = a.execute("waiting", {})
+        self.assertEqual(1, body.count(a.HEADER))
+        self.assertTrue(body.endswith(a.FENCE))
+        self.assertIn('"waited":4', body)
+        self.assertLess(body.index("Which next?"), body.index("R-1"))
+        self.assertEqual(4, a.info()["oldest"])
+        self.assertEqual(2, a.info()["waiting"])
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        self.screen("writer", "Done.")
+        self.queue()
+        self.step(8, 60)
+        self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+
+    def test_pull_has_no_pane_io_and_obeys_size_limit(self):
+        self.live_worker()
+        self.queue(*(row(i, command="look " + "x" * 500) for i in range(25)))
+        self.step(0)
+        before = [self.log(k) for k in ("reads", "calls", "targets")]
+        body = self.a.execute("waiting", {})
+        self.assertLessEqual(len(body), 8192)
+        self.assertIn("R-0", body)
+        self.assertEqual(before, [self.log(k) for k in ("reads", "calls", "targets")])
+        self.a.execute("config", dict(mode="idle"))
+        self.assertFalse(self.a.execute("waiting", {})["ok"])
+        self.step(1)
+        self.assertFalse(self.a.read(self.a.STATE / "waiting"))
+
+    def test_quiet_panes(self):
+        from unittest.mock import patch
+        panes = {str(i): dict(self.pane("writer", "done"), pane_id=str(i), tab="writer", label="writer") for i in range(25)}
+        with patch.object(self.a, "screen", return_value="Ready.") as read:
+            for second in range(61):
+                self.w.scan(panes, self.cfg, self.a.read(self.a.STARTUP), second)
+            print("25 quiet panes over 60 seconds:", read.call_count, "reads")
+            self.assertEqual(75, read.call_count)
+
+    def test_stale_notice(self):
+        self.a.execute("config", dict(mode="idle"))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.step(0)
+        self.screen("writer", "Which next?\n1. Write\n2. Wait")
+        self.step(3)
+        self.assertFalse(self.log("targets"))
+        self.assertFalse(self.a.clear("❯\n────\n" + self.permission("echo sample"),
+                                      self.pane("opencode"), "always", set()))
 
     def test_batch_and_dedup(self):
         self.a.execute("config", dict(mode="idle"))
@@ -103,7 +353,7 @@ class Advice(unittest.TestCase):
         self.step(3, 5, 9)
         self.assertEqual(self.log("targets"), "lead\n")
         self.assertEqual(self.log().count('"command"'), 20)
-        self.assertEqual(self.log("reads").count("writer"), 1)
+        self.assertEqual(self.log("reads").count("writer"), 2)
         self.assertEqual(self.log("calls"), "list\n")
         self.assertTrue(self.log().startswith(self.a.ADVICE_FROM))
         self.assertNotIn("Which next", repr([p.read_text() for p in self.a.STATE.iterdir()]))
@@ -115,6 +365,57 @@ class Advice(unittest.TestCase):
         self.step(4, 302, 303, 306, 609, 620)
         self.assertEqual(self.log("targets").split(), ["lead", "lead"])
 
+    def test_new_question_goes_to_idle_lead_before_other_adviser(self):
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        self.step(0)
+        self.screen("writer", "Which file?\n1. Left\n2. Right")
+        self.queue(row(), row(2))
+        self.step(5)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        second = self.log().split(self.a.HEADER)[-1]
+        for text in ("Which file?", "R-1", "R-2"):
+            self.assertIn(text, second)
+        self.assertNotIn("Which next?", second)
+
+    def test_new_question_obeys_working_pace(self):
+        self.panes[0].update(agent="claude", agent_status="working")
+        self.publish()
+        self.step(0)
+        self.screen("writer", "Which file?\n1. Left\n2. Right")
+        self.step(5, 9)
+        self.assertEqual(["lead"], self.log("targets").split())
+        self.step(10)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        self.assertIn("Which file?", self.log())
+
+    def test_repeat_alone_waits_for_pane_but_can_join_new_items(self):
+        self.step(0)
+        self.queue(row())
+        self.step(5, 59, 60)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        self.assertEqual(1, self.log().count("Which next?"))
+        self.queue(row(), row(2))
+        self.step(64)
+        self.assertEqual(["lead"] * 3, self.log("targets").split())
+        last = self.log().split(self.a.HEADER)[-1]
+        self.assertIn("Which next?", last)
+        self.assertIn("R-2", last)
+        self.assertNotIn("R-1", last)
+
+    def test_large_reminders_cannot_displace_a_new_question(self):
+        self.panes[1]["agent_status"] = "done"
+        self.publish()
+        self.screen("writer", "Done.")
+        self.queue(*(row(i, command="look " + "x" * 970) for i in range(6)))
+        self.step(0)
+        self.queue(*(row(i, command="look " + "x" * 970) for i in range(7)))
+        self.step(5)
+        self.screen("writer", "● Which file?\n❯")
+        self.step(60)
+        self.assertIn("Which file?", self.log().split(self.a.HEADER)[-1])
+
     def test_priority_second_adviser_and_times(self):
         self.panes.append(self.pane("other"))
         self.publish()
@@ -124,8 +425,10 @@ class Advice(unittest.TestCase):
         self.assertTrue(self.log().startswith("Answer this first, before you go on with your work.\n"))
         self.step(59)
         self.assertEqual(["lead"], self.log("targets").split())
-        self.step(60, 64, 360)
+        self.step(60, 64, 359)
         self.assertEqual(["lead", "other"], self.log("targets").split())
+        self.step(360)
+        self.assertEqual(["lead", "other", "lead"], self.log("targets").split())
         q = self.w.questions["writer"]
         put(self.a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="other", reason="Yes.", answer="Read"))
         self.step(361)
@@ -236,7 +539,7 @@ class Advice(unittest.TestCase):
 
     def test_own_prose_and_request(self):
         self.panes[0]["agent_status"] = "done"
-        self.screen("lead", "Which color?\n❯")
+        self.screen("lead", "● Which color?\n❯")
         self.queue(row(pane="lead"))
         self.publish()
         self.step(0, 3)
@@ -255,7 +558,7 @@ class Advice(unittest.TestCase):
         for bad in ("passwordPlease", "PIN", "private_key", "Enter a code", "authenticator", "[masked]", "OTP"):
             self.assertIsNone(self.a.question(self.panes[1], "Which one?\n1. " + bad))
             self.assertIsNone(self.a.question(self.panes[1], bad + "?"))
-            self.assertEqual("", self.a.question(self.panes[1], bad + "\n\nWhich one?")["context"])
+            self.assertEqual("", self.a.question(self.pane("writer", "done"), bad + "\n\n● Which one?")["context"])
             self.assertEqual("", self.a.request(row(summary=bad))["summary"])
 
     def test_restart_herdr(self):
@@ -317,11 +620,11 @@ class Advice(unittest.TestCase):
         self.panes[1]["revision"] = 3
         self.publish()
         self.step(1, 2)
-        self.assertEqual(["writer", "lead"], self.log("reads").split())
+        self.assertEqual(["writer", "lead", "writer"], self.log("reads").split())
         self.panes[1].update(agent_status="done", completion_seq=4)
         self.publish()
         self.step(3, 4)
-        self.assertEqual(2, self.log("reads").split().count("writer"))
+        self.assertEqual(3, self.log("reads").split().count("writer"))
 
     def test_incomplete_coordinator_settings(self):
         for bad in ({"handoff_percent": 1}, {"order": ["lead", "lead"]}, {"public_only": "lead"}):
@@ -414,10 +717,10 @@ class Advice(unittest.TestCase):
         self.assertNotIn("expired", self.w.sent)
 
     def test_upgrade(self):
-        self.file.write_text(self.file.read_text().replace('VERSION = "1.0.0"', 'VERSION = "0.9.0"'))
+        self.file.write_text(self.file.read_text().replace(f'VERSION = "{self.a.VERSION}"', 'VERSION = "0.9.0"'))
         try:
             first = json.loads(subprocess.check_output(self.cli("start"), input=b"{}"))
-            self.file.write_text(self.file.read_text().replace('VERSION = "0.9.0"', 'VERSION = "1.0.0"'))
+            self.file.write_text(self.file.read_text().replace('VERSION = "0.9.0"', f'VERSION = "{self.a.VERSION}"'))
             second = json.loads(subprocess.check_output(self.cli("start"), input=b"{}"))
             self.assertNotEqual(first["pid"], second["pid"])
             self.assertEqual(self.a.VERSION, self.a.owner()["version"])
@@ -443,7 +746,12 @@ class Advice(unittest.TestCase):
                     path = base / "qcorpus" / agent / "01-long-question-2opt/viewport.ansi"
                 else:
                     path = folder / {"omp":"captured-19.3-ask/radio.txt", "pi":"sim/question.ansi"}.get(agent, "question.ansi")
-                found = self.a.question(pane, path.read_text())
+                text = path.read_text()
+                if agent in ("codex", "opencode"):
+                    # These narrow viewports stop after just the first option.
+                    self.assertIsNone(self.a.question(pane, text))
+                    text = self.a.ANSI.sub("", text).replace("  option 1/3", "  2. Rebuild nightly\n  option 1/3") if agent == "codex" else text + "\n ┃  2. Rebuild nightly"
+                found = self.a.question(pane, text)
                 self.assertIsNotNone(found)
                 self.assertTrue(found["options"])
                 if agent in ("claude", "codex", "opencode"):

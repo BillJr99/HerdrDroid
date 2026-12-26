@@ -344,6 +344,7 @@ class QuestionsAggregator internal constructor(
 
         /** The same question: its words and its answers (the highlight may move). */
         fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null &&
+            a.approvalIdentity == b.approvalIdentity && a.parts?.command == b.parts?.command &&
             a.question.filterNot(Char::isWhitespace) == b.question.filterNot(Char::isWhitespace) &&
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }
     }

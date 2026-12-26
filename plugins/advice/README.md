@@ -10,7 +10,7 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. It asks a second eligible adviser after a minute without an answer, or immediately when the coordinator cannot take a message. It prefers an idle adviser and leaves out private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
@@ -20,13 +20,19 @@ The worker lists open requests every ten seconds while a pane works or requests
 are open, and every thirty seconds otherwise. If the list fails, it keeps the last
 result and still checks panes. It reads a pane when a turn ends or a dialog opens.
 A dialog that is still drawing gets another look after one, three and ten seconds.
-Once a dialog appears the worker checks it every fifteen seconds for a new question.
-It recognizes a question ending in a
-question mark and common numbered or bulleted choices. It can miss a question above
-the visible screen or in an unfamiliar dialog.
+Quiet panes get another look every thirty seconds. The worker checks a visible
+question every four seconds in Always mode or fifteen seconds in Only when idle mode.
+It checks the question again before sending it for advice.
+
+The worker reads the open menu and its choices together. For a permission request
+it includes the command across all visible rows, masks sensitive commands and flags
+missing or cut commands. A different command or list of choices needs new advice.
+The worker ignores notes above the menu, quoted dialogs and tool output. A finished
+message can still end in a question when no dialog is open. A blocked status alone
+never creates a card.
 
 The worker collects items for three seconds and sends up to 8192 characters at once.
-It sends the question, choices and up to 640 characters of context, or the request
+It sends the question, choices and command when shown, or the request
 details the queue supplies. It skips questions and choices that look sensitive and
 omits sensitive context. The coordinator writes suggestions in
 `~/.local/share/user-suggestions/coordinator/`. The worker checks for a matching
@@ -50,11 +56,31 @@ It skips public-only recipients and checks for holds, drafts and dialogs. A coor
 can suggest an answer to its own request or prose question. If a dialog blocks it,
 the worker tries the next eligible advisor. Without a safe destination it waits.
 
-## Commands and removal
+## Commands
 
 Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last round
-in Unix seconds, error and counts. The other commands take one JSON object on standard
-input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
+in Unix seconds, error and counts. The `status` command reports the same information. In Always mode,
+`waiting` counts the items the coordinator can review and `oldest` gives the longest
+wait in seconds. Both are zero when the list is empty or unavailable.
+Check `waiting_error` for the reason if the list is unavailable. An empty string
+means the list is current.
+
+Run `python3 -I -B advice.py waiting` to see the oldest items first, including the
+coordinator’s own questions. Each row gives the wait in seconds as `waited`. The
+notice holds up to 8192 characters. Pull again after recommending answers to see
+the next items. The command skips masked requests and reads the worker’s saved
+list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
+when the list is empty. If the worker stopped or the list is over 30 seconds old,
+it reports the problem and shows no items.
+
+When you open a card in Always mode, the phone can send its ID to `now` on standard
+input, for example `{"id":"R-1"}`. The worker checks the item again on its next round.
+It can ask again once a minute has passed since the last ask. If the coordinator
+cannot take a reminder yet, the worker keeps the request until it can send one
+or the item leaves the list. An unknown ID returns
+`ok: false`. Only the worker supplies the text of the question.
+
+The remaining commands take one JSON object on standard input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
 a foreground worker. A lock limits the server to one worker.
 
 For example, this setting allows advice while the coordinator is idle.
@@ -64,12 +90,18 @@ For example, this setting allows advice while the coordinator is idle.
 ```
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages
-during a turn can receive them while working. The limit then is one notice every ten seconds
-for questions and one for requests.
+during a turn can receive them while working.
+
+## Removal
 
 Stop the worker before unlinking the plugin. Its settings, lock, process identity,
-status and retry hashes are in `~/.local/state/herdr-advice`. The worker keeps question
-and command text out of these files. Removing that folder clears the retry history.
+status and retry hashes are in `~/.local/state/herdr-advice`. In Always mode the
+`waiting` file also holds the current questions and request details. Only the account
+running the worker can read it (mode 0600). Removing the folder clears the list
+and retry history. The phone command and the worker briefly lock the state
+directory to update `views`. Each entry pairs an item hash with the time of its last
+ask. Only the worker writes delivery records. Once that time changes, the worker
+ignores the earlier view.
 The worker discards entries for closed items after seven days. A damaged history
 starts over with a warning in the status. Starting an updated version asks the old
 worker to stop first.
@@ -80,6 +112,8 @@ restore the app's version on the Plugins screen, then choose Remove again.
 
 ## Tests
 
-Run `python3 -I -B tests/test_advice.py` from this folder. On Linux,
+Run `python3 -B -m unittest discover -s tests` from this folder. The simulator test
+reads each agent’s sample screens and expected choices from the app test resources.
+It excludes Hermes and checks that a new input prompt retires the previous menu. On Linux,
 `python3 -I -B tests/measure.py` samples idle CPU use and peak resident memory.
 Both use a temporary home and fake programs.
