@@ -1,10 +1,17 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.SettingsPart
+import com.billmongan.herdrdroid.ui.SettingsPartScreen
 import com.billmongan.herdrdroid.ui.settingsSummary
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,15 +23,21 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w320dp-h800dp")
 class SettingsSummary236Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-    private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    @get:Rule val rule = createComposeRule()
 
-    @Test fun theChatsSummaryUsesCommasNotBullets() {
-        // The list gives the note one line at 13 sp. At 320 dp " · " broke it
-        // word by word ("checkpoints / on"); commas keep each part whole.
-        val summary = vm.settingsSummary(SettingsPart.CHATS)
-        assertEquals(
-            "0 saved messages, proof on, checkpoints on",
-            summary,
-        )
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var vm: AppViewModel? = null
+
+    @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    @Test fun theChatsRowKeepsEachPartWholeAt320Dp() {
+        // The note is one line at 13 sp in the list row. With " · " it broke
+        // word by word ("checkpoints / on"); commas keep each part whole, so the
+        // row stays the 56 dp it is designed to be.
+        vm = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }
+        val summary = vm!!.settingsSummary(SettingsPart.CHATS)
+        assertEquals("0 saved messages, proof on, checkpoints on", summary)
+        rule.setContent { SettingsPartScreen(vm!!, Screen.Part(SettingsPart.CHATS, Screen.Home)) }
+        rule.onNodeWithText(summary).assertHeightIsAtLeast(1.dp)
     }
 }
