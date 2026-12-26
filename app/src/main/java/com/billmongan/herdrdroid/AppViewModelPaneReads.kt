@@ -1071,7 +1071,6 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         // the same pane, so a later send there is watched again.
         if (!clear && outcome == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT && target.server == current?.id)
             watchDraftSend(target, shown.text)
-<longcat_arg_value>
         return false
     }
     val job = viewModelScope.launch {
