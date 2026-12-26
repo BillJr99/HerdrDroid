@@ -39,7 +39,7 @@ internal class HermesCutState(
  * it: Deny takes over, Allow once never replaces it. Returns true when the tap is handled.
  */
 internal fun AppViewModel.noteCutTap(
-    target: CardTarget?, prompt: Prompt, choice: Choice, paneId: String, report: (String) -> Unit,
+    target: AppViewModel.CardTarget?, prompt: Prompt, choice: Choice, paneId: String, report: (String) -> Unit,
 ): Boolean {
     if (target == null) return false
     if (!prompt.hermesCutApproval) {
