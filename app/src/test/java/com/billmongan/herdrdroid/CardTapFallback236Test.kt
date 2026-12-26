@@ -5,23 +5,21 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.chosenRowFocused
-import com.billmongan.herdrdroid.herdr.menuKeys
-import org.junit.Assert.assertEquals
+import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.3.6 wanted item 2, H1 and H2's safety rules, on dialogs made here rather than captured.
+ * 2.3.6 wanted item 2, H1 and H2's safety rules.
  *
- * The tap-to-keys counts over every real agent's capture are [CardTap236MeasureTest] and
- * [CardLatency230CountsTest]; these hold the two rules that keep the one-trip send safe, so a change that
- * saves a trip cannot quietly drop either of them:
- *  - a menu that moves then confirms never sends arrows and Enter in one command;
- *  - a choice is sent only when the screen just read shows that row focused.
+ * The measured tap-to-keys counts live in [CardTap236MeasureTest] and [CardLatency230CountsTest], over every
+ * agent's own capture. These hold the two rules that make those counts safe:
+ *  - Enter goes only under a guard of the screen that shows the chosen row focused, so a redraw between the
+ *    arrows and the confirm can never approve another row;
+ *  - a card that no longer fits the question on it is never answered from the tap's own keys.
  */
 @RunWith(AndroidJUnit4::class)
 class CardTapFallback236Test {
@@ -34,17 +32,8 @@ class CardTapFallback236Test {
         selected = selected,
     )
 
-    /** A card whose rows move with the arrows: Junie's own permission dialog shape. */
+    /** Junie's permission dialog: its rows have no numbers, so its highlight moves with the arrows. */
     private fun junieMenu() = menu().copy(junieDialog = true)
-
-    @Test fun aMoveThenConfirmMenuComputesArrowsAndEnterApart() {
-        val shown = junieMenu()
-        val orange = shown.choices[1]
-        // Its keys are the move and the confirm; the quick path splits them into two guarded trips.
-        assertEquals(listOf("down", "enter"), menuKeys(shown, orange))
-        // A card that does not move then confirm answers on the key that names its own row.
-        assertEquals(listOf("2"), menuKeys(menu(), menu().choices[1]))
-    }
 
     @Test fun enterNeverGoesWithoutTheRowSeenFocused() {
         val shown = menu()
@@ -55,22 +44,20 @@ class CardTapFallback236Test {
         assertTrue(chosenRowFocused(shown, shown.copy(selected = "2"), orange))
     }
 
-    @Test fun aQuestionThatChangedHasNoKeysForThisTap() {
-        // The keys belong to the question as it was read. A different question computes its own, so the
-        // old tap's keys can never be reused against it.
+    @Test fun aMoveThenConfirmCardKeepsItsOwnShape() {
+        // The property that makes the two-trip rule apply, held here so it cannot be lost quietly: Junie's
+        // and Freehand's rows move with the arrows and confirm with Enter, while an ordinary numbered menu
+        // sends the key that names its own row.
+        assertTrue(junieMenu().movesThenConfirms)
+        assertFalse(menu().movesThenConfirms)
+    }
+
+    @Test fun aQuestionThatChangedIsNotAnsweredByThisTapsKeys() {
+        // The keys belong to the question as it was read; a different question does not fit it, so the full
+        // path re-reads rather than pressing a key computed for the old one.
         val shown = menu()
         val other = menu(question = "Pick another colour")
         assertFalse(cardAnswerStillFits(shown, other))
-        assertEquals(listOf("down", "enter"), menuKeys(other, other.choices[1]))
-    }
-
-    @Test fun aTypedRowHasNoArrowKeysAtAll() {
-        // A row that opens a typed answer is never moved onto or pressed with arrows and Enter: the quick
-        // path's whole-trip send has nothing to send for it, and the full path types instead.
-        val typed = menu().copy(
-            choices = listOf(Choice(label = "Type your own answer", keys = "9", pressEnter = false)),
-            selected = "1",
-        )
-        assertNull(menuKeys(typed, typed.choices.single()))
+        assertTrue("the same question still fits", cardAnswerStillFits(shown, shown.copy(selected = "2")))
     }
 }

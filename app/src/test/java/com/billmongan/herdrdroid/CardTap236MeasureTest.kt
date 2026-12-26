@@ -91,8 +91,8 @@ class CardTap236MeasureTest {
             if (rig.tripsToSend > allowed) {
                 failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed"
             }
-            // The tap's whole settle stays within what the full path spent, so a quick path cannot hide a
-            // second, slower answer behind its own number.
+            // The whole tap counts too, so a quick path cannot hide a second, slower answer behind the
+            // tap-to-keys number.
             if (trial.tapRoundTrips > 2) {
                 failures += "$agent: ${trial.tapRoundTrips} round trips in the tap, target 2"
             }
