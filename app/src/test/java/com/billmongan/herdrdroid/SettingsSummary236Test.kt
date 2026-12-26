@@ -3,13 +3,13 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.SettingsPart
-import com.billmongan.herdrdroid.ui.SettingsPartScreen
+import com.billmongan.herdrdroid.ui.SettingsScreen
 import com.billmongan.herdrdroid.ui.settingsSummary
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,7 +39,10 @@ class SettingsSummary236Test {
         rule.runOnUiThread { vm!!.savedMessages.all.toList().forEach { vm!!.savedMessages.delete(it.id) } }
         val summary = vm!!.settingsSummary(SettingsPart.CHATS)
         assertEquals("0 saved messages, proof on, checkpoints on", summary)
-        rule.setContent { SettingsPartScreen(vm!!, Screen.Part(SettingsPart.CHATS, Screen.Home)) }
+        // The summary is the note under the Chats row in the list, so that is the
+        // row the test drives: the note is one line at 13 sp.
+        rule.setContent { SettingsScreen(vm!!, Screen.Home) }
+        rule.onNodeWithText(summary).assertExists()
         rule.onNodeWithText(summary).assertHeightIsAtLeast(1.dp)
     }
 }
