@@ -115,9 +115,10 @@ internal class PluginChecks(private val vm: AppViewModel) {
 
     /** Whether [server] had [plugin] when it last answered; null: it never did. */
     fun known(server: String, plugin: AppPlugin): Boolean? = seen["$server|${plugin.key}"]
-    /** The same; before the first answer, only switches turned on by installation count. A pause can always be ended. */
+    /** Installed on [server], and turned off there. */
     fun off(server: String, plugin: AppPlugin) = (state(server, plugin) as? PluginState.Installed)?.enabled == false
 
+    /** Whether it is there and on; before the first answer, only switches turned on by installation count. A pause can always be ended. */
     fun has(server: String, plugin: AppPlugin): Boolean =
         !off(server, plugin) && (plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.switches.any { on(server, it) })
 

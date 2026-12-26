@@ -306,15 +306,9 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
 
     /**
-     * 2.3.6: the panes this server keeps private, as the plugin's own list (its `never_open` names and
-     * `private_panes` pane ids). Stored on the phone per server so the choice survives the phone being off and
-     * a second phone; the server's file is the source of truth and this is what the app last read from it.
+     * 2.3.6: [server]'s private names and panes, as the app last read them. The server's file is the source; this copy
+     * keeps a later failed read from looking like an empty list.
      */
-    var privatePanes: String
-        get() = prefs.getString("privatePanes", "{}") ?: "{}"
-        set(v) = prefs.edit().putString("privatePanes", v).apply()
-
-    /** 2.3.6: [server]'s copy of its own list, as the app last read it. */
     fun privatePanesFor(server: String): String = prefs.getString("privatePanes:$server", "{}") ?: "{}"
 
     /** 2.3.6: keeps [server]'s copy of its list. */

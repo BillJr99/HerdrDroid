@@ -49,12 +49,12 @@ internal fun PrivateMarks.matches(pane: Pane) = pane.id in panes || names.any { 
 
 /**
  * Whether the pane is private **for a report or a check** (Report this, Second opinion, the away summary). This rule
- * does not get looser when the server has not answered: Hermes and Copilot stay private here by themselves, and a
+ * does not get looser when the server has not answered: Hermes stays private here by itself, and a
  * server that has not said stays unknown.
  */
 internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
-    if (pane.matchesName("hermes") || pane.matchesName("copilot")) return true
+    if (pane.matchesName("hermes")) return true
     val private = paneIsPrivate(serverId, pane, probe)
     return private.takeIf { it == true || (probe as? TmpProbeResult.Supported)?.probe?.privateAgents != null }
 }

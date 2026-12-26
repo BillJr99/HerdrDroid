@@ -4,6 +4,8 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.TmpProbe
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -44,6 +46,10 @@ class PrivatePanes236Test {
         marks("fixture", emptyList())
         assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
         assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "copilot")))
+        // Reports keep only Hermes private by itself: a Copilot coordinator still gets its requests.
+        val open = TmpProbeResult.Supported(TmpProbe(launcher = true, agents = emptyList(), workspace = null, tmp = emptyList(), privateAgents = emptyList()))
+        assertEquals(true, vm.paneIsPrivateForReport("fixture", pane(agent = "hermes"), open))
+        assertEquals(false, vm.paneIsPrivateForReport("fixture", pane(agent = "copilot"), open))
         assertEquals(false, vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
         // A pane the app does not know at all stays unknown, not public.
         assertEquals(null, vm.paneIsPrivate("fixture", null))
