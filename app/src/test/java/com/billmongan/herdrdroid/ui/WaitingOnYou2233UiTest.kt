@@ -145,17 +145,6 @@ class WaitingOnYou2233UiTest {
         rule.runOnIdle { assertEquals(listOf("chat", "dismiss"), events) }
     }
 
-    /** 2.3.6 row 17: the row and the card say one name for one agent ("omp" and not "Oh My Pi" and "omp"). */
-    @Test fun anAgentHasOneNameInItsRowAndOnItsCard() {
-        val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))
-        val pane = Pane("p1", "t1", "w1", "omp", Status.DONE, "", "/garden", tabLabel = "omp", terminalId = "t")
-        val w = com.billmongan.herdrdroid.ProseWait("desk", "Desk", pane, q, "1", now - 240_000)
-        rule.setContent { QuestionsList(emptyList(), now, sending = { false }, onOpen = {}, onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> }, onType = { _, _, _ -> },
-            prose = listOf(w), onProseOpen = {}, onProseDismiss = {}) }
-        rule.onNodeWithText("Oh My Pi").assertIsDisplayed()
-        rule.onNodeWithText("omp").assertDoesNotExist()
-    }
-
     /** 2.3.0 */
     @Test fun aQuestionTheAgentMovedOnFromSaysSo() {
         val q = checkNotNull(TextQuestion.of("The beds are dug. Want me to plant the beans now?"))

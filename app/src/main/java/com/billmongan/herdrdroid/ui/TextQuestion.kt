@@ -772,8 +772,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).sameCardTaps(w.key).testTag("prose-card")) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 2.3.6 row 17: one name for one agent, as the row and the card already have it.
-            WaitingHead(sessionName(w.pane), w.serverLabel, w.since, now, onOpen)
+            WaitingHead(w.pane.tabName, w.serverLabel, w.since, now, onOpen)
             AnswerTitle()
             // 2.3.5: it stays once it was there. With an agent that starts and stops, it moved the cards each time.
             var went by rememberSaveable(w.mark) { mutableStateOf(false) }

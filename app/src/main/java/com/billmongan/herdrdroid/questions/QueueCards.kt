@@ -13,7 +13,6 @@ import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.notify.Notify
 import com.billmongan.herdrdroid.sameCardOccupant
 import com.billmongan.herdrdroid.ui.openFromWaiting
-import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -165,8 +164,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     private fun paneOf(row: AskRow): Pane? = vm.sessions().filter { it.server.id == row.serverId && row.item.namesPane(it.pane) }
         .let { s -> s.singleOrNull() ?: s.firstOrNull { it.pane.agent.equals(row.item.agent, ignoreCase = true) } }?.pane
-    /** 2.3.6 row 17: the queue, the question and the card say one name for one agent. */
-    fun nameOf(row: AskRow): String = paneOf(row)?.let { sessionName(it) } ?: inertLine(row.agentName)
+    fun nameOf(row: AskRow): String = paneOf(row)?.tabName ?: inertLine(row.agentName)
 
     internal fun afterRound() {
         // A server that stays away: the tap is not kept for ever.

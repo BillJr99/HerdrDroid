@@ -82,7 +82,6 @@ import com.billmongan.herdrdroid.questions.namesPane
 import com.billmongan.herdrdroid.questions.policyPaneLabel
 import com.billmongan.herdrdroid.questions.proposalFor
 import com.billmongan.herdrdroid.questions.recommendations
-import com.billmongan.herdrdroid.ui.sessionName
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -693,10 +692,8 @@ private fun QuestionEntryCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AgentTile(pane.initial, if (e.state == EntryState.ANSWERED) Status.IDLE else Status.NEEDS_YOU, size = 30)
-                // 2.3.6 row 17: the row, the question and the card all say one name for one agent.
-                val shown = sessionName(pane)
-                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open $shown on ${e.source.serverLabel}" }) {
-                    Text(shown, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${pane.tabName} on ${e.source.serverLabel}" }) {
+                    Text(pane.tabName, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${e.source.serverLabel} · ${waitedText(e.since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
