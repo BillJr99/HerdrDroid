@@ -131,11 +131,11 @@ internal fun <T> PaneDraftCard(
                     }
                 }
             }
-            // 2.3.6: these lines say why a tap would wait, not why the button is grey. A real question or approval on the
-            // screen is the one line that holds the tap; every other note sits beside a tappable Send.
-            if (heldOpen) {
-                Text(blockedNote.orEmpty(), color = Palette.Muted, fontSize = 12.5.sp)
-            } else {
+            // 2.3.6: the note says why a tap would wait, never why the button is grey. Only [heldOpen] (a real question,
+            // approval, picker or code prompt on the screen) holds the buttons; every other note sits beside them.
+            blockedNote?.let {
+                Text(it, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("pane-draft-blocked-note"))
+            } ?: run {
                 sendNote?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
                 if (draft == null || text == null) Text("Waiting for a verified view of the draft.", color = Palette.Muted, fontSize = 12.5.sp)
                 if ((!canClear || !canAct) && canSend)
