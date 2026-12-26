@@ -31,6 +31,8 @@ The worker ignores notes above the menu, quoted dialogs and tool output. A finis
 message can still end in a question when no dialog is open. A blocked status alone
 never creates a card.
 
+Every message this plugin sends to a pane starts with `[FROM:herdrdroid] `, so a relay is never read as the user himself; the line after it still says the user switched this on in the app.
+
 The worker collects items for three seconds and sends up to 8192 characters at once.
 It sends the question, choices and command when shown, or the request
 details the queue supplies. It skips questions and choices that look sensitive and

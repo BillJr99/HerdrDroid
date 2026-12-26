@@ -218,7 +218,9 @@ class Advice(unittest.TestCase):
         self.assertEqual(self.log().count('"command"'), 20)
         self.assertEqual(self.log("reads").count("writer"), 2)
         self.assertEqual(self.log("calls"), "list\n")
-        self.assertTrue(self.log().startswith(self.a.ADVICE_FROM))
+        # The message names the sender first, so a relay is never read as the user himself.
+        self.assertTrue(self.log().startswith("[FROM:herdrdroid] "))
+        self.assertIn(self.a.FROM_TAG, self.a.ADVICE_FROM)
         self.assertNotIn("Which next", repr([p.read_text() for p in self.a.STATE.iterdir()]))
 
     def test_retry_and_restart(self):
