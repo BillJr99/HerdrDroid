@@ -54,7 +54,12 @@ internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, 
         it.equals(name, true) || it?.startsWith("$name-", true) == true
     }
     if (named("hermes") || named("copilot")) return true
-    return paneIsPrivate(serverId, pane, probe)
+    // The file is the source, so a server that answered but did not say its list is unknown here: only a
+    // list that is there and empty (or a server with no file) is public for a report.
+    return when (probe) {
+        is TmpProbeResult.Supported -> paneIsPrivate(serverId, pane, probe)
+        else -> null
+    }
 }
 
 /**
