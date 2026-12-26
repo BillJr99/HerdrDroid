@@ -54,6 +54,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.changePrivatePane
 import com.billmongan.herdrdroid.privateMarks
 import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.readPrivateMarks
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
 import com.billmongan.herdrdroid.discoverBoard
@@ -65,8 +66,6 @@ import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
-import com.billmongan.herdrdroid.plugins.pluginStatus
-import com.billmongan.herdrdroid.plugins.pluginStands
 import com.billmongan.herdrdroid.plugins.PluginChecks
 import com.billmongan.herdrdroid.plugins.needsConfirmation
 import com.billmongan.herdrdroid.plugins.pluginChecks
@@ -138,6 +137,33 @@ internal fun ChoiceMenu(text: String, description: String, tag: String, choices:
             } }
         }
     }
+}
+
+/** How a plugin stands on one server, in a word or two; the reason is in the row under it. */
+internal fun pluginStatus(state: PluginState, away: Boolean, work: PluginWork? = null): String = when {
+    work?.running == true -> "Working…"
+    away -> "Not connected"
+    work?.asks?.isNotEmpty() == true || work?.failed == true -> "Needs you"
+    state is PluginState.Checking -> "Checking…"
+    state is PluginState.Unknown -> "Could not check"
+    state is PluginState.Absent -> "Not installed"
+    state is PluginState.Installed && state.newer != null -> "Update available"
+    state is PluginState.Installed && !state.enabled -> "Turned off"
+    else -> "Up to date"
+}
+
+/**
+ * The same for all servers together, by name. A server that is away says nothing here: the check above the list names it.
+ * One word when they agree, the server's name when one differs, else how many of each.
+ */
+internal fun pluginStands(all: List<Pair<String, String>>): String {
+    val each = all.filter { it.second != "Not connected" }.ifEmpty { return "Not connected" }
+    val odd = each.filter { it.second != "Up to date" }
+    if (odd.isEmpty()) return "Installed"
+    if (each.size == 1) return odd[0].second
+    odd.singleOrNull()?.let { (server, status) -> return if (status == "Not installed") "Not on $server" else "$status on $server" }
+    val words = each.map { it.second }
+    return words.distinct().singleOrNull() ?: words.groupingBy { it }.eachCount().entries.joinToString(" · ") { "${it.value} ${it.key.replaceFirstChar(Char::lowercase)}" }
 }
 
 /** 2.3.6: whether the plugin's settings show for [id]. The plugin's own page uses this for its list of servers. */
