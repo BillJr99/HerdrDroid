@@ -4,6 +4,11 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
+For an Oh My Pi Ask box, the worker joins wrapped lines and ignores the scroll bar.
+Moving the highlight or resizing the terminal keeps the same request ID when the
+question and choices still read the same. If only part of the box fits, the notice
+lists the visible choices and warns that part of the question is not on screen.
+
 The server needs Python 3.8 or later and Herdr. If the server also has an approval queue,
 the worker can ask for advice on open requests. It uses only the list operation. It never
 answers a request, submits a choice, or runs a command from a request.
