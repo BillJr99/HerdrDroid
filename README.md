@@ -1594,6 +1594,8 @@ To keep a new test class safe:
 
 ### 2.3.5
 
+- **Reconnect and send automatically.** When you switch servers, the app keeps the previous connection available for five minutes after its last use. If the connection drops again during recovery, the app retries. Queued messages go out in order when the connection is back and the agent is ready.
+- **A slow Android key store no longer freezes the screen.** The app reads saved passwords, chats and drafts in the background. If the key store stops responding, the app leaves the saved data intact and checks again when it recovers.
 - **Send a follow-up while a question is open.** In Chat and Terminal, **Send** queues your message until the question closes. To answer the question, use its card. **Send immediately** checks whether the question is still open.
 - **Send all immediately** sends this chat’s queued messages in order. It stops if delivery is uncertain, the connection changes or you switch servers.
 - **Check a command before running it again.** If you ran a waiting command at the computer, the app checks the chat for it before sending it. If the check fails, the card tells you why the command is waiting.
@@ -1604,7 +1606,7 @@ To keep a new test class safe:
 - **Find a setting** searches across the reorganized settings pages. The shorter left menu puts **Waiting on you**, **Board**, **Coordinator** and **Usage** first. Search starts with the open chat. The Pull request screen has been removed. Your settings stay in place, and **What’s new** is under **Settings › Updates**.
 - **Check for updates** on the Plugins screen checks all servers at once. Tap a plugin to see its details. **Settings › Updates** checks the app and plugins together.
 - **Send to coordinator** lets you choose which server receives a masked crash report. You can follow its delivery in **Diagnostics**.
-- **Keep working while the phone opens saved data.** A slow Android key store no longer freezes the screen while the app reads passwords, chats and drafts. At large font sizes, a title shrinks before it breaks a word in two.
+- **Titles fit at large font sizes.** A title shrinks before it breaks a word in two.
 - **Recognize an agent across screens.** Server cards use the same names as the left menu and show each agent’s folder.
 - **Agent notices use the built-in wording.** The app ignores earlier custom text. See the notices for [approvals and questions](#telling-agents-how-you-answer) and [messages between servers](#telling-agents-about-it).
 
