@@ -319,8 +319,9 @@ class ProseQuestions2233Test {
             vm.herdr = far.client
             vm.panes = listOf(pane())
             (AppViewModel::class.java.getDeclaredField("tmpProbeServerId").apply { isAccessible = true }.set(vm, server.id))
-            vm.tmpProbeResult = com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
-                com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("hermes")))
+            (AppViewModel::class.java.getDeclaredField("tmpProbeResult").apply { isAccessible = true }.set(
+                vm, com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
+                    com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("hermes")))))
             far.log = log
             runBlocking { vm.prose.read(server.id, pane(agent = "hermes"), screen("hermes", said, 80)) }
             assertEquals("a private pane's log was read", 0, far.inputs)
