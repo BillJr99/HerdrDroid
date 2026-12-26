@@ -75,15 +75,20 @@ fun takeNewestWithin(items: List<Item>, maxItems: Int, maxChars: Int): List<Item
     val keep = ArrayList<Item>()
     var count = 0
     var chars = 0
+    // Once the first counted item is dropped, older counted items go too even if they fit:
+    // keeping them would leave a hole in the middle. Only uncounted items are still kept.
+    var full = false
     for (it in items.asReversed()) {
         if (it.isUncounted()) {
             keep += it
             continue
         }
+        if (full) continue
         val n = it.memSize()
         if (count >= maxItems || (chars + n > maxChars && count > 0)) {
-            // Past the limit: this item goes, but the scan goes on, so an older unsent message
-            // is still kept by the check above (2.3.5 review 2 L1).
+            // Past the limit: this item goes, but the scan goes on for an older unsent
+            // message (2.3.5 review 2 L1); nothing older may fill its place (review 2 B).
+            full = true
             continue
         }
         keep += it

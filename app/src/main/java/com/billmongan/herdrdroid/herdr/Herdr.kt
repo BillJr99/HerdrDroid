@@ -305,26 +305,28 @@ class Herdr internal constructor(
         // 2.1.2: herdr skips screen detection for OpenCode and calls a pane with a permission dialog
         // done or idle, so those panes are read in the same round trip and marked for display only.
         // 2.3.5 step 3: the screen parsing below is the list read's heavy CPU work (a freeze with
-        // much free memory). It runs on [parseDispatcher] while the state writes afterwards run
-        // where the caller runs; the turn check still drops a read a newer turn overtook.
-        val askable = withContext(parseDispatcher) {
-            // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
-            screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
-                updateReadable(list)
-        }
+        // much free memory). Heavy screens run on [parseDispatcher] while the state writes
+        // afterwards run where the caller runs; the turn check still drops a read a newer turn
+        // overtook. Small screens stay inline, so a caller draining only the main thread still
+        // sees the result (2.3.5 review 2 A).
+        // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
+        val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
+            updateReadable(list)
         val tails = if (askable.isEmpty()) emptyMap() else {
             runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
         }
-        val marked = withContext(parseDispatcher) {
-            if (askable.isEmpty()) list else try {
+        val marked = if (askable.isEmpty()) list else try {
+            val check: () -> List<Pane> = {
                 // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
                 markScreenNeedsYou(list, tails.mapValues { it.value.tail })
-            } catch (c: kotlinx.coroutines.CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
-                list
             }
+            if (tails.values.sumOf { it.tail.length } > 32 * 1024) withContext(parseDispatcher) { check() }
+            else check()
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
+            list
         }
         synchronized(statesLock) {
             herdrStates = list.associate { p -> p.id to (turns[p.id]?.takeIf { it.first > turnsBefore }?.second ?: p.status) }
