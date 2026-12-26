@@ -25,6 +25,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.6",
         listOf(
+            WhatsNewItem("Each server remembers which plugins you turn on, even after an update.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The coordinator sees the command in an open permission dialog and ignores notes above it.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("An answer to one command cannot carry over to a different command.", WhatsNewTarget.QUESTIONS),
         ),

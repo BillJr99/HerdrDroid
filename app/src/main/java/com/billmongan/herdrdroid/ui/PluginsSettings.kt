@@ -316,14 +316,19 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
             Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
             Text(pluginStatus(state, away, work), color = if (away || checks.needsYou(server.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("plugin-status-$row"))
         }
-        if (plugin == AppPlugin.ADVICE && !away && state is PluginState.Installed && state.enabled) {
+        if (away || state is PluginState.Unknown) {
+            Text("Can't check", color = Palette.Muted, fontSize = 14.sp)
+        } else if (state is PluginState.Installed && !state.theirs) {
             val service = checks.recommendations
-            LaunchedEffect(server.id) { service.refresh(server.id) }
-            Text(service.line(server.id), color = Palette.Muted, fontSize = 13.sp)
-            val running = service.running(server.id)
-            TextButton(enabled = !service.busy(server.id) && work?.running != true, onClick = {
-                service.refresh(server.id, true, if (running) "stop" else "start")
-            }) { Text(if (running) "Stop" else "Start") }
+            val worker = plugin == AppPlugin.ADVICE && state.enabled
+            val busy = work?.running == true || worker && service.busy(server.id)
+            PluginPower(row, state.enabled, busy, worker, service.running(server.id), service.problem(server.id),
+                retry = { checks.check(server.id) },
+                change = { on ->
+                    if (!on && (plugin == AppPlugin.APPROVAL_CODE || plugin == AppPlugin.APPROVAL_QUEUE))
+                        asking = PluginAct.DISABLE
+                    else checks.run(server.id, plugin, if (on) PluginAct.ENABLE else PluginAct.DISABLE)
+                })
         }
         val known = checks.known(server.id, plugin)
         val previous = checks.previous(server.id, plugin)
@@ -342,7 +347,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-$row")) { Text("Use the app's copy") }
             // Nothing to do, so no button.
-            if (!(button.act == null && !button.enabled)) Button(onClick = { if (signIn) vm.openServers() else if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) }
+            if (button.act != PluginAct.ENABLE && !(button.act == null && !button.enabled)) Button(onClick = { if (signIn) vm.openServers() else if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) }
                     else if (button.act == PluginAct.INSTALL && (state as? PluginState.Absent)?.missing != null) checks.askNeeds(server.id, plugin) else asking = button.act },
                 enabled = button.enabled && setup?.actionable != false,
                 modifier = Modifier.testTag("plugin-button-$row").semantics { contentDescription = "${button.label}: ${plugin.label} on ${server.label}" }) { Text(button.label) }

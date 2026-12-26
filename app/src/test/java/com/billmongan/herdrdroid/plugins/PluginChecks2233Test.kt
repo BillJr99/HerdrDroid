@@ -167,7 +167,7 @@ class PluginChecks2233Test {
         assertFalse(run(p, PluginAct.INSTALL).failed)
         assertTrue(a.plugins.herdr.getValue(p.id).enabled)
         b.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
-        assertFalse(run(p, PluginAct.valueOf("DISABLE")).failed)
+        assertFalse(run(p, PluginAct.DISABLE).failed)
         check(b)
         assertTrue((state(p, b) as PluginState.Installed).enabled)
         assertFalse(vm.pluginChecks.has(a.server.id, p))
@@ -176,6 +176,20 @@ class PluginChecks2233Test {
         assertFalse((state(p) as PluginState.Installed).enabled)
         assertFalse(run(p, PluginAct.INSTALL).failed)
         assertTrue(a.plugins.herdr.getValue(p.id).enabled)
+    }
+
+    @Test fun approvalSwitchesKeepTheirFilesAndExplainWhatStops() = rig {
+        for (p in listOf(AppPlugin.APPROVAL_CODE, AppPlugin.APPROVAL_QUEUE)) {
+            a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+            a.plugins.links += p.links.map { it.name }
+            check()
+            val text = pluginConfirmation(p, PluginAct.DISABLE, state(p), "Lab", "", null)
+            assertTrue(text.contains(if (p == AppPlugin.APPROVAL_CODE) "key stays" else "requests stay"))
+            assertFalse(run(p, PluginAct.DISABLE).failed)
+            assertTrue(a.plugins.herdr.containsKey(p.id))
+            assertTrue(p.links.all { it.name in a.plugins.links })
+            assertFalse(a.plugins.ran.any { "unlink" in it || "link-remove" in it })
+        }
     }
 
     @Test fun oldListWithoutEnabledMeansOn() {
@@ -204,7 +218,7 @@ class PluginChecks2233Test {
         refresh()
         assertEquals(2, starts)
         check()
-        assertFalse(run(p, PluginAct.valueOf("DISABLE")).failed)
+        assertFalse(run(p, PluginAct.DISABLE).failed)
         refresh()
         assertFalse(running)
         assertEquals(2, starts)

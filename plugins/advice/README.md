@@ -109,6 +109,13 @@ during a turn can receive them while working.
 
 ## Removal
 
+Use **On** on the plugin page to turn recommendations off for one server.
+Herdr remembers the choice across restarts. Updating the plugin keeps it.
+If you run `stop` while the plugin is enabled, the next app check or Herdr
+startup starts the worker again. The existing stop record identifies a command,
+the switch or removal. The `stopped_by` field in `info` describes the last
+worker and is empty while it runs. Only the server's enabled flag controls startup.
+
 Stop the worker before unlinking the plugin. Its settings, lock, process identity,
 status and retry hashes are in `~/.local/state/herdr-advice`. In Always mode the
 `waiting` file also holds the current questions and request details. Only the account

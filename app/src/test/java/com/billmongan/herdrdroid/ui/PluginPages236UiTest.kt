@@ -58,6 +58,7 @@ class PluginPages236UiTest {
 
     @Test fun onlyInstalledServersHaveASwitchAndQueueOffAsksOnce() = rig {
         val p = AppPlugin.APPROVAL_QUEUE
+        a.plugins.links += p.links.map { it.name }
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + p.home)
         openPlugin(p); settled(); settled(b.server.id)
         rule.onNodeWithTag("plugin-on-${p.key}-${b.server.id}").assertDoesNotExist()

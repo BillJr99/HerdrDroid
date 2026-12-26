@@ -781,6 +781,15 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 
 ### Install from the app
 
+Open **Plugins** and tap a plugin. Each server where you installed it has an **On** switch.
+Installing or reinstalling turns it on. Updating keeps the server's choice.
+Herdr saves the choice on that server, so another phone and a fresh install of
+the app see the same setting. Hermes keeps the setting for its bridge.
+
+Turning off **Approval code** or **Approval queue** asks you once. Your key and requests
+stay on the server. To bring the feature back, turn the same switch on.
+**Can't check** means the app could not verify the server's state. Reconnect and check again.
+
 1. Open **Plugins** in the left menu. The agent list's menu has it too.
 2. Every plugin is one short row with its name, what it does and how it stands. Tap the row to open that plugin's own page: what it does, a row for every server with what that server has, and below that the plugin's own settings. A plugin's settings are never on another plugin's page. A plugin with no settings of its own says so on its page. The app looks at the servers side by side, so a slow one holds up only its own rows.
 3. Tap **Install** in the row of the server that you want it on. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Up to date** only when the plugin is there and turned on.
@@ -791,7 +800,7 @@ The first six run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A s
 | No button, **Up to date** | The plugin is there, and the app has nothing newer. **More** names the versions |
 | **Update** | The server has an older version, which nobody changed |
 | **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
-| **Turn on** | The plugin is there but turned off |
+| **On** | Turn the installed plugin on or off for this server |
 | **Retry** | The app could not check, or the server is not connected. That does not mean that the plugin is missing |
 | **Sign in** | The app has no saved login for this server. It opens the server list, where you sign in |
 
@@ -946,7 +955,7 @@ Open **Plugins**, tap **Coordinator recommendations**, and **Private panes**. Ea
 
 ### Ask the coordinator for a recommendation
 
-**While the phone is off (2.3.5).** Install **Coordinator recommendations** on the Plugins screen. Start and Stop control the current server process. It starts again when herdr restarts. Choose **Never** to keep it from asking. The app fetches suggestions while the server handles requests. If the process stops or stops checking in, the phone can ask as described below. A suggestion for a pane must match the pane, the question and the exact options. The phone keeps suggestions encrypted for the next time you open the card. You still decide what to send.
+**While the phone is off (2.3.5).** Install **Coordinator recommendations** on the Plugins screen. The **On** switch controls the worker on that server. While enabled, it starts with Herdr and the app starts it again on the next check if it stops. If startup fails, the page shows the reason and **Try again**. Choose **Never** to keep it from asking. The app fetches suggestions while the server handles requests. If the process stops or stops checking in, the phone can ask as described below. A suggestion for a pane must match the pane, the question and the exact options. The phone keeps suggestions encrypted for the next time you open the card. You still decide what to send.
 
 With **Always**, the server checks for new items every four seconds. If the coordinator cannot take a message or a minute passes without a suggestion, the worker can ask another eligible adviser. The first valid suggestion on a card stays there. Diagnostics records when the worker saw each item, asked and received an answer. A notice can include a short script from a work folder when the full command is visible.
 
@@ -1036,7 +1045,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-board"></a>Board | `~/.local/state/herdr/plugins/herdrdroid.board/` | **The board itself, which is a Git repository**: every card and note and their whole history in `.git`, a readable copy in `cards`, and in `.receipts` which requests were already carried out. Beside them are `.board-id` (the board's identity), `.board.lock`, `.board-mirror`, `.rev-cache.json` (which commit changed each card) and, while the board is held still, `.board-freeze` | When the Board is set up, and at every change of a card | Grows with every change. Nothing is dropped | Yes, your tasks | **Not safe. All cards and their history are lost.** Only `.rev-cache.json` is safe, because it is built again. Folders named `.board-write-` or `.transaction-` and random letters are left by a write that was cut off |
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
-| <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
+| <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, stop source, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |

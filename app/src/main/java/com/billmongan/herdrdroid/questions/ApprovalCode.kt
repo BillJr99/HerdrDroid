@@ -191,6 +191,7 @@ internal class ApprovalCode(private val vm: AppViewModel) {
     fun holders(server: Server): List<Server> = vm.servers.filter { it.id != server.id && if (answered(it.id)) status[it.id]?.state == CodeState.SET else had[it.id] == true }
 
     private suspend fun look(serverId: String): CodeStatus {
+        if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_CODE)) return CodeStatus(CodeState.NO_TOOL)
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity ?: return CodeStatus(CodeState.AWAY)
         return try {
