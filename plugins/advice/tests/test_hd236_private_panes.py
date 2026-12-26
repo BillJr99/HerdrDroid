@@ -5,7 +5,9 @@ lives in tests/private_cases.json and is read by the app's Kotlin test too.
 """
 import importlib.util
 import json
+import re
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 
@@ -168,15 +170,35 @@ class WritePrivate(PrivatePanesBase):
         self.assertIn("copilot", names)
         self.assertIn("hermes", names)
 
-    def test_a_symlink_is_followed_not_replaced(self):
+    def test_a_symlink_stays_a_symlink_and_points_at_the_new_content(self):
         """Point 12: follow a symlink instead of replacing it."""
         target = self.dir / "real.json"
         target.write_text(json.dumps(dict(never_open=[])))
         self.p.symlink_to(target)
         ok, err, names, _ = self.roundtrip(name="hermes")
         self.assertTrue(ok, err)
-        self.assertTrue(self.p.is_symlink())
+        self.assertTrue(self.p.is_symlink(), "the link itself must survive")
+        self.assertEqual(target, self.p.resolve())
         self.assertEqual(["hermes"], json.loads(target.read_text())["never_open"])
+
+    def test_the_file_mode_is_kept_after_a_write(self):
+        """Point 12: same owner and mode after the rename."""
+        self.write(dict(never_open=[], keep=1))
+        self.p.chmod(0o600)
+        ok, err, _, _ = self.roundtrip(name="hermes")
+        self.assertTrue(ok, err)
+        self.assertEqual(0o600, stat.S_IMODE(self.p.stat().st_mode))
+
+    def test_other_keys_keep_their_order_exactly(self):
+        """Point 12: the bytes around the changed key are not reordered or reformatted away."""
+        before = '{\n  "mode": "always",\n  "agents": {"writer": {}},\n  "never_open": ["writer"],\n  "zz": [1]\n}\n'
+        self.p.write_text(before)
+        ok, err, _, _ = self.roundtrip(name="hermes")
+        self.assertTrue(ok, err)
+        keys = re.findall(r'^  "([a-z_]+)":', self.p.read_text(), re.M)
+        self.assertEqual(["mode", "agents", "never_open", "zz"], keys)
+        self.assertEqual("always", json.loads(self.p.read_text())["mode"])
+        self.assertEqual([1], json.loads(self.p.read_text())["zz"])
 
     def test_a_backup_copy_is_left(self):
         self.write(dict(never_open=[]))

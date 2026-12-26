@@ -321,6 +321,41 @@ class Advice(unittest.TestCase):
         self.step(0, 3)
         self.assertNotIn('"command"', self.log())
 
+    def test_an_unreadable_setup_sends_nothing_at_all(self):
+        """Point 6: a broken file is not 'not set', so nothing goes out, and status says why."""
+        self.w.sender = self.install("user-pane-send.py")
+        self.queue(row(), row(2, pane="writer"))
+        put(self.a.STARTUP, "{not json")
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.step(0, 3)
+        self.assertEqual("", self.log())
+        self.assertTrue(self.a.info()["private_error"])
+
+    def test_a_malformed_list_sends_nothing(self):
+        """A never_open that is text, or a private_panes that is a number, is unreadable too."""
+        for bad in (dict(agents={"writer": {}}, never_open="writer"),
+                    dict(agents={"writer": {}}, private_panes=7)):
+            with self.subTest(bad=bad):
+                self.w.sender = self.install("user-pane-send.py")
+                self.queue(row(), row(2, pane="writer"))
+                put(self.a.STARTUP, bad)
+                self.screen("writer", "Which next?\n1. Read\n2. Wait")
+                self.publish()
+                self.step(0, 3)
+                self.assertEqual("", self.log())
+                self.assertTrue(self.a.info()["private_error"])
+
+    def test_no_setup_file_still_sends_a_question(self):
+        """Points 2 and 13: no file at all is every pane public."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, None)
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+
     def test_requests_missing_source(self):
         self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
         self.step(0, 3)

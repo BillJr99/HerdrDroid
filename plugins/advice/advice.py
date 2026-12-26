@@ -135,16 +135,29 @@ def matches(names, listed):
     return any(n.lower() == x.lower() or n.lower().startswith(x.lower() + "-") for n in names for x in listed)
 
 
+def private_error():
+    """The unreadable-file reason, or "" when the file is fine. One line on the status card."""
+    return private_lists()[2]
+
+
 def allowed(p, cfg, setup):
-    """True when this pane may send to the coordinator: it is one of this server's agents, it is not marked
-    private in the pane setup file, and it is not left out by the plugin's own agent list."""
+    """True when this pane may send to the coordinator.
+
+    It must be one of this server's agents and not left out by the plugin's own list, and it must not be marked
+    private in the pane setup file. A file that cannot be read sends nothing at all (point 6): it is never read
+    as "nothing is private". No file at all is every pane public (points 2 and 13).
+    """
     names = [p["agent"], p["tab"], p["label"]]
-    if not setup or not isinstance(setup.get("agents"), dict):
+    marked, panes, error = private_lists()
+    if error:
         return False
-    marked, _panes, _error = private_lists()
-    if not matches(names, setup["agents"]):
+    # No setup file means this server declares no agent list; the pane's own name decides.
+    known = isinstance(setup.get("agents"), dict) if setup else None
+    if known is False:
         return False
-    if private_panes.is_private(marked, _panes, p["agent"], p["tab"], p["label"], p.get("pane_id", "")):
+    if known and not matches(names, setup["agents"]):
+        return False
+    if private_panes.is_private(marked, panes, p["agent"], p["tab"], p["label"], p.get("pane_id", "")):
         return False
     return "agents" not in cfg or matches(names, cfg["agents"])
 
@@ -582,8 +595,9 @@ def public_request(row, panes, cfg, setup):
     if any(n and (not LABEL.fullmatch(n) or n.lower().startswith("probe-")) for n in names):
         return False
     if source:
-        marked, pane_marks, _error = private_lists()
-        return not private_panes.is_private(
+        marked, pane_marks, error = private_lists()
+        # Unreadable sends nothing, so a waiting row from before is dropped too.
+        return not error and not private_panes.is_private(
             marked, pane_marks, names[0], names[1], row["pane"], row.get("pane", ""))
     return allowed(dict(agent=names[0], tab=names[1], label=row["pane"]), cfg, setup)
 
@@ -1010,7 +1024,7 @@ def info():
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
-                routes=read(STATE / "routes", {}) or {})
+                routes=read(STATE / "routes", {}) or {}, private_error=private_error())
 
 
 def runner_lock():
