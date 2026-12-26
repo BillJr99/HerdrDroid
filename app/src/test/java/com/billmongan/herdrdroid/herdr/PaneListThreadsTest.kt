@@ -69,7 +69,7 @@ class PaneListThreadsTest {
         assertEquals("production parses on Default", Dispatchers.Default, h.parseDispatcher)
         val rec = Recording()
         h.parseDispatcher = rec
-        val snapshot = runBlocking { h.panes() }
+        val snapshot = runBlocking { h.paneSnapshot() }
         assertTrue("the list read completes", snapshot.complete)
         assertEquals(listOf("w:p1", "w:p0"), snapshot.panes.map { it.id })
         assertEquals(Status.NEEDS_YOU, snapshot.panes[0].status)

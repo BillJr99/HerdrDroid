@@ -268,29 +268,14 @@ class Herdr internal constructor(
     /** 2.2.6: the read is named "list-read" in the diagnostic log. */
     suspend fun panes(): List<Pane> = paneSnapshot().panes
 
-    private val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
+    internal val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
         commands?.immediate(command, QUOTA_TIMEOUT_SECONDS, connection)?.let { it.exit to it.out.toByteArray() }
             ?: kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
                 ssh.execBytes(command, QUOTA_TIMEOUT_SECONDS, QUOTA_OUTPUT_LIMIT, expectedConnection = connection)
             } ?: (-2 to ByteArray(0))
     })
 
-    internal suspend fun paneSnapshot(quotaCommand: String? = null): PaneSnapshot =
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("list-read")) {
-            val connection = connectionIdentity
-            val snapshot = panesRead()
-            if (quotaCommand == null || !snapshot.complete) snapshot
-            else snapshot.copy(panes = paneQuotas(snapshot.panes, quotaCommand, connection))
-        }
-
-    internal suspend fun paneQuotas(panes: List<Pane>, command: String, connection: Any?) =
-        paneQuotaSource.decorate(panes, command, connection) {
-            kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
-                tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
-            }.orEmpty()
-        }
-
-    private suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
+    internal suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
         // Panes and tab labels in one round trip; a tab list failure only loses the labels.
         // 2.2.5: the pane list's own exit status comes back after the marker. Before, the line's
         // status was the tab list's (always 0), so a failed pane list reached the parser as empty
@@ -302,7 +287,7 @@ class Herdr internal constructor(
     /** The holds last read, for a list whose hold file could not be read (2.2.32): kept a few minutes, since one may be lifted unseen. */
     @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
 
-    private suspend fun panesRead(): PaneSnapshot {
+    internal suspend fun panesRead(): PaneSnapshot {
         if (core) {
             val panes = corePanes(run(hcCmd("ls", "--json")))
             lastListCounts = PaneListCounts(panes.size, panes.size)

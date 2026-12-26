@@ -39,26 +39,48 @@ const val OPEN_CHAT_MAX_ITEMS = 1200
 const val OPEN_CHAT_MAX_CHARS = 1_600_000
 
 /**
- * The newest items within [maxItems] and [maxChars], measured the way [ChatCodec.encode] measures
- * for the phone. Items with no phone form (a message still being sent, a question kept beside the
- * chat) are always kept and never counted: trimming must not drop unsent text. Null when nothing
- * was left out.
+ * Rough in-memory weight of one item (2.3.5 step 3 H3): its key plus its text fields, never JSON.
+ * A message still being sent and a question kept beside the chat report their text but are never
+ * counted against a limit (see [isUncounted]).
+ */
+fun Item.memSize(): Int = key.length + when (this) {
+    is UserItem -> text.length
+    is TextItem -> text.length
+    is ThinkItem -> text.length
+    is NoteItem -> text.length
+    is QuestionItem -> parts.sumOf { it.question.length + it.details.sumOf(String::length) +
+        (it.command?.length ?: 0) + it.options.sumOf(String::length) + (it.answer?.length ?: 0) +
+        it.descriptions.sumOf { d -> d?.length ?: 0 } }
+    is ImageItem -> (logFile?.length ?: 0) + (logIndex?.length ?: 0) + (path?.length ?: 0) + mime.length
+    is ToolItem -> name.length + title.length + kind.length + (id?.length ?: 0) + (input?.length ?: 0) +
+        (diff?.let { (it.path?.length ?: 0) + it.old.length + it.new.length } ?: 0) +
+        (patch?.length ?: 0) + (out?.length ?: 0) + (path?.length ?: 0) + (image?.length ?: 0) +
+        attach.sumOf(String::length) + (tests?.length ?: 0)
+}
+
+/** Items trimming must never drop even past a limit: a message still being sent, or a question. */
+private fun Item.isUncounted(): Boolean = (this is UserItem && sending) || this is QuestionItem
+
+/**
+ * The newest items within [maxItems] and [maxChars], weighed with [memSize] (2.3.5 step 3 H3:
+ * length fields only, no JSON). Uncounted items are always kept and never counted: trimming must
+ * not drop unsent text. Null when nothing was left out.
  */
 fun takeNewestWithin(items: List<Item>, maxItems: Int, maxChars: Int): List<Item>? {
     if (items.size <= maxItems) {
         var chars = 0
-        for (it in items) chars += (ChatCodec.toJson(it)?.toString()?.length ?: 0)
+        for (it in items) chars += it.memSize()
         if (chars <= maxChars) return null
     }
     val keep = ArrayList<Item>()
     var count = 0
     var chars = 0
     for (it in items.asReversed()) {
-        val n = ChatCodec.toJson(it)?.toString()?.length
-        if (n == null) {
+        if (it.isUncounted()) {
             keep += it
             continue
         }
+        val n = it.memSize()
         if (count >= maxItems || (chars + n > maxChars && count > 0)) break
         keep += it
         chars += n

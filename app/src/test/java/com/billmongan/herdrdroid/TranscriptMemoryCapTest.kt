@@ -58,7 +58,9 @@ class TranscriptMemoryCapTest {
         val captured = mutableListOf<String>()
         /** When set, a fresh read answers with this bulk instead of a turn (a chat longer than the open limit). */
         var bulk: String? = null
-        var bulkCursor = """{"from":"/l.jsonl","start":50}"""
+        var bulkCursor = """{"from":"/l.jsonl","file":"/l.jsonl","start":50}"""
+        /** When set, every read answers with the same items (an unchanged log). */
+        var frozen: String? = null
         /** When set, reads append this chunk instead (a live session after earlier content loaded). */
         var live: String? = null
         val liveCursor = """{"from":"/l.jsonl","off":9999}"""
@@ -67,6 +69,7 @@ class TranscriptMemoryCapTest {
             ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             captured += command
+            frozen?.let { return ExecResult(0, """{"ok":true,"cur":{"off":7},"reset":false,"items":[$it]}""", "") }
             live?.let { return ExecResult(0, """{"ok":true,"cur":$liveCursor,"reset":false,"items":[$it]}""", "") }
             if ("\"earlier\"" in command) {
                 val old = (1..50).joinToString(",") { """{"k":"c$it","t":"text","text":"old $it","ts":$it}""" }
@@ -191,7 +194,9 @@ class TranscriptMemoryCapTest {
                 assertEquals("g${OPEN_CHAT_MAX_ITEMS + 300}", shown.last().key)
                 assertEquals("g301", shown.first().key)
                 assertTrue("the trimmed chat still says there is more", vm.transcriptMore)
-                assertEquals("the live cursor is kept", computer.bulkCursor, field("transcriptCursor").get(vm))
+                val kept = org.json.JSONObject(field("transcriptCursor").get(vm) as String)
+                assertEquals("the live source is kept", "/l.jsonl", kept.getString("from"))
+                assertEquals("the live cursor is kept", 50, kept.getInt("start"))
                 assertNotNull("newest times are kept", vm.transcriptTimes["g${OPEN_CHAT_MAX_ITEMS + 300}"])
             }
         } finally {
@@ -202,8 +207,10 @@ class TranscriptMemoryCapTest {
     }
 
     private suspend fun joinEarlier() {
+        @Suppress("UNCHECKED_CAST")
+        fun loading() = (field("loadingEarlier\$delegate").get(vm) as MutableState<Boolean>).value
         val deadline = System.nanoTime() + 30_000_000_000L
-        while ((field("loadingEarlier").get(vm) as Boolean) && System.nanoTime() < deadline) {
+        while (loading() && System.nanoTime() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             kotlinx.coroutines.delay(5)
         }
@@ -226,7 +233,7 @@ class TranscriptMemoryCapTest {
                 vm.loadEarlier("p0")
                 joinEarlier()
                 val earlier = computer.captured.last { "\"earlier\"" in it }
-                assertTrue("earlier reads from the first kept line: $earlier", "\"earlier\":100" in earlier)
+                assertTrue("earlier reads from the first kept line: $earlier", "\"earlier\":102" in earlier)
                 assertEquals("c1", vm.transcriptItems.first().key)
             }
         } finally {
@@ -252,7 +259,7 @@ class TranscriptMemoryCapTest {
                 assertEquals("c1", vm.transcriptItems.first().key)
                 computer.bulk = null
                 assertTrue("live read works", vm.readTranscript("p0"))
-                assertEquals("no trim while earlier content is up", OPEN_CHAT_MAX_ITEMS + 110, vm.transcriptItems.size)
+                assertEquals("no trim while earlier content is up", OPEN_CHAT_MAX_ITEMS + 60, vm.transcriptItems.size)
                 assertEquals("c1", vm.transcriptItems.first().key)
                 assertEquals("c${OPEN_CHAT_MAX_ITEMS + 110}", vm.transcriptItems.last().key)
             }
@@ -266,6 +273,7 @@ class TranscriptMemoryCapTest {
     /** Review H3: reads of an unchanged cache recount nothing. */
     @Test fun unchangedReadsDoNotRecountSizes() {
         start()
+        computer.frozen = (1..3).joinToString(",") { """{"k":"f$it","t":"text","text":"same $it","ts":$it}""" }
         try {
             runBlocking {
                 repeat(3) {

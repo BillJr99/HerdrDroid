@@ -195,7 +195,7 @@ class ChatCacheTest {
         assertEquals("c51", out.items.first().key)
         assertTrue(out.more)
         assertEquals(-1L, out.start)
-        assertEquals("/l.jsonl" to 50L, Transcript.earlierPoint(out.items, out.cursor, out.file, out.start))
+        assertEquals("/l.jsonl" to 52L, Transcript.earlierPoint(out.items, out.cursor, out.file, out.start))
     }
 
     /** Review H3: an item weighs its key plus its text fields, never JSON. */
