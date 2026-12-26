@@ -70,6 +70,48 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return (0 until names.length()).any { names.optString(it) == adviceHash(author) }
     }
 
+    /**
+     * 2.3.6: the server's private panes, as its own file says. [unreadable] is not "not set": the caller keeps the
+     * last known list and says it is checking, and sends nothing in that state.
+     */
+    data class PrivatePanes(val names: List<String>, val panes: List<String>, val unreadable: String?) {
+        val allPublic: Boolean get() = names.isEmpty() && panes.isEmpty() && unreadable == null
+    }
+
+    /** Reads `private-get` from the plugin. Null when the plugin is not there: the phone's own list still holds. */
+    fun privatePanes(server: String, force: Boolean = false): PrivatePanes? {
+        val client = vm.clientFor(server) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return null
+        return runCatching {
+            val out = client.adviceCall(root, "private-get", connection)
+            PrivatePanes(
+                names = out.optJSONArray("names").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                panes = out.optJSONArray("panes").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                unreadable = out.optString("error").takeIf { it.isNotBlank() },
+            )
+        }.getOrNull()
+    }
+
+    /** Writes one change with `private-set`; returns the server's list after it, or null when it could not. */
+    fun setPrivatePane(server: String, name: String?, pane: String?, on: Boolean): PrivatePanes? {
+        val client = vm.clientFor(server) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return null
+        val body = JSONObject().apply {
+            if (name != null) put("name", name) else put("pane", pane)
+            put("on", on)
+        }
+        return runCatching {
+            val out = client.adviceCall(root, "private-set", connection, body)
+            PrivatePanes(
+                names = out.optJSONArray("names").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                panes = out.optJSONArray("panes").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                unreadable = out.optString("error").takeIf { it.isNotBlank() },
+            )
+        }.getOrNull()
+    }
+
     private fun config(server: String, probe: TmpProbeResult?, panes: List<Pane>): JSONObject {
         val names = (probe as? TmpProbeResult.Supported)?.probe?.privateAgents
         val agents = panes.filter {

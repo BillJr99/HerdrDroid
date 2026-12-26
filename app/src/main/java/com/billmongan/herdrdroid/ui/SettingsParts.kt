@@ -43,7 +43,7 @@ internal fun Screen.leadsBackTo(page: Screen): Boolean = this == page || when (t
 internal fun AppViewModel.openPlugin(plugin: AppPlugin, server: String? = null) {
     pluginChecks.fold(plugin, open = false)
     seek = null
-    screen = Screen.Plugin(plugin, server, screen)
+    screen = Screen.Plugin(plugin.key, server, screen)
 }
 
 /** 2.3.6: the plugin's own page from the Plugins list, which stays behind Back. */

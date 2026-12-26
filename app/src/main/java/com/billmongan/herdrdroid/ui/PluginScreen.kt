@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.discoverBoard
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.AppPlugin
 
 /**

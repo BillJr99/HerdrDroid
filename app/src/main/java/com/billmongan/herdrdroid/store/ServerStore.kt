@@ -305,6 +305,20 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
 
+    /**
+     * 2.3.6: the panes this server keeps private, as the plugin's own list (its `never_open` names and
+     * `private_panes` pane ids). Stored on the phone per server so the choice survives the phone being off and
+     * a second phone; the server's file is the source of truth and this is what the app last read from it.
+     */
+    var privatePanes: String
+        get() = prefs.getString("privatePanes", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("privatePanes", v).apply()
+
+    /** 2.3.6: the last known list when the server could not be read, so a broken read is not "not set". */
+    var privatePanesKnown: String
+        get() = prefs.getString("privatePanesKnown", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("privatePanesKnown", v).apply()
+
     /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
     var approvalNoticeServers: Set<String>
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()

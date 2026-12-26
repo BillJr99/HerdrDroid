@@ -59,11 +59,8 @@ internal enum class PluginSetting(val key: String, val label: String, val does: 
  * [files], [does], [needs], [shows], [settings], [answersInfo], [better] and [home]
  * all come from there, so a test fails when the manifest and the code below disagree.
  */
-/**
- * Every plugin folder of this repository. Public: [com.billmongan.herdrdroid.Screen.Plugin] names one, and the
- * UI's own tests read the list.
- */
-enum class AppPlugin(
+/** Every plugin folder of this repository, and the code that joins it to its manifest. */
+internal enum class AppPlugin(
     val key: String, val id: String, val label: String, val host: PluginHost,
     val needsText: String,
     /** What the plugin's own program saves on the server and a removal leaves there. */

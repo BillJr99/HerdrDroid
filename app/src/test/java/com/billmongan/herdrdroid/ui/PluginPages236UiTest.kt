@@ -53,7 +53,7 @@ class PluginPages236UiTest {
     }
 
     private fun AskRig.openPlugin(plugin: AppPlugin) {
-        vm.screen = Screen.Plugin(plugin, null, Screen.Plugins(Screen.Tabs))
+        vm.screen = Screen.Plugin(plugin.key, null, Screen.Plugins(Screen.Tabs))
         rule.setContent { PluginScreen(vm, plugin, null, Screen.Plugins(Screen.Tabs)) }
     }
 
