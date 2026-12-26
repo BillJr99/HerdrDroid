@@ -9577,8 +9577,15 @@ class AppViewModel internal constructor(
             // The card already holds the proof of what was on screen; the computer's own check is run again
             // from that same read inside the one command, so a dialog that moved since is still refused.
             // A fresh read is kept only when the card cannot stand in for it.
+            // Only a card that has just been read, and whose pane has not answered anything since, can
+            // stand in for a fresh read. A card that follows an answer keeps the full path so its "already
+            // answered" and "the highlight moved" checks still run.
             val standing = if (nativeChat) null else cardCache.get(target?.server ?: "", paneId, target?.pane)
-                ?.takeIf { it.guard != null && fitsRule(prompt, it.prompt) }
+                ?.takeIf { candidate ->
+                    candidate.guard != null &&
+                        fitsRule(prompt, candidate.prompt) &&
+                        recentAnswerAge(target?.server ?: "", paneId) { sameAsk(it, prompt) } == null
+                }
             val heldGuard = standing?.guard
             val heldKeys = if (standing != null && target != null) {
                 com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)
