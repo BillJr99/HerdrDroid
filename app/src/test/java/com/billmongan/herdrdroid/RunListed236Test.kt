@@ -31,6 +31,9 @@ class RunListed236Test {
 
     private val asked = "The beds are dug. Run `! rake beds` yourself.\n❯ "
 
+    /** The list a pane is in, as the app reads it: [status] and the same agent each time. */
+    private fun panes(rig: AdviceRig, status: String) = rig.a.panes().map { it.copy(status = if (status == "idle") com.billmongan.herdrdroid.herdr.Status.IDLE else com.billmongan.herdrdroid.herdr.Status.WORKING) }
+
     @Test fun aScreenThatCannotHoldACommandCostsNoRead() {
         adviceRig {
             turn(this, "The beds are dug.\n❯ ")

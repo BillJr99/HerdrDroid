@@ -437,15 +437,15 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             turns[who] = turn
             if (!vm.locked && vm.inFront && p.agent != null && left(serverId, p)) vm.viewModelScope.launch { readLog(serverId, p) }
             // 2.3.6 row 63: a command a finished turn asks you to run is listed without its chat having
-            // been open. Its own log is read once for that turn, on the shared connection, when the turn's
-            // screen says it may hold one; a private pane stays out ([ProseQuestions.read]).
+            // been open. Once per turn, on the turn's own screen, and only when that screen says it may hold
+            // one: the read is the log this list's pane already named, so no second look decides it. A private
+            // pane stays out.
             if (!vm.locked && vm.inFront && p.agent != null && !vm.paneOnScreen(serverId, p.id) &&
                 vm.paneIsPrivate(serverId, p) != true
             ) {
                 val screen = newest[who].orEmpty()
-                if (ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
+                if (screen.isNotEmpty() && ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen)) && commandsRead.put(who, turn) == null) {
                     logRead.remove(who)
-                    commandsRead.remove(who)
                     vm.viewModelScope.launch { readCommands(serverId, p, screen) }
                 }
             }
