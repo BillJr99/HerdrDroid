@@ -38,15 +38,15 @@
       "paths": [
         "app/src/main/java/com/*/herdrdroid/AppViewModel.kt"
       ],
-      "kb": 905,
-      "reason": "the app's largest source file (about 900 KB with the hd236 H1 single-wait and outstanding-moves work); this ceiling stops it growing unnoticed while it is split up"
+      "kb": 895,
+      "reason": "the app's largest source file (about 888 KB with the 2.2.20 queue, shell mode and pane work); this ceiling stops it growing unnoticed while it is split up"
     },
     {
       "paths": [
         "app/src/main/java/com/*/herdrdroid/herdr/Herdr.kt"
       ],
-      "kb": 525,
-      "reason": "the SSH transport and screen parser (about 522 KB with the hd236 four-option cut-command card); a ceiling just above the current size catches growth without failing every lane"
+      "kb": 520,
+      "reason": "the SSH transport and screen parser (about 509 KB after the freehand detector, Grok ghost rule, OpenCode sidebar stripping, and blocked-on-prompt work); a ceiling just above the current size catches growth without failing every lane"
     }
   ],
   "allowlist": [

@@ -143,6 +143,12 @@ class HermesApproval236Test {
         assertNull(card(gone))
     }
 
+    /** hd236 point 2: an old four-option box higher up, with output under it, is not a live card. */
+    @Test fun aCutBoxWithOutputBelowIsNoCard() {
+        val buried = cursorAt(cutFour(liveText()), 4, fourOptions) + "\nsome output\nmore output\n⚠ ❯"
+        assertNull(card(buried))
+    }
+
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("hermes", screen)
         try {
@@ -424,7 +430,7 @@ class HermesApproval236Test {
             val said = mutableListOf<String>()
             tap(displayed(), "Deny", said)
             assertEquals(listOf("down down down"), sent)
-            assertTrue("said=$said", said.joinToString().contains("different now"))
+            assertTrue("carried=${vm.carriedChange}", (vm.carriedChange ?: "").contains("different now"))
         }
     }
 
@@ -464,6 +470,45 @@ class HermesApproval236Test {
             vm.confirmApproveAll()
             drainUntil { !vm.answerInFlight("p1") }
             assertEquals(listOf("up up up", "enter"), sent)
+        }
+    }
+
+    /**
+     * hd236 point 1: a wait that times out keeps its outstanding row, but a new box with another
+     * command starts a fresh wait: Deny moves and Enters instead of waiting on the old row.
+     */
+    @Test fun aNewBoxAfterATimeoutStartsAFreshWait() {
+        val old = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val newBox = cutFour(liveText()).replace("rg -i", "yaml.dump")
+        val fresh = cursorAt(newBox, 1, fourOptions)
+        val freshMoved = cursorAt(newBox, 4, fourOptions)
+        fixture(old) {
+            vm.hermesCutWaitTries = 4
+            vm.hermesCutWaitPollMs = 10
+            var downs = 0
+            afterKeys = { keys ->
+                if (keys == "down down down") downs++
+                if (keys == "enter") answered(if (downs >= 2) freshMoved else old, "denied")
+                else null
+            }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (downs >= 2) frame = freshMoved
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
+            status(Status.DONE)
+            readSelectedPane()
+            val said = mutableListOf<String>()
+            // First Deny: the marker never lands, the wait times out with row 4 outstanding.
+            tap(displayed(), "Deny", said)
+            assertEquals(listOf("down down down"), sent)
+            // A new box with another command: Deny moves again and Enters.
+            frame = fresh
+            readSelectedPane()
+            tap(displayed(), "Deny", said)
+            assertEquals(listOf("down down down", "down down down", "enter"), sent)
         }
     }
 }
