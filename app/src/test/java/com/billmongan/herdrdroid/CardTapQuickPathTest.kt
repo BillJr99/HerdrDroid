@@ -41,7 +41,7 @@ class CardTapQuickPathTest {
         return checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(screen, blocked = true, agent = "muse"))
     }
 
-<longcat_arg_value>    @Test fun h1ALateRedrawNeverApprovesAnotherRow() {
+    @Test fun h1ALateRedrawNeverApprovesAnotherRow() {
         val shown = menu()
         val moved = down()
         val movedRow = moved.choices[1]
