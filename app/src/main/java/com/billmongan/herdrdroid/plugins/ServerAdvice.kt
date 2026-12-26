@@ -46,7 +46,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
     private val pulled = mutableMapOf<String, Long>()
     /** The plugin's own open list, by server, for at most thirty seconds. */
-    private val waiting = mutableMapOf<String, Pair<Long, Map<String, String>>>()
+    private val waiting = mutableMapOf<String, Pair<Long, Map<String, Map<String, String>>>>()
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
@@ -77,8 +77,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         pulled[key] = now
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
-        val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return
         vm.viewModelScope.launch {
+            val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return@launch
             val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@launch
             runCatching { client.adviceCall(root, "now", connection, JSONObject().put("id", id)) }
             // The answer lands in the suggestion folder; read it again soon, without a touch.
