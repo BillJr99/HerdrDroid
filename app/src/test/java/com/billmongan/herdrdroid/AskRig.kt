@@ -383,6 +383,7 @@ internal class FakePlugins {
             ExecResult(0, "{}", "")
         } }
         "'plugin' 'unlink'" in command -> { ran += command; herdr.remove(command.substringAfterLast(' ').trim('\'')); ExecResult(0, "{}", "") }
+        "'plugin' 'disable'" in command -> { ran += command; herdr[command.substringAfterLast(' ').trim('\'')]?.enabled = false; ExecResult(0, "{}", "") }
         "'plugin' 'enable'" in command -> { ran += command; herdr[command.substringAfterLast(' ').trim('\'')]?.enabled = true; ExecResult(0, "{}", "") }
         "hash-done" in command -> if (!hashWorks) ExecResult(1, "", "") else ExecResult(0, AppPlugin.entries.filter { "echo @${it.key};" in command }.joinToString("\n") { p -> "@${p.key}\n" + hashes(p) }, "")
         " plugins " in command -> {

@@ -792,7 +792,9 @@ class Advice(unittest.TestCase):
             self.assertTrue(results[0]["running"])
             self.assertEqual(os.getpgid(results[0]["pid"]), results[0]["pid"])
         finally:
-            self.assertFalse(json.loads(subprocess.check_output(self.cli("stop"), input=b"{}"))["running"])
+            stopped = json.loads(subprocess.check_output(self.cli("stop"), input=b"{}"))
+            self.assertFalse(stopped["running"])
+            self.assertEqual("command", stopped["stopped_by"])
         for p in self.a.STATE.iterdir():
             self.assertEqual(p.stat().st_mode & 0o777, 0o600)
 

@@ -162,6 +162,54 @@ class PluginChecks2233Test {
         assertTrue(state(AppPlugin.COGLOAD) is PluginState.Unknown)
     }
 
+    @Test fun installAndReinstallEnableButUpdateKeepsServerChoice() = rig {
+        val p = AppPlugin.APPROVALS
+        assertFalse(run(p, PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.herdr.getValue(p.id).enabled)
+        b.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        assertFalse(run(p, PluginAct.valueOf("DISABLE")).failed)
+        check(b)
+        assertTrue((state(p, b) as PluginState.Installed).enabled)
+        assertFalse(vm.pluginChecks.has(a.server.id, p))
+        assertFalse(run(p, PluginAct.UPDATE).failed)
+        check()
+        assertFalse((state(p) as PluginState.Installed).enabled)
+        assertFalse(run(p, PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.herdr.getValue(p.id).enabled)
+    }
+
+    @Test fun oldListWithoutEnabledMeansOn() {
+        val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"old","version":"1.0.0"}]}}""")
+        assertTrue(parsePluginInfo(row, "old")!!.enabled)
+    }
+
+    @Test fun crashOrExternalStopRestartsOnlyWhileEnabled() = rig {
+        val p = AppPlugin.ADVICE
+        var running = false
+        var starts = 0
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        a.plugins.script = { command, _ ->
+            if (command == "start") { starts++; running = true }
+            if (command == "stop") running = false
+            org.json.JSONObject().put("ok", true).put("running", running)
+        }
+        val service = vm.pluginChecks.recommendations
+        fun refresh() {
+            service.refresh(a.server.id, true)
+            until("worker check") { !service.busy(a.server.id) }
+        }
+        refresh()
+        assertEquals(1, starts)
+        running = false
+        refresh()
+        assertEquals(2, starts)
+        check()
+        assertFalse(run(p, PluginAct.valueOf("DISABLE")).failed)
+        refresh()
+        assertFalse(running)
+        assertEquals(2, starts)
+    }
+
     @Test fun recommendationsStartAfterConfigurationAndStopBeforeRemoval() = rig {
         val calls = mutableListOf<String>()
         var running = false

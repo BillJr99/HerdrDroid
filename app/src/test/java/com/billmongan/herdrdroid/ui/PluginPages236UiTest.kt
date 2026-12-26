@@ -56,6 +56,19 @@ class PluginPages236UiTest {
         rule.setContent { PluginScreen(vm, plugin, null, Screen.Plugins(Screen.Tabs)) }
     }
 
+    @Test fun onlyInstalledServersHaveASwitchAndQueueOffAsksOnce() = rig {
+        val p = AppPlugin.APPROVAL_QUEUE
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + p.home)
+        openPlugin(p); settled(); settled(b.server.id)
+        rule.onNodeWithTag("plugin-on-${p.key}-${b.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-button-${p.key}-${b.server.id}").assertExists()
+        rule.onNodeWithTag("plugin-on-${p.key}-${a.server.id}").performScrollTo().performClick()
+        rule.onNodeWithText("Turn off").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { a.plugins.herdr[p.id]?.enabled == false } }
+        assertEquals(1, a.plugins.ran.count { "'disable'" in it })
+        assertEquals(0, a.plugins.ran.count { "'unlink'" in it || "link-remove" in it })
+    }
+
     /** Every plugin has a page, and the Plugins screen row for it opens that page. */
     @Test fun everyPluginHasAPageAndTheRowOpensIt() = rig {
         openPlugins(); settled()
