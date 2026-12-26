@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -187,7 +188,11 @@ internal fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, having: List<Se
 internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
     Text("Private panes", color = Palette.Ink, fontSize = 16.sp)
     if (servers.isEmpty()) { SettingNote("Add a server first."); return }
-    servers.forEach { s -> key(s.id) { PrivatePanesServer(vm, s) } }
+    servers.forEach { s -> key(s.id) {
+        // The server's own file is the source, so a visit reads it; a failure keeps the last list and says so.
+        LaunchedEffect(s.id) { vm.readPrivateMarks(s.id) }
+        PrivatePanesServer(vm, s)
+    } }
     SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
 }
 
@@ -210,6 +215,14 @@ private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
                     vm.viewModelScope.launch { vm.changePrivatePane(server.id, name, null, want) }
                 }
             }
+            // A pane that is not open now can be marked by name (point 1).
+            var add by remember { mutableStateOf("") }
+            OutlinedTextField(add, { add = it }, singleLine = true, label = { Text("Add a name") },
+                modifier = Modifier.fillMaxWidth().testTag("private-pane-add-${server.id}"))
+            TextButton(enabled = add.isNotBlank(), onClick = {
+                vm.viewModelScope.launch { vm.changePrivatePane(server.id, add.trim(), null, true) }
+                add = ""
+            }, modifier = Modifier.testTag("private-pane-add-go-${server.id}")) { Text("Mark that name private") }
             SettingNote(if (marks.names.isEmpty() && marks.panes.isEmpty()) "None marked, so every pane is public."
             else "Marked: " + (marks.names + marks.panes).sorted().joinToString(", "))
         }
