@@ -134,7 +134,8 @@ class HermesApproval236Test {
         val c = checkNotNull(card(raw))
         val guard = cardGuardScreen(raw, c, "hermes")
         assertFalse(cardGuardScreenMatches(raw.replace("rg -i", "yaml.dump"), guard, "hermes"))
-        assertFalse(cardGuardScreenMatches(cursorAt(cutFour(liveText()), 1, fourOptions), guard, "hermes"))
+        // Row 1 is where the marker already is: move it to Deny for a real refusal.
+        assertFalse(cardGuardScreenMatches(cursorAt(cutFour(liveText()), 4, fourOptions), guard, "hermes"))
     }
 
     @Test fun aGoneBoxLeavesNoCard() {
@@ -191,7 +192,13 @@ class HermesApproval236Test {
                     else -> null
                 }
             }
-            afterGuardedVisibleRead = { if (waiting) { polls++; if (polls >= 3) frame = moved } }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (waiting) { polls++; if (polls >= 3) frame = moved }
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
             status(Status.DONE)
             readSelectedPane()
             val said = mutableListOf<String>()
@@ -254,15 +261,18 @@ class HermesApproval236Test {
                 if (keys == "down down down") phase = 1
                 null
             }
-            afterGuardedVisibleRead = {
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
                 if (phase == 1) {
                     phase = 2
                     frame = moved
-                } else if (phase == 2 && frame == moved) {
-                    phase = 3
-                    frame = changed
                 }
+                afterGuardedVisibleRead = rearm
             }
+            afterGuardedVisibleRead = rearm
+            // The command changes after the marker is seen, under the Enter's own check.
+            beforeCheck = { if (phase == 2) { phase = 3; frame = changed } }
             status(Status.DONE)
             readSelectedPane()
             val said = mutableListOf<String>()
@@ -291,7 +301,13 @@ class HermesApproval236Test {
                     else -> null
                 }
             }
-            afterGuardedVisibleRead = { if (waiting) { polls++; if (polls >= 2) frame = moved } }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (waiting) { polls++; if (polls >= 2) frame = moved }
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
             status(Status.DONE)
             readSelectedPane()
             val card = displayed()

@@ -8510,6 +8510,8 @@ class AppViewModel internal constructor(
         waitKey: Pair<String, String>? = null,
         /** hd236 B: how long the redraw may take, and the poll step; a note goes on the card past the first step. */
         waitPollMs: Long = answerRereadMs, waitTries: Int = 3, onWaiting: (() -> Unit)? = null,
+        /** hd236 C: told each poll whose box parses with another command than [shown]'s; Enter never follows. */
+        onCommandChanged: ((com.billmongan.herdrdroid.herdr.Prompt) -> Unit)? = null,
     ): CardGuard? {
         waitKey?.let { hermesCutWait.add(it) }
         try {
@@ -8520,7 +8522,14 @@ class AppViewModel internal constructor(
                 if (locked || !isCurrent(h)) return null
                 if (n == 1) onWaiting?.invoke()
                 freshAnswerGuarded(h, shown, onViewport = onViewport,
-                    fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
+                    fits = { old, live ->
+                        val before = old.shownParts().command
+                        val now = live.shownParts().command
+                        if (onCommandChanged != null && before != null && now != null && before != now) {
+                            onCommandChanged(live)
+                            false
+                        } else com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice)
+                    })?.second?.let { return it }
             }
             return null
         } finally {
@@ -9735,14 +9744,22 @@ class AppViewModel internal constructor(
                 // arrows are never sent again. hd236 D: a Deny tap ends this wait with nothing sent.
                 val cutWait = fresh.hermesCutApproval
                 val waitKey = if (cutWait) target.server to paneId else null
+                // hd236 C: a poll that parses with another command names it; Enter never follows one.
+                var cutChangedCommand = false
                 val focused = if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
                     else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it },
                         waitKey = waitKey,
                         waitPollMs = if (cutWait) hermesCutWaitPollMs else answerRereadMs,
                         waitTries = if (cutWait) hermesCutWaitTries else 3,
-                        onWaiting = if (cutWait) ({ report("Waiting for Hermes") }) else null) ?: run {
+                        onWaiting = if (cutWait) ({ report("Waiting for Hermes") }) else null,
+                        onCommandChanged = if (cutWait) ({ cutChangedCommand = true }) else null) ?: run {
                         if (waitKey != null && hermesWaitAbort.remove(waitKey)) {
                             readAfter(target.server, paneId)
+                            return@answerOnce
+                        }
+                        if (cutChangedCommand) {
+                            readAfter(target.server, paneId)
+                            report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
                             return@answerOnce
                         }
                         reread(if (cutWait) HERMES_CUT_NO_FOCUS_NOTE else ROW_NOT_FOCUSED_NOTE)
