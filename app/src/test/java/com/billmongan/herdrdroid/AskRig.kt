@@ -172,7 +172,8 @@ internal open class AskSide(id: String) : Herdr.Commands {
         if (" suggestions " in command) return readHints(command)
         if ("user-suggestions" in command && "P-[0-9a-f]" in command) {
             val folder = java.io.File(home, ".local/share/user-suggestions/coordinator")
-            val files = folder.listFiles { f -> f.name.matches(Regex("P-[0-9a-f]{16}[.]json")) }?.sortedByDescending { it.lastModified() } ?: emptyArray()
+            val files = folder.listFiles { f -> f.name.matches(Regex("P-[0-9a-f]{16}[.]json")) }
+                ?.sortedByDescending { it.lastModified() } ?: emptyList()
             return ExecResult(0, files.joinToString("") {
                 "coordinator/${it.name.removeSuffix(".json")} ${it.readText().replace("\n", "").replace("\r", "")}\n"
             }, "")
