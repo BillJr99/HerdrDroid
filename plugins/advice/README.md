@@ -4,6 +4,9 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
+When OpenCode asks for permission, the notice shows the command and the buttons
+in the permission box. A list in the notes above it supplies no choices.
+
 For an Oh My Pi Ask box, the worker joins wrapped lines and ignores the scroll bar.
 Moving the highlight or resizing the terminal keeps the same request ID when the
 question and choices still read the same. If only part of the box fits, the notice

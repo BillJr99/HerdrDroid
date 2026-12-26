@@ -543,6 +543,9 @@ def question(p, text):
         start = end-1
         while start > marked and lines[start-1]:
             start -= 1
+        if p["agent"].lower().split("-")[0] == "opencode" and any(
+                line.startswith(("- ", "* ", "• ")) for line in lines[start+1:end]):
+            return None
         ask = " ".join(lines[start:end]).lstrip(" ●⏺•")
         if (not ask.endswith("?") or len(ask) > 300 or SENSITIVE.search(ask)
                 or ask.startswith(("- ", "$ ", "Running ", "Working ")) or FENCE in ask):

@@ -248,6 +248,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun of(serverId: String, p: Pane): ProseWait? {
         val w = held[key(serverId, p.id)] ?: return null
         if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark)) return null
+        if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         return w.copy(moved = w.moved || working, working = working).takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
     }
@@ -285,7 +286,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      * [askedAt]: when, on this phone's clock, if the log says it.
      */
     fun note(serverId: String, p: Pane, q: TextQuestion, item: String?, moved: Boolean = false, askedAt: Long? = null) {
-        if (!q.waits || p.agent == null) return
+        if (!q.waits || p.agent == null || q.noteList(p.agent)) return
         val key = key(serverId, p.id)
         val was = held[key]
         val read = markOf(q, item)
@@ -518,7 +519,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (items.isNullOrEmpty()) return drawn to null
             // The log goes further back than the screen: you may have written in this session.
             val yours = drawn?.let { q -> if (q.forAgent && items.any(TextQuestion::saidByYou)) q.copy(forAgent = false) else q }
-            val logged = TextQuestion.inLog(items)
+            val logged = TextQuestion.inLog(items)?.takeUnless { it.noteList(agent) }
             if (logged != null) {
                 // The kept log of a pane that was not open may be old: its question counts while the screen has it.
                 val tail = TextQuestion.key(logged.question).takeLast(40)

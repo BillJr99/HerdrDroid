@@ -49,6 +49,8 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.composerBoxStart
 import com.billmongan.herdrdroid.herdr.redactCommandText
+import com.billmongan.herdrdroid.herdr.detectOpenCodePermission
+import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
 import com.billmongan.herdrdroid.herdr.withoutInputBox
@@ -89,6 +91,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
     val waits: Boolean get() = !forAgent && (questions.any { !COURTESY.containsMatchIn(it) } || choices.size >= 2 && choices != YES_OR_NO)
     /** The first question in one short line, for lists. */
     val words: String get() = (questions.firstOrNull { !COURTESY.containsMatchIn(it) } ?: question).replace("**", "").replace("`", "").let { if (it.length <= WORDS_MAX) it else it.take(WORDS_MAX).trimEnd() + "…" }
+
+    // OpenCode draws its selectors separately. A list in the transcript can be the agent's notes.
+    internal fun noteList(agent: String?): Boolean = isOpenCode(agent) &&
+        choices.any { it.send == it.label } && blocksOf(message).any { it.options == choices }
 
     companion object {
         private val NUMBERED = Regex("""^\s{0,3}(?:[-*•]\s+)?\*{0,2}(\d{1,2}|[A-Ha-h])[.)]\*{0,2}\s+(\S.*)$""")
@@ -356,6 +362,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
+            if (isOpenCode(agent) && detectOpenCodePermission(screen, stripAnsi(screen)) != null) return null
             val segs = Reflow.parse(endedMessage(screen, agent), agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
             val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
             // From the newest message's own mark on.
@@ -372,7 +379,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
                     is Seg.Gap -> ""
                     else -> "\n```\n```\n"
                 }
-            }.trim().takeIf(String::isNotBlank)?.let(::of)?.let { q ->
+            }.trim().takeIf(String::isNotBlank)?.let(::of)?.takeUnless { it.noteList(agent) }?.let { q ->
                 val typed = stripAnsi(withoutInputBox(screen, agent)).lines().filter { SAID_BY_YOU.containsMatchIn(it) }
                 val top = stripAnsi(withoutInputBox(screen, agent)).lineSequence().first().trim()
                 q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) },
@@ -525,7 +532,7 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
 @Composable
 internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
-    val logged = remember(items) { items?.let { TextQuestion.inLog(it) } }
+    val logged = remember(items, agent) { items?.let { TextQuestion.inLog(it) }?.takeUnless { it.noteList(agent) } }
     val drawn = remember(items, screen, agent, status, logged) {
         when {
             items == null -> TextQuestion.onScreen(screen, agent)
