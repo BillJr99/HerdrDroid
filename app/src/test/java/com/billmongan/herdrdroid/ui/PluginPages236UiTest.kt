@@ -62,6 +62,22 @@ class PluginPages236UiTest {
     private fun AskRig.settled(id: String = a.server.id) =
         rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
 
+    @Test fun disabledPluginsKeepTheirSettingsOnTheirOwnPage() = rig {
+        val p = AppPlugin.APPROVALS
+        approvals.enabled = false
+        a.plugins.herdr[p.id] = approvals
+        rule.showPluginPages(this, plugin = p); settled()
+        rule.onNodeWithTag("plugin-settings-${p.key}").performScrollTo().assertIsDisplayed()
+        assertEquals(false, vm.pluginChecks.has(a.server.id, p))
+    }
+
+    @Test fun anEnabledPluginWithoutAWorkerExplainsItsState() = rig {
+        val p = AppPlugin.APPROVALS
+        a.plugins.herdr[p.id] = approvals
+        rule.showPluginPages(this, plugin = p); settled()
+        rule.onNodeWithText("On. Runs when needed.").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun onlyInstalledServersHaveASwitchAndQueueOffAsksOnce() = rig {
         val p = AppPlugin.APPROVAL_QUEUE
         a.plugins.links += p.links.map { it.name }

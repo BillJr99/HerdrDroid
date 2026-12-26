@@ -96,6 +96,13 @@ class Advice(unittest.TestCase):
             self.now = 1000 + t
             self.w.step(self.now)
 
+    def test_phone_private_commands_round_trip(self):
+        for field, value in (("name", "writer"), ("pane", "pane-1")):
+            self.assertTrue(self.a.execute("private-set", {field: value, "on": True})["ok"])
+        got = self.a.execute("private-get", {})
+        self.assertEqual((True, ["writer"], ["pane-1"], ""), tuple(got[k] for k in ("ok", "names", "panes", "error")))
+        self.assertFalse(self.a.allowed(self.panes[1], self.cfg, self.a.read(self.a.STARTUP, {})))
+
     def test_current_dialog(self):
         choices = ["Allow once", "Always allow", "Reject"]
         menu = "Bash command\n  git status\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel"

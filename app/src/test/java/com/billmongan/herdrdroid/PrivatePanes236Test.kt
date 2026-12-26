@@ -38,6 +38,12 @@ class PrivatePanes236Test {
         }.toString())
     }
 
+    @Test fun storedMarksCannotAnswerBeforeTheServer() = fixture {
+        marks("fixture", listOf("writer"))
+        assertEquals(null, vm.paneIsPrivate("fixture", pane(), null))
+        assertEquals(null, vm.paneIsPrivate("fixture", pane(tab = "writer", agent = "writer"), null))
+    }
+
     /** Point 2: nothing marked is all public, and no agent is private by itself any more. */
     @Test fun notSetMeansAllPublicAndNoAgentIsPrivateByItself() = fixture {
         assertEquals(null, vm.paneIsPrivate("fixture", pane(agent = "hermes"), null))
