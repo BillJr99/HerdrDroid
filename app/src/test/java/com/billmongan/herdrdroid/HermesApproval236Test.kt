@@ -286,8 +286,9 @@ class HermesApproval236Test {
     }
 
     /**
-     * hd236 H1 test b: the wait runs out with no redraw. A Deny tap on the old screen sends
-     * no Enter and no second batch of arrows: the outstanding moves are never cleared by time.
+     * hd236 H1 test b, as changed by note 4.2: the wait runs out with no redraw. A Deny tap on
+     * the old screen resends the arrows once from the freshly read row, but still sends no
+     * Enter: the wanted row is never freshly seen.
      */
     @Test fun tapAfterTimeoutSendsNoEnter() {
         fixture(cursorAt(cutFour(liveText()), 1, fourOptions)) {
@@ -302,7 +303,7 @@ class HermesApproval236Test {
             vm.answerChoice("p1", displayed(), displayed().choices.single { it.label == "Deny" },
                 target = checkNotNull(vm.cardTarget("p1")), feedback = {})
             drainUntil { !vm.answerInFlight("p1") }
-            assertEquals(listOf("down down down"), sent)
+            assertEquals(listOf("down down down", "down down down"), sent)
         }
     }
 
