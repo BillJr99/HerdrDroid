@@ -78,12 +78,15 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
         vm.viewModelScope.launch {
-            val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return@launch
-            val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@launch
-            runCatching { client.adviceCall(root, "now", connection, JSONObject().put("id", id)) }
-            // The answer lands in the suggestion folder; read it again soon, without a touch.
-            delay(1_500)
-            runCatching { vm.waiting.batch.tend() }
+            runCatching {
+                val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root
+                    ?: return@runCatching
+                val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@runCatching
+                client.adviceCall(root, "now", connection, JSONObject().put("id", id))
+                // The answer lands in the suggestion folder; read it again soon, without a touch.
+                delay(1_500)
+                vm.waiting.batch.tend()
+            }
         }
     }
 
