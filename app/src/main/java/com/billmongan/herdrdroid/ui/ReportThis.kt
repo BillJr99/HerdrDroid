@@ -229,6 +229,8 @@ internal fun ReportReviewDialog(
     deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
     otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
     onDelete: (() -> Unit)? = null,
+    /** The crash or freeze file this review stands for, when the row came from a file rather than the store. */
+    rowActions: Pair<PendingCrashReport, (PendingCrashReport) -> Unit>? = null,
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -271,6 +273,14 @@ internal fun ReportReviewDialog(
             TextButton(onClick = onDelete, enabled = saving.not(),
                 modifier = Modifier.fillMaxWidth().testTag("report-delete")) { Text("Delete", color = Palette.OrangeInk) }
         }
+        // A crash or freeze file has no store of its own: the row's own issue, share and save ride along here, so the
+        // one review holds the same actions a problem report has.
+        rowActions?.let { (r, share) -> key(r.name) {
+            CrashReport.issue(r)?.let { n -> TextButton(onClick = { openWeb(context, n) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open issue #${issueNumber(n)}") } }
+            TextButton(onClick = { share(r) }, modifier = Modifier.fillMaxWidth().testTag("report-share-file")) { Text("Share ${r.kind} report") }
+            TextButton(onClick = { save(r.file.name) }, modifier = Modifier.fillMaxWidth().testTag("report-save-file")) { Text("Save ${r.kind} report") }
+        } }
         report.leftOut?.let { why ->
             Text(why, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("report-left-out"))
             if (leftOut != null) OutlinedButton(onClick = { added = !added }) { Text(if (added) "Leave the screen out" else "Add the screen text") }
@@ -310,16 +320,28 @@ internal fun ReportsSetting(vm: AppViewModel) {
     val context = LocalContext.current
     var entries by remember { mutableStateOf(reportEntries(context, vm)) }
     var listed by rememberSaveable { mutableStateOf(false) }
-    var viewed by rememberSaveable { mutableStateOf<String?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
+    // One reviewed row: the list is closed while it is up, so a row's View reaches the same review here.
+    // One reviewed row, held here: a row's View closes the list and opens the same review for either kind.
+    var viewed by rememberSaveable { mutableStateOf<ReportEntry?>(null) }
     // A report written while this screen was up, or deleted in its review, shows when the list is opened.
     androidx.compose.runtime.LaunchedEffect(listed) { if (listed) entries = reportEntries(context, vm) }
     val count = entries.size
     OutlinedButton(onClick = { listed = true }, modifier = Modifier.fillMaxWidth().testTag("reports")) {
         Text(if (vm.failureReports.ready) "Reports ($count)" else "Reports")
     }
-    if (listed) ReportsList(vm, entries, note = note, onNote = { note = it }, onClose = { listed = false })
-    viewed?.let { id -> ReportReview(vm, id) { viewed = null } }
+    if (listed) ReportsList(vm, entries, onClose = { listed = false }, onView = { viewed = it })
+    viewed?.let { entry ->
+        val store = vm.failureReports
+        val kept = store.get(entry.name)
+        if (kept != null) ReportReviewDialog(
+            kept, leftOut = store.leftOutScreen(entry.name),
+            server = vm.servers.firstOrNull { it.id == kept.serverId }?.label ?: "its server",
+            saving = false, result = null,
+            onSave = { _, _ -> },
+            onShare = { _, _ -> shareBytes(context, entry.text.toByteArray(), entry.name + ".txt", "text/plain", open = false) },
+            onDone = { viewed = null },
+        ) else ReviewCrashReport(vm, entry) { viewed = null }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -329,10 +351,11 @@ internal fun ReportsList(
     /** Where a Copy goes, so a test can read it; the clipboard by default. */
     onCopy: (android.content.Context, String) -> Unit = { context, text -> copyToClipboard(context, text) },
     onClose: () -> Unit,
+    /** Which row is open, so the caller shows its review over this list. */
+    onView: (ReportEntry?) -> Unit,
 ) {
     val context = LocalContext.current
     var deleting by remember { mutableStateOf<ReportEntry?>(null) }
-    var viewed by rememberSaveable { mutableStateOf<String?>(null) }
     // Save… writes through the phone's own picker, so a row and the connection log save the same way.
     val save = rememberTextSave({ onNote(it) }) { name -> entries.firstOrNull { it.name + ".txt" == name }?.text }
     AlertDialog(
@@ -354,7 +377,7 @@ internal fun ReportsList(
                         Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             // Every row opens the same review, so each kind has the same actions.
-                            ReportAction("View", "$title") { viewed = r.name }
+                            ReportAction("View", "$title") { onView(r) }
                             ReportAction("Copy", "$title") { onCopy(context, r.text); onNote("Copied.") }
                             // F6: a posted issue is an action of its own, on either kind.
                             r.issue?.let { n -> ReportAction("Open issue #$n", "report") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
@@ -368,30 +391,8 @@ internal fun ReportsList(
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
-    viewed?.takeIf { vm.failureReports.get(it) != null }?.let { id -> ReportReview(vm, id) { viewed = null } }
-    // A crash or freeze file has no review store of its own; it opens the same actions over its text, so nothing a
-    // problem row can do is lost here.
-    viewed?.takeIf { vm.failureReports.get(it) == null }?.let { name ->
-        val r = CrashReport.pending(context).firstOrNull { it.name == name }
-        if (r == null) LaunchedEffect(name) { viewed = null } else AlertDialog(
-            onDismissRequest = { viewed = null },
-            title = { Text("${r.kind} report") },
-            text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp,
-                        modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
-                    ReportCoordinatorActions(vm, r.name)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CrashReport.issue(r)?.let { n -> ReportAction("Open issue #${issueNumber(n)}", "${r.kind} report") { openWeb(context, n) } }
-                        ReportAction("Share", "${r.kind} report") { shareCrashReport(context, r) }
-                        ReportAction("Save…", "${r.kind} report") { save("herdrdroid-${r.name}") }
-                        ReportAction("Delete", "${r.kind} report") { viewed = null; deleting = entries.firstOrNull { it.name == r.name } }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { viewed = null }) { Text("Done") } },
-        )
-    }
+    // The crash file's own dialog is gone: [ReportsSetting] shows one review for either kind, so a problem row's
+    // Save, Share, Post to GitHub and Send to coordinator are all reachable here.
     deleting?.let { r ->
         AlertDialog(
             onDismissRequest = { deleting = null },

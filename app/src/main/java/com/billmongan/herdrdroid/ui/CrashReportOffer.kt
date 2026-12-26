@@ -67,6 +67,11 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
                 )
                 result?.let { Said(it, "crash-result") }
                 if (vm != null) CoordinatorButton(vm, report, onDone)
+                // 2.3.6 slice 5: a copy of the report, before it is kept anywhere.
+                TextButton(
+                    onClick = { copyToClipboard(context, report.text); result = "Copied." },
+                    modifier = Modifier.fillMaxWidth().testTag("crash-copy"),
+                ) { Text("Copy") }
                 onSave?.let { save ->
                     TextButton(
                         enabled = !saving,
