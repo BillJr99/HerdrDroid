@@ -25,7 +25,7 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
  * settings: a setting another plugin also needs is drawn here once, and the other plugin's page links to it.
  */
 @Composable
-fun PluginScreen(vm: AppViewModel, plugin: AppPlugin, server: String?, back: com.billmongan.herdrdroid.Screen) {
+internal fun PluginScreen(vm: AppViewModel, plugin: AppPlugin, server: String?, back: com.billmongan.herdrdroid.Screen) {
     val scroll = rememberPlace(vm, "plugin-${plugin.key}")
     val servers = vm.servers.filter { server == null || it.id == server }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {

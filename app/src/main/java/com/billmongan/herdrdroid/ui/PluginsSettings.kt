@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,9 @@ import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
+import com.billmongan.herdrdroid.plugins.pluginStatus
+import com.billmongan.herdrdroid.plugins.pluginStands
+import com.billmongan.herdrdroid.plugins.PluginChecks
 import com.billmongan.herdrdroid.plugins.needsConfirmation
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.pluginConfirmation
