@@ -7516,6 +7516,33 @@ class AppViewModel internal constructor(
 
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
+    /**
+     * 2.3.6 (the user: "after I push approve it sits with the button greyed out like it is thinking about
+     * sending"): which choice the user tapped on which card, so the card can show it at once.
+     *
+     * The tap sets this before any read or send begins, and the row shows a tick with "Sending" while it
+     * stands. It clears when the answer settles or when the card is refreshed, never before the server has
+     * been told, so the button is never grey without a reason and never says "Sent" before the server
+     * confirmed it.
+     */
+    internal var tappedChoices by mutableStateOf<Set<TappedChoice>>(emptySet())
+
+    internal data class TappedChoice(val server: String, val paneId: String,
+        val keys: String, val label: String)
+
+    fun markTapped(server: String?, paneId: String, choice: Choice) {
+        if (server == null) return
+        tappedChoices = tappedChoices - tappedChoices.filter {
+            it.server == server && it.paneId == paneId
+        }.toSet() + TappedChoice(server, paneId, choice.keys, choice.label)
+    }
+
+    fun clearTapped(server: String, paneId: String) {
+        tappedChoices = tappedChoices - tappedChoices.filter {
+            it.server == server && it.paneId == paneId
+        }.toSet()
+    }
+
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
 
     fun answerInFlight(serverId: String, paneId: String): Boolean = answerInFlightImpl(serverId, paneId)
@@ -9222,6 +9249,7 @@ class AppViewModel internal constructor(
             } finally {
                 typedNoEnter.remove(key)
                 answeringCards = answeringCards - key
+                clearTapped(server, paneId)
                 release()
             }
         }
@@ -9514,6 +9542,9 @@ class AppViewModel internal constructor(
             return
         }
         val agentName = paneOn(target?.server, paneId)?.agentName ?: "the agent"
+        // 2.3.6: show the tap at once. The card shows this row with a tick and "Sending" before any read or
+        // send begins, so nothing sits grey as if the tap were lost.
+        markTapped(target?.server, paneId, choice)
         DiagLog.log("answer", "$paneId: tapped choice ${prompt.choices.indexOf(choice) + 1}", target?.server)
         // 2.3.4: an answer from the list goes by the same rules as one from the chat.
         val nativeChat = voiceAllowed == null && (target?.questionsVisit == -1L || target?.held == true) &&

@@ -718,6 +718,7 @@ private fun QuestionEntryCard(
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
+                        tapped = vm.tappedChoices.filter { it.paneId == pane.id && it.server == e.source.serverId }.map { it.keys to it.label },
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,

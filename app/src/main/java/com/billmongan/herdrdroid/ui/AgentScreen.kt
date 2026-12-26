@@ -2707,6 +2707,8 @@ internal fun PromptCard(
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
     sendingLabel: String = "Checking",
+    /** 2.3.6: the rows the user tapped on this card, as (keys, label): shown with a tick and "Sending". */
+    tapped: List<Pair<String, String>> = emptyList(),
 ) {
     // Keep the question visible while checking delivery. Sending disables its controls.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
@@ -2928,7 +2930,10 @@ internal fun PromptCard(
                     // 2.2.15 (PR #31 review 4): on a Copilot ask only its own Other row (structural), the same rule
                     // the answer's dispatch uses; a row the model wrote ("None of the above") is tapped.
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
+                    // 2.3.6: this very row was tapped; say so at once, before the server confirms.
+                    val justTapped = tapped.any { it.first == c.keys && it.second == c.label }
                     val what = when {
+                        justTapped -> "sending\u2026"
                         held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
                             when {
                                 held.answer.mayHaveGone -> "may have been sent"
@@ -2989,7 +2994,20 @@ internal fun PromptCard(
                                     // 2.2.2: the description under its label, smaller and quieter, one paragraph.
                                     OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
                                 }
-                                if (what != null) Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
+                                if (justTapped) {
+                                    // 2.3.6: the tap is already shown as accepted, with the tick; "Sending"
+                                    // stays until the server confirms and the card folds.
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.testTag("choice-tapped")) {
+                                        Text("\u2713", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                            color = if (first) Palette.OnBlue else Palette.Green)
+                                        Text("Sending", fontSize = 12.sp,
+                                            color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
+                                    }
+                                } else if (what != null) {
+                                    Text(what, fontSize = 12.sp, color = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted)
+                                }
                                 // Standing permission (1.4.0): say so before it is tapped.
                                 if (caution != null) Text(caution, fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold, color = if (first) Palette.OnBlue else Palette.OrangeInk)
