@@ -47,7 +47,7 @@ class CrashReportOfferUiTest {
         File(app.cacheDir, "shared").deleteRecursively()
     }
 
-    private fun one() = CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "claude")
+    private fun one() = CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException: boom\n\tat a.B.c(B.kt:1)", "claude")
 
     @Test fun notNowKeepsTheReport() {
         one()

@@ -394,7 +394,7 @@ internal fun ReportsList(
  * A crash file's stack first line, as a title: "thread main: IllegalStateException". The exception's message is
  * left out, because it can hold a path or host name the report's own cleaning does not cover.
  */
-private fun stackFirst(text: String): String {
+internal fun stackFirst(text: String): String {
     val line = text.lineSequence().firstOrNull { it.startsWith("thread ") } ?: return ""
     // The class after "thread <name>: " and its package, with any ": <message>" left off.
     val kind = Regex("""^thread [^:]*: (?:\w+\.)*(\w+)""").find(line)?.groupValues?.get(1) ?: return ""

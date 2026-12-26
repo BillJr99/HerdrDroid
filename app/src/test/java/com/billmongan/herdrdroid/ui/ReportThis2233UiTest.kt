@@ -209,6 +209,14 @@ class ReportThis2233UiTest {
     private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
         ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", crash.text, null)
 
+    /** 2.3.6 slice 5: a crash row's title is the thread and the exception class, never the message. */
+    @Test fun aCrashTitleIsTheThreadAndClassNotTheMessage() {
+        assertEquals("thread main: IllegalStateException",
+            stackFirst("HerdrDroid 2.3.5 crash report\napp version: 2.3.5\nagents: none\n" +
+                "\nthread main: java.lang.IllegalStateException: open a file on a host failed\n\tat a.B.c(B.kt:1)\n"))
+        assertEquals("", stackFirst("HerdrDroid 2.3.5 freeze report\nno stack here\n"))
+    }
+
     /** 2.3.6 slice 5: the review's Send to coordinator keeps the review's own words and says where it goes. */
     @Test fun sendToCoordinatorKeepsTheReviewsWords() {
         rule.setContent {
@@ -241,7 +249,7 @@ class ReportThis2233UiTest {
         clip = ""
         val vm = AppViewModel(app)
         try {
-            CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
+            CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException: boom\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
