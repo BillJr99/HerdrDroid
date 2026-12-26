@@ -2377,6 +2377,9 @@ private fun QuestionCardBlock(
         updated = vm.cardUpdatedAt == (vm.current?.id to paneId),
         carried = vm.carriedAnswerFor(paneId, p), carriedChange = vm.carriedChange,
         sending = vm.answerInFlight(paneId),
+        // 2.3.6: the same tick and "Sending" on the pane's own card as in Waiting on you.
+        tapped = vm.tappedChoices.filter { it.paneId == paneId && it.server == vm.current?.id }
+            .map { it.keys to it.label },
         held = vm.heldCard(vm.current?.id, paneId),
         checking = instant != null,
         scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),

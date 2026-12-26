@@ -212,6 +212,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
         timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
         onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
+        tapped = vm.tappedChoices.toList(),
         onChoice = { e, p, c ->
             val t = e.target as? AppViewModel.CardTarget
             vm.giveAnswer(HeldAnswer(e.source.serverId, e.source.pane, p, AnswerAct.Pick(c), c.label, fromQuestions = true,
@@ -374,6 +375,8 @@ internal fun QuestionsList(
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
+    /** 2.3.6: the rows already tapped on each card, as (pane, server, keys, label). */
+    tapped: List<AppViewModel.TappedChoice> = emptyList(),
     /** 2.2.20: the entry's answer on its way ([HeldAnswer]). */
     held: (QuestionEntry) -> HeldCard? = { null },
     /** Whether an answer given now can wait for the entry's computer. */
@@ -718,7 +721,7 @@ private fun QuestionEntryCard(
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
-                        tapped = vm.tappedChoices.filter { it.paneId == pane.id && it.server == e.source.serverId }.map { it.keys to it.label },
+                        tapped = tapped.filter { it.paneId == pane.id && it.server == e.source.serverId }.map { it.keys to it.label },
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,
