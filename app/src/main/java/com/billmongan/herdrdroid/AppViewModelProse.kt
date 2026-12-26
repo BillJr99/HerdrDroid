@@ -434,18 +434,18 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             failedLooks.remove(who)
             val turn = (turns[who] ?: 0) + 1
             turns[who] = turn
-            // 2.3.6 row 63: a finished turn on any connected server is read once for a command it asks
-            // you to run, not only the server that is open. It is the log the turn's screen already
-            // named, so one read answers it; a private pane stays out ([ProseQuestions.read]).
-            if (!vm.locked && vm.inFront && p.agent != null) vm.viewModelScope.launch {
-                val h = vm.clientFor(serverId) ?: return@launch
-                val connection = h.connectionIdentity ?: return@launch
-                val screen = try { h.read(p.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }
-                    catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
-                if (turns[who] != turn || vm.clientFor(serverId)?.connectionIdentity !== connection) return@launch
-                readCommands(serverId, p, screen)
-            }
             if (!vm.locked && vm.inFront && p.agent != null && left(serverId, p)) vm.viewModelScope.launch { readLog(serverId, p) }
+            // 2.3.6 row 63: a command a finished turn asks you to run is listed without its chat having
+            // been open. Its own log is read once for that turn, on the shared connection, when the turn's
+            // screen says it may hold one; a private pane stays out ([ProseQuestions.read]).
+            if (!vm.locked && vm.inFront && p.agent != null && !vm.paneOnScreen(serverId, p.id)) {
+                val screen = newest[who].orEmpty()
+                if (ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
+                    logRead.remove(who)
+                    commandsRead.remove(who)
+                    readCommands(serverId, p, screen)
+                }
+            }
         }
         if (complete) panes.mapTo(HashSet()) { Follows.key(serverId, it) }.let { now -> logs.keys.removeAll { it.startsWith("$serverId|") && it !in now } }
         if (gone) vm.refreshWaitingSummaryAndTile()
