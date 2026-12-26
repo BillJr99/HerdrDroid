@@ -90,7 +90,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private suspend fun waitingIds(server: String, client: Herdr, connection: Any, root: String): Map<String, Map<String, String>> {
         val now = SystemClock.elapsedRealtime()
         waiting[server]?.let { (at, ids) -> if (now - at < 30_000L) return ids }
-        val shell = pluginCommand(root, "advice.py", "waiting")
+        val shell = client.pluginCommand(root, "advice.py", "waiting")
         val out = runCatching {
             client.commands?.input(shell, ByteArray(0), connection)?.out ?: client.ssh.execNow(shell, 10L, connection).out
         }.getOrNull().orEmpty()
