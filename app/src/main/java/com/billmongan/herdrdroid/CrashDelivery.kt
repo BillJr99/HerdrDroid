@@ -52,7 +52,7 @@ internal suspend fun reportMessage(kind: String, text: String, save: suspend (St
  * newest first. [state] is what the coordinator ticket says, or null when none was asked for.
  */
 internal data class ReportEntry(
-    val name: String, val kind: String, val at: Long, val headline: String, val detail: String, val text: String,
+    val name: String, val kind: String, val at: Long, val headline: String, val text: String,
     val state: String?, val issue: String? = null, val reviewId: String? = null,
 )
 
@@ -62,13 +62,11 @@ internal fun reportEntries(context: android.content.Context, vm: AppViewModel): 
         val lines = r.text.lines()
         val version = lines.firstOrNull { it.startsWith("app version: ") }?.substringAfter(": ")?.trim().orEmpty()
             .ifBlank { "unknown version" }
-        ReportEntry(r.name, r.kind, r.file.lastModified(), version,
-            lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() }.orEmpty().trim(),
-            r.text, vm.crashDelivery.status(r.name), CrashReport.issue(r)?.let(::issueNumber))
+        ReportEntry(r.name, r.kind, r.file.lastModified(), version, r.text,
+            vm.crashDelivery.status(r.name), CrashReport.issue(r)?.let(::issueNumber))
     }
     val problems = vm.failureReports.kept().map { r ->
-        ReportEntry(r.id, "problem", r.lastAt, r.agent,
-            r.lines.firstOrNull { it.isNotBlank() }?.trim().orEmpty().ifBlank { r.title }, r.text(),
+        ReportEntry(r.id, "problem", r.lastAt, r.agent, r.text(),
             vm.crashDelivery.status(r.id), r.issue?.let(::issueNumber), reviewId = r.id)
     }
     return (crashes + problems).sortedByDescending { it.at }

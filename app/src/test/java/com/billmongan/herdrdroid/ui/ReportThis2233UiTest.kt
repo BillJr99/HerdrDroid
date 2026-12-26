@@ -207,7 +207,7 @@ class ReportThis2233UiTest {
 
     /** A list row for one crash file, as [reportEntries] makes it. */
     private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
-        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", "", crash.text, null)
+        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", crash.text, null)
 
     /** 2.3.6 slice 5: the review's Send to coordinator keeps the review's own words and says where it goes. */
     @Test fun sendToCoordinatorKeepsTheReviewsWords() {
