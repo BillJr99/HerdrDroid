@@ -69,28 +69,24 @@ internal class ServerAdvice(private val vm: AppViewModel) {
      * is ignored. The plugin knows a question by its own id, so its `waiting` list supplies it.
      */
     fun pull(server: String, paneId: String, question: String) {
-        com.billmongan.herdrdroid.diag.DiagLog.log("pull", "enter pane=$paneId q=${question.take(24)}", server)
-        if (vm.locked || !vm.serverLive(server)) { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "locked or not live", server); return }
+        if (vm.locked || !vm.serverLive(server)) return
         val wanted = question.norm()
         val key = "$server|$paneId|$wanted"
         val now = SystemClock.elapsedRealtime()
-        if (now - (pulled[key] ?: -60_000L) < 60_000L) { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "throttled", server); return }
+        if (now - (pulled[key] ?: -60_000L) < 60_000L) return
         pulled[key] = now
-        val client = vm.clientFor(server) ?: run { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "no client", server); return }
-        val connection = client.connectionIdentity ?: run { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "no connection", server); return }
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
         vm.viewModelScope.launch {
             runCatching {
                 val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root
-                    ?: run { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "no plugin root", server); return@runCatching }
-                com.billmongan.herdrdroid.diag.DiagLog.log("pull", "root=$root", server)
-                val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: run { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "no id", server); return@runCatching }
-                com.billmongan.herdrdroid.diag.DiagLog.log("pull", "id=$id", server)
+                    ?: return@runCatching
+                val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@runCatching
                 client.adviceCall(root, "now", connection, JSONObject().put("id", id))
-                com.billmongan.herdrdroid.diag.DiagLog.log("pull", "now ok", server)
                 // The answer lands in the suggestion folder; read it again soon, without a touch.
                 delay(1_500)
                 vm.waiting.batch.tend()
-            }.onFailure { com.billmongan.herdrdroid.diag.DiagLog.log("pull", "error ${it.javaClass.simpleName}: ${it.message}", server) }
+            }
         }
     }
 

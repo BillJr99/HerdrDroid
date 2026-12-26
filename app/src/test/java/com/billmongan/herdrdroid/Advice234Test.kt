@@ -555,6 +555,7 @@ class Advice234Test {
     /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
     @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() = adviceRig {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.2.0", true, "/srv/advice")
         val pid = "P-" + "a".repeat(16)
         val digest = "a".repeat(64)
@@ -579,7 +580,7 @@ class Advice234Test {
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
         settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
-        assertTrue("pulls=$pulls log=${com.billmongan.herdrdroid.diag.DiagLog.about(a.server.id).filter { it.contains("[pull]") }}", pulls == listOf(pid))
+        assertEquals(listOf(pid), pulls)
         val p = checkNotNull(entry(a).prompt)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
             WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
@@ -590,6 +591,7 @@ class Advice234Test {
     /** hd236: a plugin with no `now` answers nothing, and the card is no worse for it. */
     @Test fun anOlderPluginWithoutNowIsLeftAlone() = adviceRig {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.1.0", true, "/srv/advice")
         val pid = "P-" + "a".repeat(16)
         lateinit var asked: String
