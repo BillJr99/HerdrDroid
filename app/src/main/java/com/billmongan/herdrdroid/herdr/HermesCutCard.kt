@@ -72,6 +72,11 @@ internal fun detectHermesCommandPreview(text: String): Prompt? {
     val lines = text.lines().takeLast(80)
     val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) }
     if (footer < 0) return null
+    // Nothing but the empty input may stand below the footer: an old box higher up with
+    // output under it is not a live card, marker or not. This stands first, as on main.
+    if (lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
+            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
+        }) return null
     val bottom = (footer - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     if (!lines[bottom].trimStart().startsWith("╰")) return null
     val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
@@ -89,11 +94,6 @@ internal fun detectHermesCommandPreview(text: String): Prompt? {
     val optionRows = body.drop(cutAt + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
     val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
     val labels = optionRows.map { it.groupValues[3].trim() }
-    // Nothing but the empty input may stand below the footer: an old box higher up with
-    // output under it is not a live card. This stands above every option branch, as on main.
-    if (lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
-            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
-        }) return null
     // hd236: the four-option box whose command stays cut even after Show full command. A real card
     // with the text Hermes shows. Staleness is enforced later: the identity comparison before
     // every send.

@@ -149,6 +149,13 @@ class HermesApproval236Test {
         assertNull(card(buried))
     }
 
+    /** hd236 note 4.1: an old box with no marker on any row and output below it is no card either. */
+    @Test fun aMarkerlessCutBoxWithOutputBelowIsNoCard() {
+        val unmarked = cursorAt(cutFour(liveText()), 1, fourOptions).replace("❯", " ")
+        val buried = unmarked + "\nsome output\nmore output\n⚠ ❯"
+        assertNull(card(buried))
+    }
+
     private fun fixture(screen: String, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("hermes", screen)
         try {
@@ -509,6 +516,42 @@ class HermesApproval236Test {
             readSelectedPane()
             tap(displayed(), "Deny", said)
             assertEquals(listOf("down down down", "down down down", "enter"), sent)
+        }
+    }
+
+    /**
+     * hd236 note 4.2: Hermes drops the arrows and the wait runs its full time; the next tap on
+     * the same box resends them from the freshly read row and Enters once.
+     */
+    @Test fun aTimedOutWaitResendsArrowsOnTheNextTap() {
+        val start = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val moved = cursorAt(cutFour(liveText()), 4, fourOptions)
+        fixture(start) {
+            vm.hermesCutWaitTries = 3
+            vm.hermesCutWaitPollMs = 10
+            var downs = 0
+            afterKeys = { keys ->
+                if (keys == "down down down") downs++
+                if (keys == "enter") answered(moved, "denied")
+                else null
+            }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (downs >= 2) frame = moved
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
+            status(Status.DONE)
+            readSelectedPane()
+            val said = mutableListOf<String>()
+            // Hermes drops the arrows: the marker never lands, the wait runs its full time.
+            tap(displayed(), "Deny", said)
+            assertEquals(listOf("down down down"), sent)
+            // The next tap on the same box resends the arrows from the freshly read row.
+            tap(displayed(), "Deny", said)
+            assertEquals(listOf("down down down", "down down down", "enter"), sent)
+            assertEquals(1, sent.count { it == "enter" })
         }
     }
 }

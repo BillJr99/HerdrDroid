@@ -16,7 +16,8 @@ import kotlinx.coroutines.withContext
  * only when a fresh read shows the expected row, the box is gone, or the command is different:
  * never by time, so a tap on a stale screen never Enters blind. [wanted] is the option the wait
  * works toward; a Deny tap retargets it, Allow once never replaces it. [active] while a wait
- * loop runs; a tap then joins it instead of starting another answer.
+ * loop runs; a tap then joins it instead of starting another answer. [timedOut] when a wait ran
+ * its full time: the next tap on the same box resends the arrows instead of waiting on the old row.
  */
 internal class HermesCutState(
     var shown: Prompt,
@@ -24,6 +25,7 @@ internal class HermesCutState(
     var shownRow: String? = null,
     var expectedRow: String? = null,
     @Volatile var active: Boolean = false,
+    @Volatile var timedOut: Boolean = false,
 )
 
 /**
@@ -63,7 +65,8 @@ internal suspend fun AppViewModel.cutApprovalWait(
 ): CardGuard? {
     val key = target.server to target.pane.id
     val kept = hermesCutStates[key]
-    if (kept != null && !kept.active && kept.shown.approvalIdentity != shown.approvalIdentity) hermesCutStates.remove(key)
+    if (kept != null && !kept.active &&
+        (kept.shown.approvalIdentity != shown.approvalIdentity || kept.timedOut)) hermesCutStates.remove(key)
     val state = hermesCutStates.getOrPut(key) { HermesCutState(shown, choice) }
     state.shown = shown
     if (!state.active) state.wanted = choice
@@ -135,7 +138,9 @@ internal suspend fun AppViewModel.cutApprovalWait(
                 state.expectedRow = state.wanted.keys
             }
         }
-        // The wait ran out: the moves stay outstanding (never cleared by time); say so.
+        // The wait ran its full time. Its moves stay outstanding (never cleared by time), but the
+        // next tap on the same box resends them: mark the state timed out. Say so for this tap.
+        state.timedOut = true
         readAfter(target.server, target.pane.id)
         report(HERMES_CUT_NO_FOCUS_NOTE)
         return null
