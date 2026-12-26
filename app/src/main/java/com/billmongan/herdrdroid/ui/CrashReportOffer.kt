@@ -92,28 +92,38 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
     )
 }
 
+/**
+ * 2.3.6 slice 5: the coordinator part of a report's actions, for a crash file and a problem report alike. [key] names
+ * its ticket; [done] runs after a tap, when the caller closes its own dialog. The button is there even with no
+ * coordinator: off, with the reason under it.
+ */
 @Composable
-private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, close: () -> Unit) {
+internal fun ReportCoordinatorActions(vm: AppViewModel, key: String, done: () -> Unit = {}) {
     val delivery = vm.crashDelivery
     val targets = delivery.targets()
-    var selected by rememberSaveable(report.name) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(key) { mutableStateOf<String?>(null) }
     val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
-    val status = delivery.status(report.name)
+    val status = delivery.status(key)
     Button(
-        onClick = { if (target != null) { delivery.request(report, target); close() } },
-        enabled = delivery.canRequest(report.name) && target != null && target.problem == null,
+        onClick = { if (target != null) { delivery.request(key, target); done() } },
+        enabled = delivery.canRequest(key) && target != null && target.problem == null,
         modifier = Modifier.fillMaxWidth().testTag("crash-coordinator"),
     ) { Text("Send to coordinator") }
     Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
         else "Goes to ${target.agent} on ${target.label}", "crash-destination")
-    if (delivery.canRequest(report.name)) targets.filter { it != target && it.problem == null }.forEach { other ->
-        key(other.server) {
+    if (delivery.canRequest(key)) targets.filter { it != target && it.problem == null }.forEach { other ->
+        androidx.compose.runtime.key(other.server) {
             TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
                 Text("Choose ${other.agent} on ${other.label}")
             }
         }
     }
 }
+
+/** The offer dialog's own button, so the start-of-run box reads as the list does. */
+@Composable
+private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, close: () -> Unit) =
+    ReportCoordinatorActions(vm, report.name, close)
 
 @Composable
 private fun Said(line: String, tag: String) =

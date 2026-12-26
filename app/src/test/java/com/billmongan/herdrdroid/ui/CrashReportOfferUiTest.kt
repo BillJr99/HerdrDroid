@@ -13,11 +13,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.reportEntries
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.diag.CrashReport
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -141,6 +144,10 @@ class CrashReportOfferUiTest {
             rule.runOnIdle { assertEquals("Copied.", copiedNote) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
+            // F1: a crash row's review carries every action a problem report's does.
+            for (label in listOf("Send to coordinator", "Share", "Save…", "Delete")) {
+                rule.onNodeWithText(label).assertExists()
+            }
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
             rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()
@@ -149,6 +156,56 @@ class CrashReportOfferUiTest {
             rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()
             rule.onNodeWithText("Delete report").performClick()
             assertTrue(CrashReport.pending(app).isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    /** F2: with no coordinator the button is still there, off, and says why. */
+    @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
+        val vm = AppViewModel(app)
+        try {
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), note = null, onNote = {}, onClose = {}) } }
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
+            rule.onNodeWithText("Send to coordinator").assertExists().assertIsNotEnabled()
+            // No coordinator file, so the reason names it in plain words.
+            rule.onNodeWithTag("crash-destination").assertTextContains("No coordinator", substring = true)
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    private fun onePending(): com.billmongan.herdrdroid.diag.PendingCrashReport {
+        one(); return CrashReport.pending(app).single()
+    }
+
+    /** A list row for one crash file, as [reportEntries] makes it. */
+    private fun entry(r: com.billmongan.herdrdroid.diag.PendingCrashReport) =
+        ReportEntry(r.name, r.kind, r.file.lastModified(), "2.3.5", r.text, null)
+
+    /** F4: two taps make one ticket; the second finds the button off. */
+    @Test fun twoTapsMakeOneTicketAndTheSecondIsOff() {
+        val vm = AppViewModel(app)
+        try {
+            vm.coordinatorSync.files["fixture"] = CoordinatorFile("lead", "p1")
+            rule.setContent { Column { ReportsList(vm, listOf(entry(onePending())), note = null, onNote = {}, onClose = {}) } }
+            rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
+            rule.onNodeWithTag("crash-coordinator").performClick()
+            assertEquals(1, vm.crashDelivery.ticketsForTest())
+            rule.onNodeWithTag("crash-coordinator").assertExists().assertIsNotEnabled()
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
+    /** F5: a row of each kind says what it is, when, whose, and where it is now. */
+    @Test fun eachRowShowsKindTimeWhoAndState() {
+        val vm = AppViewModel(app)
+        try {
+            vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
+            rule.setContent { Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = {}, onClose = {}) } }
+            rule.onNodeWithText("problem · claude · on this phone", substring = true).assertExists()
+            rule.onNodeWithText("crash · ", substring = true).assertExists()
         } finally {
             vm.clearForTest()
         }

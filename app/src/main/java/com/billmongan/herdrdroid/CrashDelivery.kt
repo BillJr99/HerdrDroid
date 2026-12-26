@@ -150,6 +150,9 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         resume()
     }
 
+    /** How many tickets are open, so a test can tell one tap from two. */
+    internal fun ticketsForTest(): Int = tickets.size
+
     fun status(name: String): String? {
         val data = tickets[name] ?: return null
         val agent = data.getString("agent")

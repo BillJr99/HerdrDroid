@@ -54,6 +54,7 @@ import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.WRONG_CARD
+import com.billmongan.herdrdroid.diag.ISSUE_REPO
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.FailureReport
 import com.billmongan.herdrdroid.diag.FailureReports
@@ -163,6 +164,8 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     val targets = delivery.targets()
     var selected by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
+    // A ticket is askable while none is on its way; a second tap finds the button off.
+    val canSend = target != null && target.problem == null && delivery.canRequest(id)
     ReportReviewDialog(
         report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result, copied = copied,
         onCopy = { lines, note ->
@@ -173,16 +176,17 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
         deliveryLine = target?.let { t -> delivery.status(id) ?: t.problem ?: "Goes to ${t.agent} on ${t.label}" }
             ?: "No coordinator is known.",
         // The ticket reads the kept report, so the review's own words are kept before it is asked for.
-        onSend = if (target != null && target.problem == null) {
+        onSend = if (canSend) {
             { lines, note ->
                 val kept = store.keep(id, lines, note)
-                if (kept != null) delivery.request(kept.id, target!!)
-                result = "Goes to ${target.agent} on ${target.label}. It is sent when you open it."
+                result = if (kept == null) "It could not be kept on this phone."
+                else delivery.status(id) ?: "Waiting in the queue for ${target!!.agent}."
             }
         } else null,
         otherTargets = targets.filter { it != target && it.problem == null }
             .map { Triple(it.agent, it.label, it.server) },
         onChooseTarget = { selected = it },
+        onDelete = { store.delete(id); onDone() },
         onSave = { lines, note ->
             store.keep(id, lines, note)?.let { kept ->
                 saving = true
@@ -224,6 +228,7 @@ internal fun ReportReviewDialog(
     onPost: ((List<String>, String) -> Unit)? = null, onCopy: ((List<String>, String) -> Unit)? = null,
     deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
     otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
+    onDelete: (() -> Unit)? = null,
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -250,8 +255,9 @@ internal fun ReportReviewDialog(
                 saving -> "Saving…"
                 else -> "Save puts it on $server. Until you save or share it, it stays on this phone."
             }, color = Palette.Muted, fontSize = 13.sp)
-        if (onSend != null && deliveryLine != null) {
-            Button(onClick = { onSend(left(), note) }, enabled = saving.not(),
+        // The button is always there while a target is known: off with its reason when none can take it.
+        if (deliveryLine != null) {
+            Button(onClick = { onSend?.invoke(left(), note) }, enabled = saving.not() && onSend != null,
                 modifier = Modifier.fillMaxWidth().testTag("report-coordinator")) { Text("Send to coordinator") }
             Text(deliveryLine, color = Palette.Blue, fontSize = 13.sp,
                 modifier = Modifier.testTag("report-destination").semantics { liveRegion = LiveRegionMode.Polite })
@@ -260,6 +266,10 @@ internal fun ReportReviewDialog(
                     Text("Choose $agent on $label")
                 }
             } }
+        }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, enabled = saving.not(),
+                modifier = Modifier.fillMaxWidth().testTag("report-delete")) { Text("Delete", color = Palette.OrangeInk) }
         }
         report.leftOut?.let { why ->
             Text(why, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("report-left-out"))
@@ -323,6 +333,8 @@ internal fun ReportsList(
     val context = LocalContext.current
     var deleting by remember { mutableStateOf<ReportEntry?>(null) }
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
+    // Save… writes through the phone's own picker, so a row and the connection log save the same way.
+    val save = rememberTextSave({ onNote(it) }) { name -> entries.firstOrNull { it.name + ".txt" == name }?.text }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Reports") },
@@ -341,13 +353,16 @@ internal fun ReportsList(
                         Text(title.ifBlank { r.kind }, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val acts = mutableListOf<Pair<String, () -> Unit>>()
-                            acts += "View" to { viewed = r.name }
-                            acts += "Copy" to { onCopy(context, r.text); onNote("Copied.") }
-                            acts += "Delete" to { deleting = r }
-                            acts.forEach { (label, act) -> key(label) {
-                                TextButton(onClick = act, modifier = Modifier.semantics { contentDescription = "$label report: $title" }) { Text(label) }
-                            } }
+                            // Every row opens the same review, so each kind has the same actions.
+                            fun act(label: String, go: () -> Unit) = key(label) {
+                                TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label report: $title" }) { Text(label) }
+                            }
+                            act("View") { viewed = r.name }
+                            act("Copy") { onCopy(context, r.text); onNote("Copied.") }
+                            r.issue?.let { n -> act("Open issue #$n") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
+                            act("Share") { shareBytes(context, r.text.toByteArray(), r.name + ".txt", "text/plain", open = false) }
+                            act("Save…") { save(r.name + ".txt") }
+                            act("Delete") { deleting = r }
                         }
                     }
                 }
@@ -356,17 +371,27 @@ internal fun ReportsList(
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
     viewed?.takeIf { vm.failureReports.get(it) != null }?.let { id -> ReportReview(vm, id) { viewed = null } }
-    // A crash or freeze file has no review store: its text is what it says, with the same Copy.
+    // A crash or freeze file has no review store of its own; it opens the same actions over its text, so nothing a
+    // problem row can do is lost here.
     viewed?.takeIf { vm.failureReports.get(it) == null }?.let { name ->
         val r = CrashReport.pending(context).firstOrNull { it.name == name }
         if (r == null) LaunchedEffect(name) { viewed = null } else AlertDialog(
             onDismissRequest = { viewed = null },
             title = { Text("${r.kind} report") },
             text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp, modifier = Modifier.testTag("report-text"))
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = { copyToClipboard(context, r.text); onNote("Copied.") }) { Text("Copy") }
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp,
+                        modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
+                    ReportCoordinatorActions(vm, r.name)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        fun act(label: String, go: () -> Unit) = key(label) {
+                            TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label ${r.kind} report" }) { Text(label) }
+                        }
+                        CrashReport.issue(r)?.let { n -> act("Open issue #${issueNumber(n)}") { openWeb(context, n) } }
+                        act("Share") { shareCrashReport(context, r) }
+                        act("Save…") { save("herdrdroid-${r.name}") }
+                        act("Delete") { viewed = null; deleting = entries.firstOrNull { it.name == r.name } ?: return@act }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { viewed = null }) { Text("Done") } },
@@ -380,7 +405,8 @@ internal fun ReportsList(
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
-                    if (r.reviewId != null) vm.failureReports.delete(r.reviewId!!) else CrashReport.pending(context).firstOrNull { it.name == r.name }?.let(CrashReport::discard)
+                    if (r.reviewId != null) vm.failureReports.delete(r.reviewId!!)
+                    else CrashReport.pending(context).firstOrNull { it.name == r.name }?.let(CrashReport::discard)
                     vm.crashDelivery.forget(r.name)
                     onNote(null)
                 }) { Text("Delete report") }
@@ -401,10 +427,14 @@ internal fun stackFirst(text: String): String {
     return Regex("""^thread [^:]*""").find(line)?.value + ": " + kind
 }
 
-/** What one row says under its title: a crash file's time and app version, a problem report's agent and count. */
+/**
+ * What one row says under its title: what it is, when, whose, and where it is now. Both kinds read the same way,
+ * so a crash file says its app version where a problem report says its agent.
+ */
 private fun listLine(r: ReportEntry): String {
-    val at = if (r.kind == "problem") "" else "${writtenAt(r.name)} · ${r.headline} · "
-    return at + (r.state ?: "on this phone")
+    // A crash file's headline is the app version it was written by; a problem report's is its agent.
+    val state = r.issue?.let { "issue #$it" } ?: r.state ?: "on this phone"
+    return listOfNotNull(r.kind, writtenAt(r.name).ifBlank { null }, r.headline.ifBlank { null }, state).joinToString(" · ")
 }
 
 /** A crash or freeze file's time, from its name, which holds the phone's own time when it was written. */
