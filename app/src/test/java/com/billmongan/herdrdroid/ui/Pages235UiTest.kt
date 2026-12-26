@@ -98,9 +98,14 @@ class Pages235UiTest {
         val pages = SettingsPart.entries.associate { it.title to Screen.Part(it, Screen.Home) } + mapOf("Usage" to Screen.Usage, "Servers" to Screen.Servers,
             "Coordinator" to Screen.Cogload, "Plugins" to Screen.Plugins(Screen.Home))
         val texts = pages.mapValues { (name, screen) -> show(screen); if (name == "Plugins") settled(); said() }
+        // 2.3.6: the Coordinator plugin's settings are on its own page, which a plugin row opens.
+        show(com.billmongan.herdrdroid.Screen.Plugin(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.key, null, Screen.Tabs))
+        val pluginPage = "Coordinator recommendations page" to said()
+        val all = texts + mapOf("Coordinator recommendations page" to pluginPage.second)
         for (e in SETTINGS_INDEX) {
-            val on = texts.filterValues { all -> all.any { it == e.label || it.startsWith(e.label + " (") } }.keys
-            assertEquals(e.label, setOf(e.where), on)
+            val on = all.filterValues { any -> any.any { it == e.label || it.startsWith(e.label + " (") } }.keys
+            val want = if (e.where == "Coordinator recommendations") setOf("Coordinator recommendations page") else setOf(e.where)
+            assertEquals(e.label, want, on)
         }
     }
 

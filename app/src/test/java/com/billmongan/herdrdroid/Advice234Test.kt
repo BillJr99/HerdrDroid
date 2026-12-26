@@ -608,14 +608,15 @@ class Advice234Test {
         assertEquals(emptyList<String>(), a.prompts)
         assertEquals("also after five minutes: nobody asked it yet", ADVICE_BUSY, vm.recommendations().note)
         assertEquals(ADVICE_BUSY, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
-            com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list"); ApprovalForm(vm, "chat", vm.waiting.open(), 1200.dp)
-        } }
+        // 2.3.6: the recommendations are the Coordinator plugin's settings, so the bar opens that page.
         for (tag in listOf("recommended-advice", "ask-advice")) {
             vm.screen = Screen.Tabs
             rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()
             rule.waitForIdle()
-            assertEquals(tag, Screen.Cogload, vm.screen)
+            val opened = rule.runOnIdle { vm.screen }
+            assertTrue("$tag opened a screen", opened is Screen.Plugin)
+            assertEquals("the Coordinator recommendations page", com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.key,
+                (opened as? Screen.Plugin)?.plugin)
         }
         a.lead.status = "idle"; a.lead.frame = "❯ "; a.lead.title = ""
         later(); later()
@@ -665,7 +666,10 @@ class Advice234Test {
         vm.screen = Screen.Tabs
         rule.onNodeWithTag("recommended-advice").performScrollTo().assertTextContains(ADVICE_OFF).performClick()
         rule.waitForIdle()
-        assertEquals(Screen.Cogload, vm.screen)
+        // 2.3.6: the recommendations have their own page now.
+        val opened = rule.runOnIdle { vm.screen }
+        assertTrue(opened is Screen.Plugin)
+        assertEquals(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.key, (opened as Screen.Plugin).plugin)
     }
 
     /** The old switch, turned off by hand, is Never now. On or untouched is Always. */

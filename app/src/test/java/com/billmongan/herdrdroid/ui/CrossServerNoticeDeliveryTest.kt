@@ -496,7 +496,8 @@ class CrossServerNoticeDeliveryTest {
         throw AssertionError("the look did not end")
     }
 
-    @Test fun hermesIsNeverToldAboutQuestions() {
+    /** 2.3.6: Hermes is no longer private by itself, so the notice reaches it like any other agent. */
+    @Test fun hermesIsToldLikeAnyOtherAgent() {
         server1.queue = true
         vm.changeApprovalNotice("server1", true)
         readQueues(); tick(); vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()

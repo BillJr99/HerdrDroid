@@ -39,8 +39,8 @@ internal fun AppViewModel.keepDoneWhen(paneId: String, d: DoneWhen) { current?.l
 internal fun AppViewModel.checkersFor(pane: Pane): List<Checker> {
     val server = current?.id ?: return emptyList()
     val kind = canonicalAgent(pane.agent.orEmpty())
-    return panes.filter { it.id != pane.id && !it.agent.isNullOrBlank() && !it.isProbe && paneIsPrivate(server, it) != true }.map { p ->
-        val unsure = "The app cannot tell whether this pane is private.".takeIf { paneIsPrivate(server, p) == null }
+    return panes.filter { it.id != pane.id && !it.agent.isNullOrBlank() && !it.isProbe && paneIsPrivateForReport(server, it) != true }.map { p ->
+        val unsure = "The app cannot tell whether this pane is private.".takeIf { paneIsPrivateForReport(server, p) == null }
         val late = when {
             holdFor(server, p)?.active(Instant.now()) == true -> "On hold: its quota is used up, so it may not answer."
             shownStatus(p) == Status.NEEDS_YOU -> "It waits for your answer. The message goes after that."
@@ -71,7 +71,7 @@ internal fun AppViewModel.workBegan(paneId: String, d: DoneWhen): Long? =
 internal fun AppViewModel.sendChallenge(shown: Pane, d: DoneWhen, id: String, criteria: List<Criterion>, checker: Pane, text: String): String? {
     val server = current?.id ?: return "Not connected."
     if (shown.id == checker.id) return "An agent can't check its own work here. Choose another one."
-    if (paneIsPrivate(server, shown) == true || paneIsPrivate(server, checker) == true) return CHALLENGE_PRIVATE
+    if (paneIsPrivateForReport(server, shown) == true || paneIsPrivateForReport(server, checker) == true) return CHALLENGE_PRIVATE
     sendReviewed(checker, text, "Not sent. The message is still here.")?.let { return it }
     keepDoneWhen(shown.id, d.copy(challenge = Challenge(id, checker.id, checker.agent, checker.agentName, checker.terminalId, System.currentTimeMillis(), criteria)))
     return null
@@ -85,7 +85,7 @@ internal suspend fun AppViewModel.readChallenge(paneId: String, d: DoneWhen): St
     val c = d.challenge ?: return null
     val server = current?.id ?: return "Not connected."
     val p = checkerOf(c) ?: return "${c.name} is no longer in that pane, so its answer can't be read."
-    if (paneIsPrivate(server, p) == true) return "That pane is private now, so its answer stays there."
+    if (paneIsPrivateForReport(server, p) == true) return "That pane is private now, so its answer stays there."
     if (!hasTranscriptReader(p.id)) return "The app can't read a log of ${c.name}. Open its chat to see the answer."
     val h = herdr ?: return "Not connected."
     val read = try {

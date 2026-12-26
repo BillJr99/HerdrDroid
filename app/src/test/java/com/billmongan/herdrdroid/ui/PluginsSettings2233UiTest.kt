@@ -195,11 +195,15 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithText("two").assertExists(); rule.onNodeWithText("three").assertDoesNotExist()
     }
 
-    @Test fun theCoordinatorsSettingsOpenOnItsScreenAndBackReturnsHere() = screen {
+    /** 2.3.6: the Coordinator's settings are on its own page now, so the row opens it and Back returns here. */
+    @Test fun theCoordinatorsSettingsOpenOnItsPageAndBackReturnsHere() = screen {
         settled()
         rule.runOnUiThread { vm.screen = com.billmongan.herdrdroid.Screen.Plugins(com.billmongan.herdrdroid.Screen.Tabs) }
-        rule.onNodeWithTag("plugin-settings-cogload").performScrollTo().performClick()
-        assertEquals(com.billmongan.herdrdroid.Screen.Cogload to SEEK_ADVICE, rule.runOnIdle { vm.screen to vm.seek })
+        rule.onNodeWithTag("plugin-row-cogload").performScrollTo().performClick()
+        val opened = rule.runOnIdle { vm.screen }
+        assertTrue("the row opened the plugin's page", opened is com.billmongan.herdrdroid.Screen.Plugin)
+        assertEquals(com.billmongan.herdrdroid.plugins.AppPlugin.COGLOAD.key, (opened as com.billmongan.herdrdroid.Screen.Plugin).plugin)
+        rule.onNodeWithTag("plugin-settings-cogload").performScrollTo().assertExists()
         rule.runOnUiThread { vm.leavePage() }
         assertEquals(com.billmongan.herdrdroid.Screen.Plugins(com.billmongan.herdrdroid.Screen.Tabs), rule.runOnIdle { vm.screen })
     }

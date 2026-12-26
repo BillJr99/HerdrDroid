@@ -26,17 +26,17 @@ internal const val UNKNOWN_SCREEN = "The app cannot tell whether this pane is pr
 private const val TRIED = 20
 
 /**
- * 2.3.6: whether the server keeps [pane] private. The server's own pane setup file is the one source: its `never_open`
- * list (agent names) and `private_panes` (pane ids), as the recommendations plugin reads and writes them. Not set
- * means all public, so this is null only when the pane is not known at all. A mark covers every session of that name
- * family (hermes, hermes-telegram, a new session, a restart) and, for a named tab, that tab only.
+ * 2.3.6: whether the server keeps [pane] private **for recommendations**. The server's own pane setup file is the
+ * source: its `never_open` list (agent names) and `private_panes` (pane ids). Not set means all public, so a server
+ * that has answered with an empty list (or no file) is public. A server that has NOT answered, or whose list could not
+ * be read, is unknown: null, so nothing is sent and the question waits.
  */
 internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
-    val marked = privateMarks(serverId)
-    // A pane id mark is that tab and its sessions, not every pane of the program.
-    if (pane.id.isNotBlank() && pane.id in marked.panes) return true
-    return marked.names.any { name ->
+    val marks = privateMarks(serverId)
+    if (marks.unreadable) return null
+    if (pane.id.isNotBlank() && pane.id in marks.panes) return true
+    return marks.names.any { name ->
         listOf(pane.agent, pane.tabLabel, pane.serverTabLabel).any {
             it.equals(name, true) || it?.startsWith("$name-", true) == true
         }
@@ -44,26 +44,19 @@ internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: Tm
 }
 
 /**
- * Keeps the app's copy of [serverId]'s private list, as the server answered. The server's file stays the source of
- * truth; this is what the app last read from it, so a later broken read is not "not set".
+ * Whether the pane is private **for a report or a check** (Report this, Second opinion, the away summary). This rule
+ * does not get looser when the server has not answered: Hermes and Copilot stay private here by themselves, and a
+ * server that has not said stays unknown.
  */
-internal fun AppViewModel.savePrivateMarks(serverId: String, got: com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes) {
-    prefs.savePrivatePanes(serverId, JSONObject().apply {
-        put("names", org.json.JSONArray(got.names))
-        put("panes", org.json.JSONArray(got.panes))
-        put("unreadable", got.unreadable != null)
-    }.toString())
+internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
+    if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
+    fun named(name: String) = listOf(pane.agent, pane.tabLabel).any {
+        it.equals(name, true) || it?.startsWith("$name-", true) == true
+    }
+    if (named("hermes") || named("copilot")) return true
+    val marked = paneIsPrivateForReport(serverId, pane, probe)
+    return marked ?: null
 }
-
-/** Reads the server's own list and keeps it; null when the plugin is not there or the read failed. */
-internal suspend fun AppViewModel.readPrivateMarks(serverId: String): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
-    pluginChecks.recommendations.privatePanes(serverId)?.also { savePrivateMarks(serverId, it) }
-
-/** Writes one change on the server and keeps the list it answers with. */
-internal suspend fun AppViewModel.changePrivatePane(
-    serverId: String, name: String?, pane: String?, on: Boolean,
-): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
-    pluginChecks.recommendations.setPrivatePane(serverId, name, pane, on)?.also { savePrivateMarks(serverId, it) }
 
 /** The private marks a server has, as the app last read them. A server that could not be read keeps its last list. */
 internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>, val unreadable: Boolean = false)
@@ -111,7 +104,7 @@ private fun AppViewModel.failure(serverId: String, paneId: String?, why: String,
     val size = paneId?.takeIf { serverId == current?.id }?.let { terminalHistory(it) }?.scrollback?.takeIf { it.cols > 0 }
         ?.let { "${it.cols} columns by ${it.viewport} rows" }
         ?: rows?.let { "at least ${it.maxOfOrNull(String::length) ?: 0} columns (from the ${it.size} rows read)" } ?: "unknown"
-    val secret = paneIsPrivate(serverId, pane)
+    val secret = paneIsPrivateForReport(serverId, pane)
     val agent = INSTALLED_AGENT_NAMES.firstOrNull { it == pane?.agent } ?: "unknown agent"
     val tried = if (paneId == null) emptyList() else {
         val here = Regex("""(?<![\w:-])${Regex.escape(paneId)}(?![\w:-]*\w)""")

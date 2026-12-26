@@ -43,7 +43,11 @@ class NeedsInstall234UiTest {
         rig.a.plugins.listWorks = true; rig.b.plugins.listWorks = true
         rig.a.plugins.there = setOf("git")
         rig.setup()
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { PluginsSettings(rig.vm) } }
+        // 2.3.6: the Coordinator plugin's settings are on its own page.
+        rule.runOnUiThread { rig.vm.openPlugin(p) }
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            PluginScreen(rig.vm, p, null, com.billmongan.herdrdroid.Screen.Tabs)
+        } }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { rig.vm.pluginChecks.state(it.server.id, p) != PluginState.Checking } } }
             rule.waitForIdle()
