@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks on .github/workflows/build.yml (run: python3 -I tools/test-shards/test_workflow.py)."""
 import os
+import re
 import unittest
 
 import yaml
@@ -48,6 +49,32 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn("--build-cache", str(jobs[name]["steps"]), name)
         # The job that holds the signing key takes nothing from another job.
         self.assertNotIn("download-artifact", str(jobs["build"]["steps"]))
+
+    def test_each_server_starts_for_every_class_that_uses_it(self):
+        """A class that reads a server's address without the server would skip its tests in silence."""
+        steps = {s.get("name"): s for s in load()["jobs"]["unit-tests"]["steps"]}
+        pick = steps["This shard's test classes"]["run"]
+        users = {"HD_WS_": set(), "HD_HC_": set()}
+        for d in ("test", "sharedTest"):
+            for folder, _, files in os.walk(os.path.join(ROOT, "app", "src", d)):
+                for name in files:
+                    if name.endswith((".kt", ".java")):
+                        with open(os.path.join(folder, name), encoding="utf-8") as f:
+                            text = f.read()
+                        for key in users:
+                            if key in text:
+                                users[key].add(os.path.splitext(name)[0])
+        self.assertEqual(users, {"HD_WS_": {"WsBridgeTest"}, "HD_HC_": {"BackendE2ETest"}},
+                         "name the new class in the step that picks the servers")
+        self.assertIn("ws=WsBridgeTest herdr=BackendE2ETest", pick)
+        self.assertEqual(steps["WebSocket test server"]["if"], "steps.classes.outputs.ws == 'true'")
+        self.assertEqual(steps["herdr test server"]["if"], "steps.classes.outputs.herdr == 'true'")
+
+    def test_a_pull_request_of_an_own_branch_does_not_run_twice(self):
+        w = load()
+        self.assertIn("github.event_name", w["concurrency"]["group"], "a skipped run must not cancel the real one")
+        for name in ("repo-checks", "compile"):
+            self.assertIn("head.repo.full_name != github.repository", w["jobs"][name]["if"], name)
 
     def test_build_job_is_read_only_without_stored_credentials(self):
         build = load()["jobs"]["build"]
@@ -128,9 +155,35 @@ class WorkflowTest(unittest.TestCase):
         """Shard runs must pass shard args to both attempts and keep the scoped download retry."""
         step = next(s for s in load()["jobs"]["unit-tests"]["steps"] if s.get("name") == "Tests")
         script = step["run"]
-        self.assertIn("tools/test-shards/shards.py list", script)
+        self.assertIn("tools/test-shards/shards.py list", str(load()["jobs"]["unit-tests"]["steps"]))
+        self.assertIn("< shard-classes.txt", script)
         self.assertEqual(script.count('testDebugUnitTest "${args[@]}"'), 2)
         self.assertIn("MavenArtifactFetcher", script)
+
+    def test_every_plugin_with_tests_is_in_the_build(self):
+        """The recommendations plugin's own tests were in no job until 2.3.6, and red tests went unseen."""
+        runs = " ".join(str(st.get("run", "")) + " " + str(st.get("working-directory", ""))
+                        for job in load()["jobs"].values() for st in job.get("steps", []))
+        # plugins/{a,b}/tests is written out as plugins/a/tests plugins/b/tests before the search.
+        for names in re.findall(r"plugins/\{([a-z,-]+)\}/tests", runs):
+            runs += "".join(f" plugins/{n}/tests" for n in names.split(","))
+        plugins = os.path.join(ROOT, "plugins")
+        left_out = [n for n in sorted(os.listdir(plugins))
+                    if os.path.isdir(os.path.join(plugins, n, "tests")) and f"plugins/{n}/tests" not in runs]
+        self.assertEqual([], left_out)
+
+    def test_a_try_branch_does_not_start_the_full_build(self):
+        on = load()[True]  # YAML reads the key `on` as true
+        self.assertEqual(["**", "!try/**"], on["push"]["branches"])
+
+    def test_quick_tests_are_started_by_hand_only_and_check_the_names(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "quick-tests.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(["workflow_dispatch"], list(yaml.safe_load(text)[True]))
+        # The names reach the shell through the environment, never through the script text.
+        steps = yaml.safe_load(text)["jobs"]["quick"]["steps"]
+        self.assertFalse([st for st in steps if "inputs." in str(st.get("run", ""))])
+        self.assertIn("^[A-Za-z0-9_.]+$", text)
 
 
 if __name__ == "__main__":
