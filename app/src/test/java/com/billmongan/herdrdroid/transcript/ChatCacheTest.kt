@@ -207,4 +207,13 @@ class ChatCacheTest {
         assertEquals("o1".length + "run".length + "Run it".length + "exec".length + "t1".length +
             "in".length + "output here".length + "/w".length, tool.memSize())
     }
+
+    /** Review 2 L1: trimming past the limit still keeps an older unsent message. */
+    @Test fun trimPastTheLimitKeepsAnOlderUnsentMessage() {
+        val sending = UserItem("u-old", "unsent text", sending = true)
+        val items = listOf(sending) + (1..5).map { TextItem("t$it", "line $it") }
+        val out = checkNotNull(takeNewestWithin(items, 3, 10_000_000))
+        assertTrue("the unsent message survives the trim", out.any { it.key == "u-old" })
+        assertEquals(listOf("u-old", "t3", "t4", "t5"), out.map { it.key })
+    }
 }

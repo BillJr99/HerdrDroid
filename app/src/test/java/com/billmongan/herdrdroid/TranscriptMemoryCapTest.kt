@@ -325,4 +325,58 @@ class TranscriptMemoryCapTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
     }
+
+    /** A save lane that never answers, like a phone key store that stands still (tour row 92). */
+    private fun stuckLane() = object : kotlinx.coroutines.CoroutineDispatcher() {
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { /* never runs */ }
+    }
+
+    /** Review 2 H1: a stuck save lane must not hold up a background agent's question. */
+    @Test fun aStuckSaveLaneDoesNotHoldUpABackgroundQuestion() {
+        start()
+        vm.saveLaneForTest = stuckLane()
+        try {
+            runBlocking {
+                state("current", server)
+                state("panes", panes())
+                val p = panes()[1]
+                val c = CachedChat(emptyList(), "cur", false, null)
+                @Suppress("UNCHECKED_CAST")
+                (field("transcriptCache").get(vm) as MutableMap<String, CachedChat>)["mem|p1"] = c
+                computer.live = """{"k":"u9","t":"user","text":"dig the beds","ts":9},""" +
+                    """{"k":"t9","t":"text","text":"The beds are dug. Want me to plant the beans now?","ts":10,"ends":true}"""
+                kotlinx.coroutines.withTimeout(15_000) { vm.catchUp("mem", p, c) }
+                assertTrue("the background question still shows", vm.prose.open().isNotEmpty())
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Review 2 M1: an evicted chat comes back from the phone copy when its agent finishes. */
+    @Test fun anEvictedChatComesBackFromThePhoneCopy() {
+        start()
+        try {
+            runBlocking {
+                state("current", server)
+                state("panes", panes())
+                val saved = CachedChat(
+                    listOf(
+                        UserItem("u9", "dig the beds"),
+                        TextItem("t9", "The beds are dug. Want me to plant the beans now?", ends = true)),
+                    "cur", false, null, agent = "codex")
+                assertTrue("the phone copy is written", vm.chatStoreForTest!!.save("mem", "p1", saved))
+                val loaded = kotlinx.coroutines.withTimeout(15_000) { vm.loadKeptFromDisk("mem", panes()[1]) }
+                assertNotNull("the evicted chat comes back from the phone copy", loaded)
+                assertTrue("it carries the background question",
+                    loaded!!.items.any { it.key == "t9" })
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
 }
