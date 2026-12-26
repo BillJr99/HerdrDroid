@@ -8102,7 +8102,7 @@ class AppViewModel internal constructor(
                 }
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
-                    rememberCard(src.serverId, fresh, parsed, plain, guard = cardGuardFor(fresh, plain))
+                    rememberCard(src.serverId, fresh, parsed, plain)
                     if (session.current) autoReadOmpAsk(target, parsed) { listOnScreen }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
@@ -8484,6 +8484,12 @@ class AppViewModel internal constructor(
             // A changed request must qualify for this tap before the guarded send.
             answerAttempt.get()?.let { t -> proveAsk(t, it) { h.readCardHistory(pane.id, 200, connection) ?: raw } }
             onViewport(raw)
+            // 2.3.6 wanted item 2: keep this read's own check with the card, so the tap that follows can send
+            // in one round trip instead of reading again. The computer re-runs the same check at the send.
+            if (guard != null && currentPane.status == Status.NEEDS_YOU) {
+                rememberCard(server, currentPane, shown, raw,
+                    readAt = android.os.SystemClock.elapsedRealtime(), guard = guard)
+            }
             it to guard
         }
     }
@@ -9573,15 +9579,16 @@ class AppViewModel internal constructor(
             // A fresh read is kept only when the card cannot stand in for it.
             val standing = if (nativeChat) null else cardCache.get(target?.server ?: "", paneId, target?.pane)
                 ?.takeIf { it.guard != null && fitsRule(prompt, it.prompt) }
-            if (standing != null) {
-                val heldGuard = standing.guard
-                if (heldGuard != null) {
-                    DiagLog.log("answer", "$paneId: sending on the card's own guard (${standing.pane.id})", target?.server)
-                    sendCheckedCardInput(h, target!!.server, paneId, prompt,
-                        CardInput.Keys(com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)), heldGuard,
-                        target.connection, remembered = false)
-                    return@answerOnce
-                }
+            val heldGuard = standing?.guard
+            val heldKeys = if (standing != null && target != null) {
+                com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)
+            } else null
+            // A choice with no keys of its own cannot go this way; it keeps the fresh-read path.
+            if (heldGuard != null && heldKeys != null && target != null) {
+                DiagLog.log("answer", "$paneId: sending on the card's own guard (${standing?.pane?.id})", target.server)
+                sendCheckedCardInput(h, target.server, paneId, prompt,
+                    CardInput.Keys(heldKeys), heldGuard, target.connection, remembered = false)
+                return@answerOnce
             }
 
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
@@ -11815,7 +11822,7 @@ class AppViewModel internal constructor(
                     val askedText = text
                     withContext(Dispatchers.Main) { if (asked != null && asked.choices.isNotEmpty()) {
                         observeQuestion(serverId, p.id, asked, p.status, p.agentName, askedText)
-                        rememberCard(serverId, p, asked.forCard(), askedText, guard = cardGuardFor(p, askedText))
+                        rememberCard(serverId, p, asked.forCard(), askedText)
                     } }
                     if (!isActive || probePane(serverId, p.id)) return@launch
                     // 2.1.2: the alert offers the card's own options (Hermes's clarify and OpenCode's
@@ -11968,7 +11975,7 @@ class AppViewModel internal constructor(
                         prompt = settled, quietUpdate = true, origin = token)
                     if (settled.choices.isNotEmpty()) {
                         observeQuestion(server, paneId, settled, Status.NEEDS_YOU, second.pane.agentName, second.raw)
-                        rememberCard(server, second.pane, settled.forCard(), second.raw, guard = cardGuardFor(second.pane, second.raw))
+                        rememberCard(server, second.pane, settled.forCard(), second.raw)
                     }
                     return@launch
                 } catch (c: CancellationException) {

@@ -94,15 +94,6 @@ private fun Prompt.coversTail(tail: Prompt): Boolean {
     return visible.firstOrNull()?.startsWith("│ ") == true && dialogRows?.rows?.takeLast(visible.size) == visible
 }
 
-/**
- * The check the computer can re-run from a read: the pane's occupant and the digest of the screen as read.
- *
- * 2.3.6 wanted item 2: keeping this with the card lets an answer go in one round trip. Returns null when the
- * occupant is unknown, which keeps the old fresh-read path for that pane.
- */
-internal fun AppViewModel.cardGuardFor(pane: Pane, screen: String): CardGuard? =
-    CardGuard(Occupant.of(pane), com.billmongan.herdrdroid.herdr.cardScreenDigest(screen, pane.agent))
-
 /** A confirmed read of [pane] showed [prompt] (null for none). */
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
     readAt: Long = android.os.SystemClock.elapsedRealtime(), guard: CardGuard? = null) {
