@@ -35,6 +35,7 @@ android {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
+        // 2.3.6: this lane's release. WhatsNew231Test requires the running version to have an entry.
         versionCode = 159
         versionName = "2.3.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
