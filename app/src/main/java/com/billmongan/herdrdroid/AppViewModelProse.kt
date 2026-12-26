@@ -439,7 +439,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             // 2.3.6 row 63: a command a finished turn asks you to run is listed without its chat having
             // been open. Its own log is read once for that turn, on the shared connection, when the turn's
             // screen says it may hold one; a private pane stays out ([ProseQuestions.read]).
-            if (!vm.locked && vm.inFront && p.agent != null && !vm.paneOnScreen(serverId, p.id)) {
+            if (!vm.locked && vm.inFront && p.agent != null && !vm.paneOnScreen(serverId, p.id) &&
+                vm.paneIsPrivate(serverId, p) != true
+            ) {
                 val screen = newest[who].orEmpty()
                 if (ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
                     logRead.remove(who)
