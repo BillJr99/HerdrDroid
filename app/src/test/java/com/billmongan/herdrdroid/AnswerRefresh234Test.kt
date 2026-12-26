@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QBlock
@@ -144,6 +145,14 @@ class AnswerRefresh234Test {
         "Bash command $about Do you want to proceed?", choices, selected = "1",
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, "Bash command"), QBlock(QKind.COMMAND, command), QBlock(QKind.TEXT, about))), approvalIdentity = identity)
     private fun place(was: Prompt, now: Prompt, c: Choice) = (followAnswer(was, now, AnswerAct.Pick(c)) as? AnswerAct.Pick)?.choice?.keys
+
+    @Test fun changedCommandCannotInheritAnAnswer() {
+        val first = permission("git status && echo one")
+        val next = permission("git status && echo two")
+        assertFalse(com.billmongan.herdrdroid.questions.QuestionsAggregator.sameQuestion(first, next))
+        assertFalse(cardAnswerStillFits(first, next))
+        assertNull(place(first, next, yes))
+    }
 
     @Test fun theAnswerIsFoundByItsWords() {
         assertEquals("2", place(permission(), permission(choices = moved), yes))
