@@ -83,7 +83,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !historyReviewOnly && !clipped &&
     !readingQuestion && !unreadQuestion
 
-private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
+internal fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
 
 /** Keep the full card for display only when a shorter read still shows the same question rows and every option. */
 private fun Prompt.coversTail(tail: Prompt): Boolean {
