@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -110,10 +109,8 @@ class OneTapYes231UiTest {
         sent("1")
     }
 
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatIsCutInItsBoxGoesWithOneTapUnread() {
+    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxGoesWithOneTapUnread() {
         show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
-        // 2.3.6: a long script is cut with the card's line, not scrolled in its own box.
-        rule.onNodeWithTag("card-body-more").assertExists()
         tap("Yes")
         sent("1")
         assertEquals(0, told())

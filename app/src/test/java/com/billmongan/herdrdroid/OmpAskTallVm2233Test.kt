@@ -58,16 +58,22 @@ class OmpAskTallVm2233Test {
         assertNull(s.submitted)
     } }
 
-    @Test fun aChoiceOutOfSightIsMovedToCheckedAndSent() { val s = sim(); on(s) {
-        val p = whole()
-        sent.clear()
-        vm.answerChoice("p1", p, p.choices[7], target = checkNotNull(vm.cardTarget("p1")))
-        drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(options[7], s.submitted)
-        assertEquals("enter", sent.last())
-        assertEquals("Enter goes alone, after the row was seen", 1, sent.count { "enter" in it })
-        assertFalse(s.onSubmit)
-    } }
+    @Test fun aChoiceOutOfSightIsMovedToCheckedAndSent() {
+        for (start in listOf(0, 5, 9)) {
+            fresh()
+            val s = sim().apply { cursor = start; top = start }
+            on(s) {
+                val p = whole()
+                sent.clear()
+                vm.answerChoice("p1", p, p.choices[7], target = checkNotNull(vm.cardTarget("p1")))
+                drainWithTime { !vm.answerInFlight("p1") }
+                assertEquals(options[7], s.submitted)
+                assertEquals("enter", sent.last())
+                assertEquals("Enter goes alone, after the row was seen", 1, sent.count { "enter" in it })
+                assertFalse(s.onSubmit)
+            }
+        }
+    }
 
     @Test fun aRowThatIsNotReachedIsNeverSent() { val s = sim(); on(s) {
         val p = whole()

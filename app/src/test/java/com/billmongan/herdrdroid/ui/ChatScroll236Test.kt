@@ -69,8 +69,13 @@ class ChatScroll236Test {
         listState = state
     }
 
+    @Composable
+    private fun Question(parts: QuestionParts) {
+        MaterialTheme { CardBody(parts, null) }
+    }
+
     private fun question(parts: QuestionParts) {
-        rule.setContent { MaterialTheme { CardBody(parts, null) } }
+        rule.setContent { Question(parts) }
         rule.waitForIdle()
     }
 
@@ -171,7 +176,7 @@ class ChatScroll236Test {
     fun aLargeFontStillCutsAtTheEndWithOneLine() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
-                MaterialTheme { CardBody(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))), null) }
+                Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
             }
         }
         rule.waitForIdle()

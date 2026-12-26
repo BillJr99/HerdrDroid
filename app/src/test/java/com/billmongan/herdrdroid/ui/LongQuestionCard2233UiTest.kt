@@ -70,13 +70,13 @@ class LongQuestionCard2233UiTest {
         }
         rule.waitForIdle()
         // 2.3.6: the cut shows the question's END next to the answers, and the whole text stays
-        // composed for a screen reader.
+        // composed for a screen reader. The card has no scroll of its own any more.
         val end = question(n).takeLast(40)
         rule.onNodeWithTag("card-headline", useUnmergedTree = true).assertTextContains(end, substring = true)
-        // The card has no scroller of its own: a drag on it moves the chat, so there is no range.
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
+        if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         val cue = rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isNotEmpty()
         if (n >= 1000) assertTrue("a long question says that it is cut", cue)
         if (cue) {
@@ -85,7 +85,6 @@ class LongQuestionCard2233UiTest {
             rule.waitForIdle()
             rule.onNodeWithText("Show less").assertIsDisplayed()
         }
-        if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         for (label in listOf("River", "Hill", "Submit")) {
             val b = rule.onNode(hasText(label, substring = true) and hasClickAction())
             b.performScrollTo().assertIsDisplayed()
