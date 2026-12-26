@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.R
 import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.WRONG_CARD
 import com.billmongan.herdrdroid.diag.ISSUE_REPO
@@ -225,6 +226,7 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
  * The review of a crash or freeze file, which has no store of its own: the same actions the file's old dialog had,
  * over the same text, with Send to coordinator on the file's own ticket.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -> Unit) {
     val context = LocalContext.current
@@ -398,7 +400,7 @@ internal fun ReportsList(
                             // Every row opens the same review, so each kind has the same actions.
                             ReportAction("View", "$title") { onView(r) }
                             IconButton(onClick = { onCopy(context, r.text) }, modifier = Modifier.semantics { contentDescription = "Copy report: $title" }) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = Palette.Muted)
+                                Icon(painterResource(R.drawable.ic_copy), contentDescription = null, tint = Palette.Muted)
                             }
                             // F6: a posted issue is an action of its own, on either kind.
                             r.issue?.let { n -> ReportAction("Open issue #$n", "report") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
