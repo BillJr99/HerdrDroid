@@ -579,7 +579,7 @@ class Advice234Test {
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
         settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
-        assertEquals(listOf(pid), pulls)
+        assertTrue("pulls=$pulls log=${com.billmongan.herdrdroid.diag.DiagLog.about(a.server.id).filter { it.contains("[pull]") }}", pulls == listOf(pid))
         val p = checkNotNull(entry(a).prompt)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
             WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
