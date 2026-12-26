@@ -361,7 +361,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /**
      * 2.3.5: an agent that asks you to run a command is listed without its chat having been open. Its log is read for that
-     * once for each finished turn, and only when [screen] looks like it. Commands are listed for the open server alone.
+     * once for each finished turn, and only when [screen] looks like it. 2.3.6: on every connected server, not only the
+     * one that is open.
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
