@@ -376,7 +376,7 @@ internal fun QuestionsList(
     now: Long,
     sending: (QuestionEntry) -> Boolean,
     /** 2.3.6: the rows already tapped on each card, as (pane, server, keys, label). */
-    tapped: List<AppViewModel.TappedChoice> = emptyList(),
+    tapped: List<AnswerTapState.Tapped> = emptyList(),
     /** 2.2.20: the entry's answer on its way ([HeldAnswer]). */
     held: (QuestionEntry) -> HeldCard? = { null },
     /** Whether an answer given now can wait for the entry's computer. */
@@ -655,7 +655,7 @@ internal fun AlwaysAllowButton(
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     /** 2.3.6: the rows already tapped on this card, as (pane, server, keys, label). */
-    tapped: List<AppViewModel.TappedChoice> = emptyList(),
+    tapped: List<AnswerTapState.Tapped> = emptyList(),
     carried: String?,
     carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },

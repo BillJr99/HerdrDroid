@@ -30,7 +30,7 @@ class CardTapOptimisticTest {
         val model = vm()
         model.markTapped("srv", "pane-1", choice())
         // The card reads this set synchronously, so the tick and "Sending" can appear at once.
-        assertEquals(setOf(AppViewModel.TappedChoice("srv", "pane-1", "1", "Approve")), model.tappedChoices)
+        assertEquals(setOf(AnswerTapState.Tapped("srv", "pane-1", "1", "Approve")), model.tappedChoices)
     }
 
     @Test fun theMarkIsPerPaneAndTheNewestTapWins() {

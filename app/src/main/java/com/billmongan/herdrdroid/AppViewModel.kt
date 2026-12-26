@@ -7514,33 +7514,14 @@ class AppViewModel internal constructor(
     /** A card answered this recently is not answered again: the agent may not have redrawn yet (1.4.8). */
     private val ANSWER_HOLD_MS = 8_000L
 
+    /** 2.3.6: the rows already tapped on each card; [AnswerTapState] owns the set. */
+    private val answerTaps = AnswerTapState()
+    internal var tappedChoices: Set<AnswerTapState.Tapped>
+        get() = answerTaps.choices
+        set(value) = answerTaps.replaceAll(value)
+
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
-    /**
-     * 2.3.6 (the user: "after I push approve it sits with the button greyed out like it is thinking about
-     * sending"): which choice the user tapped on which card, so the card can show it at once.
-     *
-     * The tap sets this before any read or send begins, and the row shows a tick with "Sending" while it
-     * stands. It clears when the answer settles or when the card is refreshed, never before the server has
-     * been told, so the button is never grey without a reason and never says "Sent" before the server
-     * confirmed it.
-     */
-    internal var tappedChoices by mutableStateOf<Set<TappedChoice>>(emptySet())
-
-    internal data class TappedChoice(val server: String, val paneId: String,
-        val keys: String, val label: String)
-
-    fun markTapped(server: String?, paneId: String, choice: Choice) {
-        if (server == null) return
-        tappedChoices = tappedChoices - tappedChoices.filter {
-            it.server == server && it.paneId == paneId
-        }.toSet() + TappedChoice(server, paneId, choice.keys, choice.label)
-    }
-
-    fun clearTapped(server: String, paneId: String) {
-        tappedChoices = tappedChoices - tappedChoices.filter {
-            it.server == server && it.paneId == paneId
-        }.toSet()
     }
 
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
