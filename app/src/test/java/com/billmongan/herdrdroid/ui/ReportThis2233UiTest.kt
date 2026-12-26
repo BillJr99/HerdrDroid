@@ -209,6 +209,24 @@ class ReportThis2233UiTest {
     private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
         ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", crash.text, null)
 
+    /** F1: a problem report opened from the merged list opens its review, not just a crash file's. */
+    @Test fun aProblemReportRowOpensItsOwnReview() {
+        clip = ""
+        val vm = AppViewModel(app)
+        try {
+            vm.noteSendProblem("srv", "p1", "Not sent: the pane is busy.")
+            val r = vm.failureReports.find("srv", "p1", "claude", "Not sent: the pane is busy.")
+            checkNotNull(r)
+            vm.failureReports.keep(r.id, r.lines, "")
+            rule.setContent { Column { ReportsSetting(vm) } }
+            rule.onNodeWithTag("reports").performClick()
+            rule.onNodeWithContentDescription("View report: ${r.title}").performClick()
+            rule.onNodeWithTag("report-text").assertExists()
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     /** 2.3.6 slice 5: a crash row's title is the thread and the exception class, never the message. */
     @Test fun aCrashTitleIsTheThreadAndClassNotTheMessage() {
         assertEquals("thread main: IllegalStateException",
