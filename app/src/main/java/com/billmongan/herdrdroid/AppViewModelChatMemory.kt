@@ -8,7 +8,9 @@ import com.billmongan.herdrdroid.transcript.coercedToPhoneLimits
 import com.billmongan.herdrdroid.transcript.memSize
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 2.3.5 step 2: the chats kept in memory, held to a budget. Split out of AppViewModel, which has a file-size budget of its own. */
