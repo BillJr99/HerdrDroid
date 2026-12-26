@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -238,7 +238,10 @@ def last(lines, pattern):
     return next((i for i in reversed(range(len(lines))) if re.match(pattern, lines[i])), None)
 
 
-def omp_dialog(lines):
+PARTIAL_ASK = "part of the question is not on screen"
+
+
+def omp_dialog(lines, rows):
     # Only the outer lid starts a box. A divider separates choices from key hints.
     end = last(lines, r"^[╰└]─+[╯┘]$")
     if end is None or any(s and not (s.startswith(("⎋", "❓", "╰─")) or " > " in s and "▶" in s)
@@ -265,7 +268,21 @@ def omp_dialog(lines):
         if labels[-1] != "Deny" or not all(s.startswith("Approve") for s in labels[:-1]):
             return None
         return title, labels + options, re.sub("^Command: *", "", " ".join(body[:first])), True
-    if not re.match(r"^Ask(?: ·|$)", title) or "Submit" not in body:
+    if not re.match(r"^Ask(?: ·|$)", title):
+        return None
+    # Inspect the frame before content() strips the right edge of the track.
+    raw = [row.strip() for row in rows[start+1:end]]
+    marks = [re.search(r"[█│] ?│$", row) if row.startswith("│") else None for row in raw]
+    columns = {}
+    for mark in marks:
+        if mark:
+            columns[mark.start()] = columns.get(mark.start(), 0) + 1
+    column = next((x for x, n in columns.items() if n >= 2 and n > len(raw) // 2), None)
+    scrolled = any(m and m.start() == column and m[0][0] == "█" for m in marks)
+    if scrolled:
+        body = [row[1:m.start()].strip() if m and m.start() == column else line
+                for row, m, line in zip(raw, marks, body)]
+    elif "Submit" not in body:
         return None
     # Only the expanded question has focused radio rows. Adjacent questions
     # show compact previews, including their own circle and check marks.
@@ -277,10 +294,12 @@ def omp_dialog(lines):
         start -= 1
     end = next((i for i in range(focus, len(body)) if not body[i]), len(body))
     first = next(i for i in range(start, focus+1) if re.match(r"^(?:❯ )?[○◉] ", body[i]))
-    if first == start:
+    if first == start and not scrolled:
         return None
     choices = []
     for row in body[first:end]:
+        if scrolled and row == "Submit":
+            break
         match = re.match(r"^(?:❯ )?[○◉] (.+)", row)
         if match:
             choices.append(" ".join(match[1].split()))
@@ -290,7 +309,8 @@ def omp_dialog(lines):
     if answered and answered[1] == answered[2]:
         choices.append("Submit all answers")
     choices.append("Cancel the questions (Esc)")
-    return " ".join(body[start:first]), choices, "", False
+    ask = " ".join(" ".join(body[start:first]).split()) or "Oh My Pi is asking a question."
+    return ask, [" ".join(label.split()) for label in choices], PARTIAL_ASK if scrolled else "", False
 
 
 def grok_dialog(lines):
@@ -369,7 +389,7 @@ def dialog(p, rows):
     if sum(s.startswith(FENCE) for s in lines) % 2:
         return None
     if agent == "omp":
-        return omp_dialog(lines)
+        return omp_dialog(lines, rows)
     if agent == "pi":
         # The working indicator is drawn on a border. Only a later menu can be live.
         resumed = last(lines, r"^─+.*\bWorking\b")
@@ -553,7 +573,7 @@ def question(p, text):
                 context = "the command is missing"
             elif CUT.search(command):
                 context += " (the command is not complete on screen)"
-        key = digest(json.dumps([p["pane_id"], ask, command, picks]))
+        key = digest(json.dumps([p["pane_id"], ask, "" if not permission and command == PARTIAL_ASK else command, picks]))
         if permission and ask in ("Permission required", "Approval required"):
             ask, context = ask + " " + context, ""
     else:
@@ -561,7 +581,18 @@ def question(p, text):
             return None
         # A completed assistant paragraph can ask a question without a dialog.
         lines = [line.strip() for line in rows]
+        # A trailing OpenCode list is prose. Only the line above it can ask for a typed reply.
+        listed = False
+        if p["agent"].lower().split("-")[0] == "opencode":
+            tail = len(lines)
+            while tail > 1 and lines[tail-1].startswith(("- ", "* ", "• ")):
+                tail -= 1
+            if tail < len(lines):
+                listed = True
+                lines = lines[:tail]
         marked = next((i for i in reversed(range(len(lines))) if lines[i].startswith(("● ", "• ", "⏺ "))), None)
+        if marked is None and listed:
+            marked = 0
         if marked is None or any(FENCE in line or FRAME.match(line) for line in lines[marked:]):
             return None
         if any(s.startswith(("╰", "└", "├")) for s in lines[marked:]) or sum(s.startswith(FENCE) for s in lines[:marked]) % 2:
@@ -783,13 +814,15 @@ def policy_key(cfg, setup, doc, holds):
 def backlog(current):
     if not current:
         return [], {}, "The recommendation worker is not running."
+    cfg = settings(read(STATE / "config", {}))
+    if cfg.get("mode", "always") != "always":
+        return [], {}, "Waiting for an Always mode update."
     state = read(STATE / "waiting") or {}
     now = int(time.time())
     if state.get("owner") != current or not 0 <= now - state.get("at", 0) <= 30:
         return [], {}, "The recommendation list is stale."
-    cfg = settings(read(STATE / "config", {}))
     policy = policy_key(cfg, read(STARTUP), read(COORD), read(HOLDS, {}))
-    if cfg.get("mode", "always") != "always" or state.get("policy") != policy:
+    if state.get("policy") != policy:
         return [], {}, "Waiting for an Always mode update."
     items = []
     for row in state["items"]:
@@ -816,9 +849,13 @@ def pull(command, data, current):
     if error:
         return dict(ok=False, error=error)
     if command == "waiting":
+        body, selected = notice(items, target)
+        if selected:
+            return body
         if not items:
             return dict(ok=True, waiting=0)
-        return notice(items, target)[0]
+        return dict(ok=True, waiting=len(items), ids=[item["id"] for item in items],
+                    message="too long for a notice, open the pane")
     item = next((r for r in items if r["id"] == data.get("id")), None)
     if not item:
         return dict(ok=False, error="Unknown question or request.")

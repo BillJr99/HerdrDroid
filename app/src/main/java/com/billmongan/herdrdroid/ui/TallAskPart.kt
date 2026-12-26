@@ -26,7 +26,8 @@ import com.billmongan.herdrdroid.herdr.Prompt
  */
 @Composable
 internal fun TallAskPart(p: Prompt, reading: Boolean, sending: Boolean, onTyped: (Choice) -> Unit, onShowTerminal: (() -> Unit)?) {
-    Text(if (reading) "Reading the other choices\u2026" else "More choices below, in the terminal. You can type your own answer here.",
+    Text("Part of the question is not on screen.", color = Palette.Muted, fontSize = 12.5.sp)
+    Text(if (reading) "Reading the other choices\u2026" else "You can type your own answer here.",
         color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("card-more-choices"))
     SelectionContainer {
         Text(p.region.orEmpty().joinToString("\n"), color = Palette.TerminalInk, fontFamily = Fonts.Mono, fontSize = 12.sp,
