@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -29,8 +30,16 @@ class PrivatePanes236Test {
     private fun SendNowVm227Test.Fixture.pane(id: String = "p1", tab: String = "hermes", agent: String? = "hermes", label: String? = null) =
         Pane(id, "tab$id", "w1", agent, Status.IDLE, "", "/fixture", tabLabel = tab, serverTabLabel = label)
 
-    /** A server whose own list says [names] and [panes], as the app's copy of it. */
     private fun SendNowVm227Test.Fixture.marks(server: String, names: List<String>, panes: List<String> = emptyList(), unreadable: Boolean = false) {
+        stored(server, names, panes, unreadable)
+        state("tmpProbeServerId", server)
+        state("tmpProbeResult", com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
+            com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(),
+                privateAgents = names.takeUnless { unreadable }, privatePanes = panes)))
+    }
+
+    /** Only the phone remembers this list. */
+    private fun SendNowVm227Test.Fixture.stored(server: String, names: List<String>, panes: List<String> = emptyList(), unreadable: Boolean = false) {
         vm.prefs.savePrivatePanes(server, JSONObject().apply {
             put("names", JSONArray(names))
             put("panes", JSONArray(panes))
@@ -39,9 +48,21 @@ class PrivatePanes236Test {
     }
 
     @Test fun storedMarksCannotAnswerBeforeTheServer() = fixture {
-        marks("fixture", listOf("writer"))
+        stored("fixture", listOf("writer"))
         assertEquals(null, vm.paneIsPrivate("fixture", pane(), null))
         assertEquals(null, vm.paneIsPrivate("fixture", pane(tab = "writer", agent = "writer"), null))
+    }
+
+    @Test fun thePluginAndPhoneMatchTheSamePrivatePanes() = fixture {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+        val rows = JSONObject(File(root, "plugins/advice/tests/private_cases.json").readText()).getJSONArray("match")
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            fun strings(key: String) = row.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } }
+            marks("fixture", strings("names"), strings("panes"))
+            val item = pane(row.getString("pane"), row.getString("tab"), row.getString("agent"), row.getString("label"))
+            assertEquals(row.getString("id"), row.getBoolean("private"), vm.paneIsPrivate("fixture", item))
+        }
     }
 
     /** Point 2: nothing marked is all public, and no agent is private by itself any more. */

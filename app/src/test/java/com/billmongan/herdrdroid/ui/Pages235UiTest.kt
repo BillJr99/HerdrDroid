@@ -102,7 +102,7 @@ class Pages235UiTest {
     @Test fun everySettingIsOnExactlyOneScreen() = rig {
         // Private panes is available only on servers with Coordinator recommendations turned on.
         val advice = AppPlugin.ADVICE
-        a.plugins.herdr[advice.id] = FakePlugins.Entry("1.2.2", true, "/home/dev/" + advice.home)
+        a.plugins.herdr[advice.id] = FakePlugins.Entry("1.2.3", true, "/home/dev/" + advice.home)
         a.plugins.script = { _, _ -> org.json.JSONObject("""{"ok":true,"running":true,"names":[],"panes":[]}""") }
         screens()
         val pages = SettingsPart.entries.associate { it.title to Screen.Part(it, Screen.Home) } + mapOf("Usage" to Screen.Usage, "Servers" to Screen.Servers,

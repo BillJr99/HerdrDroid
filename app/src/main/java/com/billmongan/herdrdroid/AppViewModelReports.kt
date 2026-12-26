@@ -32,13 +32,14 @@ private const val TRIED = 20
  * be read, is unknown: null, so nothing is sent and the question waits.
  */
 internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
-    if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
+    if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank() && pane.serverTabLabel.isNullOrBlank()) return null
     val answer = (probe as? TmpProbeResult.Supported)?.probe
     val marks = privateMarks(serverId)
-    if (marks.matches(pane) || answer?.privatePanes?.contains(pane.id) == true ||
-        answer?.privateAgents?.any { pane.matchesName(it) } == true) return true
-    if (marks.unreadable || probe != null && answer?.privateAgents == null) return null
-    return false.takeIf { answer?.privateAgents != null || marks.known }
+    if (answer?.privatePanes?.contains(pane.id) == true || answer?.privateAgents?.any { pane.matchesName(it) } == true) return true
+    if (marks.unreadable) return true.takeIf { marks.matches(pane) }
+    val current = marks.known && pluginChecks.recommendations.readOnThisConnection(serverId)
+    if (current && marks.matches(pane)) return true
+    return false.takeIf { answer?.privateAgents != null || probe == null && current }
 }
 
 private fun Pane.matchesName(name: String) = listOf(agent, tabLabel, serverTabLabel).any {
@@ -55,6 +56,7 @@ internal fun PrivateMarks.matches(pane: Pane) = pane.id in panes || names.any { 
 internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
     if (pane.matchesName("hermes") || pane.matchesName("copilot")) return true
+    if (privateMarks(serverId).matches(pane)) return true
     val private = paneIsPrivate(serverId, pane, probe)
     return private.takeIf { it == true || (probe as? TmpProbeResult.Supported)?.probe?.privateAgents != null }
 }

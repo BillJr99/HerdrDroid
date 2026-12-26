@@ -539,6 +539,9 @@ private suspend fun install(
     if (bridge is PluginState.Unknown) return failed("Looking at the server", bridge.why)
     val wasOn = (bridge as? PluginState.Installed)?.enabled == true
     val keepOff = update && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
+    // Linking another folder enables it before we can disable it, even if disabling then fails.
+    if (keepOff && was != null && !was.ours(plugin))
+        return failed("Checking plugin folder", "Updating a copy in another folder would turn it on. The plugin was left off.")
     val clashes = saw.filter { (name, at) -> at != "-" && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
         PluginClash("$name $at", "${plugin.folder}/$name " + (if (at == "link") "is a link of your own" else if (at == "unread") "can't be read" else "was changed, or is not from the app"), "the app's $name", file = name)
     } + listOfNotNull(was?.root?.takeIf { was.installed && !was.ours(plugin) && it != had?.own }?.let {
@@ -588,6 +591,7 @@ private suspend fun install(
         else -> listOfNotNull(was.root?.takeIf { !was.ours(plugin) }?.let { "${herdr.herdr} plugin link ${shq(it)}" }, herdr.cmd("plugin", "disable", plugin.id).takeIf { !was.enabled })
     })
     if (herdr.pluginInfo(plugin.id, connection)?.ours(plugin) != true) {
+        if (keepOff) return failed("Checking plugin folder", "The plugin registration changed. Refresh and try again.")
         onProgress("Linking ${plugin.label} plugin in Herdr...")
         // No option before the path: herdr 0.9.5 rejects it ("unknown option: PATH"). Linking enables
         // the plugin by default, and the step below enables it if herdr left it disabled.

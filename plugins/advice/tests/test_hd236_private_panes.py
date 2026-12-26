@@ -67,7 +67,7 @@ class ReadPrivate(PrivatePanesBase):
         """The marks were in the file that is gone, so nothing may count as public."""
         self.p.symlink_to(self.dir / "gone.json")
         with self.assertRaises(self.m.Unreadable):
-            self.get()
+            self.m.read_private(self.p)
 
     def test_a_broken_list_is_unreadable_not_empty(self):
         """Point 6 and 13: broken is not "not set"."""

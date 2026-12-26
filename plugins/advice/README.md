@@ -41,6 +41,8 @@ The worker ignores notes above the menu, quoted dialogs and tool output. A finis
 message can still end in a question when no dialog is open. A blocked status alone
 never creates a card.
 
+The prefix `[FROM:herdrdroid]` identifies messages the plugin sends to a pane.
+
 The worker collects items for three seconds and sends up to 8192 characters at once.
 It sends the question, choices and command when shown, or the request
 details the queue supplies. It skips questions and choices that look sensitive and
@@ -53,13 +55,21 @@ a sender running if it takes longer than two minutes.
 
 ## Privacy and availability
 
-The phone supplies the recommendation mode and pane lists. The server also checks
-`~/.config/herdr/agent-startup.json`. Both lists must allow a pane. A private name
-matches the agent, pane label or tab, including a name followed by a hyphen and a
-suffix. Case does not matter. Unknown panes, Hermes, Copilot and probe tabs stay out.
-Without a usable setup file or a private list from the phone, the worker skips pane
-reads and recommendations for requests. A request needs a known public source.
-The worker checks the pane, agent and tab again before each notice.
+The private-pane list is one setting, per server, and it lives in the server's own pane
+setup file `~/.config/herdr/agent-startup.json`: the optional `never_open` list names
+agents this server keeps private, and the optional `private_panes` list names individual
+tabs by their pane id, for a tab whose name does not say which one it is.
+
+That file is read on every pass, so a change takes effect without a restart and the app
+and this plugin always agree. With no file, or with neither list, every pane is public:
+no server, agent, pane or app is private by itself, and Hermes and Copilot are ordinary
+names here too. A private mark matches the agent, the pane label or the tab, ignoring
+case, and a mark on a name covers its whole family (`hermes` covers `hermes-telegram`),
+every session of it, a new session after `/new`, and a resume. A mark on a pane id covers
+that tab only, and still holds when the tab is renamed, because the id stays the same.
+
+A file that cannot be read is not "not set". Nothing is sent while it is unreadable: the
+worker waits. Repair the file on the server, then tap **Try again**. The other keys of the file are never printed anywhere.
 
 The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
 It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator
@@ -67,6 +77,16 @@ can suggest an answer to its own request or prose question. If a dialog blocks i
 the worker tries the next eligible advisor. Without a safe destination it waits.
 
 ## Commands
+
+Version 1.2.3 adds `private-get` to read both lists and `private-set` to change one
+entry. The plugin locks the file, reads it again, keeps the other keys in order
+and saves a backup with the suffix `.bak`. It renames a temporary file into place
+and reads the result back.
+
+```sh
+python3 -I -B advice.py private-get < /dev/null
+echo '{"name": "hermes"}' | python3 -I -B advice.py private-set
+```
 
 Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last round
 in Unix seconds, error and counts. The `status` command reports the same information. In Always mode,
@@ -82,7 +102,10 @@ the next items. The command skips masked requests and reads the worker’s saved
 list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
 when the list is empty. If no complete item fits, the command returns the count
 and IDs so you can open the pane. For example, one oversized request returns
-`{"ok": true, "waiting": 1, "ids": ["R-1"], "message": "too long for a notice, open the pane"}`.
+`{"ok": true, "waiting": 1, "ids": ["R-1"],
+"items": [{"id": "R-1", "pane": "writer", "tab": "writer"}],
+"message": "too long for a notice, open the pane"}`. `items` names each item and the pane to open it
+in, with no question or command text, and leaves out a pane the setup file marks private.
 
 In Idle or Never mode, a running worker reports that the list
 requires Always mode. In Always mode, a list older than 30 seconds is stale.
@@ -101,7 +124,7 @@ a foreground worker. A lock limits the server to one worker.
 For example, this setting allows advice while the coordinator is idle.
 
 ```json
-{"mode":"idle","agents":["lead","writer"],"private":["writer-private"]}
+{"mode":"idle","agents":["lead","writer"]}
 ```
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages

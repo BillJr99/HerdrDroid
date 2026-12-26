@@ -785,6 +785,9 @@ Open **Plugins** and tap a plugin. Each server where you installed it has an **O
 Installing or reinstalling turns it on. Updating keeps the server's choice.
 Herdr saves the choice on that server, so another phone and a fresh install of
 the app see the same setting. Hermes keeps the setting for its bridge.
+You can still find a plugin's settings on its page while it is off. If a disabled
+copy is in another folder, the app leaves it there because linking the update
+would turn it on. Turn it on first if you want to replace that copy.
 
 Turning off **Approval code** or **Approval queue** asks you once. Your key and requests
 stay on the server. To bring the feature back, turn the same switch on.
