@@ -192,6 +192,38 @@ class PluginChecks2233Test {
         }
     }
 
+    @Test fun updateOnANewPhoneKeepsTheServersOffChoice() {
+        for (p in listOf(AppPlugin.APPROVALS, AppPlugin.HERDR_BRIDGE)) rig {
+            if (p.host == PluginHost.HERMES)
+                a.plugins.hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
+            else a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", false, ours + p.key)
+            assertFalse(state(p) is PluginState.Installed)
+            assertFalse(run(p, PluginAct.UPDATE).failed)
+            assertFalse((state(p) as PluginState.Installed).enabled)
+        }
+    }
+
+    @Test fun onlyLegacyListsCanOmitEnabled() {
+        val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"new","version":"1.2.2"}]}}""")
+        assertEquals(null, parsePluginInfo(row, "new"))
+        val entry = row.getJSONObject("result").getJSONArray("plugins").getJSONObject(0)
+        entry.put("version", "1.0.0").put("enabled", false)
+        assertFalse(parsePluginInfo(row, "new")!!.enabled)
+    }
+
+    @Test fun stoppedWorkerIsNotAFailedStart() = rig {
+        val p = AppPlugin.ADVICE
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        a.plugins.script = { _, _ -> org.json.JSONObject().put("ok", true).put("running", false) }
+        val service = vm.pluginChecks.recommendations
+        service.refresh(a.server.id, true, "stop")
+        until("stopped") { !service.busy(a.server.id) }
+        assertEquals(null, service.problem(a.server.id))
+        service.refresh(a.server.id, true)
+        until("attempted start") { !service.busy(a.server.id) }
+        assertEquals("The worker did not start.", service.problem(a.server.id))
+    }
+
     @Test fun oldListWithoutEnabledMeansOn() {
         val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"old","version":"1.0.0"}]}}""")
         assertTrue(parsePluginInfo(row, "old")!!.enabled)
