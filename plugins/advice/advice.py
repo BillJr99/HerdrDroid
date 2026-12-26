@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -249,25 +249,42 @@ def question(p, text):
     if prompt is not None:
         rows_after = [line for line in lines[prompt + 1:] if line]
         command = next((line for line in rows_after if line.startswith(("$ ", "❯ "))), "")
+        # A trailing spinner is animation, not part of what Bill is approving.
+        command = re.sub(r"\s*[◐◓◑◒◴◷◶◵⠋⠙⠹⠸⠼⠴⠦⠧]\s*$", "", command).strip()
         picks = []
         for line in rows_after:
             match = OPTION.match(line)
             if match:
                 picks.append(match[1])
-            elif (line.split() and len(line.split()) >= 2
-                  and not line.startswith(("─", "△", "$ ", "❯ "))):
+            elif line.strip() and not line.startswith(("─", "△", "$ ", "❯ ")):
                 # The choices share one row: " Allow once   Always allow   Reject".
-                words = line.strip().split("  ")
-                picks.extend(part.strip() for part in words if part.strip())
+                # content() has stripped the indent, so a row is a list of
+                # choices when it has a wide gap or only single letters; a bare
+                # sentence after the prompt is prose and is not offered.
+                parts = [part for part in re.split(r"\s{2,}", line.strip()) if part]
+                if all(len(part) == 1 for part in parts):
+                    # OpenCode's short form is one answer row: "y   a   n".
+                    picks.append(" ".join(parts))
+                elif len(parts) >= 2:
+                    picks.extend(parts)
         picks = [pick for pick in dict.fromkeys(picks) if pick]
+        # An OpenCode box can print its answers as bare short forms on their own
+        # row; keep them verbatim instead of dropping the choice it does offer.
+        if not picks:
+            shorts = [line for line in rows_after
+                      if re.fullmatch(r"[yYnNaA]\s{2,}[yYnNaA](?:\s{2,}[yYnNaA])?", line)]
+            if shorts:
+                picks = [shorts[0]]
         if not picks:
             return None
-        # The id is about the ask and its choices, not about a spinner or the
-        # exact command text: four ids for one screen were sent in three minutes.
-        key = digest(p["pane_id"] + "\n" + lines[prompt] + "\n" + "|".join(picks))
+        # The id names the pane, the ask, the command and the choices. Two
+        # different commands must be two dialogs, or a saved Allow once lands on
+        # a command nobody approved.
+        key = digest("\n".join([p["pane_id"], lines[prompt], command, "|".join(picks)]))
+        shown = " ".join(part for part in (lines[prompt].lstrip("△ ").strip(), command.lstrip("$ ").strip()) if part)
+        context = "" if SENSITIVE.search("\n".join(lines[:prompt])) else "\n".join(lines[:prompt])[-640:]
         return dict(id="P-" + key[:16], digest=key, pane=p["pane_id"],
-                    question=lines[prompt], options=picks[:6],
-                    context="" if SENSITIVE.search("\n".join(lines[:prompt])) else "\n".join(lines[:prompt])[-640:])
+                    question=shown, options=picks[:6], context=context)
     asks = next((i for i in reversed(range(len(lines)))
                  if lines[i].endswith("?") and not OPTION.match(lines[i])), None)
     if asks is None:
