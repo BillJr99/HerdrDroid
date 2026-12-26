@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -184,7 +184,10 @@ def last(lines, pattern):
     return next((i for i in reversed(range(len(lines))) if re.match(pattern, lines[i])), None)
 
 
-def omp_dialog(lines):
+PARTIAL_ASK = "part of the question is not on screen"
+
+
+def omp_dialog(lines, rows):
     # Only the outer lid starts a box. A divider separates choices from key hints.
     end = last(lines, r"^[╰└]─+[╯┘]$")
     if end is None or any(s and not (s.startswith(("⎋", "❓", "╰─")) or " > " in s and "▶" in s)
@@ -211,7 +214,21 @@ def omp_dialog(lines):
         if labels[-1] != "Deny" or not all(s.startswith("Approve") for s in labels[:-1]):
             return None
         return title, labels + options, re.sub("^Command: *", "", " ".join(body[:first])), True
-    if not re.match(r"^Ask(?: ·|$)", title) or "Submit" not in body:
+    if not re.match(r"^Ask(?: ·|$)", title):
+        return None
+    # Inspect the frame before content() strips the right edge of the track.
+    raw = [row.strip() for row in rows[start+1:end]]
+    marks = [re.search(r"[█│] ?│$", row) if row.startswith("│") else None for row in raw]
+    columns = {}
+    for mark in marks:
+        if mark:
+            columns[mark.start()] = columns.get(mark.start(), 0) + 1
+    column = next((x for x, n in columns.items() if n >= 2 and n > len(raw) // 2), None)
+    scrolled = any(m and m.start() == column and m[0][0] == "█" for m in marks)
+    if scrolled:
+        body = [row[1:m.start()].strip() if m and m.start() == column else line
+                for row, m, line in zip(raw, marks, body)]
+    elif "Submit" not in body:
         return None
     # Only the expanded question has focused radio rows. Adjacent questions
     # show compact previews, including their own circle and check marks.
@@ -223,10 +240,12 @@ def omp_dialog(lines):
         start -= 1
     end = next((i for i in range(focus, len(body)) if not body[i]), len(body))
     first = next(i for i in range(start, focus+1) if re.match(r"^(?:❯ )?[○◉] ", body[i]))
-    if first == start:
+    if first == start and not scrolled:
         return None
     choices = []
     for row in body[first:end]:
+        if scrolled and row == "Submit":
+            break
         match = re.match(r"^(?:❯ )?[○◉] (.+)", row)
         if match:
             choices.append(" ".join(match[1].split()))
@@ -236,7 +255,8 @@ def omp_dialog(lines):
     if answered and answered[1] == answered[2]:
         choices.append("Submit all answers")
     choices.append("Cancel the questions (Esc)")
-    return " ".join(body[start:first]), choices, "", False
+    ask = " ".join(" ".join(body[start:first]).split()) or "Oh My Pi is asking a question."
+    return ask, [" ".join(label.split()) for label in choices], PARTIAL_ASK if scrolled else "", False
 
 
 def grok_dialog(lines):
@@ -315,7 +335,7 @@ def dialog(p, rows):
     if sum(s.startswith(FENCE) for s in lines) % 2:
         return None
     if agent == "omp":
-        return omp_dialog(lines)
+        return omp_dialog(lines, rows)
     if agent == "pi":
         # The working indicator is drawn on a border. Only a later menu can be live.
         resumed = last(lines, r"^─+.*\bWorking\b")
@@ -499,7 +519,7 @@ def question(p, text):
                 context = "the command is missing"
             elif CUT.search(command):
                 context += " (the command is not complete on screen)"
-        key = digest(json.dumps([p["pane_id"], ask, command, picks]))
+        key = digest(json.dumps([p["pane_id"], ask, "" if not permission and command == PARTIAL_ASK else command, picks]))
         if permission and ask in ("Permission required", "Approval required"):
             ask, context = ask + " " + context, ""
     else:
@@ -507,7 +527,18 @@ def question(p, text):
             return None
         # A completed assistant paragraph can ask a question without a dialog.
         lines = [line.strip() for line in rows]
+        # A trailing OpenCode list is prose. Only the line above it can ask for a typed reply.
+        listed = False
+        if p["agent"].lower().split("-")[0] == "opencode":
+            tail = len(lines)
+            while tail > 1 and lines[tail-1].startswith(("- ", "* ", "• ")):
+                tail -= 1
+            if tail < len(lines):
+                listed = True
+                lines = lines[:tail]
         marked = next((i for i in reversed(range(len(lines))) if lines[i].startswith(("● ", "• ", "⏺ "))), None)
+        if marked is None and listed:
+            marked = 0
         if marked is None or any(FENCE in line or FRAME.match(line) for line in lines[marked:]):
             return None
         if any(s.startswith(("╰", "└", "├")) for s in lines[marked:]) or sum(s.startswith(FENCE) for s in lines[:marked]) % 2:
@@ -631,7 +662,7 @@ def notice(items, target, priority=False):
     return body + FENCE, selected
 
 
-def advisors(panes, doc, holds, mode):
+def advisors(panes, doc, holds, mode, pull=False):
     if (not doc or type(doc.get("version")) is not int or doc["version"] != 1
             or doc.get("paused", False) is not False or holds is None):
         return
@@ -659,7 +690,14 @@ def advisors(panes, doc, holds, mode):
         p = targets[0]
         if name == lead and doc.get("pane_id") and doc["pane_id"] != p["pane_id"]:
             continue
-        if p["agent"] in shared or p.get("draft") or p.get("launch_pending"):
+        if p["agent"] in shared:
+            continue
+        if pull:
+            # A coordinator can read the list even while showing its own dialog.
+            if name == lead:
+                yield p
+            return
+        if p.get("draft") or p.get("launch_pending"):
             continue
         busy = p["agent_status"] == "working" or p.get("background_busy")
         if p["agent_status"] not in ("idle", "done", "working") or busy and (mode != "always" or p["agent"] != "claude"):
@@ -709,6 +747,62 @@ def answered(item, routes=None):
                                     (not item["options"] or s in item["options"]) for s in picks))
 
 
+def policy_key(cfg, setup, doc, holds):
+    # Coordinator heartbeat timestamps can change between a scan and a pull.
+    policy = {k: doc.get(k) for k in ("coordinator", "pane_id", "settings", "paused", "version")} if doc else {}
+    return digest(json.dumps([cfg, setup, policy, holds], sort_keys=True))
+
+
+def backlog(current):
+    if not current:
+        return [], {}, "The recommendation worker is not running."
+    state = read(STATE / "waiting") or {}
+    now = int(time.time())
+    if state.get("owner") != current or not 0 <= now - state.get("at", 0) <= 30:
+        return [], {}, "The recommendation list is stale."
+    cfg = settings(read(STATE / "config", {}))
+    policy = policy_key(cfg, read(STARTUP), read(COORD), read(HOLDS, {}))
+    if cfg.get("mode", "always") != "always" or state.get("policy") != policy:
+        return [], {}, "Waiting for an Always mode update."
+    items = []
+    for row in state["items"]:
+        if not answered(row["item"], row["routes"]):
+            items.append(dict(row["item"], waited=max(0, now - row["since"])))
+    return items, state["target"], ""
+
+
+def update_views(change):
+    # Only the views map has multiple writers. The worker owns the delivery records.
+    lockfile = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lockfile, fcntl.LOCK_EX)
+        views = read(STATE / "views", {}) or {}
+        updated = change(views)
+        if views != updated:
+            save("views", updated)
+    finally:
+        os.close(lockfile)
+
+
+def pull(command, data, current):
+    items, target, error = backlog(current)
+    if error:
+        return dict(ok=False, error=error)
+    if command == "waiting":
+        if not items:
+            return dict(ok=True, waiting=0)
+        return notice(items, target)[0]
+    item = next((r for r in items if r["id"] == data.get("id")), None)
+    if not item:
+        return dict(ok=False, error="Unknown question or request.")
+    key = digest(item["id"] + ":" + item["digest"])
+    last = (read(STATE / "sent", {}) or {}).get(key, [0, 0])[1]
+    if int(time.time()) - last >= 60:
+        # Bind the view to this attempt. A concurrent send invalidates the old marker.
+        update_views(lambda views: {**views, key: last})
+    return dict(ok=True)
+
+
 class Worker:
     def __init__(self):
         self.sent = read(STATE / "sent", {})
@@ -736,6 +830,8 @@ class Worker:
         self.questions = {}
         self.since = None
         self.busy = {}
+        self.last_notice = read(STATE / "last-notice", {}) or {}
+        self.open_items = {}
         self.refused = {}
         self.wait_for = None
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
@@ -801,19 +897,28 @@ class Worker:
         return True
 
     def pending(self, now, panes, cfg, setup):
+        self.open_items.clear()
+        views = (read(STATE / "views", {}) or {}) if self.priority else {}
         for item in list(self.requests.values()) + list(self.questions.values()):
-            if "question" not in item and not public_request(item, panes, cfg, setup):
+            if "question" not in item and ((self.priority and self.list_error)
+                                           or not public_request(item, panes, cfg, setup)):
                 continue
             key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
             self.keys[advice_key(item)] = key
             times = self.times.setdefault(key, [now, last, 0])
-            if times[2]:
+            if times[2] and not self.priority:
                 continue
             if answered(item, self.routes.get(key)):
-                times[2] = now
+                times[2] = times[2] or now
                 continue
-            if count < 2 and (not count or now - last >= (60 if self.priority else 300)):
+            if self.priority:
+                times[2] = 0
+                self.open_items[key] = item
+                delay = 60 if count < 2 or views.get(key) == last else 300
+                if not count or now - last >= delay:
+                    yield key, item
+            elif count < 2 and (not count or now - last >= 300):
                 yield key, item
 
     def deliver(self, panes, cfg, setup, pending, now):
@@ -825,19 +930,29 @@ class Worker:
         if self.priority:
             choices.sort(key=lambda p: (p["tab"] != doc["coordinator"],
                                         bool(p.get("background_busy") or p["agent_status"] == "working")))
+            # Prefer an adviser who has not seen the first ask.
+            if all(self.sent.get(k, [0])[0] == 1 for k in pending):
+                choices.sort(key=lambda p: all(digest(p["tab"]) in self.routes.get(k, []) for k in pending))
         for p in choices:
             pid = p["pane_id"]
             if not allowed(p, cfg, setup):
                 continue
             working = p["agent_status"] == "working"
             items = []
+            fresh = []
             for key, row in pending.items():
-                if self.priority and (digest(p["tab"]) in self.routes.get(key, []) or answered(row, self.routes.get(key))):
+                if self.priority and answered(row, self.routes.get(key)):
                     continue
                 if working and now - self.busy.get("question" in row, -60) < (10 if self.priority else 60):
                     continue
                 items.append(row)
+                if not self.sent.get(key, [0])[0]:
+                    fresh.append(row)
             body, batch = notice(items, p, self.priority)
+            if self.priority and now - self.last_notice.get(pid, -60) < 60:
+                # A large reminder must not crowd a new question out of the notice.
+                if not any(row in fresh for row in batch):
+                    body, batch = notice(fresh, p, self.priority)
             if not batch:
                 continue
             token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))
@@ -867,7 +982,7 @@ class Worker:
             for key, row in pending.items():
                 if row in batch:
                     self.sent[key] = [self.sent.get(key, [0])[0] + 1, now]
-                    self.routes[key] = self.routes.get(key, []) + [digest(p["tab"])]
+                    self.routes[key] = list(dict.fromkeys(self.routes.get(key, []) + [digest(p["tab"])]))
             save("routes", self.routes)
             save("sent", self.sent)
             args = [self.herdr, "agent", "prompt", pid, body]
@@ -889,12 +1004,43 @@ class Worker:
             for key, row in pending.items():
                 if row in batch and not self.times[key][1]:
                     self.times[key][1] = now
+            if self.priority:
+                self.last_notice = {k: t for k, t in self.last_notice.items() if now - t < 60}
+                self.last_notice[pid] = now
+                save("last-notice", self.last_notice)
             if working:
                 for row in batch:
                     self.busy["question" in row] = now
             self.send_error = ""
             self.counts["notices"] += 1
             return
+
+    def publish(self, panes, cfg, setup):
+        doc, holds = read(COORD), read(HOLDS, {})
+        lead = next(advisors(panes, doc, holds, "always", pull=True), None)
+        target, items = {}, []
+        if lead and allowed(lead, cfg, setup):
+            target = dict(tab=lead["tab"], pane_id=lead["pane_id"])
+            changed = False
+            author = digest(lead["tab"])
+            for key, item in self.open_items.items():
+                if "question" in item:
+                    if self.questions.get(item["pane"]) != item:
+                        continue
+                elif item["masked"] or SENSITIVE.search(item["command"]):
+                    continue
+                # Publishing offers the item to the lead even without a push. Its valid
+                # recommendation resolves the item for both the phone and the worker.
+                routes = self.routes.setdefault(key, [])
+                if author not in routes:
+                    routes.append(author)
+                    changed = True
+                items.append(dict(item=item, since=self.times[key][0], routes=routes))
+            if changed:
+                save("routes", self.routes)
+            items.sort(key=lambda row: row["since"])
+        save("waiting", dict(owner=owner(), at=int(time.time()), policy=policy_key(cfg, setup, doc, holds),
+                             target=target, items=items))
 
     def heartbeat(self, error=""):
         save("status", dict(last_round=int(time.time()), last_error=error or self.list_error or self.send_error or self.warning,
@@ -903,6 +1049,9 @@ class Worker:
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
         self.priority = cfg.get("mode", "always") == "always"
+        if not self.priority and read(STATE / "waiting"):
+            save("waiting", {})
+            update_views(lambda views: {})
         if cfg.get("mode") == "never":
             self.questions.clear()
             self.requests.clear()
@@ -942,6 +1091,11 @@ class Worker:
             self.deliver(panes, cfg, setup, pending, now)
             self.since = None
 
+        if self.priority:
+            self.publish(panes, cfg, setup)
+            if read(STATE / "views"):
+                update_views(lambda views: {k: last for k, last in views.items()
+                                            if k in self.open_items and self.sent.get(k, [0, 0])[1] == last})
         if self.times != before:
             save("times", dict(list(self.times.items())[-512:]))
 
@@ -979,9 +1133,11 @@ def owner():
 def info():
     current = owner()
     status = read(STATE / "status", {}) or {}
+    items, _, waiting_error = backlog(current)
     cfg = settings(read(STATE / "config", {}))
     return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice",
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
+                waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
                 routes=read(STATE / "routes", {}) or {})
@@ -1001,7 +1157,7 @@ def run():
     if fd is None:
         return info()
     try:
-        me = dict(pid=os.getpid(), start=time.time_ns(), version=VERSION)
+        me = dict(pid=os.getpid(), start=time.time_ns(), version=VERSION, pull=True)
         worker = Worker()
         save("owner", me)
         while True:
@@ -1035,11 +1191,13 @@ def execute(command, data):
         return {"mode": "always", **cfg}
     if command == "run":
         return run()
-    if command == "info":
+    if command in ("info", "status"):
         return info()
     current = owner()
+    if command in ("waiting", "now"):
+        return pull(command, data, current)
     if command == "start":
-        if current and current.get("version") != VERSION:
+        if current and (current.get("version") != VERSION or not current.get("pull")):
             execute("stop", {})
             current = owner()
         if current:
@@ -1048,7 +1206,8 @@ def execute(command, data):
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  cwd=HOME, start_new_session=True)
         for _ in range(100):
-            if owner():
+            running = owner()
+            if running.get("version") == VERSION and running.get("pull"):
                 return info()
             if child.poll() is not None and not owner():
                 raise ValueError
@@ -1069,11 +1228,12 @@ def main():
     os.umask(0o077)
     try:
         command, = sys.argv[1:]
-        raw = b"" if command in ("info", "run") else sys.stdin.buffer.read(65537)
+        raw = b"" if command in ("info", "status", "waiting", "run") else sys.stdin.buffer.read(65537)
         data = json.loads(raw or b"{}")
         if len(raw) > 65536 or not isinstance(data, dict):
             raise ValueError
-        print(json.dumps({"ok": True, **execute(command, data)}))
+        result = execute(command, data)
+        print(result if isinstance(result, str) else json.dumps({"ok": True, **result}))
         return 0
     except (ValueError, TypeError, OSError, RecursionError, subprocess.SubprocessError):
         print(json.dumps(dict(ok=False, error="The recommendation service could not complete that request.")))

@@ -1,6 +1,6 @@
 id = "herdrdroid.advice"
 name = "Coordinator recommendations"
-version = "1.2.0"
+version = "1.2.1"
 min_herdr_version = "0.9.5"
 description = "Ask the coordinator for recommendations even while the phone is off."
 platforms = ["linux", "macos"]
