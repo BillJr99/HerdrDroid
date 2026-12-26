@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.TextQuestion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,12 +38,23 @@ class OpenCode232PermissionTest {
         assertEquals("Permission required", p.question)
         assertEquals(listOf("Allow once", "Always allow", "Reject"), p.choices.map { it.label })
         assertTrue(p.shownParts().command.orEmpty().contains("--stat"))
-        assertNull(com.billmongan.herdrdroid.ui.TextQuestion.onScreen(notes + box, "opencode"))
+        assertNull(TextQuestion.onScreen(notes + box, "opencode"))
     }
 
     @Test fun noteBulletsAreNotASelector() {
-        val notes = "Which samples changed?\n- Read the index\n- Updated the report"
-        assertNull(com.billmongan.herdrdroid.ui.TextQuestion.onScreen(notes, "opencode"))
+        val question = "Which one do\nyou want?\n- Alpha\n- Beta"
+        val notes = "Review notes\n- Read the index\n- Updated the report"
+        val ask = checkNotNull(TextQuestion.onScreen(question, "opencode"))
+        assertEquals("Which one do you want?", ask.question)
+        assertTrue(ask.choices.isEmpty())
+        assertNull(TextQuestion.onScreen(notes, "opencode"))
+        for (lead in listOf(question, notes)) {
+            val screen = lead + "\n" + frame
+            assertNull(TextQuestion.onScreen(screen, "opencode"))
+            val permission = card(screen)
+            assertTrue(permission.openCodePermission)
+            assertEquals(listOf("Allow once", "Always allow", "Reject"), permission.choices.map { it.label })
+        }
     }
 
     @Test fun theShellPermissionIsAnActionableCardWhileHerdrSaysDone() {

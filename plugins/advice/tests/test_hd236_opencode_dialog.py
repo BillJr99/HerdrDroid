@@ -54,6 +54,20 @@ class OpenCodeDialog(unittest.TestCase):
         notes = "• Review notes\n- Read the index\n- Which samples changed?"
         self.assertIsNone(self.a.question(self.pane("done"), notes))
 
+    def test_bullets_leave_a_wrapped_question_for_typing(self):
+        pane = self.pane("done")
+        permission = self.a.question(pane, DIALOG)
+        for lead in ("Which one do\nyou want?", "Review notes"):
+            text = "• " + lead + "\n- Alpha\n- Beta\n"
+            self.assertEqual(permission, self.a.question(pane, text + DIALOG))
+            found = self.a.question(pane, text)
+            if lead.endswith("?"):
+                self.assertIsNotNone(found)
+                self.assertEqual("Which one do you want?", found["question"])
+                self.assertEqual([], found["options"])
+            else:
+                self.assertIsNone(found)
+
     def test_the_dialog_is_the_question_and_notes_are_not_options(self):
         found = self.a.question(self.pane(), NOTES + DIALOG)
         self.assertIsNotNone(found)
