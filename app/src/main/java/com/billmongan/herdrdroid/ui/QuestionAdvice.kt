@@ -16,6 +16,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -132,10 +137,31 @@ private const val LABEL_LINE = 16
 
 internal val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
 
+/**
+ * hd236 B2/M3: "on its way" has a wall-clock end. A card that is already on screen must show the change without a touch
+ * or new data, so while such a line is visible we wake once a second; nowhere else does this run.
+ */
+@Composable
+internal fun rememberAdviceTick(): Long {
+    var tick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(1_000); tick++ }
+    }
+    return tick
+}
+
+/** True for a line whose words depend on the clock, so only those start the tick. */
+internal fun String.adviceClockRuns(): Boolean =
+    this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS)
+
+
 /** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
 @Composable
-internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) = Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
+internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) {
+    if (text.adviceClockRuns()) rememberAdviceTick()
+    Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
     modifier = (if (text in SETTING_NOTES) Modifier.clickable(role = Role.Button, onClick = onSettings).heightIn(min = 48.dp).wrapContentHeight() else Modifier).polite().testTag(tag))
+}
 
 /** After the controls, so a late reply does not push them down. */
 @Composable

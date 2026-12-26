@@ -138,7 +138,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private val probes = mutableStateMapOf<String, TmpProbeResult>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
     /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
-    private val seen = mutableStateMapOf<String, Long>()
+    /** Per server, like [known]: one pass must never drop another server's minute. */
+    private val seen = mutableStateMapOf<String, Map<String, Long>>()
 
     /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
@@ -151,15 +152,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
             if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
                 return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
             // Same clock and window as an approval; the entry was written by tend, and a missing one counts as now.
-            val noticed = seen[q.key]
+            val noticed = seen[server]?.get(q.key)
             val sent = noticed == null || SystemClock.elapsedRealtime() - noticed < ON_THE_WAY_MS
             val asked = awaited[server].orEmpty().any(matches)
             val idle = vm.adviceWaitsForIdle(server, lead)
             return when {
                 !asked && idle -> ADVICE_BUSY
                 q.key in late[server].orEmpty() -> ADVICE_LATE
-                asked -> if (sent) ADVICE_WAITING else noRecommendation(lead)
-                else -> if (sent) ADVICE_SOON else noRecommendation(lead)
+                asked -> if (sent) ADVICE_WAITING else noRecommendation(server, lead, vm.adviceHold(server))
+                else -> if (sent) ADVICE_SOON else noRecommendation(server, lead, vm.adviceHold(server))
             }
         }
         val probe = probes[server] ?: return ADVICE_SOON
@@ -278,8 +279,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     awaited[server] = asked.filter { it !in found }
                     // The sixty seconds start where the open question is first noticed, never at a read.
                     val noticedAt = SystemClock.elapsedRealtime()
-                    questions.forEach { seen.putIfAbsent(it.key, noticedAt) }
-                    seen.entries.removeAll { (key, _) -> questions.none { it.key == key } }
+                    val open = questions.associateBy { it.key }
+                    seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
+                        .apply { open.forEach { (key, _) -> putIfAbsent(key, noticedAt) } }
                     known[server] = questions
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
@@ -361,9 +363,16 @@ internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE,
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
 
-/** The plain state once the sixty-second "on its way" window has passed: who holds it, and what they are doing. */
-internal fun noRecommendation(lead: Pane): String =
-    "No recommendation yet: ${lead.coordinatorTab} is ${if (lead.adviceBusy) "on hold" else "not answering"}."
+/** The plain state once the sixty-second "on its way" window has passed: who holds it, and what it is doing.
+ *  "On hold" only where [AppViewModel.adviceHold] says so; a working coordinator is not on hold. */
+internal fun noRecommendation(server: String, lead: Pane, hold: String?): String {
+    val doing = when {
+        hold != null -> "on hold"
+        lead.adviceBusy -> "still working"
+        else -> "not answering"
+    }
+    return "No recommendation yet: ${lead.coordinatorTab} is $doing."
+}
 
 internal fun AppViewModel.adviceWaitsForIdle(server: String, lead: Pane) = coordinatorAdvice(server) == AdviceMode.IDLE && lead.adviceBusy
 

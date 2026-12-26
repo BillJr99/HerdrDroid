@@ -497,6 +497,20 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 
+    /** hd236 B2/M3: the card is already on screen when the minute ends, so the words must change with no touch and no new data. */
+    @Test fun anOpenCardStopsPromisingWhenTheMinuteEnds() = adviceRig {
+        question(a, menu); a.ask("Q-1")
+        look(); later()
+        vm.waiting.batch.advice.asked(a.server.id, setOf(vm.waiting.open().single().key))
+        bar()
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
+        // Nothing else happens: only the clock moves past the minute.
+        rule.mainClock.advanceTimeBy(61_000)
+        rule.waitForIdle()
+        val shown = vm.waiting.batch.advice.note(vm.waiting.open().single())
+        assertTrue("the VM says so: $shown", shown != ADVICE_WAITING && shown != ADVICE_SOON)
+    }
+
     /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
     @Test fun onTheWayLastsOnlySixtySecondsThenSaysWhoHoldsIt() = adviceRig {
         question(a, menu); a.ask("Q-1")
