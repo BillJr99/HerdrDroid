@@ -137,7 +137,7 @@ class CrashReportOfferUiTest {
         try {
             // The row's count is what the list reads now, so it does not depend on the store having loaded.
             rule.setContent {
-                Column { ReportsList(vm, reportEntries(app, vm), onCopy = { _, body -> copied = body }, onView = {}, onClose = {}) }
+                Column { ReportsList(vm, reportEntries(app, vm), onCopy = { _, text -> copied = text }, onView = {}, onClose = {}) }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, copied) }
@@ -162,8 +162,8 @@ class CrashReportOfferUiTest {
 
     /** 2.3.6 slice 5: the offer dialog has the same Copy as the list, so a report can be copied before it is kept. */
     @Test fun theOfferDialogCopiesTheReport() {
-        val report = one()
-        val text = report.text
+        one()
+        val text = CrashReport.pending(app).single().text
         rule.setContent { CrashReportOffer() }
         rule.onNodeWithTag("crash-copy").performClick()
         rule.runOnIdle {
