@@ -8473,19 +8473,59 @@ class AppViewModel internal constructor(
     @Volatile internal var answerRereadMs = 250L
 
     /**
+     * hd236 B: Hermes redraws up to a minute late, so a cut approval's moves wait up to 90 s for the
+     * highlight, polling every step. Test knobs; production stays at 45 steps of 2 s.
+     */
+    @Volatile internal var hermesCutWaitTries = 45
+    @Volatile internal var hermesCutWaitPollMs = 2000L
+
+    /** hd236 D: cut approvals with arrows sent and Enter still waiting on the redraw. */
+    private val hermesCutWait =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>())
+
+    /** hd236 D: a Deny tap superseded one of [hermesCutWait]; its wait ends with nothing sent. */
+    private val hermesWaitAbort =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>())
+
+    /**
+     * hd236 D: while Hermes has not redrawn, the user can still tap Deny. When the pane's answer is
+     * a cut approval still waiting for its redraw (arrows sent, no Enter), drop it so the Deny tap
+     * goes through; the abandoned wait sends nothing. False when no wait can be dropped.
+     */
+    internal fun stealHermesCutWait(serverId: String?, paneId: String): Boolean {
+        val key = (serverId ?: return false) to paneId
+        if (!hermesCutWait.remove(key)) return false
+        hermesWaitAbort.add(key)
+        answeringCards = answeringCards - key
+        return true
+    }
+
+    /**
      * 2.2.20: sends [moves] and reads the screen until it shows [shown]'s dialog with the focus on [choice]. Returns the
      * guard of that read for the Enter, or null when no read showed it: then nothing more is sent.
      */
     private suspend fun CardTarget.moveToChoice(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
-        moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit): CardGuard? {
-        sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
-        repeat(3) {
-            withContext(Dispatchers.Default) { delay(answerRereadMs) }
-            if (locked || !isCurrent(h)) return null
-            freshAnswerGuarded(h, shown, onViewport = onViewport,
-                fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
+        moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit,
+        /** hd236 B: a tap superseded by Deny while waiting ([stealHermesCutWait]). Null: no wait to steal. */
+        waitKey: Pair<String, String>? = null,
+        /** hd236 B: how long the redraw may take, and the poll step; a note goes on the card past the first step. */
+        waitPollMs: Long = answerRereadMs, waitTries: Int = 3, onWaiting: (() -> Unit)? = null,
+    ): CardGuard? {
+        waitKey?.let { hermesCutWait.add(it) }
+        try {
+            sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
+            repeat(waitTries) { n ->
+                withContext(Dispatchers.Default) { delay(waitPollMs) }
+                if (waitKey != null && waitKey in hermesWaitAbort) return null
+                if (locked || !isCurrent(h)) return null
+                if (n == 1) onWaiting?.invoke()
+                freshAnswerGuarded(h, shown, onViewport = onViewport,
+                    fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
+            }
+            return null
+        } finally {
+            waitKey?.let { hermesCutWait.remove(it) }
         }
-        return null
     }
 
     /** Whether the pane of [t] shows [shown] now, by [same]; null when the read could not tell. */
@@ -9493,7 +9533,13 @@ class AppViewModel internal constructor(
         }
         fun report(message: String) { flash(message); feedback?.invoke(message) }
         // Require explicit confirmation for standing permissions. Never grant them by voice.
-        val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
+        // hd236: Allow once on a cut command asks once more: the rest of the command is not shown.
+        val cutAsk = if (prompt.hermesCutApproval && choice.label == "Allow once" && !confirmed) {
+            val k = com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)
+            com.billmongan.herdrdroid.herdr.ApproveAllAsk(choice.label, k,
+                k?.let { null } ?: "Not sent: the app can't tell which keys pick this option. Use the terminal.")
+        } else null
+        val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice) ?: cutAsk
         if (ask != null && (!confirmed || voiceAllowed != null)) {
             if (voiceAllowed != null) { report(ask.reason ?: if (choice.changes) "Not sent by voice: it changes or deletes something. Use the card." else "Not sent by voice: it approves from now on. Use the card."); return }
             approveAllPending = ApproveAllPending(paneId, target?.server ?: current?.id, prompt, choice, target, ask, feedback)
@@ -9522,6 +9568,9 @@ class AppViewModel internal constructor(
         val onScreen = if (target?.held != true) target else (cardTarget(paneId) ?: questionsCardTarget(paneId, target.server))
             ?.takeIf { it.server == target.server && it.pane.sameCardOccupant(target.pane) }
         val replacement = onScreen?.takeUnless { nativeChat }?.let { CarryRequest(it, prompt, choice.label) }
+        // hd236 D: while Hermes has not redrawn, the user can still tap Deny: it ends the cut
+        // approval's wait (arrows sent, no Enter yet) so this tap goes through with a fresh check.
+        if (prompt.hermesCutApproval && choice.label == "Deny") stealHermesCutWait(target?.server, paneId)
         answerOnce(paneId, feedback, replacement, serverId = target?.server) { h ->
             suspend fun reread(message: String) {
                 readAfter(target?.server, paneId)
@@ -9682,11 +9731,27 @@ class AppViewModel internal constructor(
                 }
             } else {
                 // 2.2.20: the arrows first, then Enter under the check of a read that shows the chosen row focused.
+                // hd236 B: a cut approval's highlight may take up to 90 s to draw; the card says so, and the
+                // arrows are never sent again. hd236 D: a Deny tap ends this wait with nothing sent.
+                val cutWait = fresh.hermesCutApproval
+                val waitKey = if (cutWait) target.server to paneId else null
                 val focused = if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
-                    else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard)) { priorViewport = it } ?: run {
-                        reread(ROW_NOT_FOCUSED_NOTE)
+                    else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it },
+                        waitKey = waitKey,
+                        waitPollMs = if (cutWait) hermesCutWaitPollMs else answerRereadMs,
+                        waitTries = if (cutWait) hermesCutWaitTries else 3,
+                        onWaiting = if (cutWait) ({ report("Waiting for Hermes") }) else null) ?: run {
+                        if (waitKey != null && hermesWaitAbort.remove(waitKey)) {
+                            readAfter(target.server, paneId)
+                            return@answerOnce
+                        }
+                        reread(if (cutWait) HERMES_CUT_NO_FOCUS_NOTE else ROW_NOT_FOCUSED_NOTE)
                         return@answerOnce
                     }
+                if (waitKey != null && hermesWaitAbort.remove(waitKey)) {
+                    readAfter(target.server, paneId)
+                    return@answerOnce
+                }
                 if (!expandOnly) rememberCardAnswer(target.server, paneId, fresh)
                 try {
                     if (focused != null) sendCheckedCardInput(h, target.server, paneId, fresh,

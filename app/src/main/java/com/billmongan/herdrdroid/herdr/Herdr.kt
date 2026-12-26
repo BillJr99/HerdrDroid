@@ -2308,6 +2308,8 @@ data class Prompt(
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
     internal val hermesExpandCommand: Boolean = false,
+    /** hd236: a four-option Dangerous Command box whose command stays cut; Allow once confirms first. */
+    internal val hermesCutApproval: Boolean = false,
     /**
      * 2.2.15: a prompt block of the herdr "Hermes Telegram" pane ([HermesTelegramPrompt]); each choice's keys are the
      * pane command typed for it ("/approve 3 once"), then Enter, never arrows or digits.
@@ -4108,7 +4110,7 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
+internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
@@ -5872,6 +5874,13 @@ private val HERMES_APPROVAL_FOOTER =
  */
 private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
 private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
+/**
+ * hd236 (the user, 2026-12-26: Hermes "has a question it can't render and won't let me answer"):
+ * after Show full command Hermes may STILL cut the command. The box then has four options, no
+ * Show full command row, no reason text, and this cut line instead of the one above.
+ */
+private val HERMES_TRUNCATED_COMMAND =
+    Regex("""^[.…]+\s*\(command truncated\b.*for full text\)$""", RegexOption.IGNORE_CASE)
 /** The panel's "Show full command" row: the fifth of five, or (2.2.15) the third of Hermes's three-row form. */
 private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
 private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
@@ -5920,11 +5929,16 @@ private fun terminalCommandReview(command: String?): Prompt = Prompt(
     terminalReview = true,
 )
 
+/** hd236: Hermes's tool status rule between an approval's hint and its input row. */
+private val HERMES_TOOL_ROW = Regex("""^── .+ ─$""")
+
 private fun detectHermesCommandPreview(text: String): Prompt? {
     val lines = text.lines().takeLast(80)
     val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) }
     if (footer < 0 || lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
-            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
+            tail.size > 3 ||
+                tail.isNotEmpty() && (!HERMES_EMPTY_INPUT.matches(tail.last().trim()) ||
+                    tail.dropLast(1).any { !HERMES_TOOL_ROW.matches(it.trim()) })
         }) return null
     val bottom = (footer - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
     if (!lines[bottom].trimStart().startsWith("╰")) return null
@@ -5934,13 +5948,19 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     val body = rows.map { it.removePrefix("│").removeSuffix("│").trimEnd().removePrefix(" ") }
     if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
     val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
-    if (hidden < 1 || body.drop(hidden + 1).none { HERMES_SHOW_COMMAND.matches(it.trim()) }) return null
-    val shownCommand = body.subList(1, hidden).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
+    val truncated = body.indexOfFirst { HERMES_TRUNCATED_COMMAND.matches(it.trim()) }
+    val cutAt = if (hidden >= 1) hidden else if (truncated >= 1) truncated else return null
+    val hasShowRow = body.drop(cutAt + 1).any { HERMES_SHOW_COMMAND.matches(it.trim()) }
+    if (!hasShowRow && truncated < 1) return null
+    val shownCommand = body.subList(1, cutAt).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     val preview = terminalCommandReview(shownCommand.joinToString("\n"))
-    val optionRows = body.drop(hidden + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
+    val optionRows = body.drop(cutAt + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
     val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
     val labels = optionRows.map { it.groupValues[3].trim() }
     if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
+    if (truncated >= 1 && !hasShowRow && labels == HERMES_CUT_APPROVAL_LABELS) {
+        return hermesCutApprovalCard(body, shownCommand, optionRows, focus, truncated)
+    }
     // 2.2.15 (the user, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
     // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
     // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
@@ -5952,15 +5972,46 @@ private fun detectHermesCommandPreview(text: String): Prompt? {
     // session and Add to permanent allowlist are withheld; Deny and Show full command stay. Show full command expands
     // the panel, and the whole command then gets the usual card with every option (docs/refusals.md, Withheld).
     val approves = setOf("Allow once", "Allow for this session", "Add to permanent allowlist")
-    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[hidden].trim()).joinToString("\n"))) +
+    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[cutAt].trim()).joinToString("\n"))) +
         listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) }) +
         QBlock(QKind.TEXT, HERMES_CUT_COMMAND_NOTE)
     return Prompt(
-        question = (listOf(heading) + shownCommand.map { it.trim() } + body[hidden].trim()).joinToString(" "),
+        question = (listOf(heading) + shownCommand.map { it.trim() } + body[cutAt].trim()).joinToString(" "),
         choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) }.filter { it.label !in approves },
         selected = focus.groupValues[2],
         parts = QuestionParts(emptyList(), blocks),
         approvalIdentity = body.joinToString("\n"),
+    )
+}
+
+/**
+ * hd236: the four-option box whose command stays cut even after Show full command. A real card
+ * with the text Hermes shows, Deny and Allow once; the two standing approvals stay withheld
+ * with the reason on the card. Allow once asks once more on the card's confirmation.
+ */
+private fun hermesCutApprovalCard(
+    body: List<String>,
+    shownCommand: List<String>,
+    optionRows: List<MatchResult>,
+    focus: MatchResult,
+    truncated: Int,
+): Prompt {
+    val heading = body.first().trim()
+    val deny = optionRows.single { it.groupValues[3].trim() == "Deny" }
+    val once = optionRows.single { it.groupValues[3].trim() == "Allow once" }
+    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[truncated].trim()).joinToString("\n"))) +
+        QBlock(QKind.TEXT, HERMES_CUT_APPROVAL_NOTE) +
+        QBlock(QKind.TEXT, HERMES_CUT_WITHHELD_NOTE)
+    return Prompt(
+        question = (listOf(heading) + shownCommand.map { it.trim() } + body[truncated].trim()).joinToString(" "),
+        choices = listOf(
+            Choice("Deny", deny.groupValues[2], false),
+            Choice("Allow once", once.groupValues[2], false),
+        ),
+        selected = focus.groupValues[2],
+        parts = QuestionParts(emptyList(), blocks),
+        approvalIdentity = body.joinToString("\n"),
+        hermesCutApproval = true,
     )
 }
 
@@ -5974,7 +6025,19 @@ private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
 private val HERMES_APPROVAL_LABELS = setOf(
     listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
     listOf("Allow once", "Deny", "Show full command"),
+    HERMES_CUT_APPROVAL_LABELS,
 )
+
+/** hd236: the four-option box whose command stays cut: no Show full command row, no reason text. */
+private val HERMES_CUT_APPROVAL_LABELS =
+    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny")
+
+/** The card's plain note on a Hermes approval whose command stays cut ([hermesCutApprovalCard]). */
+internal const val HERMES_CUT_APPROVAL_NOTE = "Hermes shows only the first part of this command."
+
+/** Why the two standing approvals are missing from a cut-command card ([hermesCutApprovalCard]). */
+internal const val HERMES_CUT_WITHHELD_NOTE =
+    "Allow for this session and Add to permanent allowlist are withheld while the command is cut."
 
 /** Hermes's slash-command confirm hint, under its panel as the approval hint is (2.2.7). */
 private val HERMES_CONFIRM_HINT =

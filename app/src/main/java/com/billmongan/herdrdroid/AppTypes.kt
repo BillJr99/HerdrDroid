@@ -132,6 +132,8 @@ internal const val CODEX_ANSWER_UNCONFIRMED = "Answer unconfirmed. Check the liv
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 /** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
 internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Send it again, or use the agent's keys in the chat."
+/** hd236 B: a cut approval's highlight never drew within the wait, so Enter was not pressed. */
+internal const val HERMES_CUT_NO_FOCUS_NOTE = "Not sent. Hermes did not show your choice highlighted, so Enter was not pressed. Open the terminal to answer it there."
 
 /** The question's own answer field was not read yet. */
 internal const val FIELD_UNVERIFIED_NOTE = "The current answer field could not be verified. Wait for the card to refresh and try again."
