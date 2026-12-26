@@ -553,7 +553,7 @@ class Advice234Test {
     }
 
     /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
-    @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() {
+    @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() = adviceRig {
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.2.0", true, "/srv/advice")
         val pid = "P-" + "a".repeat(16)
         val digest = "a".repeat(64)
@@ -587,7 +587,7 @@ class Advice234Test {
     }
 
     /** hd236: a plugin with no `now` answers nothing, and the card is no worse for it. */
-    @Test fun anOlderPluginWithoutNowIsLeftAlone() {
+    @Test fun anOlderPluginWithoutNowIsLeftAlone() = adviceRig {
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.1.0", true, "/srv/advice")
         val pid = "P-" + "a".repeat(16)
         lateinit var asked: String
