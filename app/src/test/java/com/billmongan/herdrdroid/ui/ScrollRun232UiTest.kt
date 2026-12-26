@@ -99,7 +99,7 @@ class ScrollRun232UiTest {
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 
-<longcat_arg_value>
+
 
     @Test fun runWorksRightAfterTheCardMoved() {
         var above by mutableStateOf(0.dp)
