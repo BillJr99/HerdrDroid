@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
-import com.billmongan.herdrdroid.questions.BangCommands
+import com.billmongan.herdrdroid.herdr.BangCommands
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
