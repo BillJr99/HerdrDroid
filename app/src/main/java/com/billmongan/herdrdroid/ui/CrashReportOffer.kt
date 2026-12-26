@@ -112,7 +112,7 @@ internal fun ReportCoordinatorActions(vm: AppViewModel, key: String, done: () ->
     Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
         else "Goes to ${target.agent} on ${target.label}", "crash-destination")
     if (delivery.canRequest(key)) targets.filter { it != target && it.problem == null }.forEach { other ->
-        androidx.compose.runtime.key(other.server) {
+        key(other.server) {
             TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
                 Text("Choose ${other.agent} on ${other.label}")
             }

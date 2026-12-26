@@ -354,15 +354,13 @@ internal fun ReportsList(
                         Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             // Every row opens the same review, so each kind has the same actions.
-                            fun act(label: String, go: () -> Unit) = key(label) {
-                                TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label report: $title" }) { Text(label) }
-                            }
-                            act("View") { viewed = r.name }
-                            act("Copy") { onCopy(context, r.text); onNote("Copied.") }
-                            r.issue?.let { n -> act("Open issue #$n") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
-                            act("Share") { shareBytes(context, r.text.toByteArray(), r.name + ".txt", "text/plain", open = false) }
-                            act("Save…") { save(r.name + ".txt") }
-                            act("Delete") { deleting = r }
+                            ReportAction("View", "$title") { viewed = r.name }
+                            ReportAction("Copy", "$title") { onCopy(context, r.text); onNote("Copied.") }
+                            // F6: a posted issue is an action of its own, on either kind.
+                            r.issue?.let { n -> ReportAction("Open issue #$n", "report") { openWeb(context, "https://github.com/$ISSUE_REPO/issues/$n") } }
+                            ReportAction("Share", "$title") { shareBytes(context, r.text.toByteArray(), r.name + ".txt", "text/plain", open = false) }
+                            ReportAction("Save…", "$title") { save(r.name + ".txt") }
+                            ReportAction("Delete", "$title") { deleting = r }
                         }
                     }
                 }
@@ -384,13 +382,10 @@ internal fun ReportsList(
                         modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
                     ReportCoordinatorActions(vm, r.name)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        fun act(label: String, go: () -> Unit) = key(label) {
-                            TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label ${r.kind} report" }) { Text(label) }
-                        }
-                        CrashReport.issue(r)?.let { n -> act("Open issue #${issueNumber(n)}") { openWeb(context, n) } }
-                        act("Share") { shareCrashReport(context, r) }
-                        act("Save…") { save("herdrdroid-${r.name}") }
-                        act("Delete") { viewed = null; deleting = entries.firstOrNull { it.name == r.name } ?: return@act }
+                        CrashReport.issue(r)?.let { n -> ReportAction("Open issue #${issueNumber(n)}", "${r.kind} report") { openWeb(context, n) } }
+                        ReportAction("Share", "${r.kind} report") { shareCrashReport(context, r) }
+                        ReportAction("Save…", "${r.kind} report") { save("herdrdroid-${r.name}") }
+                        ReportAction("Delete", "${r.kind} report") { viewed = null; deleting = entries.firstOrNull { it.name == r.name } }
                     }
                 }
             },
@@ -414,6 +409,12 @@ internal fun ReportsList(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** One action of a report row or a crash review. [name] is what a reader hears before the label. */
+@Composable
+private fun ReportAction(label: String, name: String, go: () -> Unit) = key(label) {
+    TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label $name" }) { Text(label) }
 }
 
 /**
