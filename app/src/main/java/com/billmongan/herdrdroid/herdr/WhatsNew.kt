@@ -23,6 +23,16 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.6",
+        listOf(
+            WhatsNewItem("A recommendation waits only for the minute the coordinator is asked; after that the card says who holds it.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A recommendation the phone kept shows at once in Chat and Waiting on you, also after the app starts again.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A command echo, tool output or code is never shown as a question."),
+            WhatsNewItem("After an agent restarts in the same tab, the chat follows the new session and the old one is not read as a question."),
+            WhatsNewItem("A message's delivery is checked against the log the running agent writes, so a restart does not offer a resend."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.5",
         listOf(
             WhatsNewItem("After a connection drops, the app reconnects and sends queued messages when the agent is ready."),
@@ -48,12 +58,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("What you send no longer fails because the computer runs too many commands."),
             WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.PLUGINS),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.3",
-        listOf(
-            WhatsNewItem("Fixed a crash when an agent has used up its quota."),
         ),
     ),
 )
