@@ -6021,16 +6021,16 @@ internal const val HERMES_CUT_COMMAND_NOTE =
 
 /** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
 private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
+/** hd236: the four-option box whose command stays cut: no Show full command row, no reason text. */
+private val HERMES_CUT_APPROVAL_LABELS =
+    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny")
+
 /** The option lists Hermes draws on its Dangerous Command panel: five rows (v0.23.6), or three (captures/hd2215/hermes/20-approval-try). */
 private val HERMES_APPROVAL_LABELS = setOf(
     listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
     listOf("Allow once", "Deny", "Show full command"),
     HERMES_CUT_APPROVAL_LABELS,
 )
-
-/** hd236: the four-option box whose command stays cut: no Show full command row, no reason text. */
-private val HERMES_CUT_APPROVAL_LABELS =
-    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny")
 
 /** The card's plain note on a Hermes approval whose command stays cut ([hermesCutApprovalCard]). */
 internal const val HERMES_CUT_APPROVAL_NOTE = "Hermes shows only the first part of this command."
