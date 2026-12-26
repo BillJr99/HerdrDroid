@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -512,6 +513,46 @@ class Advice234Test {
         rule.onNodeWithTag("recommended-advice").assertTextContains("No recommendation yet", substring = true)
         val shown = vm.waiting.batch.advice.note(vm.waiting.open().single())
         assertTrue("the VM says so: $shown", shown != ADVICE_WAITING && shown != ADVICE_SOON)
+    }
+
+    /** hd236 B7: a recommendation the phone kept shows at once in Chat and in Waiting on you, also after the app starts again. */
+    @Test fun savedAdviceShowsAtOnceInTheChatAndWaitingOnYouAfterARestart() {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+        val first = AdviceRig()
+        try {
+            question(first.a, menu); first.a.ask("Q-1")
+            first.look(); first.later()
+            assertEquals(1, first.a.leadAnswers("Which cleanup", "Keep everything"))
+            first.later()
+            val p = checkNotNull(first.entry(first.a).prompt)
+            assertEquals("Keep everything", first.vm.questionAdvice(first.a.server.id, "p1", p)?.answer)
+            // The server's own copy is gone: only what the phone kept is left.
+            first.a.hints.deleteRecursively()
+        } finally { first.ask.close() }
+        val second = AdviceRig(first.a, first.b)
+        try {
+            second.look(); second.later()
+            val p = checkNotNull(second.entry(second.a).prompt)
+            assertEquals("the phone's saved advice", "Keep everything", second.vm.questionAdvice(second.a.server.id, "p1", p)?.answer)
+            assertTrue("Waiting on you", second.vm.recommendations().coordinator.any { it.answer == "Keep everything" })
+            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+                WithQuestionAdvice(second.vm, second.a.server.id, "p1") {
+                    PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+            } }
+            rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
+            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.billmongan.herdrdroid.ui.RecommendedBar(second.vm, second.vm.recommendations(), "list")
+            } }
+            rule.onNodeWithTag("answer-coordinator").assertTextContains("1 of 1", substring = true)
+        } finally {
+            second.ask.close()
+            first.a.home.deleteRecursively(); first.b.home.deleteRecursively()
+            DraftSeal.seal = seal; DraftSeal.open = open
+        }
     }
 
     /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
