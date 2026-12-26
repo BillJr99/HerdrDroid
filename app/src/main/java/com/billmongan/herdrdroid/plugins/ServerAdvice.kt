@@ -70,6 +70,12 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return (0 until names.length()).any { names.optString(it) == adviceHash(author) }
     }
 
+    /** The strings in [key] of a reply, as the plugin writes them. Absent is empty, never invented. */
+    private fun strings(out: JSONObject, key: String): List<String> {
+        val a = out.optJSONArray(key) ?: return emptyList()
+        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+    }
+
     /**
      * 2.3.6: the server's private panes, as its own file says. [unreadable] is not "not set": the caller keeps the
      * last known list and says it is checking, and sends nothing in that state.
@@ -86,8 +92,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return runCatching {
             val out = client.adviceCall(root, "private-get", connection)
             PrivatePanes(
-                names = out.optJSONArray("names").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
-                panes = out.optJSONArray("panes").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                names = strings(out, "names"),
+                panes = strings(out, "panes"),
                 unreadable = out.optString("error").takeIf { it.isNotBlank() },
             )
         }.getOrNull()
@@ -105,8 +111,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return runCatching {
             val out = client.adviceCall(root, "private-set", connection, body)
             PrivatePanes(
-                names = out.optJSONArray("names").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
-                panes = out.optJSONArray("panes").orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() },
+                names = strings(out, "names"),
+                panes = strings(out, "panes"),
                 unreadable = out.optString("error").takeIf { it.isNotBlank() },
             )
         }.getOrNull()

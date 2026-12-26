@@ -74,7 +74,10 @@ internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>,
  */
 internal fun AppViewModel.privateMarks(serverId: String): PrivateMarks = runCatching {
     val doc = org.json.JSONObject(prefs.privatePanesFor(serverId))
-    fun list(key: String) = doc.optJSONArray(key).orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() }.toSet()
+    fun list(key: String): Set<String> {
+        val a = doc.optJSONArray(key) ?: return emptySet()
+        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet()
+    }
     PrivateMarks(list("names"), list("panes"), unreadable = doc.optBoolean("unreadable"))
 }.getOrElse { PrivateMarks(emptySet(), emptySet(), unreadable = true) }
 
