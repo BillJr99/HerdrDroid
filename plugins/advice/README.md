@@ -62,6 +62,8 @@ Run `python3 -I -B advice.py info` in the plugin folder for the process ID, last
 in Unix seconds, error and counts. The `status` command reports the same information. In Always mode,
 `waiting` counts the items the coordinator can review and `oldest` gives the longest
 wait in seconds. Both are zero when the list is empty or unavailable.
+Check `waiting_error` for the reason if the list is unavailable. An empty string
+means the list is current.
 
 Run `python3 -I -B advice.py waiting` to see the oldest items first, including the
 coordinator’s own questions. Each row gives the wait in seconds as `waited`. The
@@ -73,7 +75,9 @@ it reports the problem and shows no items.
 
 When you open a card in Always mode, the phone can send its ID to `now` on standard
 input, for example `{"id":"R-1"}`. The worker checks the item again on its next round.
-It can ask again once a minute has passed since the last ask. An unknown ID returns
+It can ask again once a minute has passed since the last ask. If the coordinator
+cannot take a reminder yet, the worker keeps the request until it can send one
+or the item leaves the list. An unknown ID returns
 `ok: false`. Only the worker supplies the text of the question.
 
 The remaining commands take one JSON object on standard input. Use `{}` for `start`, `stop`, or `config` to read the settings. Use `run` for
@@ -94,8 +98,10 @@ Stop the worker before unlinking the plugin. Its settings, lock, process identit
 status and retry hashes are in `~/.local/state/herdr-advice`. In Always mode the
 `waiting` file also holds the current questions and request details. Only the account
 running the worker can read it (mode 0600). Removing the folder clears the list
-and retry history. When two cards open at once, the plugin briefly locks the
-state directory while it records their IDs as hashes in `views`.
+and retry history. The phone command and the worker briefly lock the state
+directory to update `views`. Each entry pairs an item hash with the time of its last
+ask. Only the worker writes delivery records. Once that time changes, the worker
+ignores the earlier view.
 The worker discards entries for closed items after seven days. A damaged history
 starts over with a warning in the status. Starting an updated version asks the old
 worker to stop first.

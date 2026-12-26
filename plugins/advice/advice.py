@@ -740,6 +740,19 @@ def backlog(current):
     return items, state["target"], ""
 
 
+def update_views(change):
+    # Only the views map has multiple writers. The worker owns the delivery records.
+    lockfile = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lockfile, fcntl.LOCK_EX)
+        views = read(STATE / "views", {}) or {}
+        updated = change(views)
+        if views != updated:
+            save("views", updated)
+    finally:
+        os.close(lockfile)
+
+
 def pull(command, data, current):
     items, target, error = backlog(current)
     if error:
@@ -751,19 +764,11 @@ def pull(command, data, current):
     item = next((r for r in items if r["id"] == data.get("id")), None)
     if not item:
         return dict(ok=False, error="Unknown question or request.")
-    # Concurrent phone views can flag different cards. Only server-derived hashes reach disk.
     key = digest(item["id"] + ":" + item["digest"])
-    lockfile = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(lockfile, fcntl.LOCK_EX)
-        now = int(time.time())
-        last = (read(STATE / "sent", {}) or {}).get(key, [0, 0])[1]
-        if now - last >= 60:
-            views = read(STATE / "views", {}) or {}
-            views[key] = now
-            save("views", {k: t for k, t in views.items() if now - t <= 30})
-    finally:
-        os.close(lockfile)
+    last = (read(STATE / "sent", {}) or {}).get(key, [0, 0])[1]
+    if int(time.time()) - last >= 60:
+        # Bind the view to this attempt. A concurrent send invalidates the old marker.
+        update_views(lambda views: {**views, key: last})
     return dict(ok=True)
 
 
@@ -879,8 +884,7 @@ class Worker:
             if self.priority:
                 times[2] = 0
                 self.open_items[key] = item
-                viewed = views.get(key, 0)
-                delay = 60 if count < 2 or (viewed > last and 0 <= now - viewed <= 30) else 300
+                delay = 60 if count < 2 or views.get(key) == last else 300
                 if not count or now - last >= delay:
                     yield key, item
             elif count < 2 and (not count or now - last >= 300):
@@ -994,7 +998,8 @@ class Worker:
                         continue
                 elif item["masked"] or SENSITIVE.search(item["command"]):
                     continue
-                # The app accepts advice only from a tab the worker offered this item to.
+                # Publishing offers the item to the lead even without a push. Its valid
+                # recommendation resolves the item for both the phone and the worker.
                 routes = self.routes.setdefault(key, [])
                 if author not in routes:
                     routes.append(author)
@@ -1015,6 +1020,7 @@ class Worker:
         self.priority = cfg.get("mode", "always") == "always"
         if not self.priority and read(STATE / "waiting"):
             save("waiting", {})
+            update_views(lambda views: {})
         if cfg.get("mode") == "never":
             self.questions.clear()
             self.requests.clear()
@@ -1056,6 +1062,9 @@ class Worker:
 
         if self.priority:
             self.publish(panes, cfg, setup)
+            if read(STATE / "views"):
+                update_views(lambda views: {k: last for k, last in views.items()
+                                            if k in self.open_items and self.sent.get(k, [0, 0])[1] == last})
         if self.times != before:
             save("times", dict(list(self.times.items())[-512:]))
 
@@ -1093,11 +1102,11 @@ def owner():
 def info():
     current = owner()
     status = read(STATE / "status", {}) or {}
-    items, _, _ = backlog(current)
+    items, _, waiting_error = backlog(current)
     cfg = settings(read(STATE / "config", {}))
     return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice",
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
-                waiting=len(items), oldest=items[0]["waited"] if items else 0,
+                waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
                 routes=read(STATE / "routes", {}) or {})
