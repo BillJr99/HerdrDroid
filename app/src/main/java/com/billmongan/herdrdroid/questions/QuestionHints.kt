@@ -150,9 +150,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
                 return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
-            // Same clock and window as an approval, so a question and a request never disagree.
-            val now = SystemClock.elapsedRealtime()
-            val sent = now - seen.getOrPut(q.key) { now } < ON_THE_WAY_MS
+            // Same clock and window as an approval; the entry was written by tend, and a missing one counts as now.
+            val noticed = seen[q.key]
+            val sent = noticed == null || SystemClock.elapsedRealtime() - noticed < ON_THE_WAY_MS
             val asked = awaited[server].orEmpty().any(matches)
             val idle = vm.adviceWaitsForIdle(server, lead)
             return when {
@@ -276,6 +276,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     vm.waiting.keptAdvice.questions(lead.coordinatorTab, questions, found)
                     if (!current()) return@launch
                     awaited[server] = asked.filter { it !in found }
+                    // The sixty seconds start where the open question is first noticed, never at a read.
+                    val noticedAt = SystemClock.elapsedRealtime()
+                    questions.forEach { seen.putIfAbsent(it.key, noticedAt) }
+                    seen.entries.removeAll { (key, _) -> questions.none { it.key == key } }
                     known[server] = questions
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }

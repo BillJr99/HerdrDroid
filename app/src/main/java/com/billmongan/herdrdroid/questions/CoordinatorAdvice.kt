@@ -140,8 +140,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         val asked = row.key in askedKeys[row.serverId].orEmpty()
-        // First read clocks the key, so the promise cannot outlive the minute it describes whatever the server says.
-        val sent = now - seen.getOrPut(row.key) { now } < ON_THE_WAY_MS
+        // The clock starts where the open item is first noticed (tend), never here: opening a card late must not
+        // buy another minute of "on its way". No entry means not yet noticed, which counts as now and stores nothing.
+        val noticed = seen[row.key]
+        val sent = noticed == null || now - noticed < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> if (sent) ADVICE_BUSY else noRecommendation(lead)
@@ -164,10 +166,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
         val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
-        // Keep a key's first-seen clock while it may still come back; drop it only once it is answered, so a
-        // re-read cannot restart the sixty seconds.
-        seen.entries.removeAll { (key, _) -> key !in askedKeys[server].orEmpty() && unadvised.none { it.key == key } &&
-            vm.waiting.open().none { it.key == key } }
+        // Notice the open keys once: putIfAbsent, so a second ask does not restart their minute.
+        val at = SystemClock.elapsedRealtime()
+        unadvised.forEach { seen.putIfAbsent(it.key, at) }
+        seen.entries.removeAll { (key, _) -> vm.waiting.open().none { it.key == key } }
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)

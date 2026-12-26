@@ -54,6 +54,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.logging", "stdout")
+                // hd236: a red test's message is the work product, so Gradle prints it in full (failed events only).
+                it.testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
                 // hd235: the bang census writes its before/after list where -PdumpBangs names.
                 val dumpBangs = findProperty("dumpBangs") as String?
                 if (dumpBangs != null) it.systemProperty("dumpBangs", dumpBangs)
