@@ -396,7 +396,7 @@ internal fun ReportsList(
  */
 private fun stackFirst(text: String): String {
     val line = text.lineSequence().firstOrNull { it.startsWith("thread ") } ?: return ""
-    // "thread main: java.lang.IllegalStateException: open /home/x on box failed" -> "IllegalStateException".
+    // The class after "thread <name>: " and its package, with any ": <message>" left off.
     val kind = Regex("""^thread [^:]*: (?:\w+\.)*(\w+)""").find(line)?.groupValues?.get(1) ?: return ""
     return Regex("""^thread [^:]*""").find(line)?.value + ": " + kind
 }
