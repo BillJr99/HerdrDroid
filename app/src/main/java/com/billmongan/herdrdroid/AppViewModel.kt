@@ -33,7 +33,6 @@ import com.billmongan.herdrdroid.herdr.CardChanged
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
 import com.billmongan.herdrdroid.herdr.CardGuard
 import com.billmongan.herdrdroid.herdr.CardInput
-import com.billmongan.herdrdroid.herdr.DraftWatch
 import com.billmongan.herdrdroid.herdr.ClaudeOffer
 import com.billmongan.herdrdroid.herdr.ClaudeTaskKey
 import com.billmongan.herdrdroid.herdr.DraftStash
@@ -878,7 +877,7 @@ class AppViewModel internal constructor(
      * 2.3.6 (hd236-drafts A): what the card says while the app looks in the agent's log for a Send draft,
      * per (server, pane). The log decides; a box read empty alone is not proof.
      */
-    internal var draftWatches by mutableStateOf<Map<Pair<String, String>, DraftWatch>>(emptyMap())
+    internal var draftWatches by mutableStateOf<Map<Pair<String, String>, com.billmongan.herdrdroid.DraftWatch>>(emptyMap())
         internal set
     /** 2.3.6 A: the send watch still running per (server, pane), so a second tap does not start another. */
     internal val draftWatchJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
