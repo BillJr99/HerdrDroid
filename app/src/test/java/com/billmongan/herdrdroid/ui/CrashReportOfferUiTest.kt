@@ -162,6 +162,19 @@ class CrashReportOfferUiTest {
         }
     }
 
+    /** 2.3.6 slice 5: the offer dialog has the same Copy as the list, so a report can be copied before it is kept. */
+    @Test fun theOfferDialogCopiesTheReport() {
+        val report = one()
+        val text = report.text
+        rule.setContent { CrashReportOffer() }
+        rule.onNodeWithTag("crash-copy").performClick()
+        rule.runOnIdle {
+            val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+            assertEquals(text, clip?.getItemAt(0)?.text?.toString())
+        }
+        assertEquals(1, CrashReport.pending(app).size)
+    }
+
     /** F2: with no coordinator the button is still there, off, and says why. */
     @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
         val vm = AppViewModel(app)
