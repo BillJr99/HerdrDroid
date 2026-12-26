@@ -5,7 +5,6 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -327,13 +326,6 @@ class Pages235UiTest {
         assertEquals("Claude · website", sessionName(p))
         rule.onNodeWithText("Claude · website").assertIsDisplayed()
         rule.onNodeWithText("demo").assertIsDisplayed()
-    }
-
-    @Test fun aServerThatNamesNoPrivatePanesSaysWhatToDo() {
-        var opened = 0
-        rule.setContent { AdviceNote(ADVICE_UNSURE, "note") { opened++ } }
-        rule.onNodeWithTag("note").assertTextContains("Tap to see what to do", substring = true).performClick()
-        assertEquals(1, opened)
     }
 
     @Test fun theKeysOfACardAreExplainedInTheReadmeAndNotOnEachCard() {

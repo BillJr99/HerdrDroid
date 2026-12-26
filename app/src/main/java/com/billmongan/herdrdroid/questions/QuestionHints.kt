@@ -157,7 +157,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
         }
         val probe = probes[server] ?: return ADVICE_SOON
         val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
-        val private = vm.paneIsPrivate(server, pane, probe) ?: return ADVICE_UNSURE
+        // 2.3.6: the list is a setting, so "the server doesn't say" is gone. A pane the app cannot place at all
+        // is left out, as a private one is.
+        val private = vm.paneIsPrivate(server, pane, probe) ?: return ADVICE_LEFT_OUT
         return if (pane.canShareAdvice(lead, private, includeOwn = true) && asks(pane).any(matches)) ADVICE_SOON else ADVICE_LEFT_OUT
     }
 
@@ -335,7 +337,6 @@ internal const val ADVICE_PAUSED = "The coordinator is paused, so it gives no ad
 internal const val ADVICE_OFFLINE = "Not connected, so the coordinator can't be asked now."
 internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordinator isn't asked now."
 internal const val ADVICE_QUOTA = "The coordinator is on a quota hold, so it isn't asked now."
-internal const val ADVICE_UNSURE = "The server doesn't say which panes are private, so the coordinator isn't asked. Tap to see what to do."
 internal const val ADVICE_LATE = "The coordinator has not answered yet."
 internal const val ADVICE_WAITING = "Recommendation on its way"
 internal const val ADVICE_SOON = "Recommendation on its way"
@@ -344,7 +345,7 @@ internal const val ADVICE_OWN = "The coordinator is waiting on this itself and m
 internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
 
 /** Which of several reasons one line gives: first what stops all of them. */
-internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA, ADVICE_UNSURE,
+internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
     ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
