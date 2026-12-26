@@ -21,6 +21,10 @@ path = "advice.py"
 sha256 = "05c06f034610685c3294fb6a8154e257b973b5f87bb122d99f361736bc48a8e2"
 
 [[files]]
+path = "private_panes.py"
+sha256 = "a3968f3dcbb51e36dca82273878335fb36f9d3c819c1b2b50e43c2f9cad26a71"
+
+[[files]]
 path = "herdr-plugin.toml"
 sha256 = "2d6eb42ff04e7b54b0f8333717333671bb8a22549bbec36162ca39b47d165f03"
 
