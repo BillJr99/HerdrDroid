@@ -156,7 +156,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             val asked = awaited[server].orEmpty().any(matches)
             val idle = vm.adviceWaitsForIdle(server, lead)
             return when {
-                !asked && idle -> if (sent) ADVICE_BUSY else noRecommendation(lead)
+                !asked && idle -> ADVICE_BUSY
                 q.key in late[server].orEmpty() -> ADVICE_LATE
                 asked -> if (sent) ADVICE_WAITING else noRecommendation(lead)
                 else -> if (sent) ADVICE_SOON else noRecommendation(lead)

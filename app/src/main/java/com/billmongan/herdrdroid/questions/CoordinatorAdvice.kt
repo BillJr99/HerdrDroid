@@ -146,7 +146,8 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val sent = noticed == null || now - noticed < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
-            !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> if (sent) ADVICE_BUSY else noRecommendation(lead)
+            // Never asked because the coordinator works: still the old words, not a promise and not a plain state.
+            !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
             asked -> if (sent) ADVICE_WAITING else noRecommendation(lead)
             else -> if (sent) ADVICE_SOON else noRecommendation(lead)
