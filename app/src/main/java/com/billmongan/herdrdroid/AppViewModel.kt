@@ -856,7 +856,7 @@ class AppViewModel internal constructor(
      */
     internal data class PaneDraftShown(
         val target: CardTarget, val text: String, val actionable: Boolean, val clearable: Boolean,
-        /** Why Send draft is off now ([com.billmongan.herdrdroid.herdr.draftSendBlock]), or null. */
+        /** Why a tap on Send draft waits rather than typing now ([com.billmongan.herdrdroid.herdr.draftSendBlock]), or null. */
         val sendNote: String? = null,
         /** True only while a verified draft is retained display-only beneath an active question. */
         val heldByQuestion: Boolean = false,

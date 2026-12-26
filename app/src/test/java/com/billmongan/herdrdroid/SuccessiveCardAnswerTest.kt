@@ -2910,7 +2910,8 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
-        assertTrue(draft.sendNote.orEmpty().contains("command"))
+        // 2.3.6: the note says why a tap waits; Clear stays offered, and Send still sends nothing on its own.
+        assertTrue(draft.sendNote.orEmpty().contains("Sending waits"))
         assertTrue(draft.clearable)
         vm.sendPaneDraft(draft)
         waitForDraftAction()

@@ -666,11 +666,13 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
 }
 
 /**
- * Why Send draft is off for [draft] now, or null (2.1.0). Enter in a box that shows a command or
- * suggestion list, or whose draft starts a command ("/", "!") or ends in a "/" or "@" word, may
- * pick the highlighted entry (a /clear, say) rather than send the text. And only an idle agent
- * gets it, as with a relayed prompt. 2.2.20: the lost-Enter watch gives the text the app [sent]; a box that
- * holds exactly that goes also when it ends in a path the app wrote ([LostEnter.typedPath]).
+ * Why a tap on Send draft waits rather than typing at once for [draft], or null (2.1.0; the wording since 2.3.6, when
+ * the card's Send stopped being greyed out for these). Enter in a box that shows a command or suggestion list, or whose
+ * draft starts a command ("/", "!") or ends in a "/" or "@" word, may pick the highlighted entry (a /clear, say)
+ * rather than send the text, and only an idle agent gets it, as with a relayed prompt. The action itself still stops
+ * for good on the first two, so nothing runs the wrong thing; a busy pane is waited out. 2.2.20: the lost-Enter watch
+ * gives the text the app [sent]; a box that holds exactly that goes also when it ends in a path the app wrote
+ * ([LostEnter.typedPath]).
  */
 internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, sent: String? = null): String? {
     val own = sent?.takeIf { LostEnter.typedPath(it) && LostEnter.same(it, draft.text) }
@@ -678,10 +680,12 @@ internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     val path = own != null && "/.herdrdroid/" in last
     return when {
-        draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."
+        // 2.3.6: these say why a tap waits, not why the button is grey; the card keeps Send tappable and the app takes
+        // the tap at once, then waits out what passes by itself.
+        draft.partial -> "Sending waits: the box holds more rows than the screen shows, so the app reads it again. You can also send it at the computer."
         draft.menu || !path && (text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@")) ->
-            "Send draft is off: Enter could pick a highlighted command or suggestion instead. Finish it or clear it at the computer."
-        status != Status.IDLE && status != Status.DONE -> "Send draft is available when $agent is idle."
+            "Sending waits: Enter could pick a highlighted command or suggestion instead. Finish it, or clear the draft."
+        status != Status.IDLE && status != Status.DONE -> "Sending waits until $agent is idle."
         else -> null
     }
 }

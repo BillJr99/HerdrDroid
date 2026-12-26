@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.DRAFT_WAITS
 import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
 import com.billmongan.herdrdroid.herdr.sameDraftText
 import com.billmongan.herdrdroid.herdr.sameKeyOccupant
@@ -40,9 +41,13 @@ import com.billmongan.herdrdroid.herdr.sameShownDraft
  * give me the option to send or clear it there in the app"). Send draft presses Enter once; Clear
  * draft asks first, then presses only Backspace. Neither runs without a tap.
  *
- * [canAct] is false when the app can't see where the draft ends or who is in the pane: Clear draft is off.
- * Send draft stays on, since the tap reads the pane again and says why if it stops. [canClear] is false for agents whose
- * input box the app hasn't checked for a safe clear. [sendNote], when set, says why Send draft is off.
+ * [canAct] is false when the app can't see where the draft ends or who is in the pane: Clear draft is off. Both buttons
+ * stay tappable in every other state (2.3.6, the user: "Pink draft in pane card disables send draft button"): a busy pane,
+ * a status left stale by the server, an unread screen, a card or answer in flight, a link down, or a read that failed is
+ * only a note on the card, since the tap takes the action at once and the app itself waits out what passes by itself.
+ * Only a real question, approval, picker or code prompt on the screen holds the tap: then the card says so in one line
+ * and goes after that is answered. [canClear] is false for agents whose input box the app hasn't checked for a safe
+ * clear. [sendNote], when set, says why a tap would wait rather than type now.
  *
  * The confirmation holds the [draft] as it was when Clear draft was tapped, shows its text, and is
  * dismissed if the draft on screen changes meanwhile, so it never clears something else.
@@ -73,13 +78,18 @@ internal fun <T> PaneDraftCard(
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
     val labelOnly = isPasteLabelOnly(text)
-    val canSend = draft != null && text != null && blockedNote == null && !lastVerified
+    // 2.3.6: a verified draft is tappable in every state but one. A real question or approval on the screen holds the
+    // tap ([heldOpen]: the card's own line, and nothing opens); every other note is a wait the tap takes at once, so the
+    // app reads again and waits out what passes by itself.
+    val heldOpen = blockedNote != null && lastVerified
+    val canSend = draft != null && text != null && !heldOpen
+    // Clear's own rule stays [canAct] (the box's end is known) and [canClear] (a checked clear key).
     val interact = canAct && canSend
-    LaunchedEffect(draft, text, interact, canClear, sendNote) {
+    LaunchedEffect(draft, text, interact, canClear) {
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
         // A redraw that only wraps the same words again keeps the question open.
-        if (!canSend || sendNote != null || confirmSend?.let {
+        if (!canSend || confirmSend?.let {
                 !sameConfirmed(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
             } == true)
             confirmSend = null
@@ -121,27 +131,27 @@ internal fun <T> PaneDraftCard(
                     }
                 }
             }
-            val reason = blockedNote ?: when {
-                draft == null || text == null -> "Waiting for a verified view of the draft."
-                else -> null
+            // 2.3.6: these lines say why a tap would wait, not why the button is grey. A real question or approval on the
+            // screen is the one line that holds the tap; every other note sits beside a tappable Send.
+            if (heldOpen) {
+                Text(blockedNote.orEmpty(), color = Palette.Muted, fontSize = 12.5.sp)
+            } else {
+                sendNote?.let { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
+                if (draft == null || text == null) Text("Waiting for a verified view of the draft.", color = Palette.Muted, fontSize = 12.5.sp)
+                if ((!canClear || !canAct) && canSend)
+                    Text("Clear draft is off for this draft. Clear it at the computer.", color = Palette.Muted, fontSize = 12.5.sp)
             }
-            if (reason != null) Text(reason, color = Palette.Muted, fontSize = 12.5.sp)
-            if (sendNote != null && reason == null) Text(sendNote, color = Palette.Muted, fontSize = 12.5.sp)
-            if ((!canClear || !canAct) && reason == null)
-                Text("Clear draft is off for this draft. Clear it at the computer.",
-                    color = Palette.Muted, fontSize = 12.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (canSend && sendNote == null && draft != null && text != null) confirmSend = draft to text },
-                    enabled = canSend && sendNote == null && busy == null,
-                    modifier = Modifier.testTag("pane-draft-send")) {
+                Button(onClick = { if (canSend && draft != null && text != null) confirmSend = draft to text },
+                    enabled = canSend, modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")
                 }
                 OutlinedButton(onClick = { if (interact && canClear && draft != null && text != null) confirmClear = draft to text },
-                    enabled = interact && canClear && busy == null, modifier = Modifier.testTag("pane-draft-clear")) {
+                    enabled = interact && canClear, modifier = Modifier.testTag("pane-draft-clear")) {
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
             }
-            if (busy == com.billmongan.herdrdroid.DRAFT_WAITS) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (busy == DRAFT_WAITS) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Waiting for the pane. It goes by itself.", color = Palette.Muted, fontSize = 12.5.sp)
                 TextButton(onClick = onCancel, modifier = Modifier.testTag("pane-draft-cancel")) { Text("Cancel") }
             }
@@ -169,7 +179,7 @@ internal fun <T> PaneDraftCard(
         )
     }
     confirmSend?.takeIf {
-        canSend && sendNote == null && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+        canSend && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
     }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },

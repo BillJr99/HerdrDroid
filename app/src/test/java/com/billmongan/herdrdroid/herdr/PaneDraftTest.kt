@@ -154,14 +154,15 @@ class PaneDraftTest {
         assertEquals("check the cron", composerDraftOf(hermes("$e[0m❯ $e[0mcheck$e[3m$e[38;5;136m the cron$e[0m"), "hermes")?.text)
     }
 
-    @Test fun `Send draft is off where Enter could pick a command or the agent is busy`() {
+    @Test fun `a tap on Send waits where Enter could pick a command or the agent is busy`() {
         fun block(text: String, status: Status = Status.IDLE, menu: Boolean = false) =
             draftSendBlock(ComposerDraft(text, true, menu), status, "Claude")
         assertNull(block("fix the build"))
         assertNull(block("fix the build", Status.DONE))
-        for (t in listOf("/cl", "/clear", "!ls", "look at @src", "open /tmp")) assertTrue(t, block(t)!!.contains("command"))
-        assertTrue(block("fix it", menu = true)!!.contains("command"))
-        assertTrue(block("fix it", Status.WORKING)!!.contains("idle"))
+        // 2.3.6: the note says why a tap waits, not why Send is grey.
+        for (t in listOf("/cl", "/clear", "!ls", "look at @src", "open /tmp")) assertTrue(t, block(t)!!.contains("Sending waits"))
+        assertTrue(block("fix it", menu = true)!!.contains("Sending waits"))
+        assertTrue(block("fix it", Status.WORKING)!!.contains("waits until Claude is idle"))
         // A command list under the box marks the draft.
         val menu = claude("❯ /c", footer = "  /clear              Clear conversation history\n  /compact            Compact the conversation")
         assertEquals(true, composerDraftOf(menu, "claude")?.menu)

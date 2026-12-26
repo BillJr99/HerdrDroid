@@ -784,16 +784,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
         PaneUpdateCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status,
             onOpenTerminal = { hermesLive = false; fullTerminal = true; termFollow = true })
+        // 2.3.6: only a real question, approval, picker or code prompt on the screen holds the card's tap; a panel left
+        // open, a read that failed and a status the server left stale are waits the app takes at once, so they are notes.
         val questionCoversDraft = prompt != null || (status == Status.NEEDS_YOU && !stuckDraftOnScreen) || visibleDraft?.heldByQuestion == true
+        val checked = visibleDraft.takeIf { !questionCoversDraft }
         val blockedDraft = when {
             questionCoversDraft -> "Answer the open question before sending or clearing the draft."
-            backgroundDrawer || usageOverlay != null -> "Close the open panel before sending or clearing the draft."
-            vm.paneReadProblem != null -> "The pane couldn't be read. Wait for a fresh view of the draft."
+            checked != null && (backgroundDrawer || usageOverlay != null) -> "Close the open panel before sending or clearing the draft."
+            checked != null && vm.paneReadProblem != null -> "The pane couldn't be read. Wait for a fresh view of the draft."
             else -> null
         }
-        val questionBehindDraft = blockedDraft == null && visibleDraft != null && pane?.agent == "claude" &&
+        val questionBehindDraft = checked != null && pane?.agent == "claude" &&
             com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
-        if (showChatDraft && (visibleDraft != null || heldForDraft || queuedForDraft)) {
+        if (showChatDraft && (checked != null || heldForDraft || queuedForDraft)) {
             val reason = when {
                 questionBehindDraft -> "Claude has a question waiting behind this draft. Send or clear the draft to see it."
                 heldForDraft && queuedForDraft -> "Held and queued messages are waiting for this draft."
@@ -801,7 +804,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 queuedForDraft -> "A queued message is waiting for this draft."
                 else -> null
             }
-            val checked = visibleDraft.takeIf { blockedDraft == null }
             val lastVerifiedText = visibleDraft?.text?.takeIf { questionCoversDraft && vm.paneReadProblem == null }
             PaneDraftCard(
                 agent = pane?.agentName ?: "The agent",
