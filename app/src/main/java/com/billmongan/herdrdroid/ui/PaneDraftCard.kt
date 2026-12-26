@@ -143,7 +143,10 @@ internal fun <T> PaneDraftCard(
                 if ((!canClear || !canAct) && canSend)
                     Text("Clear draft is off for this draft. Clear it at the computer.", color = Palette.Muted, fontSize = 12.5.sp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+<longcat_arg_value>
+<longcat_arg_value>
+            // The buttons belong to a draft; the watch's own line stands alone when the box has emptied.
+            if (draft != null && text != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { if (canSend && draft != null && text != null) confirmSend = draft to text },
                     enabled = canSend, modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")

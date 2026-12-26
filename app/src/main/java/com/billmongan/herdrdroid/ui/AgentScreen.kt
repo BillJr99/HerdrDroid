@@ -796,7 +796,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         val questionBehindDraft = checked != null && pane?.agent == "claude" &&
             com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
-        if (showChatDraft && (checked != null || heldForDraft || queuedForDraft)) {
+        // 2.3.6 A: the watch's own line shows even once the box has emptied, so "Sending" and the honest
+        // unconfirmed verdict are not lost with the card.
+        val watching = vm.draftWatches[vm.current?.id to paneId]?.text
+        if (showChatDraft && (checked != null || heldForDraft || queuedForDraft || watching != null)) {
             val reason = when {
                 questionBehindDraft -> "Claude has a question waiting behind this draft. Send or clear the draft to see it."
                 heldForDraft && queuedForDraft -> "Held and queued messages are waiting for this draft."
@@ -823,7 +826,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 blockedNote = blockedDraft,
                 literalLabel = checked?.literalLabel == true,
                 automaticNotice = checked?.automaticNotice == true,
-                watching = vm.draftWatches[vm.current?.id to paneId]?.text,
+                watching = watching,
             )
         }
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)

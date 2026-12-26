@@ -217,6 +217,21 @@ class PaneDraftCardTest {
         assertEquals(0, sends + clears)
     }
 
+    /**
+     * 2.3.6 A: with no draft left in the box, the watch's line still shows, alone, so "Sending" and the
+     * honest unconfirmed verdict are not lost when the card's buttons go.
+     */
+    @Test fun theWatchLineShowsWithNoDraftAndNoButtons() {
+        rule.setContent {
+            PaneDraftCard("Hermes", draft = null, text = null, canAct = true, canClear = true, busy = null, sendNote = null,
+                onSend = {}, onClear = {}, onShowTerminal = {},
+                watching = "Couldn't confirm it went. The input box may still hold the draft.")
+        }
+        rule.onNodeWithTag("pane-draft-watching").assertIsDisplayed()
+        rule.onAllNodesWithTag("pane-draft-send").assertCountEquals(0)
+        rule.onAllNodesWithTag("pane-draft-clear").assertCountEquals(0)
+    }
+
     /** 2.3.6: a panel left open is a wait, and a tap takes it at once. */
     @Test fun anOpenPanelIsANoteBesideTappableButtonsAndItsTapGoes() {
         show(blockedNote = "Close the open panel before sending or clearing the draft.")

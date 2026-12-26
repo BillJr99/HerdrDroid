@@ -2883,11 +2883,15 @@ class SuccessiveCardAnswerTest {
      * The log reader's answer: a user item per row of [text], as the agent's chat logs a sent message.
      * Wrapped in [body] so a test can return a failed read too.
      */
-    private fun Fixture.logRead(text: String) {
-        val items = text.lines().filter { it.isNotBlank() }.mapIndexed { i, r ->
-            """{"k":"u$i","t":"user","text":${org.json.JSONObject.quote(r)}}"""
-        }.joinToString(",")
-        logRead = { """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}""" }
+    private fun Fixture.logRead(text: String?) {
+        logRead = if (text == null) {
+            { """{"ok":false,"why":"no log here","items":[]}""" }
+        } else {
+            val items = text.lines().filter { it.isNotBlank() }.mapIndexed { i, r ->
+                """{"k":"u$i","t":"user","text":${org.json.JSONObject.quote(r)}}"""
+            }.joinToString(",")
+            { """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}""" }
+        }
     }
 
     /** The watcher's card line for "p1", or null when no watch runs. */
@@ -2915,6 +2919,7 @@ class SuccessiveCardAnswerTest {
     @Test fun anUnreadableLogLeavesTheScreenInChargeAndPressesNothingMore() = fixture("hermes", hermesBox("❯ run the build")) {
         status(Status.IDLE)
         readSelectedPane()
+<longcat_arg_value>
         val draft = checkNotNull(vm.paneDraft)
         logRead("someone else's words")
         vm.sendPaneDraft(draft)
@@ -2922,6 +2927,64 @@ class SuccessiveCardAnswerTest {
         // The screen keeps the box full, so the watch presses again while it runs.
         drainWithTime { sent.count { it == "enter" } >= 2 }
         assertTrue("the watch presses while the box holds the same words", sent.count { it == "enter" } >= 2)
+    }
+
+    /** A second send in the same pane is watched too: the first watch's job must not be left behind. */
+    @Test fun aSecondSendInTheSamePaneIsWatchedAgain() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = hermesBox("❯ ")
+        logRead("first draft")
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        waitForDraftWatch()
+        assertNull(vm.draftWatchJobs[vm.current?.id to "p1"])
+
+        frame = hermesBox("❯ second draft")
+        readSelectedPane()
+        logRead("second draft")
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        drainWithTime { watchLine() != null }
+        assertNotNull("the second send is watched", vm.draftWatchJobs[vm.current?.id to "p1"])
+    }
+
+    /** An old message with the same words is not this send: with no new one, Enter goes again. */
+    @Test fun anOldMessageWithTheSameWordsIsNotThisSend() = fixture("hermes", hermesBox("❯ run it")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        // The log already holds these words once, and the box still does: nothing new arrived.
+        logRead("run it")
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        assertTrue("no second Enter: the log had them before the tap",
+            watchLine()?.startsWith("Sent.") != true || sent.count { it == "enter" } >= 2)
+        assertEquals("the count did not grow, so Enter went again", 2, sent.count { it == "enter" })
+    }
+
+    /** The box can empty a few seconds before the log catches up; that ends Sent, with no extra Enter. */
+    @Test fun anEmptyBoxBeforeTheLogStillEndsSentWithoutAnotherEnter() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = hermesBox("❯ ")
+        logRead("someone else's words")
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        // The box reads empty at once, the log only later: keep looking, then say Sent.
+        drainWithTime { watchLine()?.startsWith("Sent.") == true }
+        assertEquals(1, sent.count { it == "enter" })
+    }
+
+    /** With no readable log and an emptied box, the last line is the Sent one, not the unconfirmed one. */
+    @Test fun noLogAndAnEmptyBoxEndOnTheSentLine() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        afterSend = hermesBox("❯ ")
+        logRead(null)
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        drainWithTime { watchLine()?.startsWith("Sent:") == true }
+        assertTrue(watchLine().orEmpty(), watchLine().orEmpty().contains("input box is empty"))
     }
 
     @Test fun hermesDraftIsShownAndSendDraftPressesEnterOnce() = fixture("hermes", hermesBox("❯ Please draft the reply", "about the vault push")) {
