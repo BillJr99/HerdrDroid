@@ -7522,8 +7522,6 @@ class AppViewModel internal constructor(
 
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
-    }
-
     fun answerInFlight(paneId: String): Boolean = answerInFlightImpl(paneId)
 
     fun answerInFlight(serverId: String, paneId: String): Boolean = answerInFlightImpl(serverId, paneId)
