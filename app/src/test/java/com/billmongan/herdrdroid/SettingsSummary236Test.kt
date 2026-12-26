@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -42,7 +41,7 @@ class SettingsSummary236Test {
         // The summary is the note under the Chats row in the list, so that is the
         // row the test drives: the note is one line at 13 sp.
         rule.setContent { SettingsScreen(vm!!, Screen.Home) }
-        rule.onNodeWithText(summary).assertExists()
+        rule.onNodeWithText(summary).assertIsDisplayed()
         rule.onNodeWithText(summary).assertHeightIsAtLeast(1.dp)
     }
 }
