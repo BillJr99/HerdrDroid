@@ -753,7 +753,8 @@ def pull(command, data, current):
         return dict(ok=False, error="Unknown question or request.")
     # Concurrent phone views can flag different cards. Only server-derived hashes reach disk.
     key = digest(item["id"] + ":" + item["digest"])
-    with (STATE / "views.lock").open("a") as lockfile:
+    lockfile = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
         fcntl.flock(lockfile, fcntl.LOCK_EX)
         now = int(time.time())
         last = (read(STATE / "sent", {}) or {}).get(key, [0, 0])[1]
@@ -761,6 +762,8 @@ def pull(command, data, current):
             views = read(STATE / "views", {}) or {}
             views[key] = now
             save("views", {k: t for k, t in views.items() if now - t <= 30})
+    finally:
+        os.close(lockfile)
     return dict(ok=True)
 
 
@@ -899,17 +902,22 @@ class Worker:
             pid = p["pane_id"]
             if not allowed(p, cfg, setup):
                 continue
-            if self.priority and now - self.last_notice.get(pid, -60) < 60:
-                continue
             working = p["agent_status"] == "working"
             items = []
+            fresh = []
             for key, row in pending.items():
                 if self.priority and answered(row, self.routes.get(key)):
                     continue
                 if working and now - self.busy.get("question" in row, -60) < (10 if self.priority else 60):
                     continue
                 items.append(row)
+                if not self.sent.get(key, [0])[0]:
+                    fresh.append(row)
             body, batch = notice(items, p, self.priority)
+            if self.priority and now - self.last_notice.get(pid, -60) < 60:
+                # A large reminder must not crowd a new question out of the notice.
+                if not any(row in fresh for row in batch):
+                    body, batch = notice(fresh, p, self.priority)
             if not batch:
                 continue
             token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))

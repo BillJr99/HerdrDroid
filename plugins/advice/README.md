@@ -10,7 +10,7 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups items in one notice and sends each pane at most one notice a minute. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
@@ -94,7 +94,8 @@ Stop the worker before unlinking the plugin. Its settings, lock, process identit
 status and retry hashes are in `~/.local/state/herdr-advice`. In Always mode the
 `waiting` file also holds the current questions and request details. Only the account
 running the worker can read it (mode 0600). Removing the folder clears the list
-and retry history.
+and retry history. When two cards open at once, the plugin briefly locks the
+state directory while it records their IDs as hashes in `views`.
 The worker discards entries for closed items after seven days. A damaged history
 starts over with a warning in the status. Starting an updated version asks the old
 worker to stop first.

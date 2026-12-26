@@ -268,12 +268,12 @@ class Advice(unittest.TestCase):
         self.assertLess(body.index("Which next?"), body.index("R-1"))
         self.assertEqual(4, a.info()["oldest"])
         self.assertEqual(2, a.info()["waiting"])
-        self.assertEqual(["lead"], self.log("targets").split())
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
         self.screen("writer", "Done.")
         self.queue()
         self.step(8, 60)
         self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
-        self.assertEqual(["lead"], self.log("targets").split())
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
 
     def test_pull_has_no_pane_io_and_obeys_size_limit(self):
         self.live_worker()
@@ -327,6 +327,57 @@ class Advice(unittest.TestCase):
         self.w = self.a.Worker()
         self.step(4, 302, 303, 306, 609, 620)
         self.assertEqual(self.log("targets").split(), ["lead", "lead"])
+
+    def test_new_question_goes_to_idle_lead_before_other_adviser(self):
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        self.step(0)
+        self.screen("writer", "Which file?\n1. Left\n2. Right")
+        self.queue(row(), row(2))
+        self.step(5)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        second = self.log().split(self.a.HEADER)[-1]
+        for text in ("Which file?", "R-1", "R-2"):
+            self.assertIn(text, second)
+        self.assertNotIn("Which next?", second)
+
+    def test_new_question_obeys_working_pace(self):
+        self.panes[0].update(agent="claude", agent_status="working")
+        self.publish()
+        self.step(0)
+        self.screen("writer", "Which file?\n1. Left\n2. Right")
+        self.step(5, 9)
+        self.assertEqual(["lead"], self.log("targets").split())
+        self.step(10)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        self.assertIn("Which file?", self.log())
+
+    def test_repeat_alone_waits_for_pane_but_can_join_new_items(self):
+        self.step(0)
+        self.queue(row())
+        self.step(5, 59, 60)
+        self.assertEqual(["lead", "lead"], self.log("targets").split())
+        self.assertEqual(1, self.log().count("Which next?"))
+        self.queue(row(), row(2))
+        self.step(64)
+        self.assertEqual(["lead"] * 3, self.log("targets").split())
+        last = self.log().split(self.a.HEADER)[-1]
+        self.assertIn("Which next?", last)
+        self.assertIn("R-2", last)
+        self.assertNotIn("R-1", last)
+
+    def test_large_reminders_cannot_displace_a_new_question(self):
+        self.panes[1]["agent_status"] = "done"
+        self.publish()
+        self.screen("writer", "Done.")
+        self.queue(*(row(i, command="look " + "x" * 970) for i in range(6)))
+        self.step(0)
+        self.queue(*(row(i, command="look " + "x" * 970) for i in range(7)))
+        self.step(5)
+        self.screen("writer", "● Which file?\n❯")
+        self.step(60)
+        self.assertIn("Which file?", self.log().split(self.a.HEADER)[-1])
 
     def test_priority_second_adviser_and_times(self):
         self.panes.append(self.pane("other"))
