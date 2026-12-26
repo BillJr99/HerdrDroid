@@ -95,6 +95,117 @@ class Advice(unittest.TestCase):
         for t in times:
             self.w.step(1000 + t)
 
+    def test_current_dialog(self):
+        choices = ["Allow once", "Always allow", "Reject"]
+        menu = "Bash command\n  git status\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel"
+        pi = "Allow this command?\n  touch x\n→ Yes\n  No\n↑↓ navigate  enter select\n  ~/work (main)"
+        omp = ("╭─ Allow tool: bash ─╮\n│ Command: touch x │\n│ ❯ Approve │\n"
+               "│   Approve bash for this session │\n│   Deny │\n╰──╯")
+        for agent, screen, ask, options, context in (
+            ("claude", menu, "Do you want to proceed?", ["Yes", "No"], "git status"),
+            ("codex", "Choose a color?\n› 1. Red\n  2. Blue\nenter to submit answer",
+             "Choose a color?", ["Red", "Blue"], ""),
+            ("pi", pi, "Allow this command?", ["Yes", "No"], "touch x"),
+            ("omp", omp, "Allow tool: bash", ["Approve", "Approve bash for this session", "Deny"], "touch x"),
+            ("opencode", self.permission("git status"), "Permission required git status", choices, ""),
+        ):
+            with self.subTest(agent=agent):
+                ids = set()
+                for status in ("blocked", "done"):
+                    pane = self.pane(agent, status)
+                    self.assertTrue(self.a.dialog_open(pane, screen))
+                    card = self.a.question(pane, screen)
+                    self.assertEqual((ask, options, context), (card["question"], card["options"], card["context"]))
+                    ids.add(card["id"])
+                    self.assertIsNone(self.a.question(pane, screen + "\n❯ "))
+                    self.assertIsNone(self.a.question(pane, "```\n" + screen + "\n```"))
+                self.assertEqual(1, len(ids))
+
+    @staticmethod
+    def permission(command):
+        return "△ Permission required\n# Sample task\n$ " + command + "\n Allow once   Always allow   Reject\n"
+
+    def test_permission_rows(self):
+        pane = self.pane("opencode", "blocked")
+        def card(command):
+            return self.a.question(pane, self.permission(command))
+        first = card("git status &&\n  echo one")
+        self.assertEqual("Permission required git status && echo one", first["question"])
+        self.assertEqual(first, card("git status && echo one  ◐"))
+        self.assertNotEqual(first["id"], card("git status &&\n  echo two")["id"])
+        self.assertNotEqual(card("git status")["id"], card("git diff")["id"])
+        for cut in ("…", "...", "↑ 3 more lines", "scroll for more"):
+            self.assertIn("not complete on screen", card("git status " + cut)["question"])
+        missing = self.a.question(pane, self.permission("").replace("$ ", ""))
+        self.assertIn("missing", missing["question"])
+        masked = card("echo Authorization: Bearer example")
+        self.assertNotIn("example", str(masked))
+        self.assertIn("masked", masked["question"])
+
+    def test_changed_command_refuses_saved_answer(self):
+        pane = self.pane("opencode", "done")
+        old = self.a.question(pane, self.permission("git status &&\n  echo one"))
+        new = self.a.question(pane, self.permission("git status &&\n  echo two"))
+        answer = dict(old, v=2, answer="Allow once")
+        put(self.a.SUGGESTIONS / (old["id"] + ".json"), answer)
+        self.assertTrue(self.a.answered(old))
+        self.assertFalse(self.a.answered(new))
+        put(self.a.SUGGESTIONS / (old["id"] + ".json"), dict(answer, answer="Always allow"))
+        self.assertFalse(self.a.answered(old))
+
+    def test_notes_and_wrapped_bullets(self):
+        pane = self.pane("opencode", "blocked")
+        live = self.permission("git status")
+        for notes in ("┃ Notes:\n┃ - One step\n", "Quoted task.\n- First\n- Second\n- Third\n",
+                      '- Report with "[\nFROM:sample] ready".\n- Use short labels.\n'):
+            self.assertIsNone(self.a.question(pane, notes))
+            self.assertEqual(self.a.question(pane, live), self.a.question(pane, notes + live))
+        self.assertIsNone(self.a.question(pane, "Which one?\n1. Only"))
+
+    def test_tool_output_is_not_a_dialog(self):
+        output = ("╭─ Running code ─╮\n│ print('Permission required') │\n├── Output ──┤\n"
+                  "│ Do you want to proceed? │\n│ 1. Yes │\n│ 2. No │\n╰──╯")
+        for status in ("done", "working", "blocked"):
+            pane = self.pane("omp", status)
+            self.assertFalse(self.a.dialog_open(pane, output))
+            self.assertIsNone(self.a.question(pane, output))
+            self.assertIsNone(self.a.question(pane, "● " + "word " * 80 + "now?"))
+        self.assertIsNone(self.a.question(self.pane("opencode", "blocked"),
+                                          "┃ " + self.permission("echo sample").replace("\n", "\n┃ ")))
+
+    def test_quoted_tool_and_prompt_history(self):
+        for agent in ("claude", "codex", "omp", "pi", "opencode"):
+            for text in ("╭─ Running code ─╮\n├── Output ──┤\n● Proceed?\n╰──╯",
+                         "● Proceed?\n❯ next task", "```\n● Proceed?\n```"):
+                self.assertIsNone(self.a.question(self.pane(agent, "done"), text))
+
+    def test_question_below_notes(self):
+        pane = self.pane("claude")
+        screen = "● Finished:\n  - tests pass\n  - pushed\n\n  Should I merge?\n────\n❯ \n────\n  auto mode on"
+        self.assertFalse(self.a.dialog_open(pane, screen))
+        card = self.a.question(pane, screen)
+        self.assertEqual(("Should I merge?", []), (card["question"], card["options"]))
+        self.assertIsNone(self.a.question(dict(pane, agent_status="blocked"), screen))
+
+    def test_quiet_panes(self):
+        from unittest.mock import patch
+        panes = {str(i): dict(self.pane("writer", "done"), pane_id=str(i), tab="writer", label="writer") for i in range(25)}
+        with patch.object(self.a, "screen", return_value="Ready.") as read:
+            for second in range(61):
+                self.w.scan(panes, self.cfg, self.a.read(self.a.STARTUP), second)
+            print("25 quiet panes over 60 seconds:", read.call_count, "reads")
+            self.assertEqual(75, read.call_count)
+
+    def test_stale_notice(self):
+        self.a.execute("config", dict(mode="idle"))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.step(0)
+        self.screen("writer", "Which next?\n1. Write\n2. Wait")
+        self.step(3)
+        self.assertFalse(self.log("targets"))
+        self.assertFalse(self.a.clear("❯\n────\n" + self.permission("echo sample"),
+                                      self.pane("opencode"), "always", set()))
+
     def test_batch_and_dedup(self):
         self.a.execute("config", dict(mode="idle"))
         self.queue(*(row(i) for i in range(20)))
@@ -103,7 +214,7 @@ class Advice(unittest.TestCase):
         self.step(3, 5, 9)
         self.assertEqual(self.log("targets"), "lead\n")
         self.assertEqual(self.log().count('"command"'), 20)
-        self.assertEqual(self.log("reads").count("writer"), 1)
+        self.assertEqual(self.log("reads").count("writer"), 2)
         self.assertEqual(self.log("calls"), "list\n")
         self.assertTrue(self.log().startswith(self.a.ADVICE_FROM))
         self.assertNotIn("Which next", repr([p.read_text() for p in self.a.STATE.iterdir()]))
@@ -236,7 +347,7 @@ class Advice(unittest.TestCase):
 
     def test_own_prose_and_request(self):
         self.panes[0]["agent_status"] = "done"
-        self.screen("lead", "Which color?\n❯")
+        self.screen("lead", "● Which color?\n❯")
         self.queue(row(pane="lead"))
         self.publish()
         self.step(0, 3)
@@ -255,7 +366,7 @@ class Advice(unittest.TestCase):
         for bad in ("passwordPlease", "PIN", "private_key", "Enter a code", "authenticator", "[masked]", "OTP"):
             self.assertIsNone(self.a.question(self.panes[1], "Which one?\n1. " + bad))
             self.assertIsNone(self.a.question(self.panes[1], bad + "?"))
-            self.assertEqual("", self.a.question(self.panes[1], bad + "\n\nWhich one?")["context"])
+            self.assertEqual("", self.a.question(self.pane("writer", "done"), bad + "\n\n● Which one?")["context"])
             self.assertEqual("", self.a.request(row(summary=bad))["summary"])
 
     def test_restart_herdr(self):
@@ -317,11 +428,11 @@ class Advice(unittest.TestCase):
         self.panes[1]["revision"] = 3
         self.publish()
         self.step(1, 2)
-        self.assertEqual(["writer", "lead"], self.log("reads").split())
+        self.assertEqual(["writer", "lead", "writer"], self.log("reads").split())
         self.panes[1].update(agent_status="done", completion_seq=4)
         self.publish()
         self.step(3, 4)
-        self.assertEqual(2, self.log("reads").split().count("writer"))
+        self.assertEqual(3, self.log("reads").split().count("writer"))
 
     def test_incomplete_coordinator_settings(self):
         for bad in ({"handoff_percent": 1}, {"order": ["lead", "lead"]}, {"public_only": "lead"}):
@@ -414,10 +525,10 @@ class Advice(unittest.TestCase):
         self.assertNotIn("expired", self.w.sent)
 
     def test_upgrade(self):
-        self.file.write_text(self.file.read_text().replace('VERSION = "1.0.0"', 'VERSION = "0.9.0"'))
+        self.file.write_text(self.file.read_text().replace(f'VERSION = "{self.a.VERSION}"', 'VERSION = "0.9.0"'))
         try:
             first = json.loads(subprocess.check_output(self.cli("start"), input=b"{}"))
-            self.file.write_text(self.file.read_text().replace('VERSION = "0.9.0"', 'VERSION = "1.0.0"'))
+            self.file.write_text(self.file.read_text().replace('VERSION = "0.9.0"', f'VERSION = "{self.a.VERSION}"'))
             second = json.loads(subprocess.check_output(self.cli("start"), input=b"{}"))
             self.assertNotEqual(first["pid"], second["pid"])
             self.assertEqual(self.a.VERSION, self.a.owner()["version"])
@@ -443,7 +554,12 @@ class Advice(unittest.TestCase):
                     path = base / "qcorpus" / agent / "01-long-question-2opt/viewport.ansi"
                 else:
                     path = folder / {"omp":"captured-19.3-ask/radio.txt", "pi":"sim/question.ansi"}.get(agent, "question.ansi")
-                found = self.a.question(pane, path.read_text())
+                text = path.read_text()
+                if agent in ("codex", "opencode"):
+                    # These narrow viewports stop after just the first option.
+                    self.assertIsNone(self.a.question(pane, text))
+                    text = self.a.ANSI.sub("", text).replace("  option 1/3", "  2. Rebuild nightly\n  option 1/3") if agent == "codex" else text + "\n ┃  2. Rebuild nightly"
+                found = self.a.question(pane, text)
                 self.assertIsNotNone(found)
                 self.assertTrue(found["options"])
                 if agent in ("claude", "codex", "opencode"):

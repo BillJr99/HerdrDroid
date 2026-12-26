@@ -43,6 +43,15 @@ class ChosenAnswer235Test {
     private fun AdviceRig.out(w: ProseWait, label: String, now: String, all: Boolean = false, pane: Pane = w.pane, log: List<Item>? = null) =
         runBlocking { vm.prose.outgoing(w.copy(pick = w.pick(label), mustShow = all), pane, now, w.pick(label).send) { log } }
 
+    @Test fun proseAnswerStopsAtAnOpenPermissionEvenWithIdleStatus() = adviceRig {
+        val w = waits(a, asks("Review", "Publish"))
+        val pane = w.pane.copy(agent = "opencode", status = Status.IDLE)
+        val dialog = "△ Permission required\n$ git status\n Allow once   Always allow   Reject"
+        for (choice in listOf(null, w.pick("Review"))) {
+            assertEquals(null to ProseQuestions.DIALOG, answerNow(w.question, choice, "Review", false, pane, dialog, null))
+        }
+    }
+
     @Test fun theAnswerIsFoundByItsWords() = adviceRig {
         val w = waits(a, asks("Review", "Publish"))
         val changed = null to ProseQuestions.CHANGED
