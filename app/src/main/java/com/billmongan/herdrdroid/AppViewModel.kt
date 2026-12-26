@@ -11828,7 +11828,7 @@ class AppViewModel internal constructor(
             WhatsNewTarget.USAGE -> openFrom(Screen.Usage)
             WhatsNewTarget.PLUGINS -> screen = Screen.Plugins(back)
             WhatsNewTarget.SETTINGS -> screen = Screen.Settings(back)
-            WhatsNewTarget.COORDINATOR -> { seek = com.billmongan.herdrdroid.ui.SEEK_ADVICE; openFrom(Screen.Cogload) }
+            WhatsNewTarget.COORDINATOR -> openFrom(Screen.Cogload)
         }
     }
 

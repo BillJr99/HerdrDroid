@@ -33,17 +33,21 @@ internal fun AppViewModel.leavePage() {
 /** Whether Back leads from here to [page], or this is that page. */
 internal fun Screen.leadsBackTo(page: Screen): Boolean = this == page || when (this) {
     is Screen.Plugins -> back.leadsBackTo(page)
+    is Screen.Plugin -> back.leadsBackTo(page)
     is Screen.Settings -> back.leadsBackTo(page)
     is Screen.Part -> back.leadsBackTo(page)
     else -> false
 }
 
-/** The Plugins screen with [plugin] unfolded and at the top. */
-internal fun AppViewModel.showPlugin(plugin: AppPlugin) {
-    pluginChecks.fold(plugin, open = true)
-    seek = plugin.key
-    screen = Screen.Plugins(screen)
+/** 2.3.6: the plugin's own page, back to where the user came from. [server]: the server a card came from. */
+internal fun AppViewModel.openPlugin(plugin: AppPlugin, server: String? = null) {
+    pluginChecks.fold(plugin, open = false)
+    seek = null
+    screen = Screen.Plugin(plugin, server, screen)
 }
+
+/** 2.3.6: the plugin's own page from the Plugins list, which stays behind Back. */
+internal fun AppViewModel.showPlugin(plugin: AppPlugin) = openPlugin(plugin)
 
 /** What is set in a section now, for its row in the list. */
 internal fun AppViewModel.settingsSummary(part: SettingsPart): String = when (part) {
@@ -80,8 +84,9 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     add(SettingEntry("Tell me when a limit passes 80% or 95%, or resets", "Usage", "quota alerts notifications", seek = SEEK_USAGE))
     add(SettingEntry("Keep connected in the background", "Servers", "connection battery", seek = SEEK_CONNECTION))
     add(SettingEntry("Clear cache", "Servers", "cached chats storage", seek = SEEK_CONNECTION))
-    add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator", "advice always idle never", seek = SEEK_ADVICE))
-    add(SettingEntry("Pause messages", "Coordinator", "quiet hold 15 minutes automatic", seek = SEEK_PAUSE))
+    // 2.3.6: both are the Coordinator plugin's settings, so the search opens its page.
+    add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator recommendations", "advice always idle never", plugin = AppPlugin.ADVICE))
+    add(SettingEntry("Pause messages", "Coordinator recommendations", "quiet hold 15 minutes automatic", plugin = AppPlugin.ADVICE))
     add(SettingEntry("Agent cross-server messaging", "Plugins", "agents other servers", seek = SEEK_MESSAGING))
     add(SettingEntry("Ask before delivering agent messages", "Plugins", "agents other servers confirm", seek = SEEK_MESSAGING))
     add(SettingEntry("Tell agents about cross-server messaging", "Plugins", "notice", seek = SEEK_MESSAGING))
@@ -111,8 +116,9 @@ internal tailrec fun Screen.agentBehind(): String? = when (this) {
     is Screen.Agent -> paneId
     is Screen.Settings -> back.agentBehind()
     is Screen.Part -> back.agentBehind()
+    is Screen.Plugin -> back.agentBehind()
     else -> null
 }
 
-/** Where the coordinator's advice is set, from a card or a bar that says why there is none. */
-internal fun AppViewModel.openAdviceSettings(server: String? = null) { seek = SEEK_ADVICE + server?.let { " $it" }.orEmpty(); openFrom(Screen.Cogload) }
+/** 2.3.6: the recommendations are the ADVICE plugin's settings, so a card or a bar opens its page. */
+internal fun AppViewModel.openAdviceSettings(server: String? = null) = openPlugin(AppPlugin.ADVICE, server)

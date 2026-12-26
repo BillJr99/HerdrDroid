@@ -96,106 +96,9 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
 internal fun awayText(signIn: Boolean, known: Boolean?): String = (if (signIn) "Sign in needed." else "Not connected.") +
     when (known) { true -> " It was there at the last look."; false -> " It was not there at the last look."; null -> "" }
 
-/**
- * 2.2.33: every plugin of this app, with the plugin's own settings for the servers that have it. 2.3.2: under each one, a
- * row for every server with what that server has and its button. Each server is looked at by itself, so a slow one holds
- * up only its own rows. What shows of those stays as it was when the page opened: a look that
- * ends meanwhile adds only what was never known, and the user's own install or removal changes them at once.
- */
-@Composable
-internal fun PluginsSettings(vm: AppViewModel, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
-    val checks = vm.pluginChecks
-    if (vm.servers.isEmpty()) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
-    vm.servers.forEach { s -> key(s.id) { LaunchedEffect(vm.serverLive(s.id)) { checks.onOpen(s.id); vm.discoverBoard(s.id) } } }
-    val opened = remember { vm.servers.flatMap { s -> AppPlugin.entries.map { p -> (s.id to p) to Triple(checks.known(s.id, p), checks.has(s.id, p), checks.work(s.id, p)) } }.toMap() }
-    fun shows(id: String, p: AppPlugin): Boolean {
-        // A fresh answer that the plugin is gone hides its settings, though their values stay.
-        if (checks.known(id, p) == false) return false
-        val (known, had, before) = opened[id to p] ?: Triple(null, false, null)
-        val work = checks.work(id, p)
-        if (work != null && work !== before && !work.running && !work.failed) return checks.has(id, p)
-        return had || known == null && checks.has(id, p)
-    }
-    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so.", color = Palette.Muted, fontSize = 13.sp)
-    AppPlugin.entries.forEach { p -> key(p) { PluginBlock(vm, p, vm.servers.filter { shows(it.id, p) }, scroll) } }
-}
-
-/** How a plugin stands on one server, in a word or two; the reason is in the row under it. */
-internal fun pluginStatus(state: PluginState, away: Boolean, work: PluginWork? = null): String = when {
-    work?.running == true -> "Working…"
-    away -> "Not connected"
-    work?.asks?.isNotEmpty() == true || work?.failed == true -> "Needs you"
-    state is PluginState.Checking -> "Checking…"
-    state is PluginState.Unknown -> "Could not check"
-    state is PluginState.Absent -> "Not installed"
-    state is PluginState.Installed && state.newer != null -> "Update available"
-    state is PluginState.Installed && !state.enabled -> "Turned off"
-    else -> "Up to date"
-}
-
-/**
- * The same for all servers together, by name. A server that is away says nothing here: the check above the list names it.
- * One word when they agree, the server's name when one differs, else how many of each.
- */
-internal fun pluginStands(all: List<Pair<String, String>>): String {
-    val each = all.filter { it.second != "Not connected" }.ifEmpty { return "Not connected" }
-    val odd = each.filter { it.second != "Up to date" }
-    if (odd.isEmpty()) return "Installed"
-    if (each.size == 1) return odd[0].second
-    odd.singleOrNull()?.let { (server, status) -> return if (status == "Not installed") "Not on $server" else "$status on $server" }
-    val words = each.map { it.second }
-    return words.distinct().singleOrNull() ?: words.groupingBy { it }.eachCount().entries.joinToString(" · ") { "${it.value} ${it.key.replaceFirstChar(Char::lowercase)}" }
-}
-
-/** One line that shows the choice and opens the others; [choices] are id and text. */
-@Composable
-internal fun ChoiceMenu(text: String, description: String, tag: String, choices: List<Pair<String, String>>, enabled: Boolean = true, onChoice: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        Surface(color = Palette.Card, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Palette.Line),
-            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList) { open = true }.testTag(tag)) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = description, tint = Palette.Muted)
-            }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            choices.forEach { (id, label) -> key(id) {
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onChoice(id) }, modifier = Modifier.testTag("$tag-$id"))
-            } }
-        }
-    }
-}
-
-/** One plugin: folded to its name, what it does and how it stands; unfolded, a row for each server and its settings. */
-@Composable
-private fun PluginBlock(vm: AppViewModel, plugin: AppPlugin, having: List<Server>, scroll: androidx.compose.foundation.ScrollState) {
-    val checks = vm.pluginChecks
-    val open = checks.unfoldedNow(plugin)
-    FoldCard(plugin.label, plugin.does, pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }),
-        plugin.key, scroll, open, alert = vm.servers.any { checks.needsYou(it.id, plugin) }, seek = vm.seek == plugin.key, onSought = { vm.seek = null }, onFold = { checks.fold(plugin, it) }) {
-        checks.partialWarning(plugin)?.let { w ->
-            Text("On ${w.on.joinToString(", ")} but not on ${w.missing.joinToString(", ")}.", color = Palette.OrangeInk, fontSize = 13.sp,
-                modifier = Modifier.testTag("plugin-partial-${plugin.key}"))
-            TextButton(onClick = { checks.dismissPartial(plugin) }, modifier = Modifier.testTag("plugin-partial-dismiss-${plugin.key}")) { Text("Dismiss") }
-        }
-        vm.servers.forEach { s -> key(s.id) { ServerPlugin(vm, s, plugin) } }
-        if (having.isNotEmpty() && PluginSetting.APPROVAL_NOTICE in plugin.settings)
-            Column(Modifier.testTag("plugin-setting-APPROVAL_NOTICE"), verticalArrangement = Arrangement.spacedBy(8.dp)) { ApprovalNoticeSettings(vm, having) }
-        if (plugin == AppPlugin.APPROVAL_CODE) ApprovalCodeSettings(vm, having)
-        // A plugin with a screen of its own in the left menu has its settings there.
-        when (plugin) {
-            AppPlugin.ADVICE, AppPlugin.COGLOAD -> androidx.compose.material3.OutlinedButton(onClick = { vm.seek = SEEK_ADVICE; vm.openFrom(Screen.Cogload) }, modifier = Modifier.testTag("plugin-settings-${plugin.key}")) { Text("Settings") }
-            AppPlugin.BOARD -> if (vm.boardPageAvailable) androidx.compose.material3.OutlinedButton(onClick = vm::openBoard, modifier = Modifier.testTag("plugin-settings-${plugin.key}")) { Text("Open Board") }
-            else -> {}
-        }
-        PluginMore(vm, plugin)
-    }
-}
-
 /** What few people need: where it shows, the versions, what it works with and what it leaves on a server. */
 @Composable
-private fun PluginMore(vm: AppViewModel, plugin: AppPlugin) {
+internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin) {
     val checks = vm.pluginChecks
     var more by rememberSaveable(plugin.key) { mutableStateOf(false) }
     TextButton(onClick = { more = !more }, modifier = Modifier.testTag("plugin-more-${plugin.key}").semantics { contentDescription = (if (more) "Less about " else "More about ") + plugin.label }) { Text(if (more) "Less" else "More") }
@@ -225,7 +128,7 @@ private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
 /** What [server] has of [plugin], with the buttons that change it there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
+internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
     val checks = vm.pluginChecks
     val row = "${plugin.key}-${server.id}"
     val state = checks.state(server.id, plugin)
