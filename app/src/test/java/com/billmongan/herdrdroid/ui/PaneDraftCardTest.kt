@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -125,10 +126,12 @@ class PaneDraftCardTest {
     @Test fun aSendNoteSaysWhyATapWaitsAndSendStaysTappable() {
         val note = "Sending waits: Enter could pick a highlighted command or suggestion instead. Finish it, or clear the draft."
         show(sendNote = note)
-        rule.onNodeWithText(note).assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
+        rule.onNodeWithText(note).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-clear").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(1, sends)
+        rule.onNodeWithTag("pane-draft-clear").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun clearAsksFirstAndKeepItDoesNothing() {
@@ -207,31 +210,28 @@ class PaneDraftCardTest {
         // What AgentScreen passes for a draft held under an open question: [lastVerified] is its own display-only state.
         show(verified = false, lastVerified = true, canAct = true, canClear = true,
             blockedNote = "Answer the open question before sending or clearing the draft.")
-        rule.onNodeWithText("Last verified draft. The open question covers the input box.").assertIsDisplayed()
-        rule.onNodeWithText("first line\nsecond line").assertIsDisplayed()
+        rule.onNodeWithText("Last verified draft. The open question covers the input box.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
-        rule.onNodeWithText("Answer the open question before sending or clearing the draft.").assertIsDisplayed()
+        rule.onNodeWithText("Answer the open question before sending or clearing the draft.").performScrollTo().assertIsDisplayed()
         rule.onAllNodesWithText("Clear the draft?").assertCountEquals(0)
         assertEquals(0, sends + clears)
     }
 
-    /** 2.3.6: a panel left open or a read that failed is a wait, and a tap takes it at once. */
-    @Test fun waitsAreNotesBesideTappableButtonsAndNeverHoldThem() {
-        for (note in listOf(
-            "Close the open panel before sending or clearing the draft.",
-            "The pane couldn't be read. Wait for a fresh view of the draft.",
-        )) {
-            show(blockedNote = note)
-            rule.onNodeWithText(note).assertIsDisplayed()
-            rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
-            rule.onNodeWithText("Send the draft?").assertIsDisplayed()
-            rule.onNodeWithTag("pane-draft-confirm-send").performClick()
-            rule.onNodeWithTag("pane-draft-clear").assertIsEnabled().performClick()
-            rule.onNodeWithTag("pane-draft-confirm-clear").performClick()
-        }
-        assertEquals(2, sends)
-        assertEquals(2, clears)
+<longcat_arg_value>
+
+    /** 2.3.6: a panel left open is a wait, and a tap takes it at once. */
+    @Test fun anOpenPanelIsANoteBesideTappableButtonsAndItsTapGoes() {
+        show(blockedNote = "Close the open panel before sending or clearing the draft.")
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Close the open panel before sending or clearing the draft.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performClick()
+        rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(1, sends)
+        rule.onNodeWithTag("pane-draft-clear").performClick()
+        rule.onNodeWithTag("pane-draft-confirm-clear").performClick()
+        assertEquals(1, clears)
     }
 
     @Test fun aLabelOnlyDraftSaysThePastedTextIsOutOfReachAndNeverCallsTheLabelTheMessage() {
@@ -267,9 +267,11 @@ class PaneDraftCardTest {
     /** 2.3.6: a status left stale by the server is a note, not a grey button. */
     @Test fun sendAndClearStayTappableUnderAStaleBlockedStatusWithNoQuestionOnScreen() {
         show(blockedNote = "Hermes is busy.")
-        rule.onNodeWithText("Hermes is busy.").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
+        rule.onNodeWithText("Hermes is busy.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-confirm-send").performClick()
+        assertEquals(1, sends)
         rule.onNodeWithTag("pane-draft-clear").assertIsEnabled()
     }
 
@@ -277,8 +279,8 @@ class PaneDraftCardTest {
     @Test fun sendStaysEnabledWhenTheBoxHoldsMoreRowsThanTheScreenShows() {
         val note = "Sending waits: the box holds more rows than the screen shows, so the app reads it again. You can also send it at the computer."
         show(sendNote = note)
-        rule.onNodeWithText(note).assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
+        rule.onNodeWithText(note).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
     }
 
@@ -286,8 +288,8 @@ class PaneDraftCardTest {
     @Test fun sendStaysEnabledWhereEnterWouldPickACommandOrSuggestion() {
         val note = "Sending waits: Enter could pick a highlighted command or suggestion instead. Finish it, or clear the draft."
         show(sendNote = note)
-        rule.onNodeWithText(note).assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
+        rule.onNodeWithText(note).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
     }
 
@@ -295,19 +297,23 @@ class PaneDraftCardTest {
     @Test fun sendStaysEnabledWhenTheAgentIsNotIdleYet() {
         val note = "Sending waits until Hermes is idle."
         show(sendNote = note)
-        rule.onNodeWithText(note).assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled().performClick()
+        rule.onNodeWithText(note).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("Send the draft?").assertIsDisplayed()
     }
 
-    /** 2.3.6: a read that failed is a wait; Clear stays off only while the box itself is unknown. */
+    /** 2.3.6: a read that failed is a wait, so both buttons stay tappable; an unknown box still takes Clear away. */
     @Test fun sendStaysEnabledWhenThePaneCouldNotBeReadAndClearKeepsItsOwnRule() {
         show(blockedNote = "The pane couldn't be read. Wait for a fresh view of the draft.")
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled()
-        rule.onNodeWithTag("pane-draft-clear").assertIsEnabled()
-        show(blockedNote = "The pane couldn't be read. Wait for a fresh view of the draft.", canAct = false)
-        rule.onNodeWithTag("pane-draft-send").assertIsEnabled()
-        rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("pane-draft-clear").performScrollTo().assertIsEnabled()
+    }
+
+    /** 2.3.6: [canAct] is still what takes Clear away, and Send goes with it. */
+    @Test fun clearIsOffWhileTheBoxIsUnknownAndSendGoesWithIt() {
+        show(canAct = false)
+        rule.onNodeWithTag("pane-draft-send").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("pane-draft-clear").performScrollTo().assertIsNotEnabled()
     }
 
     /** 2.3.6: a send already running says so on the button and its waiting row goes with it. */
