@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
