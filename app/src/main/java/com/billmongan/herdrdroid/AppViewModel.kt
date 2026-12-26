@@ -973,6 +973,11 @@ class AppViewModel internal constructor(
     }
     /** 2.3.1: OpenCode's use and the limits the user set (AppViewModelOpenCodeUse.kt). */
     internal val openCodeUsage = OpenCodeUsage(prefs)
+    /** 2.3.5: the token totals of each agent's own session logs (AppViewModelAgentUse.kt). */
+    internal val agentUseProgram: ByteArray by lazy {
+        getApplication<Application>().assets.open("agent_use.py").use { it.readBytes() }
+    }
+    internal val agentUse = AgentUseStore()
     internal val paneStreamScript: ByteArray by lazy {
         getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
     }
