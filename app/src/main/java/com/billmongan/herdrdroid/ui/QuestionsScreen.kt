@@ -193,9 +193,10 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     val asks = (open + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
     // What the chat shows itself is left to the chat.
-    val recommended = vm.recommendations(own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } })
+    val leftOut: ((String, String, String?) -> Boolean)? = own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } }
+    val recommended = vm.recommendations(leftOut)
     Box(Modifier.weight(1f)) { QuestionsList(
-        top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place) } else null,
+        top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
         entries = vm.visibleInboxQuestions().filterNot { mine(it.source.serverId, it.source.pane.id) }, now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },
         policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },

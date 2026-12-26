@@ -25,13 +25,14 @@ import com.billmongan.herdrdroid.questions.Recommendations
 import com.billmongan.herdrdroid.questions.Recommended
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.inertLine
+import com.billmongan.herdrdroid.questions.recommendations
 
 /**
  * 2.3.0: the top of Waiting on you: what one tap would send, each with who recommends it, the button under them, and what
  * came of the last tap. 2.3.2: the coordinator's recommendations have their own button; the agents' own stay under a quieter one.
  */
 @Composable
-internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String) = Column(
+internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String, leftOut: ((String, String, String?) -> Boolean)? = null) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     vm.recommendedRun.line?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("recommended-result")) }
@@ -50,7 +51,9 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String)
             }
             @Composable
             fun advice() {
-                r.note?.let { AdviceNote(it, "recommended-advice") { vm.openAdviceSettings() } }
+                // The words are worked out here, from the same list the bar was given, so the tick that a
+                // clock-dependent line starts can bring the minute's end to the screen on its own.
+                r.note?.let { AdviceNote({ vm.recommendations(leftOut).note }, "recommended-advice") { vm.openAdviceSettings() } }
             }
             // Keep the button steady while advice is pending. Without a coordinator only the explanation is needed.
             if (coordinator.isEmpty() && r.note == NONE_SET) advice()

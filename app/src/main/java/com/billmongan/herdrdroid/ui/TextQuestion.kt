@@ -686,7 +686,7 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
             val advice = LocalQuestionAdvice.current?.prose(q)
             ProseAnswer(q, sending, onSend, onPick, advice)
-            QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, LocalQuestionAdvice.current?.note(q),
+            QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, { LocalQuestionAdvice.current?.note(q) },
                 onSend = recommendedReply(q, advice, onSend, onPick), sending = sending)
         }
     }
@@ -787,7 +787,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
-            QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended, LocalQuestionAdvice.current?.note(w.question),
+            QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended, { LocalQuestionAdvice.current?.note(w.question) },
                 onSend = recommendedReply(w.question, advice, onSend, onPick))
         }
     }

@@ -321,7 +321,7 @@ class Pages235UiTest {
 
     @Test fun aServerThatNamesNoPrivatePanesSaysWhatToDo() {
         var opened = 0
-        rule.setContent { AdviceNote(ADVICE_UNSURE, "note") { opened++ } }
+        rule.setContent { AdviceNote({ ADVICE_UNSURE }, "note") { opened++ } }
         rule.onNodeWithTag("note").assertTextContains("Tap to see what to do", substring = true).performClick()
         assertEquals(1, opened)
     }

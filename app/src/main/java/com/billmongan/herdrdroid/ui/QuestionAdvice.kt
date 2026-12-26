@@ -157,9 +157,15 @@ internal fun String.adviceClockRuns(): Boolean =
     this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS)
 
 
-/** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
+/**
+ * Why there is no advice (yet). Where the setting is the reason, a tap opens it. [note] is called again on every
+ * [rememberAdviceTick] while its words depend on the clock, so a card that is already on screen shows the change with
+ * no touch and no new data; the tick lives here, where the words are worked out, never in a caller that has already
+ * finished them.
+ */
 @Composable
-internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) {
+internal fun AdviceNote(note: () -> String?, tag: String, onSettings: () -> Unit) {
+    val text = note() ?: return
     if (text.adviceClockRuns()) rememberAdviceTick()
     Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
     modifier = (if (text in SETTING_NOTES) Modifier.clickable(role = Role.Button, onClick = onSettings).heightIn(min = 48.dp).wrapContentHeight() else Modifier).polite().testTag(tag))
@@ -167,7 +173,7 @@ internal fun AdviceNote(text: String, tag: String, onSettings: () -> Unit) {
 
 /** After the controls, so a late reply does not push them down. */
 @Composable
-internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: String? = null, onSend: (() -> Unit)? = null, sending: Boolean = false) {
+internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (() -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
         note?.let { AdviceNote(it, "question-advice") { source?.onSettings?.invoke() } }

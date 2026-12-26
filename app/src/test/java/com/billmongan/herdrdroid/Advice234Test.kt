@@ -508,6 +508,8 @@ class Advice234Test {
         vm.waiting.batch.advice.clockShiftForTest = 61_000L
         rule.mainClock.advanceTimeBy(61_000)
         rule.waitForIdle()
+        // The card on screen changes by itself: no touch, no new data, no other state.
+        rule.onNodeWithTag("recommended-advice").assertTextContains("No recommendation yet", substring = true)
         val shown = vm.waiting.batch.advice.note(vm.waiting.open().single())
         assertTrue("the VM says so: $shown", shown != ADVICE_WAITING && shown != ADVICE_SOON)
     }
