@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.AgentUseSummary
 import com.billmongan.herdrdroid.herdr.KindDollars
 import com.billmongan.herdrdroid.herdr.UseDollars
@@ -14,6 +16,7 @@ import org.junit.runner.RunWith
 /** 2.3.5: the agent token line on the card and the Usage screen. */
 @RunWith(AndroidJUnit4::class)
 class AgentUseViewsTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     private fun dollars(total: Double, estimated: Boolean, known: Boolean = true) =
