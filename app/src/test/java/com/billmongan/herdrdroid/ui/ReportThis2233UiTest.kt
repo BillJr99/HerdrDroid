@@ -194,7 +194,8 @@ class ReportThis2233UiTest {
     @Test fun theReviewCopiesExactlyWhatItShows() {
         rule.setContent {
             ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
-                onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {}, onCopy = { lines, note -> clip = report(lines, note) })
+                onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {},
+                onCopy = { lines, note -> clip = "HerdrDroid problem report\n" + copyOf(lines, note) })
         }
         // Take one line out, add a sentence: that is what the copy holds.
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
@@ -205,11 +206,6 @@ class ReportThis2233UiTest {
         assertTrue("the sentence went", "Note: Idle." in clip)
     }
 
-    private var clip = ""
-    private var copied = ""
-    private fun report(lines: List<String>, note: String) =
-        (listOf("HerdrDroid problem report") + lines + listOfNotNull(note.trim().takeIf { it.isNotEmpty() }?.let { "\nNote: $it" })).joinToString("\n")
-
     /** A list row for one crash file, as [reportEntries] makes it. */
     private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
         ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", "IllegalStateException", crash.text, null)
@@ -219,7 +215,7 @@ class ReportThis2233UiTest {
         rule.setContent {
             ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
                 onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {},
-                onCopy = { lines, note -> clipboard(lines, note) },
+                onCopy = { lines, note -> clip = copyOf(lines, note) },
                 deliveryLine = "Goes to lead on Desk.", onSend = { lines, note -> sent += lines to note })
         }
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
@@ -238,23 +234,23 @@ class ReportThis2233UiTest {
 
     private val sent = mutableListOf<Pair<List<String>, String>>()
     private var clip = ""
-    private fun clipboard(lines: List<String>, note: String) { clip = lines.joinToString("\n") + "\nNote: $note" }
+    private fun copyOf(lines: List<String>, note: String) = lines.joinToString("\n") + if (note.isBlank()) "" else "\nNote: $note"
     private fun clipboardText(): String = clip
 
     /** 2.3.6 slice 5: one Diagnostics list holds both kinds, and a row's Copy holds that report's own words. */
     @Test fun oneListHoldsACrashReportAndCopiesIt() {
-        copied = ""
+        clip = ""
         val vm = AppViewModel(app)
         try {
             CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
-                    ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> copied = text }, onClose = {})
+                    ReportsList(vm, listOf(entry(crash)), note = null, onNote = {}, onCopy = { _, text -> clip = text }, onClose = {})
                 }
             }
             rule.onNodeWithContentDescription("Copy report: IllegalStateException").performScrollTo().performClick()
-            rule.runOnIdle { assertEquals(crash.text, copied) }
+            rule.runOnIdle { assertEquals(crash.text, clip) }
             rule.onNodeWithContentDescription("View report: IllegalStateException").performScrollTo().performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
