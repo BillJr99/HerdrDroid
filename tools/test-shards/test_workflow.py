@@ -31,6 +31,24 @@ class WorkflowTest(unittest.TestCase):
         needs = set(load()["jobs"]["release"]["needs"])
         self.assertEqual(GATES - needs, set())
 
+    def test_every_gradle_job_waits_for_the_compile_job(self):
+        """A compile error must stop one machine, not eleven."""
+        jobs = load()["jobs"]
+        self.assertNotIn("needs", jobs["compile"])
+        for name in ("lint", "build", "unit-tests", "ui-emulator"):
+            self.assertEqual(jobs[name]["needs"], "compile", name)
+
+    def test_compiled_code_is_shared_and_only_a_help(self):
+        jobs = load()["jobs"]
+        up = next(s for s in jobs["compile"]["steps"] if "upload-artifact" in str(s.get("uses")))
+        for name in ("lint", "unit-tests", "ui-emulator"):
+            down = next(s for s in jobs[name]["steps"] if s.get("name") == "Compiled code")
+            self.assertEqual((down["with"]["name"], down["with"]["path"]), (up["with"]["name"], up["with"]["path"]))
+            self.assertIs(down["continue-on-error"], True, name)
+            self.assertIn("--build-cache", str(jobs[name]["steps"]), name)
+        # The job that holds the signing key takes nothing from another job.
+        self.assertNotIn("download-artifact", str(jobs["build"]["steps"]))
+
     def test_build_job_is_read_only_without_stored_credentials(self):
         build = load()["jobs"]["build"]
         self.assertEqual(build.get("permissions"), {"contents": "read"})
