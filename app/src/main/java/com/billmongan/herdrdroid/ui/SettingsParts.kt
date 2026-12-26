@@ -50,7 +50,8 @@ internal fun AppViewModel.settingsSummary(part: SettingsPart): String = when (pa
     SettingsPart.APPEARANCE -> listOf(themeMode.label, if (Palette.dark) darkPalette.label else lightPalette.label, readingFont.label).joinToString(" · ")
     SettingsPart.LOCK -> if (appLock) "Asks for your fingerprint" else "Off"
     SettingsPart.CHATS -> listOf(savedMessages.all.size.let { if (it == 1) "1 saved message" else "$it saved messages" },
-        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off").joinToString(" · ")
+        // Commas, not " · ": the note is one line at 13 sp, and at 320 dp " · " broke a part word by word ("checkpoints / on").
+        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off").joinToString(", ")
     SettingsPart.UPDATES -> "HerdrDroid ${BuildConfig.VERSION_NAME}" + if (updates.newer != null || pluginChecks.updates.ready.isNotEmpty()) " · update available" else ""
     else -> ""
 }
