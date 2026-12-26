@@ -38,7 +38,7 @@ class SettingsSummary236Test {
         // The count is the only part the test app's own saved messages could disturb.
         rule.runOnUiThread { vm!!.savedMessages.all.toList().forEach { vm!!.savedMessages.delete(it.id) } }
         val summary = vm!!.settingsSummary(SettingsPart.CHATS)
-        assertEquals("0 saved messages, proof on, checkpoints on", summary)
+        assertEquals("0 saved messages, proof on, checkpoints on, stuck drafts sent", summary)
         // The summary is the note under the Chats row in the list, so that is the
         // row the test drives: the note is one line at 13 sp.
         rule.setContent { SettingsScreen(vm!!, Screen.Home) }

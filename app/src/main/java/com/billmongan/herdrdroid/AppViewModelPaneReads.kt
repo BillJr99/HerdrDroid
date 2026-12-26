@@ -819,6 +819,9 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     val plain = com.billmongan.herdrdroid.herdr.paneDraftOf(text, agent)?.text
         ?: com.billmongan.herdrdroid.herdr.inputLineOf(text, agent)
     val key = listOf(paneId, plain, Occupant.of(o.pane), o.visit, o.connection, now.status)
+    // 2.3.6 C: when this exact draft was first seen unchanged, so one that sits [STUCK_DRAFT_QUIET_MS] can be
+    // sent by the app itself. Any change (new text, another occupant, a new visit) starts it over.
+    if (stuckDraftSince[key]?.first != plain) stuckDraftSince[key] = plain to System.currentTimeMillis()
     // 2.2.20: a "typed as plain text" verdict is never reused: the same words can be a real paste now (its styles are not in the key).
     if (key == draftReadFor && paneDraft?.literalLabel != true) {
         // Same plain line, occupant and status: the last verdict stands (a draft keeps its card).
@@ -852,11 +855,46 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
             statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
             com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName),
             literalLabel = it.literalLabel, automaticNotice = it.automaticNotice)
+        // 2.3.6 C: this draft has now been seen unchanged once; sendStuckDraft sends it once its quiet time is up.
+        sendStuckDraft(paneId, shown, key)
         paneDraft?.takeIf { d -> d == shown } ?: shown
     }
 }
 
 internal fun AppViewModel.sendPaneDraftImpl(shown: PaneDraftShown) = paneDraftAct(shown, clear = false)
+
+/**
+ * 2.3.6 C: sends a draft that has sat unchanged for [STUCK_DRAFT_QUIET_MS], so text typed at the computer is not
+ * left hanging. Never fires while anything on screen could take the Enter instead: a question, approval, picker,
+ * password, code or shell prompt, a usage panel, a scrolled-back screen, another agent in the pane, or a command
+ * ([draftSendBlock]); never on placeholder text (there is no draft to send); and only once per exact text, so a
+ * second round does not send it again. It goes through the same guarded Enter as a tap.
+ */
+internal suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraftShown, key: List<Any?>) {
+    if (!stuckDrafts.on) return
+    val seen = stuckDraftSince[key] ?: return
+    if (seen.first != shown.text) return
+    if (System.currentTimeMillis() - seen.second < com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS) return
+    if (paneDraftBusy(paneId) != null || draftActions.containsKey(shown.target.server to paneId)) return
+    val target = draftTargetNow(shown.target) ?: return
+    val live = quietly { c -> if (c === target.client) c.readStyledViewport(paneId, target.connection, timeoutSeconds = 2) } ?: return
+    val pane = quietly { c -> if (c === target.client) c.cardPane(paneId, target.connection) } ?: return
+    if ((pane.scrollOffset ?: 0) != 0 || !sameKeyOccupant(target.pane, pane)) return
+    val prompt = detectPrompt(forPhone(live), pane.status == Status.NEEDS_YOU, pane.agent, versionOf(paneId))
+    if (prompt != null || hasRealDialogSignal(live, pane.agent) || dismissibleUsageFrame(pane.agent, live) != null) return
+    val draft = paneDraftOf(live, pane.agent) ?: return
+    if (!draft.bounded || !sameShownDraft(shown.text, draft.text)) return
+    if (draftSendBlock(draft, effectiveStuckStatus(pane, live), pane.agentName) != null) return
+    if (pane.status == Status.WORKING) return
+    // Sent once: the marker is taken before the send, so a round that races it never sends twice.
+    if (stuckDraftSent.putIfAbsent(shown.target.server to paneId to shown.text, true) != null) return
+    DiagLog.log("draft", "$paneId: sent a stuck draft of ${shown.text.length} chars", shown.target.server)
+    sendPaneDraftImpl(shown.copy(target = target))
+}
+
+/** A raw blocked status left over by the server counts as idle here, as it does on Send draft. */
+private fun effectiveStuckStatus(pane: Pane, live: String): Status =
+    if (com.billmongan.herdrdroid.herdr.isStaleBlockedStatus(pane.agent, pane.status, live)) Status.IDLE else pane.status
 
 /**
  * 2.3.6 (hd236-drafts A): what the pane's draft card says while the app waits to see whether a Send

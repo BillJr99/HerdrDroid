@@ -51,7 +51,8 @@ internal fun AppViewModel.settingsSummary(part: SettingsPart): String = when (pa
     SettingsPart.LOCK -> if (appLock) "Asks for your fingerprint" else "Off"
     SettingsPart.CHATS -> listOf(savedMessages.all.size.let { if (it == 1) "1 saved message" else "$it saved messages" },
         // Commas, not " · ": the note is one line at 13 sp, and at 320 dp " · " broke a part word by word ("checkpoints / on").
-        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off").joinToString(", ")
+        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off",
+        if (stuckDrafts.on) "stuck drafts sent" else "stuck drafts kept").joinToString(", ")
     SettingsPart.UPDATES -> "HerdrDroid ${BuildConfig.VERSION_NAME}" + if (updates.newer != null || pluginChecks.updates.ready.isNotEmpty()) " · update available" else ""
     else -> ""
 }
@@ -70,7 +71,7 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     fun part(part: SettingsPart, vararg labels: Pair<String, String>) = labels.forEach { (label, words) -> add(SettingEntry(label, part.title, words, part = part)) }
     part(SettingsPart.APPEARANCE, "Theme" to "dark light colour color look", "Palette" to "dark light colour color", "Reading font" to "text letters")
     part(SettingsPart.LOCK, "Ask for my fingerprint when HerdrDroid opens" to "security unlock")
-    part(SettingsPart.CHATS, "Saved messages" to "snippets", "Show proof under a finished turn" to "tests commits", "Make a checkpoint before each message" to "undo git")
+    part(SettingsPart.CHATS, "Saved messages" to "snippets", "Show proof under a finished turn" to "tests commits", "Make a checkpoint before each message" to "undo git", "Send stuck drafts" to "typed unsent draft")
     part(SettingsPart.UPDATES, "Check for updates on launch" to "new version plugins", "What's new" to "changes version")
     part(SettingsPart.NOTIFICATIONS, "Tell me when an agent needs me" to "alerts sound watching battery", "Watch my other servers too" to "alerts",
         "Morning summary" to "daily", "Quiet hours" to "night sound silent days")

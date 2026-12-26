@@ -881,6 +881,14 @@ class AppViewModel internal constructor(
         internal set
     /** 2.3.6 A: the send watch still running per (server, pane), so a second tap does not start another. */
     internal val draftWatchJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+    /**
+     * 2.3.6 C: when each exact draft was first seen unchanged, keyed as [readPaneDraft] keys its reads.
+     * One that sits [com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS] is sent by the app itself.
+     */
+    internal val stuckDraftSince = java.util.concurrent.ConcurrentHashMap<List<Any?>, Pair<String, Long>>()
+
+    /** 2.3.6 C: the exact drafts already sent by the app itself, so one is never sent twice. */
+    internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, Boolean>()
     fun paneDraftBusy(paneId: String): String? = current?.id?.let { draftActions[it to paneId] }
     /**
      * The last styled verdict and what it was read for (2.1.0): the pane, the input line on the plain
@@ -976,6 +984,8 @@ class AppViewModel internal constructor(
     /** hd232-ask-two: the last asked pairs on this phone, sealed as typed answers are. */
     internal val askTwoStore by lazy { openAskTwo(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
+    /** 2.3.6 (hd236-drafts C): send a draft that has sat unchanged, on by default, from Settings. */
+    internal val stuckDrafts = StuckDrafts(getApplication())
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
     }

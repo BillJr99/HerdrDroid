@@ -2987,6 +2987,73 @@ class SuccessiveCardAnswerTest {
         assertTrue(watchLine().orEmpty(), watchLine().orEmpty().contains("input box is empty"))
     }
 
+    // ---- 2.3.6 (C): a draft left sitting is sent by the app itself, once, and never where it must not ----
+
+    /**
+     * Backs the map's one entry for "p1" by [ago], as an earlier round would have recorded it. The reader
+     * records every key it reads, so the last entry is this pane's draft.
+     */
+    private fun Fixture.seenAgo(text: String, ago: Long) {
+        val key = vm.stuckDraftSince.keys.lastOrNull { (it as? List<*>)?.firstOrNull() == "p1" }
+            ?: listOf<Any?>("p1", text)
+        vm.stuckDraftSince[key] = text to (System.currentTimeMillis() - ago)
+    }
+
+    /** A draft that has sat 20 seconds unchanged goes by itself, through the same guarded Enter. */
+    @Test fun aDraftThatSitsUnchangedIsSentByTheAppItself() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        afterSend = hermesBox("❯ ")
+        seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS + 5_000)
+        frame = hermesBox("❯ run the build")
+        readSelectedPane()
+        drainWithTime { sent.any { it == "enter" } }
+        assertEquals("the app pressed Enter once for the stuck draft", 1, sent.count { it == "enter" })
+    }
+
+    /** Off in Settings: nothing is sent, however long it sits. */
+    @Test fun offInSettingsLeavesTheDraftAlone() = fixture("hermes", hermesBox("❯ run the build")) {
+        vm.stuckDrafts.change(false)
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS * 4)
+        frame = hermesBox("❯ run the build")
+        readSelectedPane()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue("nothing was typed with the switch off", sent.isEmpty())
+    }
+
+    /** A slash command is offered Send and Clear instead, never sent by the app. */
+    @Test fun aSlashCommandIsNeverSentByTheAppItself() = fixture("hermes", hermesBox("❯ /clear")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS * 4)
+        frame = hermesBox("❯ /clear")
+        readSelectedPane()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue("a command is not sent by the app", sent.isEmpty())
+    }
+
+    /** One text is sent once: a second round does not send it again. */
+    @Test fun theSameStuckTextIsSentOnlyOnce() = fixture("hermes", hermesBox("❯ run the build")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        afterSend = hermesBox("❯ ")
+        seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS + 5_000)
+        frame = hermesBox("❯ run the build")
+        readSelectedPane()
+        drainWithTime { sent.any { it == "enter" } }
+        val first = sent.count { it == "enter" }
+        frame = hermesBox("❯ run the build")
+        readSelectedPane()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals("no second send of the same text", first, sent.count { it == "enter" })
+    }
+
     @Test fun hermesDraftIsShownAndSendDraftPressesEnterOnce() = fixture("hermes", hermesBox("❯ Please draft the reply", "about the vault push")) {
         status(Status.IDLE)
         readSelectedPane()
