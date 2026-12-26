@@ -164,7 +164,7 @@ internal fun String.adviceClockRuns(): Boolean =
  * finished them.
  */
 @Composable
-internal fun AdviceNote(note: () -> String?, tag: String, onSettings: () -> Unit) {
+internal fun AdviceNote(note: @Composable () -> String?, tag: String, onSettings: () -> Unit) {
     val text = note() ?: return
     if (text.adviceClockRuns()) rememberAdviceTick()
     Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
@@ -173,7 +173,7 @@ internal fun AdviceNote(note: () -> String?, tag: String, onSettings: () -> Unit
 
 /** After the controls, so a late reply does not push them down. */
 @Composable
-internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (() -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false) {
+internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
         note?.let { AdviceNote(it, "question-advice") { source?.onSettings?.invoke() } }
