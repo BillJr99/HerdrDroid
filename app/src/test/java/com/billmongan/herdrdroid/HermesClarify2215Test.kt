@@ -111,6 +111,12 @@ class HermesClarify2215Test {
         readSelectedPane()
         val typed = displayed()
         assertTrue("the card shows the answer line", typed.hermesTypedClarify)
+        val pane = checkNotNull(vm.pane("p1"))
+        val route = vm.sendComposerText(pane, "Follow up", typed, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(AppViewModel.ComposerRoute.QUEUED, route)
+        assertEquals("Follow up", vm.queued.single().text)
+        assertEquals(listOf("down down down enter"), sent)
+        assertFalse(vm.answerInFlight("p1"))
         beforeCheck = { ansiOverride = capture("long-other-editor-2") }
         afterTextFn = { capture("long-other-after") }
         vm.answerTyped(checkNotNull(vm.cardTarget("p1")), typed, null, "Anna does it", delivered = {})

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -383,6 +384,28 @@ class QueueDefault2220Test {
         assertEquals(1, prompts().size)
     }
 
+    @Test fun messagesSentDuringAQuestionWaitInOrderUntilTheTerminalClosesIt() =
+        screen(status = Status.NEEDS_YOU, frame = question) {
+            rule.onNodeWithText("Send after the question").assertExists()
+            tapBlue("first follow-up")
+            tapBlue("second follow-up")
+            passes()
+            assertTrue("never typed into the prompt: $writes", writes.isEmpty())
+            assertEquals("", vm.composerDraft("p1"))
+            assertEquals(listOf("first follow-up", "second follow-up"), vm.queued.map { it.text })
+            rule.runOnUiThread {
+                val restored = AppViewModel(ApplicationProvider.getApplicationContext())
+                try {
+                    assertEquals(listOf("first follow-up", "second follow-up"), restored.queued.map { it.text })
+                    assertTrue(restored.queued.all { it.occupant?.terminalId == terminal && it.stuck })
+                } finally { restored.clearForTest() }
+            }
+            becomes(Status.IDLE)
+            until("both messages after the answer") { prompts().size >= 2 }
+            passes()
+            assertEquals(listOf("prompt:first follow-up", "prompt:second follow-up"), prompts())
+        }
+
     @Test fun aQuestionHoldsTheMessageAndSendImmediatelySaysWhyOnTheRow() = screen {
         send("not into the dialog")
         becomes(Status.NEEDS_YOU, question)
@@ -391,17 +414,59 @@ class QueueDefault2220Test {
         // The queued bubble now scrolls with Chat. Bring it back above the open question before tapping.
         row("not into the dialog").performScrollTo().assertIsDisplayed()
         hold("not into the dialog")
-        menu("Send immediately").performClick()
-        passes(1)
+        menu("Send immediately").assertIsEnabled().performClick()
+        val why = "Answer the pending question before sending."
+        until("queued row explains the hold") { vm.queued.singleOrNull()?.note == why }
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
-        assertTrue(vm.queued.single().note.orEmpty(), vm.queued.single().note.orEmpty().contains("question"))
-        rule.onNodeWithText(vm.queued.single().note!!).assertExists()
+        assertEquals("not into the dialog", vm.queued.single().text)
+        rule.onNodeWithText(why, substring = true).assertExists()
         becomes(Status.IDLE)
         until("after the answer") { prompts().isNotEmpty() }
         passes()
         assertEquals(listOf("prompt:not into the dialog"), prompts())
     }
+
+    @Test fun sendImmediatelyChecksThePaneEvenWhenTheTerminalStillShowsAQuestion() =
+        screen(status = Status.NEEDS_YOU, frame = question, terminal = true) {
+            tapBlue("queued follow-up")
+            val sendNow = rule.onNodeWithText("Send immediately").assertIsEnabled()
+            rule.onNodeWithText("Answer the question first", substring = true).assertExists()
+            assertTrue(writes.isEmpty())
+            frame = idle // Only the tap's fresh read sees this. Leave the displayed card and status alone.
+            sendNow.performClick()
+            until("queued message sent") { writes.isNotEmpty() }
+            passes()
+            assertEquals(listOf("prompt:queued follow-up"), writes)
+        }
+
+    private fun forceHeldMessage(fresh: String) = screen(status = Status.NEEDS_YOU, frame = question) {
+        rule.runOnUiThread {
+            state("pendingSends", listOf(AppViewModel.PendingSend(7, "p1", "held follow-up", System.currentTimeMillis(), 0,
+                waiting = true, held = "a draft is in the pane", serverId = "fixture", recipient = vm.pane("p1"))))
+        }
+        rule.onNodeWithText("Force send immediately").assertIsEnabled()
+        rule.onNodeWithText("Answer the question first", substring = true).assertExists()
+        hold("held follow-up")
+        val sendNow = menu("Force send immediately").assertIsEnabled()
+        assertTrue(writes.isEmpty())
+        frame = fresh
+        sendNow.performClick()
+        if (fresh == question) {
+            val why = waitingToSend("a question is open in it; answer it first")
+            until("held row explains the hold") { vm.pendingSends.singleOrNull()?.said == why }
+            assertEquals("held follow-up", vm.pendingSends.single().text)
+            rule.onNodeWithText(why, substring = true).assertExists()
+            assertTrue("no keys or text into a question: $writes", writes.isEmpty())
+        } else {
+            until("held message sent") { writes.isNotEmpty() }
+            passes()
+            assertEquals(listOf("prompt:held follow-up"), writes)
+        }
+    }
+
+    @Test fun forceSendKeepsTheHeldMessageWhenTheQuestionIsStillOpen() = forceHeldMessage(question)
+    @Test fun forceSendSendsTheHeldMessageOnceWhenTheCardIsStale() = forceHeldMessage(idle)
 
     @Test fun aMessageNeverGoesToAnotherAgentAndComesBackToTheBox() = screen {
         send("for claude only")

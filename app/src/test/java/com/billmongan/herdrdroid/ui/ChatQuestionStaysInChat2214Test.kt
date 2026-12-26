@@ -45,7 +45,7 @@ class ChatQuestionStaysInChat2214Test {
             }
         }
 
-        rule.onNodeWithText("Type your answer").performScrollTo().performClick()
+        rule.onNodeWithText("Type an answer or chat about this").performScrollTo().performClick()
         rule.onNodeWithText("opens an answer field in Chat").assertExists()
         rule.onNodeWithText("opens Terminal").assertDoesNotExist()
         rule.runOnIdle {

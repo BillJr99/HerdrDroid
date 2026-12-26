@@ -6,6 +6,8 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -80,8 +82,12 @@ class WaitingNoticeOnScreen2219Test {
         rule.onNodeWithText("Show terminal").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Terminal").assertIsDisplayed()
-        for (said in listOf("is waiting", "waiting for your answer", "waiting for you", "Needs you", "Back to the question", "Send after answer"))
+        for (said in listOf("is waiting", "waiting for your answer", "waiting for you", "Needs you", "Back to the question"))
             rule.onAllNodesWithText(said, substring = true, ignoreCase = true).assertCountEquals(0)
+        // Only a confirmed question changes the message box placeholder.
+        val hint = "Send after the question"
+        rule.onAllNodesWithText(hint, substring = true, ignoreCase = true).assertCountEquals(if (text.isEmpty()) 0 else 1)
+        if (text.isNotEmpty()) rule.onNode(hasSetTextAction() and hasText(hint)).assertIsDisplayed()
         // The card is one tap away, and is itself again in the chat view.
         rule.onNodeWithText("Back to chat").performClick()
         rule.waitForIdle()

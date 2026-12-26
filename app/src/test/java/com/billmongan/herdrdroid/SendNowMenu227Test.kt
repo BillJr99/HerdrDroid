@@ -396,7 +396,20 @@ class SendNowMenu227Test {
         }
     }
 
-    /** A greyed message in the agent's own queue: Send immediately stays tappable with its reason shown under it. */
+    @Test fun aQuestionKeepsImmediateSendEnabledForAFreshCheckInTheAgentQueue() {
+        var tapped = 0
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.UserBubble("after the card", 14f, sending = true, onQuote = {},
+                onSendNow = { tapped++ }, questionOpen = true)
+        }
+        rule.onNodeWithText("after the card").performTouchInput { longClick() }
+        rule.onNodeWithText("Send immediately").assertIsEnabled()
+        rule.onNodeWithText("Answer the question first").assertExists()
+        rule.onNodeWithText("Send immediately").performClick()
+        rule.runOnIdle { assertEquals(1, tapped) }
+    }
+
+    /** Other holds still let the user ask for a fresh check. */
     @Test fun aGreyedMessagesSendImmediatelyIsNeverDisabled() {
         var tapped = 0
         rule.setContent {

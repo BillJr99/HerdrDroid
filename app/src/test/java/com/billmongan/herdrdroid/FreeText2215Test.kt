@@ -617,8 +617,7 @@ class FreeText2215Test {
         assertFalse(delivered)
     }
 
-    // Codex 3: two message-box Sends of the same answer while the first is in flight: one submission, no queue.
-    @Test fun c3SecondComposerSendOfTheSameAnswerIsNotQueued() = fixture("copilot", "07-q2") {
+    @Test fun c3MessageMatchingAnInFlightCardAnswerQueuesSeparately() = fixture("copilot", "07-q2") {
         readSelectedPane()
         val card = shown()
         afterKeys = { keys -> when (keys) {
@@ -628,13 +627,13 @@ class FreeText2215Test {
         } }
         afterText = screen("copilot", "09-typed-direct")
         val pane = checkNotNull(vm.pane("p1"))
-        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        vm.answerTyped(vm.paneTextTarget, card, card.choice("Other"), "tiger") {}
         assertTrue("the first answer is held in flight", vm.answerInFlight("p1"))
-        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
-        assertEquals(ANSWER_ALREADY_SENDING, vm.notice)
+        assertEquals(AppViewModel.ComposerRoute.QUEUED, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        assertEquals(pane, vm.queued.single().occupant)
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
-        assertEquals("nothing queued behind the question", 0, vm.queued.size)
+        assertEquals("tiger", vm.queued.single().text)
     }
 
     // Codex 4: Grok's receipt needs positive evidence; a blank or bare redraw is not one.
@@ -716,8 +715,7 @@ class FreeText2215Test {
         assertFalse(gone)
     }
 
-    // PR #31 review 2: Send, then When idle with the same answer while it waits for its read-back: queued never.
-    @Test fun p2WhenIdleDuringAnInFlightAnswerIsNotQueued() = fixture("copilot", "07-q2") {
+    @Test fun p2WhenIdleDuringAnInFlightCardAnswerQueuesTheMessage() = fixture("copilot", "07-q2") {
         readSelectedPane()
         val card = shown()
         afterKeys = { keys -> when (keys) {
@@ -727,14 +725,13 @@ class FreeText2215Test {
         } }
         afterText = screen("copilot", "09-typed-direct")
         val pane = checkNotNull(vm.pane("p1"))
-        assertEquals(AppViewModel.ComposerRoute.ANSWERING, vm.sendComposerText(pane, "tiger", card, vm.cardTarget("p1"), terminalView = false))
+        vm.answerTyped(vm.paneTextTarget, card, card.choice("Other"), "tiger") {}
         assertTrue(vm.answerInFlight("p1"))
-        assertFalse(vm.queueComposerWhenIdle(pane, "tiger", card, preview = false))
-        assertEquals(ANSWER_ALREADY_SENDING, vm.notice)
-        assertEquals(0, vm.queued.size)
+        assertTrue(vm.queueComposerWhenIdle(pane, "tiger", card, preview = false))
+        assertEquals(pane, vm.queued.single().occupant)
         drainWithTime { !vm.answerInFlight("p1") }
         assertEquals(listOf("down down down", "text:tiger", "enter"), sent)
-        assertEquals("nothing queued to send after the question closes", 0, vm.queued.size)
+        assertEquals("tiger", vm.queued.single().text)
     }
 
     // PR #31 review 4: the Chat button and the dispatch both use Copilot's structural Other row.

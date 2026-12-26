@@ -129,6 +129,26 @@ internal val SCENES: List<Scene> = listOf(
         part("sign in") { signIn() }
         CLAUDE_CARDS.forEachIndexed { i, n -> part(n) { openPane("w1:p$i"); pages("card", 3) } }
         part("nothing went out by itself") { check(received().none { it.optString("kind") == "key" }) { "a key went out before a tap: ${received()}" } }
+        part("a message waits behind a question") {
+            val pane = "w1:p0"
+            val text = "Add a border to the sample too."
+            openPane(pane)
+            see("Blue", "Send after the question")
+            send(text)
+            see("Waits behind the question")
+            picture("queued")
+            check(received().none { it.optString("pane") == pane && it.optString("kind") in setOf("key", "text", "message") }) {
+                "Something reached the pane before the card was answered"
+            }
+            go("Blue")
+            val answer = key(pane, "enter")
+            val followUp = message(pane, text)
+            arrived("the card answer", test = answer)
+            arrived("the queued message", test = followUp)
+            val events = received().filter { answer(it) || followUp(it) }
+            check(events.size == 2 && answer(events.first()) && followUp(events.last())) { "Expected the answer then the message, got $events" }
+            picture("delivered")
+        }
         part("refuse") { openPane("w1:p7"); go("No"); settle(2_500); picture("after No"); check(received().any { it.optString("pane") == "w1:p7" }) { "nothing arrived" } }
     },
     Scene("cards-others", mapOf(HARBOR to scene(*OTHERS.mapIndexed { i, (agent, screen) -> pane("w1:p$i", "$agent asks", agent = agent, status = "blocked", screen = screen,

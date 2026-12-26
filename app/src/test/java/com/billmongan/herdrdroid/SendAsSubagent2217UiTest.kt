@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.SubagentTemplates
 import com.billmongan.herdrdroid.herdr.UsageOverlay
+import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -244,7 +245,7 @@ class SendAsSubagent2217UiTest {
         }
     }
 
-    @Test fun h1_openWriteInQuestionDoesNotHijackAnswerOrMutateDraft() {
+    @Test fun h1_openWriteInQuestionQueuesTheWrappedTaskAndClearsTheDraft() {
         val pc = Computer("claude", paneStatus = Status.NEEDS_YOU)
         val vm = setUp(pc)
         try {
@@ -256,7 +257,8 @@ class SendAsSubagent2217UiTest {
                 vmState<String>(vm, "paneText").value = askScreen
                 vmState<AppViewModel.CardTarget?>(vm, "paneTextTarget").value = vm.cardTarget("p1")
                 val card = vm.questionCardFor("p1", vm.cardParse("p1", askScreen), "Claude", askScreen)
-                assertNotNull("the fixture must be a confirmed write-in", vm.composerClaudeWriteIn(card, preview = false))
+                val confirmed = checkNotNull(vm.confirmedComposerQuestion(card, preview = false))
+                assertTrue(confirmed.choices.any { confirmed.isClaudeWriteInChoice(it) })
             }
             rule.onNode(hasSetTextAction()).performTextInput("Audit the parser")
             rule.onNodeWithText("⋯").performClick()
@@ -264,7 +266,11 @@ class SendAsSubagent2217UiTest {
             rule.onNodeWithText(SEND_AS_SUBAGENT_ITEM).performClick()
             rule.runOnIdle {
                 assertNull("Open write-in question must not be answered via Send as subagent", vm.chatAnswerDraft("sub-fixture", "p1"))
-                assertEquals("Audit the parser", vm.composerDraft("p1"))
+                assertEquals("", vm.composerDraft("p1"))
+                val queued = vm.queued.single()
+                val id = queued.text.substringAfter("TASK BEGINS (id ").substringBefore(")")
+                assertEquals(SubagentTemplates.wrap("claude", "Audit the parser", id), queued.text)
+                assertEquals(vm.pane("p1"), queued.occupant)
                 assertTrue(pc.writes.isEmpty())
             }
         } finally {
