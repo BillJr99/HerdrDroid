@@ -195,12 +195,27 @@ def question(p, text):
             lines.pop()
     for i, line in enumerate(lines):
         lines[i] = re.sub(r"^Question \d+/\d+:\s*| \(You can also type your own answer.*$", "", line)
-    end = next((i for i in reversed(range(len(lines))) if lines[i].endswith("?") and not OPTION.match(lines[i])), None)
-    if end is None:
-        if not blocked:
+    marked = [i for i, line in enumerate(lines) if line.startswith(("● ", "• ", "⏺ "))]
+    options = [i for i, line in enumerate(lines) if OPTION.match(line)]
+    # pi prints a plain indented list under its prompt, with no marker glyph;
+    # content() strips the indent, so the raw rows are what to look at.
+    if blocked and agent == "pi" and not options:
+        options = [i for i, row in enumerate(rows) if row.startswith((" ", "\u001b"))]
+    # A question needs a selectable list, or a bullet that marks one, and the
+    # captured text must itself ask something. A trailing "?" on prose alone is
+    # not enough: an idle pane ends in many shapes, and the answer to those would
+    # be sent into a request nobody made.
+    asks = next((i for i in reversed(range(len(lines)))
+                 if lines[i].endswith("?") and not OPTION.match(lines[i])), None)
+    if asks is None:
+        if not (blocked and (options or marked)):
             return None
         end = next((i-1 for i, line in enumerate(lines) if i and OPTION.match(line)), None)
         if end is None:
+            return None
+    else:
+        end = asks
+        if not (options or marked):
             return None
     start = end
     while start and not lines[start].startswith(("● ", "• ", "⏺ ")):
