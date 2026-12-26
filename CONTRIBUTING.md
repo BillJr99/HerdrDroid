@@ -31,6 +31,10 @@ A change passes the gate when every job passes.  A v* tag release publishes only
 
 ### 3. Test shards
 
+For a quick answer while you write a change, `quick-tests.yml` runs only the test classes you name, on one machine:
+`gh workflow run quick-tests.yml --ref main -f sha=SHA -f classes="FirstTest ui.SecondTest"`. The commit must be on GitHub. A branch
+named `try/...` carries it there without starting the full build. A green quick run never replaces the full build.
+
 The unit tests run in eight shards at once. In 2.3.0 the test classes take about 48 minutes of test time together, so each shard has about 6 minutes of tests, plus the build.
 
 - `tools/test-shards/shards.py` finds every top-level test class in `app/src/test` and `app/src/sharedTest`, and deals them out slowest first, each to the shard with the least time so far. `seconds.txt` in the same folder holds the measured seconds of the slow classes. Add a class there when it takes more than about 5 seconds; a class that is not listed counts as 1. Every class runs in exactly one shard.
