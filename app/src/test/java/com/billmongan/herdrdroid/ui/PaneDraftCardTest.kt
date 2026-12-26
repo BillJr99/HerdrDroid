@@ -217,7 +217,6 @@ class PaneDraftCardTest {
         rule.onAllNodesWithText("Clear the draft?").assertCountEquals(0)
         assertEquals(0, sends + clears)
     }
-
 <longcat_arg_value>
 
     /** 2.3.6: a panel left open is a wait, and a tap takes it at once. */
