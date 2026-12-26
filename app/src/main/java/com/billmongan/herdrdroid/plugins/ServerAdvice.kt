@@ -49,7 +49,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
         it.opt("running") != true
-    }?.optString("last_error")?.ifBlank { "The worker did not start." }
+    }?.optString("last_error")?.takeIf { it.isNotBlank() }
     fun active(server: String) = status(server)?.info?.let { adviceActive(it, System.currentTimeMillis() / 1000) } == true
     fun handles(server: String) = active(server) || status(server) == null && busy(server)
     fun line(server: String): String = errors[server] ?: when {
@@ -120,6 +120,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         jobs[server] = vm.viewModelScope.launch {
             var info: JSONObject? = null
             var saved: String? = null
+            var starting = false
             try {
                 errors.remove(server)
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
@@ -150,6 +151,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                         errors[server] = "Can't check. Refresh the plugin list."
                         return@launch
                     }
+                    starting = action == "start"
                     info = client.adviceCall(root, action, connection)
                     if (action == "start" && info.opt("running") != true)
                         errors[server] = info.optString("last_error").ifBlank { "The worker did not start." }
@@ -157,7 +159,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                errors[server] = if (info?.opt("running") == false) "The start command failed."
+                errors[server] = if (starting) "The start command failed."
                 else "Can't check. Check the connection and try again."
             } finally {
                 if (vm.clientFor(server)?.connectionIdentity === connection)

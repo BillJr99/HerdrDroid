@@ -159,14 +159,17 @@ internal fun parsePluginInfo(response: JSONObject, id: String): PluginInfo? {
     val plugins = response.optJSONObject("result")?.optJSONArray("plugins") ?: return null
     val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }.filter { it.opt("plugin_id") == id }
     val entry = matches.singleOrNull() ?: return PluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
+    val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
+    // Version 1.0.0 predates the enabled flag. A newer incomplete reply cannot establish the user's choice.
+    val enabled = entry.opt("enabled") as? Boolean ?: if (!entry.has("enabled") && version == "1.0.0") true else return null
     val actions = entry.optJSONArray("actions") ?: JSONArray()
     return PluginInfo(
         installed = true,
-        enabled = !entry.has("enabled") || entry.opt("enabled") == true,
+        enabled = enabled,
         root = (entry.opt("plugin_root") as? String)?.takeIf { path ->
             path.startsWith("/") && path.length > 1 && path.length < 4096 && path.none(Char::isISOControl)
         },
-        version = (entry.opt("version") as? String)?.trim()?.ifBlank { null },
+        version = version,
         hasInitializeAction = (0 until actions.length()).any { actions.optJSONObject(it)?.opt("id") == "initialize" },
     )
 }
@@ -478,6 +481,7 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
 /**
  * Installs or updates [plugin]: the bundled [files] go to its one folder on the server, herdr (or Hermes) is told to use
  * them, and the result is read back. It uses no sudo and deletes nothing. A folder of the user's own is never written to.
+ * [update] preserves the server's enabled flag even on a phone that has no previous check.
  * [had] is what an update replaces: a changed copy in the app's folder is kept beside the new one first, and a Board
  * must answer with the same store before and after. Whatever else is in the way is asked about before anything is written;
  * [agreed] has the ids of what the user let it replace. [keepReadme] leaves an edited README there. A step that fails takes
@@ -486,12 +490,12 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
 internal suspend fun installPlugin(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed? = null,
-    agreed: Set<String> = emptySet(), keepReadme: Boolean = false,
+    agreed: Set<String> = emptySet(), keepReadme: Boolean = false, update: Boolean = had != null,
 ): PluginInstallResult {
     val mine = connection to plugin
     if (!synchronized(installing) { installing.add(mine) })
         return PluginInstallResult.Failure("Already running", "This plugin is being installed right now.")
-    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had, agreed, keepReadme) }
+    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had, agreed, keepReadme, update) }
     finally { synchronized(installing) { installing.remove(mine) } }
 }
 
@@ -503,7 +507,7 @@ internal fun uploadCommand(file: String, sum: String): String =
 
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
-    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean,
+    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean, update: Boolean,
 ): PluginInstallResult {
     /** What takes the steps so far back, the newest first. */
     val undo = ArrayDeque<String>()
@@ -534,7 +538,7 @@ private suspend fun install(
     val bridge = if (plugin.host == PluginHost.HERMES) herdr.readPlugins(connection, emptyMap())[plugin] else null
     if (bridge is PluginState.Unknown) return failed("Looking at the server", bridge.why)
     val wasOn = (bridge as? PluginState.Installed)?.enabled == true
-    val keepOff = had != null && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
+    val keepOff = update && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
     val clashes = saw.filter { (name, at) -> at != "-" && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
         PluginClash("$name $at", "${plugin.folder}/$name " + (if (at == "link") "is a link of your own" else if (at == "unread") "can't be read" else "was changed, or is not from the app"), "the app's $name", file = name)
     } + listOfNotNull(was?.root?.takeIf { was.installed && !was.ours(plugin) && it != had?.own }?.let {
@@ -555,7 +559,7 @@ private suspend fun install(
         if (copy.exit != 0) return failed("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
         kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
-    val before = if (plugin == AppPlugin.BOARD && had != null) herdr.pluginInfo(plugin.id, connection)?.root else null
+    val before = if (plugin == AppPlugin.BOARD && update) was?.root else null
     val store = before?.let { herdr.boardStore(it, connection) }
     sums.entries.forEachIndexed { index, (name, sum) ->
         if (!stillCurrent()) return disconnected()
@@ -628,7 +632,7 @@ private suspend fun install(
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
     }
     // The Board has its own first-time setup, which looks for an existing board before it makes one. An update sets nothing up again.
-    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD && had == null
+    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD && !update
     if (initialize) {
         if (!stillCurrent()) return disconnected()
         onProgress("Initializing ${plugin.label} plugin...")

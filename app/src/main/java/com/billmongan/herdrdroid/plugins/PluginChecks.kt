@@ -342,7 +342,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
-                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE }, agreed = agreed, keepReadme = keepReadme)
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE },
+                        agreed = agreed, keepReadme = keepReadme, update = act == PluginAct.UPDATE)
                     if (r is PluginInstallResult.Asks) {
                         work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes, act = act)
                         return@launch
