@@ -8479,26 +8479,23 @@ class AppViewModel internal constructor(
     @Volatile internal var hermesCutWaitTries = 45
     @Volatile internal var hermesCutWaitPollMs = 2000L
 
-    /** hd236 D: cut approvals with arrows sent and Enter still waiting on the redraw. */
-    private val hermesCutWait =
-        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>())
-
-    /** hd236 D: a Deny tap superseded one of [hermesCutWait]; its wait ends with nothing sent. */
-    private val hermesWaitAbort =
-        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>())
-
     /**
-     * hd236 D: while Hermes has not redrawn, the user can still tap Deny. When the pane's answer is
-     * a cut approval still waiting for its redraw (arrows sent, no Enter), drop it so the Deny tap
-     * goes through; the abandoned wait sends nothing. False when no wait can be dropped.
+     * hd236 H1/H2: one cut-approval wait for each pane. [shownRow]/[expectedRow] are the arrows
+     * still outstanding (the row they left, the row they move to); null when none are. They clear
+     * only when a fresh read shows the expected row, the box is gone, or the command is different:
+     * never by time, so a tap on a stale screen never Enters blind. [wanted] is the option the wait
+     * works toward; a Deny tap retargets it, Allow once never replaces it. [active] while a wait
+     * loop runs; a tap then joins it instead of starting another answer.
      */
-    internal fun stealHermesCutWait(serverId: String?, paneId: String): Boolean {
-        val key = (serverId ?: return false) to paneId
-        if (!hermesCutWait.remove(key)) return false
-        hermesWaitAbort.add(key)
-        answeringCards = answeringCards - key
-        return true
-    }
+    private class HermesCutState(
+        var shown: Prompt,
+        var wanted: Choice,
+        var shownRow: String? = null,
+        var expectedRow: String? = null,
+        @Volatile var active: Boolean = false,
+    )
+    private val hermesCutStates =
+        java.util.concurrent.ConcurrentHashMap<Pair<String, String>, HermesCutState>()
 
     /**
      * 2.2.20: sends [moves] and reads the screen until it shows [shown]'s dialog with the focus on [choice]. Returns the
@@ -8506,34 +8503,105 @@ class AppViewModel internal constructor(
      */
     private suspend fun CardTarget.moveToChoice(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
         moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit,
-        /** hd236 B: a tap superseded by Deny while waiting ([stealHermesCutWait]). Null: no wait to steal. */
-        waitKey: Pair<String, String>? = null,
-        /** hd236 B: how long the redraw may take, and the poll step; a note goes on the card past the first step. */
-        waitPollMs: Long = answerRereadMs, waitTries: Int = 3, onWaiting: (() -> Unit)? = null,
-        /** hd236 C: told each poll whose box parses with another command than [shown]'s; Enter never follows. */
-        onCommandChanged: ((com.billmongan.herdrdroid.herdr.Prompt) -> Unit)? = null,
+        waitPollMs: Long = answerRereadMs, waitTries: Int = 3,
     ): CardGuard? {
-        waitKey?.let { hermesCutWait.add(it) }
+        sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
+        repeat(waitTries) { _ ->
+            withContext(Dispatchers.Default) { delay(waitPollMs) }
+            if (locked || !isCurrent(h)) return null
+            freshAnswerGuarded(h, shown, onViewport = onViewport,
+                fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * hd236 H1/H2: the cut approval's wait. Arrows go once, from a fresh read, and Enter only
+     * after a fresh read shows [state]'s wanted row highlighted; a tap meanwhile only retargets
+     * [state]. Returns the Enter's guard, or null when the outcome was already reported.
+     */
+    private suspend fun CardTarget.cutApprovalWait(
+        h: Herdr, shown: Prompt, choice: Choice, keys: List<String>?, guard: CardGuard,
+        onViewport: (String) -> Unit, report: (String) -> Unit,
+    ): CardGuard? {
+        val key = server to pane.id
+        val state = hermesCutStates.getOrPut(key) { HermesCutState(shown, choice) }
+        state.shown = shown
+        if (!state.active) state.wanted = choice
+        state.active = true
         try {
-            sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
-            repeat(waitTries) { n ->
-                withContext(Dispatchers.Default) { delay(waitPollMs) }
-                if (waitKey != null && waitKey in hermesWaitAbort) return null
-                if (locked || !isCurrent(h)) return null
-                if (n == 1) onWaiting?.invoke()
-                freshAnswerGuarded(h, shown, onViewport = onViewport,
-                    fits = { old, live ->
-                        val before = old.shownParts().command
-                        val now = live.shownParts().command
-                        if (onCommandChanged != null && before != null && now != null && before != now) {
-                            onCommandChanged(live)
-                            false
-                        } else com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice)
-                    })?.second?.let { return it }
+            // H1: arrows outstanding from an earlier wait are still in flight: no blind keys
+            // from this screen. Only a fresh read showing their row settles them.
+            if (state.expectedRow == null) {
+                val moves = keys?.dropLast(1)
+                if (moves == null) {
+                    hermesCutStates.remove(key)
+                    readAfter(server, pane.id)
+                    report(ROW_UNSEEN_NOTE)
+                    return null
+                }
+                if (moves.isEmpty()) {
+                    hermesCutStates.remove(key)
+                    return guard
+                }
+                sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
+                state.shownRow = shown.selected
+                state.expectedRow = choice.keys
             }
+            var goneInARow = 0
+            repeat(hermesCutWaitTries) { n ->
+                withContext(Dispatchers.Default) { delay(hermesCutWaitPollMs) }
+                if (locked || !isCurrent(h)) {
+                    readAfter(server, pane.id)
+                    report(HERMES_CUT_NO_FOCUS_NOTE)
+                    return null
+                }
+                if (n == 1) report("Waiting for Hermes")
+                val read = freshAnswerGuarded(h, shown, onViewport = onViewport, fits = { _, _ -> true })
+                val live = read?.first
+                if (live == null) {
+                    if (++goneInARow >= 3) {
+                        hermesCutStates.remove(key)
+                        readAfter(server, pane.id)
+                        report(HERMES_CUT_NO_FOCUS_NOTE)
+                        return null
+                    }
+                    return@repeat
+                }
+                goneInARow = 0
+                val before = state.shown.shownParts().command
+                val now = live.shownParts().command
+                if (before != null && now != null && before != now) {
+                    hermesCutStates.remove(key)
+                    readAfter(server, pane.id)
+                    report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
+                    return null
+                }
+                if (state.expectedRow != null && live.selected == state.expectedRow) {
+                    state.shownRow = null
+                    state.expectedRow = null
+                }
+                if (state.expectedRow == null) {
+                    if (live.selected == state.wanted.keys) return read.second ?: return@repeat
+                    val next = com.billmongan.herdrdroid.herdr.menuKeys(live, state.wanted)?.dropLast(1)
+                    if (next.isNullOrEmpty()) {
+                        hermesCutStates.remove(key)
+                        readAfter(server, pane.id)
+                        report(ROW_UNSEEN_NOTE)
+                        return null
+                    }
+                    val liveGuard = read.second ?: return@repeat
+                    sendCheckedCardInput(h, server, pane.id, live, CardInput.Keys(next), liveGuard, connection, remembered = false)
+                    state.shownRow = live.selected
+                    state.expectedRow = state.wanted.keys
+                }
+            }
+            // The wait ran out: the moves stay outstanding (never cleared by time); say so.
+            readAfter(server, pane.id)
+            report(HERMES_CUT_NO_FOCUS_NOTE)
             return null
         } finally {
-            waitKey?.let { hermesCutWait.remove(it) }
+            state.active = false
         }
     }
 
@@ -9541,6 +9609,18 @@ class AppViewModel internal constructor(
             return
         }
         fun report(message: String) { flash(message); feedback?.invoke(message) }
+        // hd236 H1/H2: one wait for each pane. While it runs, a tap only retargets it: Deny takes
+        // over the wait, Allow once never replaces it. No blind keys from a stale screen.
+        if (prompt.hermesCutApproval && target != null) {
+            hermesCutStates[target.server to paneId]?.takeIf { it.active }?.let { st ->
+                if (choice.label == "Deny") {
+                    st.wanted = choice
+                    st.shown = prompt
+                }
+                report("Waiting for Hermes")
+                return
+            }
+        }
         // Require explicit confirmation for standing permissions. Never grant them by voice.
         // hd236: Allow once on a cut command asks once more: the rest of the command is not shown.
         val cutAsk = if (prompt.hermesCutApproval && choice.label == "Allow once" && !confirmed) {
@@ -9577,9 +9657,6 @@ class AppViewModel internal constructor(
         val onScreen = if (target?.held != true) target else (cardTarget(paneId) ?: questionsCardTarget(paneId, target.server))
             ?.takeIf { it.server == target.server && it.pane.sameCardOccupant(target.pane) }
         val replacement = onScreen?.takeUnless { nativeChat }?.let { CarryRequest(it, prompt, choice.label) }
-        // hd236 D: while Hermes has not redrawn, the user can still tap Deny: it ends the cut
-        // approval's wait (arrows sent, no Enter yet) so this tap goes through with a fresh check.
-        if (prompt.hermesCutApproval && choice.label == "Deny") stealHermesCutWait(target?.server, paneId)
         answerOnce(paneId, feedback, replacement, serverId = target?.server) { h ->
             suspend fun reread(message: String) {
                 readAfter(target?.server, paneId)
@@ -9740,35 +9817,18 @@ class AppViewModel internal constructor(
                 }
             } else {
                 // 2.2.20: the arrows first, then Enter under the check of a read that shows the chosen row focused.
-                // hd236 B: a cut approval's highlight may take up to 90 s to draw; the card says so, and the
-                // arrows are never sent again. hd236 D: a Deny tap ends this wait with nothing sent.
+                // hd236 H1/H2: a cut approval's wait sends arrows once and Enters only on a fresh-seen
+                // highlight; taps meanwhile only retarget it. Its nulls are already reported.
                 val cutWait = fresh.hermesCutApproval
-                val waitKey = if (cutWait) target.server to paneId else null
-                // hd236 C: a poll that parses with another command names it; Enter never follows one.
-                var cutChangedCommand = false
-                val focused = if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
-                    else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it },
-                        waitKey = waitKey,
-                        waitPollMs = if (cutWait) hermesCutWaitPollMs else answerRereadMs,
-                        waitTries = if (cutWait) hermesCutWaitTries else 3,
-                        onWaiting = if (cutWait) ({ report("Waiting for Hermes") }) else null,
-                        onCommandChanged = if (cutWait) ({ cutChangedCommand = true }) else null) ?: run {
-                        if (waitKey != null && hermesWaitAbort.remove(waitKey)) {
-                            readAfter(target.server, paneId)
-                            return@answerOnce
-                        }
-                        if (cutChangedCommand) {
-                            readAfter(target.server, paneId)
-                            report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
-                            return@answerOnce
-                        }
-                        reread(if (cutWait) HERMES_CUT_NO_FOCUS_NOTE else ROW_NOT_FOCUSED_NOTE)
+                val focused = if (cutWait) {
+                    target.cutApprovalWait(h, fresh, choice, keys, checkNotNull(guard), { priorViewport = it }, { report(it) })
+                        ?: return@answerOnce
+                } else if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
+                else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it })
+                    ?: run {
+                        reread(ROW_NOT_FOCUSED_NOTE)
                         return@answerOnce
                     }
-                if (waitKey != null && hermesWaitAbort.remove(waitKey)) {
-                    readAfter(target.server, paneId)
-                    return@answerOnce
-                }
                 if (!expandOnly) rememberCardAnswer(target.server, paneId, fresh)
                 try {
                     if (focused != null) sendCheckedCardInput(h, target.server, paneId, fresh,
