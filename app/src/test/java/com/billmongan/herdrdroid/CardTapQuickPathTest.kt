@@ -26,10 +26,11 @@ import org.junit.runner.RunWith
 class CardTapQuickPathTest {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
+    /** A numbered two-row menu: the keys name their row, and [selected] is the highlighted one. */
     private fun menu() = Prompt(
         question = "Pick a colour",
-        choices = listOf(Choice(label = "Blue", keys = "down down enter", pressEnter = false),
-                         Choice(label = "Orange", keys = "enter", pressEnter = false)),
+        choices = listOf(Choice(label = "Blue", keys = "1", pressEnter = false),
+                         Choice(label = "Orange", keys = "2", pressEnter = false)),
         selected = "1",
     )
 
