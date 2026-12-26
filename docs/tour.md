@@ -9,9 +9,9 @@ It is not part of a release check. One job builds the app and every part uses th
 name starts with `hd235-tour`. The artifact `tour-pictures` holds every picture and an index, which lists them with the
 screen, state, size, theme and letter size, and what failed.
 
-The tour advances the Compose clock in steps. In the drawer rename test, replacing the name can leave a frame pending.
-The clock advances automatically while the test finds and taps **Save**, then returns to its previous setting even if the tap fails.
-The test still checks that the server received the new name.
+The emulator taps **Save** after typing a new session name. Robolectric can stall while looking up the button
+after the edit, so the size tests find the visible, enabled button first and use its click action after the edit.
+Both tests check that the server received the new name.
 
 ## The parts
 
@@ -44,9 +44,8 @@ The test still checks that the server received the new name.
   part about the same time: the heaviest walk goes to the least busy part, and every part computes the same answer from
   the same list, so each walk runs exactly once however many parts there are. After a run, refresh its numbers from
   the `.jsonl` the part uploaded.
-- `check_parts.py` proves after each run that every part is there and its checks are exactly those of the run the list
-  `parts-before.txt` comes from: none missing, none double. It runs in the index job and fails the run when a part is
-  missing, so a part that quietly disappears shows up.
+- `check_parts.py` checks each artifact and each entry in `parts-before.txt`. The index job reports a new check
+  the first time it appears. A missing artifact, a missing listed check or a duplicate fails the job.
 - A scene also fails when the app uses the network on the main thread.
 
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps

@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -59,6 +61,7 @@ internal interface Phone {
     val folder: File
     fun picture(to: File)
     fun back(scenario: ActivityScenario<MainActivity>)
+    val robolectric: Boolean get() = false
     fun pump() {}
     /** Ends a run that nothing else can end. */
     fun end() {}
@@ -286,16 +289,15 @@ internal class Tour(rule: ComposeTestRule, val phone: Phone, private val scene: 
         settle(300)
     }
 
-    fun saveRename() {
-        // Replacing the name can leave a frame pending when Save first asks Compose for the button.
-        val clock = rule.mainClock
-        val previous = clock.autoAdvance
-        try {
-            clock.autoAdvance = true
-            go("Save")
-        } finally {
-            clock.autoAdvance = previous
-        }
+    fun renameTo(name: String) {
+        // Robolectric can stall on the first semantics lookup after editing this dialog.
+        // Capture the visible button's action while the old name is still in the field.
+        val save = if (phone.robolectric) {
+            val node = button("Save").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            checkNotNull(node.config[SemanticsActions.OnClick].action)
+        } else null
+        type("Name", name, replace = true)
+        if (save == null) go("Save") else onScreen { check(save()) }
     }
 
     fun hold(label: String) {

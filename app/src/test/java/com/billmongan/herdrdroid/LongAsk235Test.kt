@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.CardShows
 import com.billmongan.herdrdroid.herdr.LoggedAsk
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -8,6 +9,8 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +29,40 @@ class LongAsk235Test {
     @Test fun down3() = checkScreen("down3")
     @Test fun pageup() = checkScreen("pageup")
     @Test fun notifications() = checkScreen("notifications")
+
+    @Test fun theSameMenuKeepsItsHeadingThroughACutRead() {
+        val full = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single-long-question/screen.txt")).readText().trimEnd()
+        val cut = "✢ Working… (1m 38s · ↓ 2359 tokens)\n" + full.lines().drop(5).joinToString("\n")
+        val f = Add34FixR1Vm2216Test.Fixture("claude", full)
+        val vm = f.vm
+        fun read(text: String): CardShows {
+            vm.recordPaneRead(text, "p1")
+            val (parsed, shows) = vm.offerQuestionRead("fixture", "p1", text)
+            vm.rememberOpenCard("fixture", "p1", parsed, shows, text)
+            return shows
+        }
+        try {
+            read(full)
+            assertEquals(CardShows.CARD, read(full))
+            val whole = checkNotNull(vm.cardCache.get("fixture", "p1", vm.pane("p1")))
+            assertEquals("Sample history", whole.prompt.shownParts().tabs.single().title)
+            for (changed in listOf(cut.replaceFirst("every public", "one private"), cut.replace("Propose a small change", "Propose another change"))) {
+                read(cut)
+                assertEquals(whole.prompt, vm.instantCard("p1")?.prompt)
+                assertEquals(CardShows.CARD, read(cut))
+                assertEquals(whole.prompt, vm.instantCard("p1")?.prompt)
+                read(changed)
+                assertEquals(CardShows.CARD, read(changed))
+                assertNull(vm.instantCard("p1"))
+                assertTrue(checkNotNull(vm.cardCache.get("fixture", "p1", vm.pane("p1"))).prompt.topOffScreen)
+                read(full)
+                assertEquals(CardShows.CARD, read(full))
+            }
+            assertTrue(f.sent.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
 
     @Test fun waitingForTheLogKeepsTheVisibleQuestionAndOptions() {
         for (name in listOf("first", "down1", "down3", "pageup", "notifications")) {

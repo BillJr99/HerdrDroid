@@ -135,7 +135,9 @@ internal val SCENES: List<Scene> = listOf(
             openPane(pane)
             see("Blue", "Send after the question")
             send(text)
-            see("Waits behind the question")
+            // The queue sits above the question and can be off screen with the keyboard open.
+            reveal("Waits behind the question")
+            see(text, "Waits behind the question")
             picture("queued")
             check(received().none { it.optString("pane") == pane && it.optString("kind") in setOf("key", "text", "message") }) {
                 "Something reached the pane before the card was answered"
@@ -236,7 +238,7 @@ internal val SCENES: List<Scene> = listOf(
     Scene("drawer-hold", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard")))) {
         part("sign in") { signIn(); settle(3_000) }
         part("hold an agent") { drawer(); hold("website"); picture("menu") }
-        part("rename") { go("Rename"); picture("dialog"); type("Name", "shop", replace = true); saveRename(); arrived("the new name", test = { "rename" in it.optString("kind") && "shop" in it.optString("text") }); settle(2_500); drawer(); picture("renamed") }
+        part("rename") { go("Rename"); picture("dialog"); renameTo("shop"); arrived("the new name", test = { "rename" in it.optString("kind") && "shop" in it.optString("text") }); settle(2_500); drawer(); picture("renamed") }
         part("pin") { drawer(); hold("builder"); go("Pin to the top"); settle(1_000); drawer(); picture("pinned") }
         part("tell me when it finishes") { drawer(); hold("builder"); go("Tell me when it finishes"); settle(1_000); drawer(); picture("followed") }
         part("close while it works") { drawer(); hold("builder"); go("Close session…"); picture("asks"); go("Close session"); settle(800); picture("asks again"); go("Keep"); check(received().none { it.optString("kind") == "tab close" }) { "it was closed" } }

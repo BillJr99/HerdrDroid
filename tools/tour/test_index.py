@@ -115,21 +115,20 @@ class CheckParts(unittest.TestCase):
         self.assertEqual(857, len(lines))
         self.assertTrue(all(l.count("|") == 4 for l in lines))
 
+    def test_a_new_check_is_reported_once(self):
+        before = Path(self.dir.name, "before.txt")
+        before.write_text("chat|send|411dp|False|1\n")
+        log = self.parts / self.expected[0] / "chat.jsonl"
+        extra = self.record("chat", "new-check")
+        log.write_text(self.record("chat", "send") + extra)
+        out = self.run_check(before)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn("new check: chat|new-check|411dp|False|1", out.stdout)
+        log.write_text(log.read_text() + extra)
+        out = self.run_check(before)
+        self.assertNotEqual(0, out.returncode)
+        self.assertIn("double 1x: chat|new-check", out.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
-
-    def test_a_new_check_passes(self):
-        """A check found once that is NOT in parts-before.txt should print a message
-        and not fail the run (docs/tour.md)."""
-        before = Path(self.dir.name, "before.txt")
-        before.write_text("# a comment\\nchat|send|411dp|False|1\\n")
-        # Add a new check that's not in the wanted list, exactly once
-        (self.parts / self.expected[0] / "chat.jsonl").write_text(
-            self.record("chat", "new-check") + self.record("chat", "menu")
-        )
-        out = self.run_check(before)
-        # Should not fail (returncode 0)
-        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
-        # Should print the new check message
-        self.assertIn("new check: chat|new-check|411dp|False|1", out.stdout)

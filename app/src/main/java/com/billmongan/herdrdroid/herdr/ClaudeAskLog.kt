@@ -354,13 +354,16 @@ private fun gutterRows(line: String, width: Int): List<String> {
     return out
 }
 
+/** A spinner and its tool output above the question do not replace its missing header. */
+internal fun claudeAskActivity(row: String): Boolean = CLAUDE_SPINNER_ROW.matches(row) || row.trimStart().startsWith("⎿ ")
+
 /** True when a live Claude Ask viewport lost its top header or scrolled inside the dialog frame. */
 internal fun claudeAskTopClipped(askRows: List<String>, askFooter: Int): Boolean {
     if (askFooter <= 0 || askRows.take(askFooter).any(::claudeAskTab)) return false
     if (CLAUDE_SCROLL_INDICATOR.matches(askRows[askFooter - 1].trim())) return true
     val firstOpt = firstOptionRow(askRows, askFooter)
     if (firstOpt == 0) return true
-    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() } ?: return false
+    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() && !claudeAskActivity(it) } ?: return false
     return first.trimStart().startsWith("│") || first.startsWith("   ")
 }
 

@@ -56,6 +56,7 @@ class TourSizesTest(private val name: String, private val look: Look?) {
     }
 
     private class Desk(look: Look) : Phone {
+        override val robolectric = true
         override val size = look.size
         override val dark = look.dark
         override val font = look.font
