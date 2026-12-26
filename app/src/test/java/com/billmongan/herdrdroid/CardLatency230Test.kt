@@ -233,6 +233,7 @@ class CardLatency230Test {
             tripsToSend = if (lastSendAt == 0L) -1 else commandsSince(mark)
             moveThenConfirms = card.movesThenConfirms &&
                 com.billmongan.herdrdroid.herdr.menuKeys(card, choice)?.size?.let { it > 1 } == true
+            cardGuardPresent = vm.cardCache.get(target.server, id, target.pane)?.guard != null
             tapShown = vm.tappedChoices.any { it.paneId == id && it.keys == choice.keys && it.label == choice.label }
             val diag = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
                 .filter { "answer" in it || "prompt" in it }.takeLast(12).joinToString(" / ")
@@ -331,6 +332,9 @@ class CardLatency230Test {
             private set
         /** The tapped card is a menu that moves then confirms: arrows, then Enter under a second guard. */
         var moveThenConfirms = false
+            private set
+        /** The check the cached card holds at the tap: without one the quick path cannot send in one trip. */
+        var cardGuardPresent = false
             private set
         /** The tapped row was marked on the card by the time the tap settled (2.3.6 item 1). */
         var tapShown = false

@@ -60,7 +60,8 @@ class CardTap236MeasureTest {
                     val rig = CardLatency230Test.LatencyRig(agent, frame, rtt)
                     val trial = try { rig.run() } finally { rig.close() }
                     line("CARD-TAP $agent $rtt | ${trial.tapRealMs} ms | to keys ${rig.tripsToSend} rt, " +
-                        "total ${trial.tapRoundTrips}${if (rig.moveThenConfirms) ", two trips allowed" else ""} | " +
+                        "total ${trial.tapRoundTrips}${if (rig.moveThenConfirms) ", two trips allowed" else ""}, " +
+                        "guard=${rig.cardGuardPresent} | " +
                         "${trial.screenRoundTrips} reads | ${trial.screenParses} parses | ${trial.screenEmissions} emit | " +
                         "${trial.switchRoundTrips} switch rt")
                 } catch (t: Throwable) {
@@ -89,7 +90,8 @@ class CardTap236MeasureTest {
             // (arrows under one guard, Enter under the next screen's); every other answer needs one.
             val allowed = if (rig.moveThenConfirms) 2 else 1
             if (rig.tripsToSend > allowed) {
-                failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed"
+                failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed, " +
+                    "card guard=${rig.cardGuardPresent}"
             }
             // The whole tap counts too, so a quick path cannot hide a second, slower answer behind the
             // tap-to-keys number.
