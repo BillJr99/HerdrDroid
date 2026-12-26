@@ -294,6 +294,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        CrashReport.onSleep()
         vm.onBackground()
         super.onStop()
     }
