@@ -74,7 +74,7 @@ class OpenCodeDialog(unittest.TestCase):
     def test_no_prose_question_while_a_dialog_is_open(self):
         text = NOTES + DIALOG + "\nNeed anything else?\n"
         found = self.a.question(self.pane(), text)
-        self.assertIn("Permission required", found["question"])
+        self.assertIsNone(found)
 
 
 if __name__ == "__main__":

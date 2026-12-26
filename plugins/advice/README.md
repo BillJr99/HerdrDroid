@@ -20,15 +20,19 @@ The worker lists open requests every ten seconds while a pane works or requests
 are open, and every thirty seconds otherwise. If the list fails, it keeps the last
 result and still checks panes. It reads a pane when a turn ends or a dialog opens.
 A dialog that is still drawing gets another look after one, three and ten seconds.
-Once a dialog appears the worker checks it every fifteen seconds for a new question.
-It recognizes a selectable choice: a numbered, arrowed or bulleted list, or a
-permission box that names itself, with the question text it captures from the
-screen rather than from herdr's status alone. A screen that merely ends in a
-question mark is prose and is not asked about. It can miss a question above
-the visible screen or in an unfamiliar dialog.
+Quiet panes get another look every thirty seconds. The worker checks a visible
+question every four seconds in Always mode or fifteen seconds in Only when idle mode.
+It checks the question again before sending it for advice.
+
+The worker reads the open menu and its choices together. For a permission request
+it includes the command across all visible rows, masks sensitive commands and flags
+missing or cut commands. A different command or list of choices needs new advice.
+The worker ignores notes above the menu, quoted dialogs and tool output. A finished
+message can still end in a question when no dialog is open. A blocked status alone
+never creates a card.
 
 The worker collects items for three seconds and sends up to 8192 characters at once.
-It sends the question, choices and up to 640 characters of context, or the request
+It sends the question, choices and command when shown, or the request
 details the queue supplies. It skips questions and choices that look sensitive and
 omits sensitive context. The coordinator writes suggestions in
 `~/.local/share/user-suggestions/coordinator/`. The worker checks for a matching

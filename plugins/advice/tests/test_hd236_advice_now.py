@@ -60,7 +60,7 @@ class Dialog(unittest.TestCase):
         found = self.a.question(self.pane("blocked"),
                                 "Which one?\n❯ Continue\n  Cancel\n──────────")
         self.assertIsNotNone(found)
-        self.assertEqual(["❯ Continue", "Cancel"], found["options"])
+        self.assertEqual(["Continue", "Cancel"], found["options"])
 
     # --- A1/A2: the screen decides, and a changed screen is re-read ----------
 
