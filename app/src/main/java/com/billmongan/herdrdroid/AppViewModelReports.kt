@@ -58,6 +58,28 @@ internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, 
     return marked ?: null
 }
 
+/**
+ * Keeps the app's copy of [serverId]'s private list, as the server answered. The server's file stays the source of
+ * truth; this is what the app last read from it, so a later broken read is not "not set".
+ */
+internal fun AppViewModel.savePrivateMarks(serverId: String, got: com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes) {
+    prefs.savePrivatePanes(serverId, JSONObject().apply {
+        put("names", JSONArray(got.names))
+        put("panes", JSONArray(got.panes))
+        put("unreadable", got.unreadable != null)
+    }.toString())
+}
+
+/** Reads the server's own list and keeps it; null when the plugin is not there or the read failed. */
+internal suspend fun AppViewModel.readPrivateMarks(serverId: String): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
+    pluginChecks.recommendations.privatePanes(serverId)?.also { savePrivateMarks(serverId, it) }
+
+/** Writes one change on the server and keeps the list it answers with. */
+internal suspend fun AppViewModel.changePrivatePane(
+    serverId: String, name: String?, pane: String?, on: Boolean,
+): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
+    pluginChecks.recommendations.setPrivatePane(serverId, name, pane, on)?.also { savePrivateMarks(serverId, it) }
+
 /** The private marks a server has, as the app last read them. A server that could not be read keeps its last list. */
 internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>, val unreadable: Boolean = false)
 
