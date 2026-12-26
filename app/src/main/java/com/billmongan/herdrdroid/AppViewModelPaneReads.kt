@@ -899,7 +899,9 @@ internal fun AppViewModel.watchDraftSend(target: CardTarget, text: String, onDon
                 val screen = quietly { c -> if (c === h) c.readStyledViewport(lane.second, current.connection, timeoutSeconds = 3) else null }
                 val log = quietly { c -> if (c === h) c.transcript(paneForLogRead(current.pane), "", transcriptScript) else null }
                 val okLog = log != null && log.ok
-                lastSends = if (okLog) com.billmongan.herdrdroid.herdr.logSends(log!!.items, text) else -1
+                lastSends = if (okLog) com.billmongan.herdrdroid.herdr.logSends(
+                    com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), log!!.items, true), text
+                ) else -1
                 val emptyBox = !okLog && screen != null && paneBoxEmpty(screen, current.pane.agent, display = true)
                 draftWatches = draftWatches + (lane to DraftWatch(
                     when {
