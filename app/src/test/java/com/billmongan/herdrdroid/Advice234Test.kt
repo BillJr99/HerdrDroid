@@ -541,11 +541,9 @@ class Advice234Test {
                 WithQuestionAdvice(second.vm, second.a.server.id, "p1") {
                     PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
                 }
-            } }
-            rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
-            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
                 com.billmongan.herdrdroid.ui.RecommendedBar(second.vm, second.vm.recommendations(), "list")
             } }
+            rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
             rule.onNodeWithTag("answer-coordinator").assertTextContains("1 of 1", substring = true)
         } finally {
             second.ask.close()
