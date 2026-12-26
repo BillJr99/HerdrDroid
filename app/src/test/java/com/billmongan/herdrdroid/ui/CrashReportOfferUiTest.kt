@@ -38,8 +38,9 @@ class CrashReportOfferUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** What the list's last Copy put down. */
+    /** What the list's last Copy put down, and what the list said about it. */
     private var copied = ""
+    private var copiedNote: String? = null
 
     @After fun clean() {
         CrashReport.dir(app).deleteRecursively()
@@ -125,7 +126,7 @@ class CrashReportOfferUiTest {
 
     /** 2.3.6 slice 5: the one Diagnostics list holds a crash file too, and deletes it on your word. */
     @Test fun oneListHoldsACrashFileAndDeletesIt() {
-        copied = ""
+        copied = ""; copiedNote = null
         one()
         CrashReport.markOffered(CrashReport.pending(app).single())
         val text = CrashReport.pending(app).single().text
@@ -133,11 +134,11 @@ class CrashReportOfferUiTest {
         try {
             // The row's count is what the list reads now, so it does not depend on the store having loaded.
             rule.setContent {
-                Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = {}, onCopy = { _, text -> copied = text }, onClose = {}) }
+                Column { ReportsList(vm, reportEntries(app, vm), note = null, onNote = { copiedNote = it }, onCopy = { _, text -> copied = text }, onClose = {}) }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, copied) }
-            rule.onNodeWithTag("report-list-note").assertExists()
+            rule.runOnIdle { assertEquals("Copied.", copiedNote) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
