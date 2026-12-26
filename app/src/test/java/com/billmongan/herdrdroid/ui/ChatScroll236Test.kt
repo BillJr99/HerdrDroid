@@ -56,12 +56,12 @@ class ChatScroll236Test {
 
     /** A transcript whose card sits part way down, so the list can be dragged. */
     @Composable
-    private fun Transcript(card: @Composable () -> Unit) {
+    private fun Transcript(parts: QuestionParts) {
         val state = rememberLazyListState()
         MaterialTheme {
             LazyColumn(state = state, modifier = Modifier.testTag("chat-list")) {
                 items(40) { row ->
-                    if (row == 5) card() else Text("message $row")
+                    if (row == 5) CardBody(parts, null) else Text("message $row")
                 }
             }
         }
@@ -82,9 +82,7 @@ class ChatScroll236Test {
     /** A drag that starts on the question text must move the chat, not the card. */
     @Test
     fun aDragOnTheQuestionTextScrollsTheChat() {
-        Transcript {
-            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        }
+        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         rule.waitForIdle()
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-headline").performTouchInput { swipeUp() }
@@ -96,9 +94,7 @@ class ChatScroll236Test {
     /** A fling on the card scrolls the chat too, and the card has no scroll of its own. */
     @Test
     fun aFlingOnTheCardScrollsTheChatAndTheCardHasNoScroller() {
-        Transcript {
-            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        }
+        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         rule.waitForIdle()
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-body").performTouchInput { swipeUp() }
@@ -129,9 +125,7 @@ class ChatScroll236Test {
     /** Opening and closing holds the place: the chat does not move, and the same words stay under the finger. */
     @Test
     fun openingAndClosingHoldsThePlace() {
-        Transcript {
-            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
-        }
+        Transcript(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         rule.waitForIdle()
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithText("Show the whole question").performClick()
