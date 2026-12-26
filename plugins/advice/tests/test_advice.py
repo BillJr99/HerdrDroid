@@ -45,6 +45,8 @@ class Advice(unittest.TestCase):
         self.root = Path(tmp.name)
         self.file = self.root / "advice.py"
         src = SOURCE.read_text().replace("Path(pwd.getpwuid(os.getuid()).pw_dir)", "Path(__file__).parent")
+        # advice.py imports private_panes from beside it; a lone copy needs the sibling too.
+        self.file.parent.joinpath("private_panes.py").write_text((SOURCE.parent / "private_panes.py").read_text())
         src = src.replace("for d in BINS + SYSTEM", "for d in BINS")
         self.assertNotIn("pwd.getpwuid", src)
         self.file.write_text(src)
@@ -56,7 +58,7 @@ class Advice(unittest.TestCase):
         a.STATE.mkdir(mode=0o700, parents=True)
         for name in ("herdr", "user-ask-queue"):
             self.install(name)
-        self.cfg = dict(mode="always", private=[], agents=["lead", "other", "writer"])
+        self.cfg = dict(mode="always", agents=["lead", "other", "writer"])
         put(a.STARTUP, dict(agents={n: {} for n in self.cfg["agents"]}))
         put(a.COORD, dict(version=1, coordinator="lead", settings=dict(order=["lead", "other"])))
         self.panes = [self.pane("lead"), self.pane("writer", "blocked")]
@@ -101,7 +103,7 @@ class Advice(unittest.TestCase):
             self.assertTrue(self.a.execute("private-set", {field: value, "on": True})["ok"])
         got = self.a.execute("private-get", {})
         self.assertEqual((True, ["writer"], ["pane-1"], ""), tuple(got[k] for k in ("ok", "names", "panes", "error")))
-        self.assertFalse(self.a.allowed(self.panes[1], self.cfg, self.a.read(self.a.STARTUP, {})))
+        self.assertFalse(self.a.allowed(dict(self.panes[1], tab="writer", label="writer"), self.cfg, self.a.read(self.a.STARTUP, {})))
 
     def test_current_dialog(self):
         choices = ["Allow once", "Always allow", "Reject"]
@@ -246,7 +248,7 @@ class Advice(unittest.TestCase):
 
     def test_private_tab_after_source_leaves(self):
         self.live_worker()
-        self.a.execute("config", dict(private=["writer"]))
+        put(self.a.STARTUP, dict(never_open=["writer"]))
         self.queue(row(tab="writer", agent="lead"))
         self.step(0)
         self.panes.pop()
@@ -272,7 +274,7 @@ class Advice(unittest.TestCase):
         self.panes[0]["agent_status"] = "done"
         self.publish()
         self.screen("lead", "● Which color?\n❯")
-        self.a.execute("config", dict(private=["writer"]))
+        put(self.a.STARTUP, dict(never_open=["writer"]))
         self.queue(row(), row(2, pane="lead", masked=True))
         self.step(0)
         a = self.a
@@ -325,9 +327,35 @@ class Advice(unittest.TestCase):
         self.queue(row(command="x" * 8192), row(2, command="y" * 8192))
         self.step(0)
         self.assertEqual(2, self.a.info()["waiting"])
+        out = self.a.execute("waiting", {})
         self.assertEqual({"ok": True, "waiting": 2, "ids": ["R-1", "R-2"],
-                          "message": "too long for a notice, open the pane"},
-                         self.a.execute("waiting", {}))
+                          "items": [{"id": "R-1", "pane": "writer", "tab": "writer"},
+                                    {"id": "R-2", "pane": "writer", "tab": "writer"}],
+                          "message": "too long for a notice, open the pane"}, out)
+
+    def test_too_long_answer_never_names_a_private_pane(self):
+        """A private mark hides the pane's own id from the too-long answer, not just the text."""
+        self.live_worker()
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.screen("writer", "Ready.")
+        self.queue(row(pane="writer", agent="writer", tab="writer", command="x" * 8192),
+                   row(2, pane="other", agent="lead", tab="lead", command="y" * 8192))
+        self.step(0)
+        out = self.a.execute("waiting", {})
+        self.assertEqual(["R-2"], [item["id"] for item in out["items"]])
+        self.assertEqual({"id": "R-2", "pane": "other", "tab": "lead"}, out["items"][0])
+
+    def test_too_long_answer_names_no_pane_when_the_list_cannot_be_read(self):
+        """An unreadable file sends nothing, so it names no pane either; only the ids stay."""
+        from unittest.mock import patch
+        items = [dict(id="R-1", pane="writer", agent="writer", tab="writer"),
+                 dict(id="R-2", pane="other", agent="lead", tab="lead")]
+        with patch.object(self.a, "private_lists", return_value=None):
+            self.assertEqual([], self.a.waiting_items(items))
+        listed = (["writer"], ["writer"])
+        with patch.object(self.a, "private_lists", return_value=listed):
+            self.assertEqual([{"id": "R-2", "pane": "other", "tab": "lead"}],
+                             self.a.waiting_items(items))
 
     def test_waiting_outside_always_after_worker_clears_list(self):
         self.live_worker()
@@ -384,7 +412,9 @@ class Advice(unittest.TestCase):
         self.assertEqual(self.log().count('"command"'), 20)
         self.assertEqual(self.log("reads").count("writer"), 2)
         self.assertEqual(self.log("calls"), "list\n")
-        self.assertTrue(self.log().startswith(self.a.ADVICE_FROM))
+        # The message names the sender first, so a relay is never read as the user himself.
+        self.assertTrue(self.log().startswith("[FROM:herdrdroid] "))
+        self.assertIn(self.a.FROM_TAG, self.a.ADVICE_FROM)
         self.assertNotIn("Which next", repr([p.read_text() for p in self.a.STATE.iterdir()]))
 
     def test_retry_and_restart(self):
@@ -403,7 +433,7 @@ class Advice(unittest.TestCase):
         self.queue(row(), row(2))
         self.step(5)
         self.assertEqual(["lead", "lead"], self.log("targets").split())
-        second = self.log().split(self.a.HEADER)[-1]
+        second = self.log().split(self.a.FROM_TAG)[-1]
         for text in ("Which file?", "R-1", "R-2"):
             self.assertIn(text, second)
         self.assertNotIn("Which next?", second)
@@ -428,7 +458,7 @@ class Advice(unittest.TestCase):
         self.queue(row(), row(2))
         self.step(64)
         self.assertEqual(["lead"] * 3, self.log("targets").split())
-        last = self.log().split(self.a.HEADER)[-1]
+        last = self.log().split(self.a.FROM_TAG)[-1]
         self.assertIn("Which next?", last)
         self.assertIn("R-2", last)
         self.assertNotIn("R-1", last)
@@ -443,7 +473,7 @@ class Advice(unittest.TestCase):
         self.step(5)
         self.screen("writer", "● Which file?\n❯")
         self.step(60)
-        self.assertIn("Which file?", self.log().split(self.a.HEADER)[-1])
+        self.assertIn("Which file?", self.log().split(self.a.FROM_TAG)[-1])
 
     def test_priority_second_adviser_and_times(self):
         self.panes.append(self.pane("other"))
@@ -451,7 +481,7 @@ class Advice(unittest.TestCase):
         self.screen("other", "❯")
         self.step(0, 2, 4)
         self.assertEqual(["lead"], self.log("targets").split())
-        self.assertTrue(self.log().startswith("Answer this first, before you go on with your work.\n"))
+        self.assertTrue(self.log().startswith(self.a.FROM_TAG + "Answer this first, before you go on with your work.\n"))
         self.step(59)
         self.assertEqual(["lead"], self.log("targets").split())
         self.step(60, 64, 359)
@@ -471,12 +501,12 @@ class Advice(unittest.TestCase):
         self.panes.append(self.pane("other"))
         self.publish()
         self.screen("other", "❯")
-        self.a.execute("config", dict(private=["other"]))
+        put(self.a.STARTUP, dict(never_open=["other"]))
         self.step(0, 4)
         doc = self.a.read(self.a.COORD)
         doc["settings"]["public_only"] = ["other"]
         put(self.a.COORD, doc)
-        self.a.execute("config", dict(private=[]))
+        put(self.a.STARTUP, dict(never_open=[]))
         self.step(8, 70)
         self.assertFalse(self.log())
 
@@ -509,31 +539,133 @@ class Advice(unittest.TestCase):
         self.assertEqual(self.log("targets"), "lead\n")
 
     def test_privacy(self):
+        """The pane setup file's never_open is the only private list (point 2: no built-in names)."""
         for name in ("unknown", "hERmes-x", "private-tmp", "probe-one"):
             self.panes.append(self.pane(name, "blocked"))
         self.publish()
         put(self.a.STARTUP, dict(agents={"writer": {}, "private": {}, "hermes": {}}, never_open=["private"]))
-        self.a.execute("config", dict(private=["WRITER"], agents=["private", "writer", "hermes"]))
         self.step(0, 3)
-        self.assertEqual("", self.log("reads"))
-        p = dict(self.panes[1], label="Private-a", tab="writer")
+        self.assertEqual("writer\n", self.log("reads"))
+        p = dict(self.panes[1], label="Public-a", tab="writer")
+        self.assertTrue(self.a.allowed(p, self.cfg, self.a.read(self.a.STARTUP)))
+        p = dict(self.panes[1], label="private-a", tab="private")
         self.assertFalse(self.a.allowed(p, self.cfg, self.a.read(self.a.STARTUP)))
 
-    def test_requests_require_private_list(self):
+    def test_requests_with_no_file_are_all_public(self):
+        """Point 2: with no setup file there is nothing private, so the request goes out."""
         self.w.sender = self.install("user-pane-send.py")
         put(self.a.STATE / "config", {})
+        self.a.STARTUP.rename(self.root / "saved-setup")
         self.queue(row())
         self.step(0, 3)
-        self.assertFalse(self.log())
-        self.assertEqual("", self.log("reads"))
+        self.assertEqual("lead\n", self.log("targets"))
 
     def test_requests_private_pane_tab_or_agent(self):
-        self.a.execute("config", dict(private=["writer"]))
-        self.queue(row(), row(2, pane="lead", tab="WRITER-work"), row(3, pane="lead", agent="Hermes-x"),
-                   row(4, pane="lead", agent="copilot"), row(5, pane="lead", tab="restricted-job"))
-        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["restricted"]))
+        """A request from a marked name or family is dropped; hermes and copilot are no longer blocked here."""
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer", "restricted"]))
+        self.queue(row(), row(2, pane="lead", tab="WRITER-work"), row(3, pane="lead", agent="restricted"),
+                   row(4, pane="lead", agent="copilot"))
         self.step(0, 3)
-        self.assertFalse(self.log())
+        self.assertIn("R-4", self.log())
+        for hidden in ("R-1", "R-2", "R-3"):
+            self.assertNotIn(hidden, self.log())
+
+    def test_an_unreadable_setup_sends_nothing_at_all(self):
+        """Point 6: a broken file is not 'not set', so nothing goes out, and status says why."""
+        self.w.sender = self.install("user-pane-send.py")
+        self.queue(row(), row(2, pane="writer"))
+        put(self.a.STARTUP, "{not json")
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.step(0, 3)
+        self.assertEqual("", self.log())
+        self.assertTrue(self.a.info()["private_error"])
+
+    def test_a_malformed_list_sends_nothing(self):
+        """A never_open that is text, or a private_panes that is a number, is unreadable too."""
+        for bad in (dict(agents={"writer": {}}, never_open="writer"),
+                    dict(agents={"writer": {}}, private_panes=7)):
+            with self.subTest(bad=bad):
+                self.w.sender = self.install("user-pane-send.py")
+                self.queue(row(), row(2, pane="writer"))
+                put(self.a.STARTUP, bad)
+                self.screen("writer", "Which next?\n1. Read\n2. Wait")
+                self.publish()
+                self.step(0, 3)
+                self.assertEqual("", self.log())
+                self.assertTrue(self.a.info()["private_error"])
+
+    def test_no_setup_file_still_sends_a_question(self):
+        """Points 2 and 13: no file at all is every pane public."""
+        self.w.sender = self.install("user-pane-send.py")
+        self.a.STARTUP.rename(self.root / "saved-setup")
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+
+    def test_a_broken_file_sends_nothing_in_a_full_round(self):
+        """H1: one whole Worker.step with a broken file sends nothing and says why on last_error."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, "{not json")
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row(), row(2, pane="writer"))
+        self.step(0, 3)
+        self.assertEqual("", self.log())
+        self.assertEqual("The private list cannot be read. Nothing is sent.",
+                         (self.a.read(self.a.STATE / "status") or {}).get("last_error"))
+
+    def test_a_file_repaired_between_rounds_sends_again(self):
+        """H1: the last good list is this process only; once the file reads, sending starts again."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+        put(self.a.STARTUP, "{not json")
+        self.step(6, 9)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.step(12, 15)
+        self.assertIn("lead", self.log("targets"))
+
+    def test_a_file_removed_between_two_rounds_is_public_again(self):
+        """H2: a missing file means every pane is public, even after a round that had a list."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row(), row(2, pane="writer"))
+        self.step(0, 3)
+        self.assertNotIn('"command"', self.log())
+        self.a.STARTUP.rename(self.root / "saved-setup")
+        self.step(6, 9)
+        self.assertIn("Which next?", self.log())
+
+    def test_a_mark_added_while_the_file_was_broken_is_honored(self):
+        """No last good list: a mark written during the break must be seen once the file reads."""
+        self.w.sender = self.install("user-pane-send.py")
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}))
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.publish()
+        self.queue(row())
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+        put(self.a.STARTUP, "{not json")
+        self.step(6, 9)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
+        self.step(12, 15)
+        self.assertEqual("", self.log("targets").split("lead\n")[-1])
+        self.assertFalse(self.a.allowed(dict(self.panes[1], tab="writer", label="writer"), self.cfg,
+                                        self.a.read(self.a.STARTUP)))
+
+    def test_no_setup_file_and_no_agents_key_sends(self):
+        """H2 and point 13: neither a file nor an agents key refuses anything."""
+        put(self.a.STARTUP, {"never_open": ["other"]})
+        self.assertTrue(self.a.allowed(dict(agent="writer", tab="t", label="", pane_id=""), self.cfg, self.a.read(self.a.STARTUP)))
 
     def test_requests_missing_source(self):
         self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
@@ -541,7 +673,7 @@ class Advice(unittest.TestCase):
         self.assertNotIn('"command"', self.log())
 
     def test_invalid_setup(self):
-        for i, obj in enumerate(({}, {"agents": {}, "never_open": 1}, {"private": True, "agents": {"writer": {}}})):
+        for i, obj in enumerate(({"agents": []}, {"agents": {}, "never_open": 1}, {"private_panes": True, "agents": {"writer": {}}})):
             put(self.a.STARTUP, obj)
             self.step(i*5, i*5+3)
         self.assertFalse(self.log("reads"))
@@ -580,7 +712,8 @@ class Advice(unittest.TestCase):
         text = self.log()
         self.assertLessEqual(len(text.strip()), 8192)
         self.assertEqual(2, text.count(self.a.FENCE))
-        self.assertNotIn("[from:", text.lower())
+        self.assertTrue(text.startswith(self.a.FROM_TAG))
+        self.assertNotIn("[from:", text.removeprefix(self.a.FROM_TAG).lower())
         self.assertIn("R-2", text)
 
     def test_sensitive(self):
@@ -612,7 +745,8 @@ class Advice(unittest.TestCase):
             self.assertFalse(self.a.clear(text, self.panes[0], "always", set()))
 
     def test_config(self):
-        for bad in ({"mode": "maybe"}, {"agents": "all"}, {"private": [None]}):
+        # A "private" key in the plugin config is gone: the pane setup file is the one source now.
+        for bad in ({"mode": "maybe"}, {"agents": "all"}, {"agents": [None]}):
             with self.assertRaises(ValueError):
                 self.a.execute("config", bad)
         self.a.execute("config", dict(mode="never"))

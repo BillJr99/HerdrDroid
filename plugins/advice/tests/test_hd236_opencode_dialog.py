@@ -29,6 +29,8 @@ class OpenCodeDialog(unittest.TestCase):
         self.root = Path(tmp.name)
         self.file = self.root / "advice.py"
         src = SOURCE.read_text().replace("Path(pwd.getpwuid(os.getuid()).pw_dir)", "Path(__file__).parent")
+        # advice.py imports private_panes from beside it; a lone copy needs the sibling too.
+        self.file.parent.joinpath("private_panes.py").write_text((SOURCE.parent / "private_panes.py").read_text())
         self.file.write_text(src)
         spec = importlib.util.spec_from_file_location("fixture", self.file)
         self.a = importlib.util.module_from_spec(spec)
