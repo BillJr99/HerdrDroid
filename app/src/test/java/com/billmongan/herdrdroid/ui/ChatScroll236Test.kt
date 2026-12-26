@@ -83,7 +83,7 @@ class ChatScroll236Test {
     @Test
     fun aDragOnTheQuestionTextScrollsTheChat() {
         Transcript {
-            CardBody(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))), null)
+            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         }
         rule.waitForIdle()
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
@@ -97,7 +97,7 @@ class ChatScroll236Test {
     @Test
     fun aFlingOnTheCardScrollsTheChatAndTheCardHasNoScroller() {
         Transcript {
-            CardBody(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))), null)
+            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         }
         rule.waitForIdle()
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
@@ -130,7 +130,7 @@ class ChatScroll236Test {
     @Test
     fun openingAndClosingHoldsThePlace() {
         Transcript {
-            CardBody(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))), null)
+            Question(QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, longQuestion))))
         }
         rule.waitForIdle()
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
