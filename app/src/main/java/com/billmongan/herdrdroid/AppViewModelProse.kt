@@ -444,7 +444,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 vm.paneIsPrivate(serverId, p) != true
             ) {
                 val screen = newest[who].orEmpty()
-                if (screen.isNotEmpty() && ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen)) && commandsRead.put(who, turn) == null) {
+                if (screen.isNotEmpty() && ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) {
                     logRead.remove(who)
                     vm.viewModelScope.launch { readCommands(serverId, p, screen) }
                 }
