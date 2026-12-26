@@ -309,6 +309,25 @@ class ProseQuestions2233Test {
         }
     }
 
+    /** 2.3.6 row 63: a private pane is never read for a command. */
+    @Test fun aPrivatePaneIsNotReadForACommand() {
+        fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
+        val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
+        val log = org.json.JSONObject().put("ok", true).put("reset", true)
+            .put("items", org.json.JSONArray(listOf(item("user", "u", "mend the pump"), item("text", "t1", said)))).toString()
+        away(listOf(pane())) { vm, far, _ ->
+            vm.herdr = far.client
+            vm.panes = listOf(pane())
+            (AppViewModel::class.java.getDeclaredField("tmpProbeServerId").apply { isAccessible = true }.set(vm, server.id))
+            vm.tmpProbeResult = com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
+                com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("hermes")))
+            far.log = log
+            runBlocking { vm.prose.read(server.id, pane(agent = "hermes"), screen("hermes", said, 80)) }
+            assertEquals("a private pane's log was read", 0, far.inputs)
+            assertTrue(vm.bangCards.cards.isEmpty())
+        }
+    }
+
     /** 2.3.6 row 63: the log read for a command happens on every connected server, not only the open one. */
     @Test fun aCommandToRunIsLookedForOnAServerThatIsNotOpen() {
         fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
