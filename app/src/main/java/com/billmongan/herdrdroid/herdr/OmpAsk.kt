@@ -135,6 +135,13 @@ object OmpAsk {
     private val PI_TOKENS = Regex("""^(?:(?:↑|↓|R|CH)[0-9.]+[kKMG%]?\s+)*\d+(\.\d+)?%/\d+k\b.*$""")
     private val PI_FOLDER = Regex("""^~?/\S*$""")
 
+    /**
+     * 2.3.6 row 76: omp's live status row (" π > ⬢ model > 📁 dir ▶────"), which sits right above
+     * its input box. In a chat without a log the screen view draws it as ordinary text, so it
+     * stands above the question card; it is a row about the pane, not part of the turn.
+     */
+    fun statusRow(row: String): Boolean = OMP_STATUS.matches(row.trim())
+
     internal fun onlyStatusRows(rows: List<String>): Boolean {
         val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
         return r.indices.all { i ->

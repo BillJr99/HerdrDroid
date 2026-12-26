@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "05c06f034610685c3294fb6a8154e257b973b5f87bb122d99f361736bc48a8e2"
+sha256 = "0b56682d87377a73ec85244c6bda609b49e0a99d60bfe5f01b33837ca839bb4f"
 
 [[files]]
 path = "private_panes.py"
@@ -30,7 +30,7 @@ sha256 = "2d6eb42ff04e7b54b0f8333717333671bb8a22549bbec36162ca39b47d165f03"
 
 [[files]]
 path = "README.md"
-sha256 = "5e3dbe872d185b2617ab2352647f4284feddd39beccb539aea48e65f6809ae28"
+sha256 = "ff795431ca6b645bd6b515b0e4aa3e4c617b9bd2efe6fa6bdd61d8507e5e4964"
 
 [[leaves]]
 path = ".local/share/herdrdroid/plugins/advice"

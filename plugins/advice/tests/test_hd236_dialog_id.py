@@ -45,8 +45,7 @@ class DialogId(unittest.TestCase):
         card = self.a.question(self.pane(),
                                notes + "Permission required\n$ git push origin main\n Allow once   Always allow   Reject\n────────\n")
         self.assertIn("git push origin main", card["question"])
-        # The lines above the box are what the request sits in, and stay with it.
-        self.assertIn("finish the step first", card["context"])
+        self.assertNotIn("finish the step first", card["context"])
 
     def test_any_new_choice_still_asks_with_all_of_them_listed(self):
         """OpenCode adds 'Ignore file'; it must not be lost or chosen silently."""
@@ -54,11 +53,10 @@ class DialogId(unittest.TestCase):
                                "Permission required\n$ pytest -q\n Allow once   Always allow   Reject   Ignore file\n────────\n")
         self.assertEqual(["Allow once", "Always allow", "Reject", "Ignore file"], card["options"])
 
-    def test_an_unknown_short_form_becomes_one_named_option(self):
+    def test_shortcuts_are_separate_options(self):
         card = self.a.question(self.pane(),
                                "Permission required\n$ make deploy\n y   a   n\n────────\n")
-        self.assertEqual(1, len(card["options"]))
-        self.assertEqual("y a n", card["options"][0])
+        self.assertEqual(["y", "a", "n"], card["options"])
 
     def test_permission_line_followed_by_words_only_is_not_offered(self):
         """No command and no rows of choices: nothing to choose from."""

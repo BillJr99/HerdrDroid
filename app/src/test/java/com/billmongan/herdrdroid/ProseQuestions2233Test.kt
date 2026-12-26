@@ -309,6 +309,23 @@ class ProseQuestions2233Test {
         }
     }
 
+    /** 2.3.6 row 63: a private pane is never read for a command. */
+    /** 2.3.6 row 63: the log read for a command happens on every connected server, not only the open one. */
+    @Test fun aCommandToRunIsLookedForOnAServerThatIsNotOpen() {
+        fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())
+        val said = "The pump needs a restart. Run it yourself:\n\n! touch pump.txt"
+        val log = org.json.JSONObject().put("ok", true).put("reset", true)
+            .put("items", org.json.JSONArray(listOf(item("user", "u", "mend the pump"), item("text", "t1", said)))).toString()
+        away(listOf(pane())) { vm, far, _ ->
+            vm.herdr = far.client
+            vm.panes = listOf(pane())
+            far.log = log
+            // The server is watched, not open: no current server, so its pane is not on screen.
+            runBlocking { vm.prose.read(server.id, pane(), screen("claude", said, 80)) }
+            assertEquals(listOf("touch pump.txt"), vm.bangCards.cards.map { it.request.command })
+        }
+    }
+
     /** 2.3.5: "Run ! ..." was listed only once the chat had been open. The log is read for it once a turn, and only then. */
     @Test fun aCommandToRunIsListedWithoutItsChatHavingBeenOpen() {
         fun item(kind: String, key: String, text: String) = org.json.JSONObject().put("t", kind).put("k", key).put("text", text).put("ts", System.currentTimeMillis())

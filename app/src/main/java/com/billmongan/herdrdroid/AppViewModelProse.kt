@@ -337,6 +337,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         newest.replace(key(serverId, p.id), screen)
         if (!p.atPrompt || p.agent == null) return
         looked[Follows.key(serverId, p)] = clock()
+        // 2.3.6 row 63: this screen's log decides, on any connected server, whether the turn asked you to
+        // run something; [readCommands] keeps it to one read per finished turn.
         readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
@@ -361,11 +363,13 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /**
      * 2.3.5: an agent that asks you to run a command is listed without its chat having been open. Its log is read for that
-     * once for each finished turn, and only when [screen] looks like it. Commands are listed for the open server alone.
+     * once for each finished turn, and only when [screen] looks like it. 2.3.6: on every connected server, not only the
+     * one that is open.
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
-        if (serverId != vm.current?.id || !p.status.over || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
+        if (!p.status.over || vm.paneOnScreen(serverId, p.id) || vm.paneIsPrivate(serverId, p) == true ||
+            !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
         val h = vm.clientFor(serverId) ?: return
         val connection = h.connectionIdentity
         val turn = turns[who] ?: 0
