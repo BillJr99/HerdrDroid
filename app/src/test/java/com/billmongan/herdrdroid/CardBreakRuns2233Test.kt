@@ -25,6 +25,8 @@ import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.bangStateText
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -173,6 +175,7 @@ class CardBreakRuns2233Test {
         private val quiet = screen
         private var status = "idle"
         private val commands = mutableListOf<String>()
+        private var chatLog = emptyList<Item>()
         /** The exit of the write that runs the command (-2: the answer never came back). */
         var runExit = 0
         var pane = Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", scrollOffset = 0, sessionId = "session-1", terminalId = "terminal-1")
@@ -205,6 +208,7 @@ class CardBreakRuns2233Test {
 
         /** The app reads the chat; the pane's cards after it. */
         fun cards(items: List<Item>): List<BangCard> {
+            chatLog = items
             vm.readBangCards("bang", pane.copy(status = Status.IDLE), items)
             return vm.bangCards.cards
         }
@@ -235,7 +239,19 @@ class CardBreakRuns2233Test {
         override suspend fun bulk(command: String) =
             ExecResult(0, """{"result":{"panes":[$paneJson]}}""" + "\n@@herdrdroid-tabs@@\n" + """{"result":{"tabs":[]}}""", "")
 
-        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(3, "", "")
+        // The duplicate check reads the same chat that supplied the cards, even after the phone restarts.
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("transcript" !in command) return ExecResult(3, "", "")
+            val items = JSONArray(chatLog.map { item ->
+                val entry = JSONObject().put("k", item.key)
+                when (item) {
+                    is UserItem -> entry.put("t", "user").put("text", item.text)
+                    is TextItem -> entry.put("t", "text").put("text", item.text)
+                    else -> error("Unexpected chat item: $item")
+                }
+            })
+            return ExecResult(0, """{"ok":true,"items":$items}""", "")
+        }
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             commands += command

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -130,6 +132,10 @@ class QueueDefault2220Test {
     /** Types [text] in the message box and taps the blue button, whichever form it has. */
     private fun SendNowVm227Test.Fixture.tapBlue(text: String) {
         type(text)
+        tapSendButton()
+    }
+
+    private fun tapSendButton() {
         val round = rule.onAllNodes(hasContentDescription("Send") and hasClickAction())
         if (round.fetchSemanticsNodes().isNotEmpty()) round.onFirst().performClick()
         else rule.onNode((hasText("Send") or hasText("Queue")) and hasClickAction()).performClick()
@@ -429,7 +435,9 @@ class QueueDefault2220Test {
 
     @Test fun sendImmediatelyChecksThePaneEvenWhenTheTerminalStillShowsAQuestion() =
         screen(status = Status.NEEDS_YOU, frame = question, terminal = true) {
-            tapBlue("queued follow-up")
+            rule.onNode(hasSetTextAction() and hasText("Send after the question")).performTextInput("queued follow-up")
+            tapSendButton()
+            assertEquals("queued follow-up", vm.queued.single().text)
             val sendNow = rule.onNodeWithText("Send immediately").assertIsEnabled()
             rule.onNodeWithText("Answer the question first", substring = true).assertExists()
             assertTrue(writes.isEmpty())
@@ -456,12 +464,12 @@ class QueueDefault2220Test {
             val why = waitingToSend("a question is open in it; answer it first")
             until("held row explains the hold") { vm.pendingSends.singleOrNull()?.said == why }
             assertEquals("held follow-up", vm.pendingSends.single().text)
-            rule.onNodeWithText(why, substring = true).assertExists()
+            rule.onNode(hasText("held follow-up") and hasText(why)).assertExists()
             assertTrue("no keys or text into a question: $writes", writes.isEmpty())
         } else {
             until("held message sent") { writes.isNotEmpty() }
             passes()
-            assertEquals(listOf("prompt:held follow-up"), writes)
+            assertEquals(listOf("submit:held follow-up"), writes)
         }
     }
 

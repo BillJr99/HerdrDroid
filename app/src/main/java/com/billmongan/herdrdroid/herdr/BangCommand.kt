@@ -394,7 +394,7 @@ internal object BangCommands {
 
     // A random argument alone is a warning. Authentication and URL contexts still hide it.
     private val SENSITIVE_CONTEXT = Regex("""(?i)://|@|\blogin\b|\bgit\s+(?:config|-c)\b|\b(?:x-auth|authorization|cookie|bearer|token|password|secret|api-key)\b""")
-    private val PUBLIC_ID = Regex("""(?i)\b(?:ocid1\.[\w-]+\.[\w-]+\.[\w-]*\.[a-z0-9]+|(?:sha256:)?[0-9a-f]{64}|[0-9a-f]{40}|arn:aws[\w-]*:[^\s'"]+|ssh-(?:ed25519|rsa)\s+[a-z0-9+/]+=*)(?![\w+/])""")
+    private val PUBLIC_ID = Regex("""(?i)\b(?:ocid1\.[\w-]+\.[\w-]+\.[\w-]*\.[a-z0-9]+|(?:sha256:)?[0-9a-f]{64}|[0-9a-f]{40}|arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:\d*:[^\s'"]+|ssh-(?:ed25519|rsa)\s+[a-z0-9+/]+=*)(?![\w+/])""")
 
     private fun strictPreview(masked: String): String {
         val out = LONG_RUN.replace(masked) { m -> if (readable(masked, m.range)) m.value else "[long value redacted]" }
