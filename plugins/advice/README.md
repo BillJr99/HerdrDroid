@@ -86,6 +86,8 @@ restore the app's version on the Plugins screen, then choose Remove again.
 
 ## Tests
 
-Run `python3 -I -B tests/test_advice.py` from this folder. On Linux,
+Run `python3 -B -m unittest discover -s tests` from this folder. The simulator test
+reads each agent’s sample screens and expected choices from the app test resources.
+It excludes Hermes and checks that a new input prompt retires the previous menu. On Linux,
 `python3 -I -B tests/measure.py` samples idle CPU use and peak resident memory.
 Both use a temporary home and fake programs.

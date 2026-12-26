@@ -165,8 +165,7 @@ FOOT = re.compile(r"(?i)^(?:[✻✽✢✶✳✦✧✹✷]\s+.*\bfor\s+\d|worked 
                   r"(?:\d+ )?tasks?(?:\s*[:·]|\s*\()|[☐☒✔◯]\s|[↑↓]\d|[⎋❓]|"
                   r"(?:build|plan)\s+·|.*\b(?:tokens? (?:left|used)|tok/s|ctrl\+p commands)\b)")
 EDGE = re.compile(r"^[╭╰┌└─━═╹▀]{2,}|^[╭╰┌└]─|^Question \d+/\d+ \(")
-SKIP = re.compile(r"(?i)^(?:type (?:something|your)|write-in|chat about this|other: type|submit$)")
-NAV = re.compile(r"(?i)^(?:↑|↓|esc |enter |tab:|option \d+/|[⎋❓])")
+NAV = re.compile(r"(?i)^(?:↑|↓|esc |enter |tab to |tab:|option \d+/|[⎋❓])")
 
 
 def content(line):
@@ -178,7 +177,134 @@ CUT = re.compile(r"…|\.\.\.|\bmore lines\b|\bscroll (?:for|to|up|down)\b|[↕�
 BUTTONS = re.compile(r"Allow once\s+(?:Always allow\s+)?Reject(?:\s{2,}.*)?|y\s+a\s+n", re.I)
 TITLE = re.compile(r"(?:△\s*)?(Permission required|Approval required)")
 FRAME = re.compile(r"^[╭┌├]─")
-NUMBER = re.compile(r"^(?:[❯›>→]\s*)?(?:\d+\s*\([○◉]\)|\d+[.)]|[○◉]|\[[ xX]\])\s+(.+)")
+NUMBER = re.compile(r"^(?:[❯›>→⟩]\s*)?(?:\d+\s*\([○◉]\)|\d+[.)]|[○◉]|\[[ xX]\])\s+(.+)")
+
+
+def last(lines, pattern):
+    return next((i for i in reversed(range(len(lines))) if re.match(pattern, lines[i])), None)
+
+
+def omp_dialog(lines):
+    # Only the outer lid starts a box. A divider separates choices from key hints.
+    end = last(lines, r"^[╰└]─+[╯┘]$")
+    if end is None or any(s and not (s.startswith(("⎋", "❓", "╰─")) or " > " in s and "▶" in s)
+                          for s in lines[end+1:]):
+        return None
+    start = last(lines[:end], r"^[╭┌]─")
+    if start is None:
+        return None
+    title = lines[start].strip("╭┌─╮┐ ")
+    body = lines[start+1:end]
+    if any(s.startswith(("╰", "└")) for s in body):
+        return None
+    if title.startswith("Allow tool:"):
+        divider = last(body, r"^├─")
+        options = []
+        if divider is not None:
+            if any("type to deny and steer" in s.lower() for s in body[divider+1:]):
+                options.append("Type to deny and steer")
+            body = body[:divider]
+        first = last(body, r"^(?:❯ )?Approve$")
+        if first is None:
+            return None
+        labels = [s.lstrip("❯ ") for s in body[first:] if s]
+        if labels[-1] != "Deny" or not all(s.startswith("Approve") for s in labels[:-1]):
+            return None
+        return title, labels + options, re.sub("^Command: *", "", " ".join(body[:first])), True
+    if not re.match(r"^Ask(?: ·|$)", title) or "Submit" not in body:
+        return None
+    # Only the expanded question has focused radio rows. Adjacent questions
+    # show compact previews, including their own circle and check marks.
+    focus = last(body, r"^❯ [○◉]")
+    if focus is None:
+        return None
+    start = focus
+    while start and body[start-1]:
+        start -= 1
+    end = next((i for i in range(focus, len(body)) if not body[i]), len(body))
+    first = next(i for i in range(start, focus+1) if re.match(r"^(?:❯ )?[○◉] ", body[i]))
+    if first == start:
+        return None
+    choices = []
+    for row in body[first:end]:
+        match = re.match(r"^(?:❯ )?[○◉] (.+)", row)
+        if match:
+            choices.append(" ".join(match[1].split()))
+        else:
+            choices[-1] += " " + row
+    answered = re.search(r"(\d+) of (\d+) answered", title)
+    if answered and answered[1] == answered[2]:
+        choices.append("Submit all answers")
+    choices.append("Cancel the questions (Esc)")
+    return " ".join(body[start:first]), choices, "", False
+
+
+def grok_dialog(lines):
+    footer = lines[-1]
+    if not re.match(r"(?:\d+/\d+:select|Tab:next answer|Enter:submit)", footer):
+        return None
+    approval = ":select" in footer
+    ask = last(lines, r"^› " if approval else r"^.*\?$")
+    if ask is None:
+        return None
+    body = lines[ask+1:-1]
+    choices = []
+    for s in body:
+        option = re.match(r"^(?:(\d+|z) )?\([○●◉]\) (.+)", s)
+        if option:
+            # The app omits the editable standing permission pattern.
+            if approval and option[2].startswith("Always allow:"):
+                continue
+            choices.append("Type your answer…" if option[1] == "z" else re.split(r"\s{2,}", option[2])[0])
+    command = next((s.lstrip("│ ") for s in body if s.startswith("│")), "")
+    return lines[ask].lstrip("› "), choices, command, approval
+
+
+def arrow_dialog(agent, lines):
+    if agent == "copilot":
+        start = last(lines, r"^Copilot needs information\.$")
+        end = last(lines, r"^↑/↓ select .*enter accept")
+        if start is None or end is None or end <= start:
+            return None
+        body = [s for s in lines[start+1:end] if s]
+        if len(body) < 4 or not body[1].endswith(":"):
+            return None
+        tail = [s for s in lines[end+1:] if s and not EDGE.match(s)]
+        if tail and not (body[-1].startswith("❯ Other (type your answer below)") and
+                         len(tail) == 1 and tail[0].startswith("❯ ")):
+            return None
+        choices = [s.lstrip("❯ ").replace("(type your answer below)", "(type your answer)") for s in body[2:]]
+        return body[0], choices, "", False
+    if agent == "junie":
+        ask = last(lines, r"^.*\?$")
+        if ask is None:
+            return None
+        if lines[-1].startswith(">  Or reject"):
+            tool = last(lines[:ask], r"^! Trying to run ")
+            if tool is None:
+                return None
+            choices = [s.lstrip("→> ") for s in lines[ask+1:] if s]
+            return lines[ask], choices, lines[tool][len("! Trying to run "):], True
+        if lines[-1] != "esc to cancel" or "enter / space to select" not in lines[ask:]:
+            return None
+        choices = [s.lstrip("→○> ") for s in lines[ask+1:] if re.match(r"^(?:→ )?○ |^> +Or type", s)]
+        return lines[ask], choices, "", False
+    if agent == "kiro" and lines[-1].startswith("esc to close"):
+        ask = last(lines, r"^.+ requires approval$")
+        if ask is None:
+            return None
+        command = last(lines[:ask], r"^↓ ")
+        choices = [s.lstrip("❯ ") for s in lines[ask+1:-1] if s and not EDGE.match(s)]
+        return lines[ask], choices, lines[command][2:] if command is not None else "", True
+    if agent == "freehand" and lines[-1].startswith("↑↓ move"):
+        ask = last(lines, r"^.*\?$")
+        if ask is None:
+            return None
+        body = [s for s in lines[ask+1:-1] if s]
+        if len(body) < 2 or not any(s.startswith("❯ ") for s in body[-2:]):
+            return None
+        choices = [re.split(r"\s{2,}", s.lstrip("❯ "))[0] for s in body[-2:]]
+        return lines[ask], choices, " ".join(body[:-2]), True
 
 
 def dialog(p, rows):
@@ -188,18 +314,26 @@ def dialog(p, rows):
     lines = [content(row) for row in rows]
     if sum(s.startswith(FENCE) for s in lines) % 2:
         return None
+    if agent == "omp":
+        return omp_dialog(lines)
     while lines and (not lines[-1] or EDGE.match(lines[-1]) or lines[-1].startswith("[home]")):
         lines.pop()
     if not lines:
         return None
+    if agent == "grok":
+        return grok_dialog(lines)
+    if agent in ("junie", "kiro", "freehand") or agent == "copilot" and "Copilot needs information." in lines:
+        return arrow_dialog(agent, lines)
     if agent == "opencode":
+        if len(lines) >= 2 and lines[-1].startswith("/") and "esc dismiss" in lines[-2]:
+            lines.pop()
         end = len(lines) - 1
         if "ctrl+p commands" in lines[end].lower():
             end -= 1
         if end < 0:
             return None
         hint = re.search(r"(?:⇆|←→)\s+select\s+enter\s+confirm$", lines[end])
-        if hint and not hint.start():
+        if hint and "Allow once" not in lines[end]:
             end -= 1
             while end >= 0 and not lines[end]:
                 end -= 1
@@ -221,30 +355,14 @@ def dialog(p, rows):
             if command and any(CUT.search(s) for s in body[:at]):
                 command += " …"
             return TITLE.fullmatch(lines[start])[1], picks, SPINNER.sub("", command), True
-    if agent == "omp":
-        start = next((i for i in range(len(lines)-1, -1, -1) if FRAME.match(lines[i])), None)
-        if start is None or not rows[-1].strip().startswith(("╰", "└")):
+        # Once work resumes, even a complete menu in scrollback is history.
+        if any("esc dismiss" in s for s in lines[:-1]) and "esc dismiss" not in lines[-1]:
             return None
-        title = lines[start].strip("╭┌─╮┐ ")
-        if title.startswith("Allow tool:"):
-            body = lines[start+1:]
-            if not body or body[-1].lstrip("❯ ") != "Deny":
-                return None
-            first = next((i for i, s in enumerate(body) if s.lstrip("❯ ") == "Approve"), None)
-            if first is None:
-                return None
-            options = [s.lstrip("❯ ") for s in body[first:] if s]
-            if not all(s.startswith("Approve") for s in options[:-1]):
-                return None
-            return title, options, re.sub("^Command: *", "", " ".join(body[:first])), True
-        if title != "Ask":
-            return None
-        rows, lines = rows[start+1:], lines[start+1:]
     if agent == "pi":
         end = next((i for i in reversed(range(len(lines))) if lines[i].startswith("↑↓ navigate")), len(lines))
         if any(s and not EDGE.match(s) and not s.startswith(("~/", "[home]", "↑", "/")) for s in lines[end+1:]):
             return None
-        ask = next((i for i in range(end-1, -1, -1) if lines[i].endswith("?")), None)
+        ask = last(lines[:end], r"^.*\?(?: \(.*\))?$")
         if ask is None:
             return None
         items = [s for s in lines[ask+1:end] if s]
@@ -252,15 +370,45 @@ def dialog(p, rows):
             return None
         if not any(s.startswith(("→ ", "❯ ")) for s in items) or any(s.startswith(("- ", "• ")) for s in items):
             return None
+        title = lines[ask]
         command = ""
-        permission = lines[ask].lower().startswith("allow this command")
-        if permission:
-            command = " ".join(items[:-2])
-            items = items[-2:]
-        return lines[ask], [s.lstrip("→❯ ") for s in items], command, permission
+        if len(items) >= 2 and [s.lstrip("→❯ ") for s in items[-2:]] == ["Yes", "No"]:
+            command, items = " ".join(items[:-2]), items[-2:]
+            if ask and lines[ask-1].endswith("needs your OK"):
+                title = lines[ask-1] + " " + title
+        elif title == "Trust project folder?":
+            first = next((i for i, s in enumerate(items) if s.lstrip("→❯ ") == "Trust"), None)
+            if first is None:
+                return None
+            command, items = " ".join(items[:first]), items[first:]
+        return title, [s.lstrip("→❯ ") for s in items], command, bool(command) or title.startswith("Allow this command")
 
+    # Some approvals put the command between the question and the choices.
+    if agent in ("muse", "codex"):
+        title = last(lines, r"^Would you like to run the following command\?$")
+        if title is not None and last(lines[title+1:], r"^Question \d+/") is None:
+            footer = last(lines, r"^(?:Press enter to confirm|Change approval defaults)")
+            if footer is None or footer <= title or any(BOX.match(s) for s in lines[footer+1:]):
+                return None
+            body = lines[title+1:footer]
+            first = next((i for i, s in enumerate(body) if NUMBER.match(s)), None)
+            if first is None:
+                return None
+            command = next((i for i, s in enumerate(body[:first]) if s.startswith("$ ")), first)
+            return lines[title], [NUMBER.match(s)[1] for s in body[first:] if NUMBER.match(s)], " ".join(body[command:first])[2:], True
     if agent == "vibe":
         lines = [s.split(" (You can also type your own answer")[0] for s in lines]
+        title = last(lines, r"^Permission for the ")
+        if title is not None and lines[-1].endswith("Esc reject"):
+            first = next((i for i in range(title+1, len(lines)) if NUMBER.match(lines[i])), None)
+            if first is None:
+                return None
+            return lines[title], [NUMBER.match(s)[1] for s in lines[first:] if NUMBER.match(s)], " ".join(lines[title+1:first]).strip(), True
+    if agent == "claude" and lines[-1] == "2. Cancel" and "Review your answers" in lines:
+        if len(lines) >= 2 and lines[-2].lstrip("❯ ") == "1. Submit answers":
+            return "Review your answers", ["Submit answers", "Cancel"], "", False
+    if agent == "agy" and "Your answer:" in lines and lines[-1].startswith("esc to cancel"):
+        lines = lines[:last(lines, "^Your answer:$")]
     # Numbered menus and radio lists have one contiguous option area.
     while lines and (NAV.match(lines[-1]) or lines[-1] in ("cancel", "Submit", "") or EDGE.match(lines[-1])):
         lines.pop()
@@ -271,7 +419,9 @@ def dialog(p, rows):
         return None
     start = ask
     while start and lines[start-1] and not EDGE.match(lines[start-1]) and lines[start-1] not in ("Question", "Questions"):
-        if not rows[ask].startswith((" ", "│", "┃")) or lines[start-1].startswith(("- ", "● ", "$ ")):
+        if agent == "claude" and rows[start-1].startswith(" ") and not rows[start].startswith(" "):
+            break
+        if lines[start-1].startswith(("- ", "● ", "$ ", "← ", "❯ ", "› ", "╌")):
             break
         start -= 1
     words = re.sub(r"^Question \d+/\d+:\s*", "", " ".join(lines[start:ask+1]))
@@ -283,8 +433,13 @@ def dialog(p, rows):
             continue
         match = NUMBER.match(s)
         if match:
-            if not SKIP.match(match[1]):
-                picks.append(re.split(r"\s{2,}", match[1])[0])
+            label = re.split(r"\s{2,}", match[1])[0]
+            if agent == "agy":
+                label = label.split(" " + chr(0x2014) + " ")[0]
+            if agent != "opencode" or not label.startswith("Type your own"):
+                picks.append(label)
+        elif agent == "claude" and s == "Next":
+            picks.append(s)
         elif not picks or BOX.match(s) or s.startswith(("- ", "• ", "$ ", "● ")):
             return None
         elif not rows[i].startswith((" ", "│", "┃")):
@@ -293,13 +448,17 @@ def dialog(p, rows):
             picks[-1] += " " + s
     if len(set(picks)) < 2:
         return None
-    if agent == "opencode" and "Questions" not in lines[max(0, start-2):start]:
+    if agent == "opencode" and "Questions" not in lines[:start]:
         return None
     controls = any(NAV.match(content(r)) for r in rows[ask+1:])
     if agent in ("claude", "codex") and not controls and not EDGE.match(content(rows[-1])):
         return None
     if not blocked and agent != "omp" and not controls:
         return None
+    if agent == "agy" and words == "Allow access to this file?":
+        return words, picks + ["Cancel"], " ".join(lines[max(0, ask-2):ask]), True
+    if agent == "copilot" and "Hook permission request" in lines[:ask]:
+        return words, picks, " ".join(lines[last(lines, "^Hook permission request$")+1:ask]), True
     command = ""
     if agent in ("claude", "codex"):
         for i in range(start-1, -1, -1):
