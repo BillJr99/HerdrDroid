@@ -582,22 +582,6 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.3.6 H1: press the keys under a guard and return the screen as it stood right after, all in one
-     * command. [CARD_PASSED_MARK] separates the check's line from the dump; null when the check refused.
-     */
-    internal suspend fun sendKeysAndCapture(
-        paneId: String, keys: List<String>, guard: CardGuard, connection: Any,
-    ): Pair<String, Boolean>? {
-        val command = cardSendCommand(paneId, CardInput.Keys(keys), guard) +
-            " && echo $CARD_PASSED_MARK" +
-            " && { " + visibleSnapshot(paneId, ansi = true) + "; }"
-        val result = runWriteResult(command, connection, WritePermit(), null)
-        if (result.exit != 0) return null
-        val raw = result.out.substringAfter(CARD_PASSED_MARK, "")
-        return raw to true
-    }
-
-    /**
      * The one command [sendCardInput] runs: the check ([CARD_SEND_CHECK]; where python3 is missing
      * or can't run, exit 127 or 126, [SHELL_CHECK_MARK] and then [CARD_SEND_CHECK_SH] in the same
      * command), then, only when it passed, the same send-keys or send-text as before.
