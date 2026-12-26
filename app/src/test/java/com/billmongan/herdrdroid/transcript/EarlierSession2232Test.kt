@@ -100,9 +100,9 @@ class EarlierSession2232Test {
             log("pi", b, nowMinutes, chat("two"))
             val r = live("pi", a, a)
             assertEquals(listOf("ask two", "reply two"), words(r))
-            assertEquals("b", r.live?.sid)
+            assertEquals(b, r.live?.sid)
             assertTrue("herdr is behind", r.live?.herdrStale == true)
-            assertEquals("a", r.live?.herdrSid)
+            assertEquals(a, r.live?.herdrSid)
         } finally {
             child.destroy()
         }

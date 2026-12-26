@@ -544,7 +544,7 @@ class Advice234Test {
                 com.billmongan.herdrdroid.ui.RecommendedBar(second.vm, second.vm.recommendations(), "list")
             } }
             rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
-            rule.onNodeWithTag("answer-coordinator").assertTextContains("1 of 1", substring = true)
+            rule.onNodeWithTag("recommended-count").assertTextContains("1 question", substring = true)
         } finally {
             second.ask.close()
             first.a.home.deleteRecursively(); first.b.home.deleteRecursively()
