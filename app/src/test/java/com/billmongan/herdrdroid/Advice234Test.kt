@@ -504,10 +504,18 @@ class Advice234Test {
         val row = vm.waiting.open().single()
         // Sent for certain: Answers232Test marks it the same way, so the card's words depend only on the clock.
         vm.waiting.batch.advice.asked(a.server.id, setOf(row.key))
-        val t0 = android.os.SystemClock.elapsedRealtime()
+<<<<<<< HEAD
+        val base = android.os.SystemClock.elapsedRealtime()
         val n0 = vm.waiting.batch.advice.note(row)
-        val n1 = vm.waiting.batch.advice.note(row)
-        assertTrue("DIAG t0=$t0 asked=${row.key in vm.waiting.batch.advice.let { it.toString().let { _ -> true } }} n0=$n0 n1=$n1", false)
+        val n1 = vm.waiting.batch.advice.note(row, base + 30_000L)
+        val n2 = vm.waiting.batch.advice.note(row, base + 90_000L)
+        assertTrue("DIAG n0=[$n0] n30s=[$n1] n90s=[$n2]", false)
+=======
+        val n0 = vm.waiting.batch.advice.note(row)
+        val n1 = vm.waiting.batch.advice.note(row, android.os.SystemClock.elapsedRealtime() + 30_000L)
+        val n2 = vm.waiting.batch.advice.note(row, android.os.SystemClock.elapsedRealtime() + 90_000L)
+        assertTrue("DIAG n0=[$n0] n30s=[$n1] n90s=[$n2]", false)
+>>>>>>> 795ac1f9e (hd236 B2: temporary diagnostic)
         later(38)
         assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
         later(20)
