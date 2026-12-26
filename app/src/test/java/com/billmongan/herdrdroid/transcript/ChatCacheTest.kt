@@ -184,8 +184,6 @@ class ChatCacheTest {
 
     /** Step 2: a chat within the limits comes back untouched. */
     @Test fun aChatWithinLimitsIsNotCoerced() {
-        val out = chat.coercedToPhoneLimits()
-        assertEquals(chat.items, out.items)
-        assertFalse(out.more)
+        assertEquals(chat, chat.coercedToPhoneLimits())
     }
 }

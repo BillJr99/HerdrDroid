@@ -34,6 +34,51 @@ data class CachedChat(
     val host: String? = null,
 )
 
+/** The open chat's generous in-memory limits (2.3.5 step 2): past these, older items leave memory. */
+const val OPEN_CHAT_MAX_ITEMS = 1200
+const val OPEN_CHAT_MAX_CHARS = 1_600_000
+
+/**
+ * The newest items within [maxItems] and [maxChars], measured the way [ChatCodec.encode] measures
+ * for the phone. Items with no phone form (a message still being sent, a question kept beside the
+ * chat) are always kept and never counted: trimming must not drop unsent text. Null when nothing
+ * was left out.
+ */
+fun takeNewestWithin(items: List<Item>, maxItems: Int, maxChars: Int): List<Item>? {
+    if (items.size <= maxItems) {
+        var chars = 0
+        for (it in items) chars += (ChatCodec.toJson(it)?.toString()?.length ?: 0)
+        if (chars <= maxChars) return null
+    }
+    val keep = ArrayList<Item>()
+    var count = 0
+    var chars = 0
+    for (it in items.asReversed()) {
+        val n = ChatCodec.toJson(it)?.toString()?.length
+        if (n == null) {
+            keep += it
+            continue
+        }
+        if (count >= maxItems || (chars + n > maxChars && count > 0)) break
+        keep += it
+        chars += n
+        count++
+    }
+    keep.reverse()
+    return if (keep.size == items.size) null else keep
+}
+
+/**
+ * This chat held to the phone copy's limits (2.3.5 step 2): the newest items that fit
+ * [ChatCodec.MAX_ITEMS] and [ChatCodec.MAX_CHARS], with more set and the shown start forgotten,
+ * so "earlier" is never read across a gap. Every known time stays, like the phone copy, so an
+ * item trimmed here and read again later keeps its first-seen time.
+ */
+fun CachedChat.coercedToPhoneLimits(): CachedChat {
+    val kept = takeNewestWithin(items, ChatCodec.MAX_ITEMS, ChatCodec.MAX_CHARS) ?: return this
+    return copy(items = kept, more = true, start = -1L)
+}
+
 /**
  * This chat with one read of its log folded in: new items are added by key, so a read that
  * overlaps what is kept adds nothing twice; a reset (another session or file, or a log that shrank)

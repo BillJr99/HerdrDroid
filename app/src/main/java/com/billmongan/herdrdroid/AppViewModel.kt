@@ -100,6 +100,10 @@ import com.billmongan.herdrdroid.transcript.TranscriptRead
 import com.billmongan.herdrdroid.ui.armRawAnswerIfRefusal
 
 import com.billmongan.herdrdroid.transcript.CachedChat
+import com.billmongan.herdrdroid.transcript.OPEN_CHAT_MAX_CHARS
+import com.billmongan.herdrdroid.transcript.OPEN_CHAT_MAX_ITEMS
+import com.billmongan.herdrdroid.transcript.coercedToPhoneLimits
+import com.billmongan.herdrdroid.transcript.takeNewestWithin
 import com.billmongan.herdrdroid.transcript.withRead
 import android.app.Application
 import android.net.Uri
@@ -3713,12 +3717,14 @@ class AppViewModel internal constructor(
             else if (unlistedPane == paneId && pane(paneId) != null) {
                 unlistedPane = null
                 if (transcriptItems.isEmpty()) cachedChat(paneId)?.let(::showKeptChat)
+                current?.id?.let { shownAt["$it|$paneId"] = System.currentTimeMillis() }
             }
             return
         }
         // Keep the chat being left, so going back to it is instant.
         stashOpenChat()
         transcriptPane = paneId
+        current?.id?.let { shownAt["$it|$paneId"] = System.currentTimeMillis() }
         transcriptOwner = null
         transcriptMisses = 0
         // An expired Hermes resume hid this chat until a read of herdr's session lands. Do not
@@ -3810,6 +3816,57 @@ class AppViewModel internal constructor(
     /** Every chat read so far, per server and pane; kept until the app exits, and on the phone (1.2.9). */
     internal val transcriptCache = java.util.concurrent.ConcurrentHashMap<String, CachedChat>()
     internal fun ck(paneId: String) = "${current?.id}|$paneId"
+
+    /** When each kept chat was last shown, by "server|pane" (2.3.5 step 2: eviction drops the least recently shown first). */
+    internal val shownAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** 2.3.5 step 2: test budget for the chats kept in memory; the app uses at most an eighth of its heap, and never more than 64 MB. */
+    internal var memoryBudgetForTest: Long? = null
+    internal fun chatBudgetBytes(): Long =
+        memoryBudgetForTest ?: minOf(Runtime.getRuntime().maxMemory() / 8, 64L * 1024 * 1024)
+
+    /** Rough retained bytes of one kept chat: its items as the phone measures them, plus the four per-item time maps. */
+    internal fun estimateChatBytes(c: CachedChat): Long {
+        var n = 256L + (c.cursor.length + (c.title?.length ?: 0)) * 2L
+        for (i in c.items) n += 128L + (com.billmongan.herdrdroid.transcript.ChatCodec.toJson(i)?.toString()?.length ?: 64) * 2L
+        for (m in listOf(c.times, c.seen, c.logTimes, c.shown)) n += m.size * 160L
+        return n
+    }
+
+    /** Rough retained bytes of all chats kept in memory, with their keys. */
+    internal fun cachedBytesTotal(): Long =
+        transcriptCache.entries.sumOf { (k, c) -> k.length * 2L + estimateChatBytes(c) }
+
+    /** Keeps a chat in memory held to the phone copy's limits (2.3.5 step 2). */
+    private fun keepCached(key: String, c: CachedChat): CachedChat =
+        c.coercedToPhoneLimits().also { transcriptCache[key] = it }
+
+    /**
+     * Drops kept chats past [chatBudgetBytes], least recently shown first, until the total fits
+     * (2.3.5 step 2). Disk first: a chat leaves memory only after its copy is safely on the phone;
+     * a failed write keeps it in memory. Keys in [except] (the chat on screen) never go.
+     */
+    internal suspend fun evictChatsIfNeeded(except: Set<String> = emptySet()) {
+        val budget = chatBudgetBytes()
+        if (cachedBytesTotal() <= budget) return
+        val ordered = transcriptCache.keys
+            .filter { it !in except && !chatDiskEvicting.containsKey(it) }
+            .sortedBy { shownAt[it] ?: 0L }
+        for (key in ordered) {
+            if (cachedBytesTotal() <= budget) break
+            val c = transcriptCache[key] ?: continue
+            val sid = key.substringBefore('|')
+            val pid = key.substringAfter('|')
+            val gen = saveCounter.incrementAndGet().also { saveGen[key] = it }
+            chatDiskEvictEpoch[key] = gen
+            chatDiskEvicting[key] = gen
+            val saved = withContext(chatSaveDispatcher) { chatStore?.save(sid, pid, c) ?: true }
+            // A failed write keeps the chat in memory; a concurrent forget owns the outcome instead.
+            if (saved && chatDiskEvictEpoch[key] == gen) transcriptCache.remove(key)
+            chatDiskEvicting.remove(key, gen)
+            if (!saved) break
+        }
+    }
 
     /** The chats kept in the app's private storage, sealed with a Keystore key; null if that can't be set up. */
     private val realChatStore by lazy { sealedChatStore(getApplication()) }
@@ -3927,7 +3984,7 @@ class AppViewModel internal constructor(
             ?: if (chatDiskEvicting.containsKey(ckKey)) null
             else keptChat(sid, paneId)
                 ?.takeUnless { chatDiskEvicting.containsKey(ckKey) || chatDiskEvictEpoch[ckKey] != evictBefore }
-                ?.also { transcriptCache[ckKey] = it }
+                ?.also { keepCached(ckKey, it) }
         if (c != null && c.agent != null && agent != null && c.agent != agent) {
             forgetChat(sid, paneId)
             return null
@@ -3981,8 +4038,7 @@ class AppViewModel internal constructor(
         if (hermesRebindHold.containsKey(ck(old)) || hermesResumeWait.containsKey(ck(old))) return
         if (transcriptState != TranscriptMode.ON || transcriptCursor.isEmpty() || transcriptSaved) return
         val c = openChatNow(old)
-        transcriptCache[ck(old)] = c
-        persistChat(sid, old, c)
+        persistChat(sid, old, keepCached(ck(old), c))
     }
 
     /**
@@ -4038,8 +4094,8 @@ class AppViewModel internal constructor(
             transcriptCache[key] !== c || !logBoundCurrent(p.id, bound)
         ) return
         val next = mergeRead(c, r).readFrom(r, reading.sessionId, reading, current)
-        transcriptCache[key] = next
-        persistChat(sid, p.id, next)
+        persistChat(sid, p.id, keepCached(key, next))
+        evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" }))
         readBangCards(sid, currentPane, next)
         noteProse(sid, p.id, next)
     }
@@ -4103,8 +4159,7 @@ class AppViewModel internal constructor(
                     cachedAfterDisk !== cachedBefore -> cachedAfterDisk
                     cachedBefore != null -> cachedBefore
                     loadedFromDisk != null -> {
-                        transcriptCache[ckKey] = loadedFromDisk
-                        loadedFromDisk
+                        keepCached(ckKey, loadedFromDisk)
                     }
                     else -> null
                 }
@@ -4122,10 +4177,12 @@ class AppViewModel internal constructor(
                 ) continue
                 val base = kept ?: CachedChat(emptyList(), "", false, null, -1L, null, p.agent?.lowercase())
                 val next = mergeRead(base, if (kept == null) r.copy(reset = true) else r).readFrom(r, reading.sessionId, reading, current)
-                transcriptCache[ckKey] = next
-                if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, next)
+                val keptNext = keepCached(ckKey, next)
+                if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, keptNext)
                 if (sid != null) noteProse(sid, p.id, next)
             }
+            // The round just filled the cache; drop whatever is past the budget, disk first.
+            evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" }))
         }
     }
 
@@ -4298,6 +4355,14 @@ class AppViewModel internal constructor(
             Transcript.startOf(r.cursor).let { transcriptFile = it.first; transcriptStart = it.second }
         }
         r.title?.let { transcriptTitle = it }
+        // 2.3.5 step 2: the chat on screen stays bounded too. Older items past the generous
+        // limit leave memory; the cursor, file and start are untouched, so scrolling up reads
+        // them back from the log, like opening a long chat fresh. Times stay whole, like the
+        // phone copy, so a re-read item keeps its first-seen time.
+        takeNewestWithin(transcriptItems, OPEN_CHAT_MAX_ITEMS, OPEN_CHAT_MAX_CHARS)?.let {
+            transcriptItems = it
+            transcriptMore = true
+        }
         // 2.2.0: the session the terminal is really in, as the reader found it (the chat already follows it).
         val liveKey = ck(paneId)
         if (r.live != null && liveSessions[liveKey] != r.live) {

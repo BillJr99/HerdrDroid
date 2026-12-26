@@ -34,7 +34,7 @@ import org.robolectric.Shadows.shadowOf
 class TranscriptMemoryCapTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private val server = Server(id = "mem", name = "Mem", host = "10.9.9.9", port = 22, user = "u", herdrPath = "herdr")
+    private val server = Server(id = "mem", name = "Mem", host = "192.0.2.9", port = 22, user = "u", herdrPath = "herdr")
     private fun panes() = listOf("p0", "p1", "p2").map {
         Pane(it, "tab", "w", "codex", Status.IDLE, "", "/sim",
             sessionId = "sess-$it", scrollOffset = 0, terminalId = "term-$it")
@@ -110,13 +110,13 @@ class TranscriptMemoryCapTest {
         start()
         try {
             runBlocking {
-                repeat(4) {
-                    vm.prefetchChats()
-                    joinPrefetch()
-                }
                 vm.shownAt["mem|p0"] = 1L
                 vm.shownAt["mem|p1"] = 2L
                 vm.shownAt["mem|p2"] = 3L
+                repeat(2) {
+                    vm.prefetchChats()
+                    joinPrefetch()
+                }
                 vm.evictChatsIfNeeded(setOf("mem|p2"))
                 val keys = cache().keys
                 assertTrue("newest shown chat stays: $keys", keys.contains("mem|p2"))
@@ -140,13 +140,13 @@ class TranscriptMemoryCapTest {
             vm.chatStoreForTest = com.billmongan.herdrdroid.transcript.ChatStore(dir,
                 { throw java.io.IOException("no disk") }, { it })
             runBlocking {
-                repeat(4) {
-                    vm.prefetchChats()
-                    joinPrefetch()
-                }
                 vm.shownAt["mem|p0"] = 1L
                 vm.shownAt["mem|p1"] = 2L
                 vm.shownAt["mem|p2"] = 3L
+                repeat(2) {
+                    vm.prefetchChats()
+                    joinPrefetch()
+                }
                 vm.evictChatsIfNeeded(setOf("mem|p2"))
                 assertEquals("a chat with no phone copy stays", 3, cache().size)
             }
@@ -166,7 +166,7 @@ class TranscriptMemoryCapTest {
         }
         try {
             runBlocking {
-                field("transcriptPane").set(vm, "p0")
+                vm.screen = Screen.Agent("p0")
                 val ok = vm.readTranscript("p0")
                 assertTrue("bulk read works", ok)
                 val shown = vm.transcriptItems
@@ -174,7 +174,7 @@ class TranscriptMemoryCapTest {
                 assertEquals("g${OPEN_CHAT_MAX_ITEMS + 300}", shown.last().key)
                 assertEquals("g301", shown.first().key)
                 assertTrue("the trimmed chat still says there is more", vm.transcriptMore)
-                assertEquals("the live cursor is kept", """{"off":1500}""", vm.transcriptCursor)
+                assertEquals("the live cursor is kept", """{"off":1500}""", field("transcriptCursor").get(vm))
                 assertNotNull("newest times are kept", vm.transcriptTimes["g${OPEN_CHAT_MAX_ITEMS + 300}"])
             }
         } finally {

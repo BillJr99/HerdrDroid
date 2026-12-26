@@ -39,7 +39,7 @@ class TranscriptMemory16hTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private val servers = List(3) { i ->
-        Server(id = "mem-$i", name = "Mem $i", host = "10.9.9.${i + 1}", port = 22, user = "u", herdrPath = "herdr")
+        Server(id = "mem-$i", name = "Mem $i", host = "192.0.2.${i + 1}", port = 22, user = "u", herdrPath = "herdr")
     }
     private val statuses = listOf(Status.IDLE, Status.WORKING, Status.DONE, Status.IDLE, Status.WORKING)
     private fun panesOf(server: Int) = List(15) { j ->
