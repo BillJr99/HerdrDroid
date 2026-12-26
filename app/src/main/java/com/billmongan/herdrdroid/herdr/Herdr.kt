@@ -6005,6 +6005,10 @@ private fun hermesCutApprovalCard(
     val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[truncated].trim()).joinToString("\n"))) +
         QBlock(QKind.TEXT, HERMES_CUT_APPROVAL_NOTE) +
         QBlock(QKind.TEXT, HERMES_CUT_WITHHELD_NOTE)
+    // The identity skips the option rows: the marker moves with the highlight, so a card
+    // whose identity kept them would stop fitting after any move. Heading, command and cut
+    // line still tell a changed command or box from this one; the send rechecks the command too.
+    val identity = (listOf(heading) + shownCommand.map { it.trim() } + body[truncated].trim()).joinToString("\n")
     return Prompt(
         question = (listOf(heading) + shownCommand.map { it.trim() } + body[truncated].trim()).joinToString(" "),
         choices = listOf(
@@ -6013,7 +6017,7 @@ private fun hermesCutApprovalCard(
         ),
         selected = focus.groupValues[2],
         parts = QuestionParts(emptyList(), blocks),
-        approvalIdentity = body.joinToString("\n"),
+        approvalIdentity = identity,
         hermesCutApproval = true,
     )
 }

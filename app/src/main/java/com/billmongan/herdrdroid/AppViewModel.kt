@@ -9770,6 +9770,15 @@ class AppViewModel internal constructor(
                         throw e
                     }
                     val (redrawn, newGuard) = retried
+                    // hd236: the command changed under the keys: never Enter a different command.
+                    // The question, options or countdown may move; a new command is a new question.
+                    val beforeSend = prompt.shownParts().command
+                    val afterRedraw = redrawn.shownParts().command
+                    if (beforeSend != null && afterRedraw != null && beforeSend != afterRedraw) {
+                        report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
+                        readAfter(target.server, paneId)
+                        return@answerOnce
+                    }
                     DiagLog.log("answer", "$paneId: the screen redrew before the check; the same question is still there, sending to it", target.server)
                     val row = (if (nativeChat) redrawn.answerRows().singleOrNull { it.keys == choice.keys }
                         else choice.takeIf { it in redrawn.answerRows() }) ?: throw e
