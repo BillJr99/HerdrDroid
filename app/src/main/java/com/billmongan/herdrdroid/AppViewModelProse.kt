@@ -365,7 +365,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
-        if (serverId != vm.current?.id || !p.status.over || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
+        if (!p.status.over || vm.paneOnScreen(serverId, p.id) || !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
         val h = vm.clientFor(serverId) ?: return
         val connection = h.connectionIdentity
         val turn = turns[who] ?: 0
@@ -432,7 +432,19 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (!atWork.add(who)) continue
             logRead.remove(who)
             failedLooks.remove(who)
-            turns[who] = (turns[who] ?: 0) + 1
+            val turn = (turns[who] ?: 0) + 1
+            turns[who] = turn
+            // 2.3.6 row 63: a finished turn on any connected server is read once for a command it asks
+            // you to run, not only the server that is open. It is the log the turn's screen already
+            // named, so one read answers it; a private pane stays out ([ProseQuestions.read]).
+            if (!vm.locked && vm.inFront && p.agent != null) vm.viewModelScope.launch {
+                val h = vm.clientFor(serverId) ?: return@launch
+                val connection = h.connectionIdentity ?: return@launch
+                val screen = try { h.read(p.id, vm.NOTIFY_READ_LINES, preserveGlyphs = true, expectedConnection = connection) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
+                if (turns[who] != turn || vm.clientFor(serverId)?.connectionIdentity !== connection) return@launch
+                readCommands(serverId, p, screen)
+            }
             if (!vm.locked && vm.inFront && p.agent != null && left(serverId, p)) vm.viewModelScope.launch { readLog(serverId, p) }
         }
         if (complete) panes.mapTo(HashSet()) { Follows.key(serverId, it) }.let { now -> logs.keys.removeAll { it.startsWith("$serverId|") && it !in now } }
