@@ -507,8 +507,10 @@ class Advice234Test {
         assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(row))
         later(38)
         assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
-        later(20)
-        val late = vm.waiting.batch.advice.note(row)
+        // Re-reads must not restart the minute: the clock is the first read, not this one.
+        var late: String? = null
+        repeat(12) { later(10); late = vm.waiting.batch.advice.note(row) }
+        assertTrue("gone by two minutes of reads, was [$late]", late != ADVICE_WAITING && late != ADVICE_SOON)
         assertTrue("the promise is gone after the minute: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
         assertTrue("says who holds it: $late", late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
         assertEquals(2, a.prompts.size)

@@ -164,7 +164,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
         val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
-        seen.keys.retainAll(unadvised.map { it.key }.toSet())
+        // Keep a key's first-seen clock while it may still come back; drop it only once it is answered, so a
+        // re-read cannot restart the sixty seconds.
+        seen.entries.removeAll { (key, _) -> key !in askedKeys[server].orEmpty() && unadvised.none { it.key == key } &&
+            vm.waiting.open().none { it.key == key } }
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)
