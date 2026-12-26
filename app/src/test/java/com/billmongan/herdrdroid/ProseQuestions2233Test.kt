@@ -318,8 +318,9 @@ class ProseQuestions2233Test {
         away(listOf(pane())) { vm, far, _ ->
             vm.herdr = far.client
             vm.panes = listOf(pane())
-            (AppViewModel::class.java.getDeclaredField("tmpProbeServerId").apply { isAccessible = true }.set(vm, server.id))
-            (AppViewModel::class.java.getDeclaredField("tmpProbeResult").apply { isAccessible = true }.set(
+            // Both are `by mutableStateOf`, so the field to reach is "<name>$delegate".
+            (AppViewModel::class.java.getDeclaredField("tmpProbeServerId$delegate").apply { isAccessible = true }.set(vm, server.id))
+            (AppViewModel::class.java.getDeclaredField("tmpProbeResult$delegate").apply { isAccessible = true }.set(
                 vm, com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
                     com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(), privateAgents = listOf("hermes")))))
             far.log = log
