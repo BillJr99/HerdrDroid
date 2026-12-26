@@ -12,7 +12,7 @@ Rules, from the brief:
   hermes covers hermes-telegram).
 - A pane id mark covers only that tab; a name mark covers that name family.
 - The file is read on every call, so a change on the server takes effect without a restart.
-- A file that cannot be read is not "not set". Callers use the last known list they have, or send nothing.
+- A file that cannot be read is not "not set": callers send nothing at all, and name no pane either.
 """
 import fcntl
 import json
@@ -50,7 +50,7 @@ def read_private(path=None, home=None):
     No file is ([], []): every pane is public. A malformed list raises Unreadable, because a broken file must
     never widen what is allowed. Only these two keys are ever returned, so nothing else in the file leaks.
     """
-    p = path or config_path(home)
+    p = Path(os.path.realpath(path or config_path(home)))
     try:
         with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):

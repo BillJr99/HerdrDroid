@@ -18,11 +18,11 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "3cf3de230d8f55d9b4d1956f4e3877bb199fb9242a034e16f277b750b6c97727"
+sha256 = "d3a76aba8cf5d9dacb8cc651d327346f2ece7959ccae0c7b26d3efe751c9f61d"
 
 [[files]]
 path = "private_panes.py"
-sha256 = "a3968f3dcbb51e36dca82273878335fb36f9d3c819c1b2b50e43c2f9cad26a71"
+sha256 = "bf318a888017791de89629dbe4a43990ac443d41604677438bc22bad9723dc29"
 
 [[files]]
 path = "herdr-plugin.toml"

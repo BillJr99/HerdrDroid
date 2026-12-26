@@ -338,6 +338,18 @@ class Advice(unittest.TestCase):
         self.assertEqual(["R-2"], [item["id"] for item in out["items"]])
         self.assertEqual({"id": "R-2", "pane": "other", "tab": "lead"}, out["items"][0])
 
+    def test_too_long_answer_names_no_pane_when_the_list_cannot_be_read(self):
+        """An unreadable file sends nothing, so it names no pane either; only the ids stay."""
+        from unittest.mock import patch
+        items = [dict(id="R-1", pane="writer", agent="writer", tab="writer"),
+                 dict(id="R-2", pane="other", agent="lead", tab="lead")]
+        with patch.object(self.a, "private_lists", return_value=None):
+            self.assertEqual([], self.a.waiting_items(items))
+        listed = (["writer"], ["writer"])
+        with patch.object(self.a, "private_lists", return_value=listed):
+            self.assertEqual([{"id": "R-2", "pane": "other", "tab": "lead"}],
+                             self.a.waiting_items(items))
+
     def test_waiting_outside_always_after_worker_clears_list(self):
         self.live_worker()
         for mode in ("idle", "never"):

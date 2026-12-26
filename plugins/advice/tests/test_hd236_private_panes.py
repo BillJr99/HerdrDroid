@@ -54,6 +54,20 @@ class ReadPrivate(PrivatePanesBase):
         self.assertEqual(["hermes"], names)
         self.assertEqual(["pane-1"], panes)
 
+    def test_a_symlinked_file_is_read_and_its_marks_count(self):
+        """The server's file may be a symlink; a name mark there still covers its family."""
+        target = self.dir / "real-agent-startup.json"
+        target.write_text(json.dumps(dict(never_open=["hermes"], private_panes=["pane-1"])))
+        self.p.symlink_to(target)
+        self.assertEqual((["hermes"], ["pane-1"]), self.get())
+        self.assertTrue(self.m.is_private(*self.get(), "hermes-telegram", "", "", ""))
+        self.assertFalse(self.m.is_private(*self.get(), "claude", "", "", ""))
+
+    def test_a_symlink_that_points_nowhere_reads_as_no_file(self):
+        """A dangling link is absent to the reader, so every pane is public."""
+        self.p.symlink_to(self.dir / "gone.json")
+        self.assertEqual(([], []), self.get())
+
     def test_a_broken_list_is_unreadable_not_empty(self):
         """Point 6 and 13: broken is not "not set"."""
         for bad in ("hermes", [1], ["bad name!"], {"a": 1}):

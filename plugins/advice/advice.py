@@ -842,11 +842,14 @@ def waiting_items(items):
     A private pane is never named here: its own pane id would say which tab is private. Only the panes this
     server's file leaves public get an entry, so a mark that appeared while the file was broken is honored.
     """
-    out = []
     listed = private_lists()
+    # An unreadable file sends nothing, so it names no pane either: the ids alone stay.
+    if listed is None:
+        return []
+    out = []
     for item in items:
         agent, tab = item.get("agent", ""), item.get("tab", "")
-        if listed is not None and private_panes.is_private(listed[0], listed[1], agent, tab, tab, item["pane"]):
+        if private_panes.is_private(listed[0], listed[1], agent, tab, tab, item["pane"]):
             continue
         out.append(dict(id=item["id"], pane=item["pane"], tab=tab or agent or item["pane"]))
     return out
