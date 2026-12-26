@@ -6,8 +6,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,31 +40,31 @@ class PrivatePanes236Test {
 
     /** Point 2: nothing marked is all public, and no agent is private by itself any more. */
     @Test fun notSetMeansAllPublicAndNoAgentIsPrivateByItself() = fixture {
-        assertFalse(vm.paneIsPrivate("fixture", pane(agent = "hermes")))
-        assertFalse(vm.paneIsPrivate("fixture", pane(agent = "copilot")))
-        assertFalse(vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
+        assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
+        assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "copilot")))
+        assertEquals(false, vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
         // A pane the app does not know at all stays unknown, not public.
-        assertTrue(vm.paneIsPrivate("fixture", null) == null)
+        assertEquals(null, vm.paneIsPrivate("fixture", null))
     }
 
     /** Point 5: a name matches agent, tab or label, ignoring case, and NAME-something. */
     @Test fun aNameMatchesEverySpellingAndItsFamily() = fixture {
         marks("fixture", listOf("hermes"))
-        assertTrue(vm.paneIsPrivate("fixture", pane(agent = "HERMES")))
-        assertTrue(vm.paneIsPrivate("fixture", pane(tab = "hermes-telegram", agent = "hermes")))
-        assertTrue(vm.paneIsPrivate("fixture", pane(tab = "hermes", agent = "hermes", label = "Hermes 2")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(agent = "HERMES")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(tab = "hermes-telegram", agent = "hermes")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(tab = "hermes", agent = "hermes", label = "Hermes 2")))
         // A new session of the same pane and a restart stay private: the family is the name.
-        assertTrue(vm.paneIsPrivate("fixture", pane(id = "p9", tab = "hermes", agent = "hermes")))
-        assertFalse(vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(id = "p9", tab = "hermes", agent = "hermes")))
+        assertEquals(false, vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
     }
 
     /** Point 9: a pane id mark covers that tab and its sessions, not every pane of the program. */
     @Test fun aPaneMarkCoversThatTabAndNotTheProgram() = fixture {
         marks("fixture", emptyList(), panes = listOf("p1"))
-        assertTrue(vm.paneIsPrivate("fixture", pane(id = "p1", tab = "writer")))
-        assertTrue(vm.paneIsPrivate("fixture", pane(id = "p1", tab = "writer", agent = "writer")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(id = "p1", tab = "writer")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(id = "p1", tab = "writer", agent = "writer")))
         // Another tab of the same program stays public.
-        assertFalse(vm.paneIsPrivate("fixture", pane(id = "p2", tab = "writer-2", agent = "writer")))
+        assertEquals(false, vm.paneIsPrivate("fixture", pane(id = "p2", tab = "writer-2", agent = "writer")))
     }
 
     /** Point 6: a read that failed is not "not set": the last known list holds and says so. */
@@ -73,12 +72,12 @@ class PrivatePanes236Test {
         marks("fixture", listOf("hermes"), unreadable = true)
         val got = vm.privateMarks("fixture")
         assertTrue("the read said it could not be used", got.unreadable)
-        assertTrue(vm.paneIsPrivate("fixture", pane(agent = "hermes")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
         // Two servers hold different lists.
         marks("other", listOf("claude"))
-        assertTrue(vm.paneIsPrivate("other", pane(tab = "claude", agent = "claude")))
-        assertTrue(vm.paneIsPrivate("fixture", pane(agent = "hermes")))
-        assertFalse(vm.paneIsPrivate("other", pane(agent = "hermes")))
+        assertEquals(true, vm.paneIsPrivate("other", pane(tab = "claude", agent = "claude")))
+        assertEquals(true, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
+        assertEquals(false, vm.paneIsPrivate("other", pane(agent = "hermes")))
     }
 
     /** Point 7: the same rule in a report, where a private pane's screen stays out. */
