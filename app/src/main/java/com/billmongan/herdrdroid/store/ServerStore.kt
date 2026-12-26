@@ -311,13 +311,16 @@ class AppPrefs(context: Context) {
      * a second phone; the server's file is the source of truth and this is what the app last read from it.
      */
     var privatePanes: String
-        get() = prefs.getString("privatePanes", "[]") ?: "[]"
+        get() = prefs.getString("privatePanes", "{}") ?: "{}"
         set(v) = prefs.edit().putString("privatePanes", v).apply()
 
-    /** 2.3.6: the last known list when the server could not be read, so a broken read is not "not set". */
-    var privatePanesKnown: String
-        get() = prefs.getString("privatePanesKnown", "[]") ?: "[]"
-        set(v) = prefs.edit().putString("privatePanesKnown", v).apply()
+    /** 2.3.6: [server]'s copy of its own list, as the app last read it. */
+    fun privatePanesFor(server: String): String = prefs.getString("privatePanes:$server", "{}") ?: "{}"
+
+    /** 2.3.6: keeps [server]'s copy of its list. */
+    fun savePrivatePanes(server: String, json: String) {
+        prefs.edit().putString("privatePanes:$server", json).apply()
+    }
 
     /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
     var approvalNoticeServers: Set<String>

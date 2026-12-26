@@ -44,7 +44,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
@@ -169,7 +172,46 @@ internal fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, having: List<Se
         if (plugin == AppPlugin.APPROVAL_CODE) ApprovalCodeSettings(vm, having)
         if (PluginSetting.COORDINATOR_ADVICE in plugin.settings) CoordinatorAdviceSettings(vm, having)
         if (PluginSetting.MESSAGE_PAUSE in plugin.settings) MessagePauseSettings(vm)
+        if (plugin == AppPlugin.ADVICE) PrivatePanesSettings(vm, having)
     }
+}
+
+/**
+ * 2.3.6: which panes this server keeps private, on the Coordinator recommendations page. The server's own pane setup
+ * file is the source; the switches below call the plugin's private-set and the page reads private-get.
+ */
+@Composable
+internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
+    Text("Private panes", color = Palette.Ink, fontSize = 16.sp)
+    if (servers.isEmpty()) { SettingNote("Add a server first."); return }
+    servers.forEach { s -> key(s.id) { PrivatePanesServer(vm, s) } }
+    SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
+}
+
+@Composable
+private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
+    val live = vm.serverLive(server.id)
+    val marks = vm.privateMarks(server.id)
+    val busy = vm.pluginChecks.recommendations.busy(server.id)
+    if (server.label.isNotBlank()) Text(server.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    when {
+        !live -> SettingNote("Not connected, so the server's list cannot be read.")
+        marks.unreadable -> SettingNote("Checking which panes are private. Nothing is sent until it reads.")
+        else -> {
+            val panes = vm.sessions().filter { it.server.id == server.id }.map { it.pane }.filter { !it.isProbe }
+            val rows = panes.map { it to (vm.paneIsPrivate(server.id, it) == true) }
+            if (rows.isEmpty()) SettingNote("No panes are open on this server yet.")
+            rows.forEach { (pane, on) ->
+                val name = pane.tabLabel.ifBlank { pane.agent.orEmpty() }.ifBlank { pane.id }
+                SettingSwitch(name, on, tag = "private-pane-${pane.id}") { want ->
+                    vm.viewModelScope.launch { vm.changePrivatePane(server.id, name, null, want) }
+                }
+            }
+            SettingNote(if (marks.names.isEmpty() && marks.panes.isEmpty()) "None marked, so every pane is public."
+            else "Marked: " + (marks.names + marks.panes).sorted().joinToString(", "))
+        }
+    }
+    if (busy) SettingNote("Reading the server's list…")
 }
 
 /** What few people need: where it shows, the versions, what it works with and what it leaves on a server. */

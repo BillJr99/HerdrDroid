@@ -23,20 +23,57 @@ internal const val UNKNOWN_SCREEN = "The app cannot tell whether this pane is pr
 private const val TRIED = 20
 
 /**
- * Whether the server or the app keeps [pane] private: Hermes, and every agent in the server's never_open list. Null when
- * the server has not said, or the pane is not known: only a clear answer lets its text into a report by itself.
+ * 2.3.6: whether the server keeps [pane] private. The server's own pane setup file is the one source: its `never_open`
+ * list (agent names) and `private_panes` (pane ids), as the recommendations plugin reads and writes them. Not set
+ * means all public, so this is null only when the pane is not known at all. A mark covers every session of that name
+ * family (hermes, hermes-telegram, a new session, a restart) and, for a named tab, that tab only.
  */
 internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
-    fun named(name: String) = listOf(pane.agent, pane.tabLabel).any {
-        it.equals(name, true) || it?.startsWith("$name-", true) == true
-    }
-    if (named("hermes")) return true
-    return when (probe) {
-        is TmpProbeResult.Supported -> probe.probe.privateAgents?.any(::named)
-        TmpProbeResult.Unsupported, TmpProbeResult.Unknown, null -> null
+    val marked = privateMarks(serverId)
+    // A pane id mark is that tab and its sessions, not every pane of the program.
+    if (pane.id.isNotBlank() && pane.id in marked.panes) return true
+    return marked.names.any { name ->
+        listOf(pane.agent, pane.tabLabel, pane.serverTabLabel).any {
+            it.equals(name, true) || it?.startsWith("$name-", true) == true
+        }
     }
 }
+
+/**
+ * Keeps the app's copy of [serverId]'s private list, as the server answered. The server's file stays the source of
+ * truth; this is what the app last read from it, so a later broken read is not "not set".
+ */
+internal fun AppViewModel.savePrivateMarks(serverId: String, got: com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes) {
+    prefs.savePrivatePanes(serverId, JSONObject().apply {
+        put("names", org.json.JSONArray(got.names))
+        put("panes", org.json.JSONArray(got.panes))
+        put("unreadable", got.unreadable != null)
+    }.toString())
+}
+
+/** Reads the server's own list and keeps it; null when the plugin is not there or the read failed. */
+internal suspend fun AppViewModel.readPrivateMarks(serverId: String): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
+    pluginChecks.recommendations.privatePanes(serverId)?.also { savePrivateMarks(serverId, it) }
+
+/** Writes one change on the server and keeps the list it answers with. */
+internal suspend fun AppViewModel.changePrivatePane(
+    serverId: String, name: String?, pane: String?, on: Boolean,
+): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
+    pluginChecks.recommendations.setPrivatePane(serverId, name, pane, on)?.also { savePrivateMarks(serverId, it) }
+
+/** The private marks a server has, as the app last read them. A server that could not be read keeps its last list. */
+internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>, val unreadable: Boolean = false)
+
+/**
+ * The marks for [serverId]: the phone's own copy of the server's file. A read failure is not "not set" (the brief's
+ * point 6): [PrivateMarks.unreadable] says so, and nothing is sent in that state.
+ */
+internal fun AppViewModel.privateMarks(serverId: String): PrivateMarks = runCatching {
+    val doc = org.json.JSONObject(prefs.privatePanesFor(serverId))
+    fun list(key: String) = doc.optJSONArray(key).orEmpty().let { a -> List(a.length()) { a.optString(it) } }.filter { it.isNotBlank() }.toSet()
+    PrivateMarks(list("names"), list("panes"), unreadable = doc.optBoolean("unreadable"))
+}.getOrElse { PrivateMarks(emptySet(), emptySet(), unreadable = true) }
 
 /**
  * Notes that something for [paneId] was not sent, not confirmed or not read, with the pane as it is now, for Report this.
