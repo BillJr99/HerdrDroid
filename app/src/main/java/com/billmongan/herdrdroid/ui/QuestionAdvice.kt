@@ -43,7 +43,6 @@ import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_OFF
-import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.onCard
@@ -130,7 +129,7 @@ internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = f
 private const val ADVICE_PROGRESS = "Recommendation on its way"
 private const val LABEL_LINE = 16
 
-internal val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY, ADVICE_UNSURE)
+internal val SETTING_NOTES = setOf(ADVICE_OFF, ADVICE_BUSY)
 
 /** Why there is no advice (yet). Where the setting is the reason, a tap opens it. */
 @Composable

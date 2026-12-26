@@ -68,8 +68,8 @@ class PluginList2233Test {
             assertTrue("what ${p.key} can access", "- **${p.label}** " in section.substringAfter("### What a plugin can access"))
             assertTrue("how ${p.key} is removed by hand", p.id in section)
             val row = section.lines().first { it.startsWith("| **${p.label}** ([README]") }
-            for (setting in p.settings) assertTrue("${p.key} turns on ${setting.label}", setting.label in row)
-            assertEquals(p.key, p.settings.isEmpty(), "No setting" in row)
+            // 2.3.6: the settings are on the plugin's own page, not in this row.
+            assertTrue("${p.key} names its own page", "Its own page" in row)
         }
         assertTrue("the notice is there word for word", com.billmongan.herdrdroid.herdr.ApprovalNotice.DEFAULT in section)
     }

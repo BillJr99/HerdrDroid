@@ -116,8 +116,10 @@ internal class PluginChecks(private val vm: AppViewModel) {
     /** Whether [server] had [plugin] when it last answered; null: it never did. */
     fun known(server: String, plugin: AppPlugin): Boolean? = seen["$server|${plugin.key}"]
     /** The same; before the first answer, only switches turned on by installation count. A pause can always be ended. */
+    fun off(server: String, plugin: AppPlugin) = (state(server, plugin) as? PluginState.Installed)?.enabled == false
+
     fun has(server: String, plugin: AppPlugin): Boolean =
-        plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.switches.any { on(server, it) }
+        !off(server, plugin) && (plugin.settings.any { !it.perServer && on(server, it) } || known(server, plugin) ?: plugin.switches.any { on(server, it) })
 
     private fun keep(server: String, got: Map<AppPlugin, PluginState>) {
         val now = got.mapNotNull { (p, s) -> when (s) { is PluginState.Installed -> true; is PluginState.Absent -> false; else -> null }?.let { "$server|${p.key}" to it } }
@@ -195,7 +197,11 @@ internal class PluginChecks(private val vm: AppViewModel) {
             if (looks[server] == look) {
                 pending.remove(server)
                 labels.remove(server)
-                if (still) keep(server, got)
+                if (still) {
+                    keep(server, got)
+                    if (got[AppPlugin.ADVICE] is PluginState.Installed && work(server, AppPlugin.ADVICE)?.running != true)
+                        recommendations.refresh(server, true)
+                }
             }
             show(if (still) got else unknown("The connection changed during the check."))
         }
@@ -336,7 +342,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
-                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE }, agreed = agreed, keepReadme = keepReadme)
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE },
+                        agreed = agreed, keepReadme = keepReadme, update = act == PluginAct.UPDATE)
                     if (r is PluginInstallResult.Asks) {
                         work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes, act = act)
                         return@launch
@@ -355,14 +362,21 @@ internal class PluginChecks(private val vm: AppViewModel) {
             val there = now is PluginState.Installed && now.enabled && !now.theirs
             if (plugin == AppPlugin.ADVICE) recommendations.refresh(server, true, if (there && error == null && act != PluginAct.REMOVE) "start" else "info")
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
+            val verified = when (act) {
+                PluginAct.REMOVE -> gone
+                PluginAct.DISABLE -> now is PluginState.Installed && !now.enabled
+                PluginAct.UPDATE -> now is PluginState.Installed && !now.theirs
+                else -> there
+            }
             work[key] = when {
                 error != null -> PluginWork(error, failed = true)
-                if (act == PluginAct.REMOVE) !gone else !there -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
+                !verified -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
                 // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
                     PluginAct.INSTALL -> "Installed and checked."
                     PluginAct.UPDATE -> if (had?.theirs == true) "Installed beside the older tool, which stays and is used until the new one has a key." else "Updated and checked."
                     PluginAct.ENABLE -> "Turned on."
+                    PluginAct.DISABLE -> "Turned off."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."
                 } + kept?.let { " Your old files are in $it." }.orEmpty() + (when (act) {
                     PluginAct.INSTALL -> turn(server, plugin, true).joinToString("") { " Turned on: $it." }

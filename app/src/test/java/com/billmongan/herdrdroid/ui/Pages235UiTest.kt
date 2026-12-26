@@ -5,7 +5,6 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.questions.ADVICE_UNSURE
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -49,7 +48,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.3.5: the left menu, the pages of settings, the search over them, and the folded cards of the Plugins screen. */
+/** 2.3.5: the left menu, the pages of settings, the search over them, and the list and pages of plugins. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w420dp-h6000dp")
 class Pages235UiTest {
@@ -71,6 +70,7 @@ class Pages235UiTest {
                     is Screen.Settings -> SettingsScreen(vm, s.back)
                     is Screen.Part -> SettingsPartScreen(vm, s)
                     is Screen.Plugins -> PluginsScreen(vm, s.back)
+                    is Screen.Plugin -> PluginScreen(vm, AppPlugin.entries.single { it.key == s.plugin }, s.server, s.back)
                     Screen.Usage -> UsageScreen(vm)
                     Screen.Servers -> ServersScreen(vm)
                     Screen.Cogload -> CogloadScreen(vm)
@@ -88,20 +88,35 @@ class Pages235UiTest {
     }
     private fun said(): List<String> {
         val all = mutableListOf<String>()
-        fun walk(n: SemanticsNode) { n.config.getOrNull(SemanticsProperties.Text)?.forEach { all += it.text }; n.children.forEach(::walk) }
+        fun walk(n: SemanticsNode) {
+            // A link named "Approval code" is not the setting on the page it opens.
+            val row = n.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("plugin-row-") == true
+            n.config.getOrNull(SemanticsProperties.Text)?.forEach { if (!row || it.text != AppPlugin.APPROVAL_CODE.label) all += it.text }
+            n.children.forEach(::walk)
+        }
         walk(rule.onRoot().fetchSemanticsNode())
         return all
     }
 
     /** The search promises a place for each setting: it is there, and nowhere else. */
     @Test fun everySettingIsOnExactlyOneScreen() = rig {
+        // Private panes is available only on servers with Coordinator recommendations turned on.
+        val advice = AppPlugin.ADVICE
+        a.plugins.herdr[advice.id] = FakePlugins.Entry("1.2.2", true, "/home/dev/" + advice.home)
+        a.plugins.script = { _, _ -> org.json.JSONObject("""{"ok":true,"running":true,"names":[],"panes":[]}""") }
         screens()
         val pages = SettingsPart.entries.associate { it.title to Screen.Part(it, Screen.Home) } + mapOf("Usage" to Screen.Usage, "Servers" to Screen.Servers,
             "Coordinator" to Screen.Cogload, "Plugins" to Screen.Plugins(Screen.Home))
-        val texts = pages.mapValues { (name, screen) -> show(screen); if (name == "Plugins") settled(); said() }
+        val plugins = AppPlugin.entries.associate { it.key to Screen.Plugin(it.key, null, Screen.Tabs) }
+        val all = (pages + plugins).mapValues { (_, screen) ->
+            show(screen)
+            if (screen is Screen.Plugins || screen is Screen.Plugin) settled()
+            said()
+        }
         for (e in SETTINGS_INDEX) {
-            val on = texts.filterValues { all -> all.any { it == e.label || it.startsWith(e.label + " (") } }.keys
-            assertEquals(e.label, setOf(e.where), on)
+            val on = all.filterValues { any -> any.any { it == e.label || it.startsWith(e.label + " (") } }.keys
+            val want = setOf(e.plugin?.key ?: e.where)
+            assertEquals(e.label, want, on)
         }
     }
 
@@ -177,10 +192,11 @@ class Pages235UiTest {
         assertEquals(Screen.Usage, find("limit 80", "Tell me when a limit passes 80% or 95%, or resets"))
         rule.runOnUiThread { vm.leavePage() }
         assertEquals("back to the search", settings, rule.runOnIdle { vm.screen })
-        assertEquals(Screen.Cogload, find("recommend coordinator", "Ask the coordinator for a recommendation"))
+        assertEquals(Screen.Plugin(AppPlugin.ADVICE.key, null, settings), find("recommend coordinator", "Ask the coordinator for a recommendation"))
+        assertEquals(Screen.Cogload, find("pause messages", "Pause messages"))
         assertEquals(Screen.Servers, find("keep connected", "Keep connected in the background"))
         assertEquals(settings, rule.runOnIdle { vm.serversBack })
-        assertEquals(Screen.Plugins(settings), find("run as me", "Run as me"))
+        assertEquals(Screen.Plugin(AppPlugin.APPROVAL_CODE.key, null, settings), find("run as me", "Run as me"))
         show(settings); rule.onNodeWithTag("settings-find").performTextReplacement("zzz")
         rule.onNodeWithText("Nothing found.").assertIsDisplayed()
     }
@@ -210,16 +226,23 @@ class Pages235UiTest {
         }
     }
 
-    /** The open server's setting only, above the message; a card of another server brings that one's too. */
+    /** The coordinator link opens the current server. A card opens the server that sent it. */
     @Test fun theCoordinatorPageIsAboutOneServer() = rig {
         screens(); show(Screen.Cogload)
-        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertDoesNotExist()
         fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
         assertTrue(top("coordinator-settings-advice") < top("cogload-draft") && top("cogload-draft") < top("coordinator-settings-pause"))
-        rule.runOnUiThread { vm.screen = Screen.Questions; vm.openAdviceSettings(b.server.id) }; rule.waitForIdle()
-        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-recommendations-link").performScrollTo().performClick()
+        assertEquals(Screen.Plugin(AppPlugin.ADVICE.key, a.server.id, Screen.Cogload), rule.runOnIdle { vm.screen })
         rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertDoesNotExist()
+        rule.runOnUiThread { vm.screen = Screen.Questions; vm.openAdviceSettings(b.server.id) }; rule.waitForIdle()
+        assertEquals(Screen.Plugin(AppPlugin.ADVICE.key, b.server.id, Screen.Questions), rule.runOnIdle { vm.screen })
+        rule.onNodeWithTag("coordinator-advice-always-${b.server.id}").assertExists()
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(Screen.Questions, rule.runOnIdle { vm.screen })
     }
 
     @Test fun theGearOfWaitingOnYouOpensTheTimedDefault() = rig {
@@ -230,17 +253,21 @@ class Pages235UiTest {
         assertEquals(Screen.Questions, rule.runOnIdle { vm.screen })
     }
 
-    @Test fun aPluginIsFoldedUntilItNeedsYouOrIsTapped() = rig {
+    @Test fun theListShowsUpdatesAndEachRowOpensItsOwnServerDetails() = rig {
         val old = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         a.plugins.herdr[AppPlugin.COGLOAD.id] = old; b.plugins.herdr[AppPlugin.COGLOAD.id] = old
-        rule.runOnUiThread { vm.pluginChecks.unfolded = emptySet() }
-        screens(); show(Screen.Plugins(Screen.Home)); settled()
+        val list = Screen.Plugins(Screen.Home)
+        screens(); show(list); settled()
+        rule.onNodeWithTag("plugin-row-cogload").assertTextContains("Update available")
+        rule.onNodeWithTag("plugin-row-board").assertTextContains("Not installed").performClick(); settled()
+        assertEquals(Screen.Plugin(AppPlugin.BOARD.key, null, list), rule.runOnIdle { vm.screen })
+        rule.onNodeWithTag("plugin-status-board-fixture-a").assertTextEquals("Not installed")
+        rule.onNodeWithTag("plugin-status-cogload-fixture-a").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(list, rule.runOnIdle { vm.screen }); settled()
+        rule.onNodeWithTag("plugin-row-cogload").performClick(); settled()
         rule.onNodeWithTag("plugin-status-cogload-fixture-a").assertTextEquals("Update available")
         rule.onNodeWithTag("plugin-status-board-fixture-a").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-fold-board").assertTextContains("Not installed").performClick(); rule.waitForIdle()
-        rule.onNodeWithTag("plugin-status-board-fixture-a").assertTextEquals("Not installed")
-        rule.onNodeWithTag("plugin-fold-cogload").performClick(); rule.waitForIdle()
-        rule.onNodeWithTag("plugin-status-cogload-fixture-a").assertDoesNotExist()
     }
 
     @Test fun oneCheckCoversEveryServerAndNamesTheSilentOne() = rig {
@@ -327,13 +354,6 @@ class Pages235UiTest {
         assertEquals("Claude · website", sessionName(p))
         rule.onNodeWithText("Claude · website").assertIsDisplayed()
         rule.onNodeWithText("demo").assertIsDisplayed()
-    }
-
-    @Test fun aServerThatNamesNoPrivatePanesSaysWhatToDo() {
-        var opened = 0
-        rule.setContent { AdviceNote(ADVICE_UNSURE, "note") { opened++ } }
-        rule.onNodeWithTag("note").assertTextContains("Tap to see what to do", substring = true).performClick()
-        assertEquals(1, opened)
     }
 
     @Test fun theKeysOfACardAreExplainedInTheReadmeAndNotOnEachCard() {

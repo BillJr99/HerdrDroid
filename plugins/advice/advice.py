@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -1141,7 +1141,10 @@ def info():
     status = read(STATE / "status", {}) or {}
     items, _, waiting_error = backlog(current)
     cfg = settings(read(STATE / "config", {}))
-    return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice",
+    stop = read(STATE / "stop", {}) or {}
+    last = read(STATE / "owner", {}) or {}
+    source = stop.get("source", "command") if not current and last and stop.get("start") == last.get("start") else None
+    return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
@@ -1176,7 +1179,7 @@ def run():
             except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError, subprocess.SubprocessError):
                 error = "Could not check requests, contact Herdr or send the notice."
             worker.heartbeat(error)
-            if read(STATE / "stop") != me:
+            if (read(STATE / "stop") or {}).get("start") != me["start"]:
                 worker.wait()
     finally:
         os.close(fd)
@@ -1222,7 +1225,8 @@ def execute(command, data):
         if not current:
             return info()
         # Only the lock holder consumes its own request. Never signal a PID from disk.
-        save("stop", current)
+        source = data.get("source")
+        save("stop", dict(current, source=source if source in ("switch", "remove") else "command"))
         for _ in range(2800):
             if owner() != current:
                 return info()

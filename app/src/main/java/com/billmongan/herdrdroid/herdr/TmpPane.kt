@@ -100,6 +100,7 @@ data class TmpProbe(
     val warning: String? = null,
     /** 2.2.33: the agents this server keeps private (its never_open list), or null when the reply does not say so clearly. */
     val privateAgents: List<String>? = null,
+    val privatePanes: List<String> = emptyList(),
 )
 
 /**
@@ -135,7 +136,12 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         }
     }
     val tmp = doc.optJSONArray("tmp")?.let { tmpRows(it) } ?: return null
+    val privatePanes = if (!doc.has("private_panes")) emptyList() else {
+        val ids = doc.optJSONArray("private_panes") ?: return null
+        List(ids.length()) { (ids.opt(it) as? String)?.takeIf(String::isNotBlank) ?: return null }
+    }
     return TmpProbe(
+        privatePanes = privatePanes,
         launcher = doc.opt("launcher") == true,
         agents = agents,
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },

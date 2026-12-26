@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -272,6 +273,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** [withHints]: also what agents suggest. The form then has both at once, and starts at the right page. */
     private suspend fun read(serverId: String, label: String, now: Boolean, withHints: Boolean = false) {
         if (!vm.serverLive(serverId)) return
+        if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) {
+            rows = rows - serverId
+            reads.remove(serverId)
+            return
+        }
         val client = vm.clientFor(serverId) ?: return
         val connection = client.connectionIdentity ?: return
         val last = reads[serverId]?.takeIf { it.connection === connection }
@@ -290,6 +296,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val list = r.list()
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
         // A decision went out meanwhile: this list may still have its row.
         if (asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection

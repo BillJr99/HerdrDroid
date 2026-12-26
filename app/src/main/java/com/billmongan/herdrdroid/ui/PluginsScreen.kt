@@ -60,7 +60,7 @@ import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.store.Server
 
 /**
- * 2.2.33: the plugins of each server. 2.3.5: one check for updates at the top, then each plugin folded to its name, one
+ * 2.2.33: the plugins of each server. 2.3.6: one check for updates at the top, then each plugin links to its page with its name, one
  * sentence and how it stands. Agent messaging is part of the app and needs no plugin, so it is always here.
  */
 @Composable
@@ -81,7 +81,7 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
                 PluginCheckResult(vm)
             }
             SectionHead("On your servers")
-            PluginsSettings(vm, scroll)
+            PluginsSettings(vm)
             SectionHead("Built in")
             FoldCard("Agent messaging", "Lets an agent send a message to an agent on another server.",
                 if (vm.agentMessagingEnabled) "On" else "Off", "messaging", scroll, open = MESSAGING in vm.pluginChecks.unfolded || vm.seek == SEEK_MESSAGING,
@@ -94,7 +94,7 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
 internal const val MESSAGING = "agent-messaging"
 
 @Composable
-private fun SectionHead(text: String) = Text(text, color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+internal fun SectionHead(text: String) = Text(text, color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
 
 /** A card that shows its name, one sentence and how it stands. A tap unfolds it in place and brings its head to the top. */
 @Composable
@@ -278,7 +278,6 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
         if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
     } }
     SettingNote(setting.does)
-    SettingMore("The app asks a coordinator only when the server says which agents are private. It reads that from ~/.config/herdr/agent-startup.json, on a server that starts its agents with agent-startup.py beside it. Put a never_open list in the file with the names of the private agents, or an empty list when there are none. The README has an example.", "servers that are not asked")
 }
 
 /** On the Coordinator screen, for every server at once: hold automatic messages for a while. */

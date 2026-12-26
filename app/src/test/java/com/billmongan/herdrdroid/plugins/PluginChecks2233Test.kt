@@ -162,6 +162,100 @@ class PluginChecks2233Test {
         assertTrue(state(AppPlugin.COGLOAD) is PluginState.Unknown)
     }
 
+    @Test fun installAndReinstallEnableButUpdateKeepsServerChoice() = rig {
+        val p = AppPlugin.APPROVALS
+        assertFalse(run(p, PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.herdr.getValue(p.id).enabled)
+        b.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        assertFalse(run(p, PluginAct.DISABLE).failed)
+        check(b)
+        assertTrue((state(p, b) as PluginState.Installed).enabled)
+        assertFalse(vm.pluginChecks.has(a.server.id, p))
+        assertFalse(run(p, PluginAct.UPDATE).failed)
+        check()
+        assertFalse((state(p) as PluginState.Installed).enabled)
+        assertFalse(run(p, PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.herdr.getValue(p.id).enabled)
+    }
+
+    @Test fun approvalSwitchesKeepTheirFilesAndExplainWhatStops() = rig {
+        for (p in listOf(AppPlugin.APPROVAL_CODE, AppPlugin.APPROVAL_QUEUE)) {
+            a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+            a.plugins.links += p.links.map { it.name }
+            check()
+            val text = pluginConfirmation(p, PluginAct.DISABLE, state(p), "Lab", "", null)
+            assertTrue(text.contains(if (p == AppPlugin.APPROVAL_CODE) "key stays" else "requests stay"))
+            assertFalse(run(p, PluginAct.DISABLE).failed)
+            assertTrue(a.plugins.herdr.containsKey(p.id))
+            assertTrue(p.links.all { it.name in a.plugins.links })
+            assertFalse(a.plugins.ran.any { "unlink" in it || "link-remove" in it })
+        }
+    }
+
+    @Test fun updateOnANewPhoneKeepsTheServersOffChoice() {
+        for (p in listOf(AppPlugin.APPROVALS, AppPlugin.HERDR_BRIDGE)) rig {
+            if (p.host == PluginHost.HERMES)
+                a.plugins.hermes = """[{"name":"herdr-bridge","status":"disabled","version":"1.0.0"}]"""
+            else a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", false, ours + p.key)
+            assertFalse(state(p) is PluginState.Installed)
+            assertFalse(run(p, PluginAct.UPDATE).failed)
+            assertFalse((state(p) as PluginState.Installed).enabled)
+        }
+    }
+
+    @Test fun onlyLegacyListsCanOmitEnabled() {
+        val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"new","version":"1.2.2"}]}}""")
+        assertEquals(null, parsePluginInfo(row, "new"))
+        val entry = row.getJSONObject("result").getJSONArray("plugins").getJSONObject(0)
+        entry.put("version", "1.0.0").put("enabled", false)
+        assertFalse(parsePluginInfo(row, "new")!!.enabled)
+    }
+
+    @Test fun stoppedWorkerIsNotAFailedStart() = rig {
+        val p = AppPlugin.ADVICE
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        a.plugins.script = { _, _ -> org.json.JSONObject().put("ok", true).put("running", false) }
+        val service = vm.pluginChecks.recommendations
+        service.refresh(a.server.id, true, "stop")
+        until("stopped") { !service.busy(a.server.id) }
+        assertEquals(null, service.problem(a.server.id))
+        service.refresh(a.server.id, true)
+        until("attempted start") { !service.busy(a.server.id) }
+        assertEquals("The worker did not start.", service.problem(a.server.id))
+    }
+
+    @Test fun oldListWithoutEnabledMeansOn() {
+        val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"old","version":"1.0.0"}]}}""")
+        assertTrue(parsePluginInfo(row, "old")!!.enabled)
+    }
+
+    @Test fun crashOrExternalStopRestartsOnlyWhileEnabled() = rig {
+        val p = AppPlugin.ADVICE
+        var running = false
+        var starts = 0
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)
+        a.plugins.script = { command, _ ->
+            if (command == "start") { starts++; running = true }
+            if (command == "stop") running = false
+            org.json.JSONObject().put("ok", true).put("running", running)
+        }
+        val service = vm.pluginChecks.recommendations
+        fun refresh() {
+            service.refresh(a.server.id, true)
+            until("worker check") { !service.busy(a.server.id) }
+        }
+        refresh()
+        assertEquals(1, starts)
+        running = false
+        refresh()
+        assertEquals(2, starts)
+        check()
+        assertFalse(run(p, PluginAct.DISABLE).failed)
+        refresh()
+        assertFalse(running)
+        assertEquals(2, starts)
+    }
+
     @Test fun recommendationsStartAfterConfigurationAndStopBeforeRemoval() = rig {
         val calls = mutableListOf<String>()
         var running = false

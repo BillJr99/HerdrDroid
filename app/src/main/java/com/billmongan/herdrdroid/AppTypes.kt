@@ -23,8 +23,14 @@ sealed interface Screen {
     data class Settings(val back: Screen) : Screen
     /** 2.3.5: one page of settings: a section of Settings, or a page that the left menu opens. */
     data class Part(val part: com.billmongan.herdrdroid.ui.SettingsPart, val back: Screen) : Screen
-    /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
+    /** 2.2.33: the plugins of each server with their settings, and agent messaging. 2.3.6: the short list. */
     data class Plugins(val back: Screen) : Screen
+    /**
+     * 2.3.6: one plugin's own page. [plugin] is the plugin's key (the enum is internal, so the screen names it by
+     * key). [server] is the server a card or a bar came from, when the page was opened for one of them; null is
+     * every server. [back] is where Back returns.
+     */
+    data class Plugin(val plugin: String, val server: String?, val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
     /** 2.3.2: the Summary page, which was "While you were away" (2.3.1). */
     data class Away(val back: Screen) : Screen

@@ -59,6 +59,7 @@ internal enum class PluginSetting(val key: String, val label: String, val does: 
  * [files], [does], [needs], [shows], [settings], [answersInfo], [better] and [home]
  * all come from there, so a test fails when the manifest and the code below disagree.
  */
+/** Every plugin folder of this repository, and the code that joins it to its manifest. */
 internal enum class AppPlugin(
     val key: String, val id: String, val label: String, val host: PluginHost,
     val needsText: String,
@@ -158,14 +159,17 @@ internal fun parsePluginInfo(response: JSONObject, id: String): PluginInfo? {
     val plugins = response.optJSONObject("result")?.optJSONArray("plugins") ?: return null
     val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }.filter { it.opt("plugin_id") == id }
     val entry = matches.singleOrNull() ?: return PluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
+    val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
+    // Version 1.0.0 predates the enabled flag. A newer incomplete reply cannot establish the user's choice.
+    val enabled = entry.opt("enabled") as? Boolean ?: if (!entry.has("enabled") && version == "1.0.0") true else return null
     val actions = entry.optJSONArray("actions") ?: JSONArray()
     return PluginInfo(
         installed = true,
-        enabled = entry.opt("enabled") == true,
+        enabled = enabled,
         root = (entry.opt("plugin_root") as? String)?.takeIf { path ->
             path.startsWith("/") && path.length > 1 && path.length < 4096 && path.none(Char::isISOControl)
         },
-        version = (entry.opt("version") as? String)?.trim()?.ifBlank { null },
+        version = version,
         hasInitializeAction = (0 until actions.length()).any { actions.optJSONObject(it)?.opt("id") == "initialize" },
     )
 }
@@ -477,6 +481,7 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
 /**
  * Installs or updates [plugin]: the bundled [files] go to its one folder on the server, herdr (or Hermes) is told to use
  * them, and the result is read back. It uses no sudo and deletes nothing. A folder of the user's own is never written to.
+ * [update] preserves the server's enabled flag even on a phone that has no previous check.
  * [had] is what an update replaces: a changed copy in the app's folder is kept beside the new one first, and a Board
  * must answer with the same store before and after. Whatever else is in the way is asked about before anything is written;
  * [agreed] has the ids of what the user let it replace. [keepReadme] leaves an edited README there. A step that fails takes
@@ -485,12 +490,12 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
 internal suspend fun installPlugin(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed? = null,
-    agreed: Set<String> = emptySet(), keepReadme: Boolean = false,
+    agreed: Set<String> = emptySet(), keepReadme: Boolean = false, update: Boolean = had != null,
 ): PluginInstallResult {
     val mine = connection to plugin
     if (!synchronized(installing) { installing.add(mine) })
         return PluginInstallResult.Failure("Already running", "This plugin is being installed right now.")
-    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had, agreed, keepReadme) }
+    try { return install(plugin, herdr, connection, files, bundledVersion, stillCurrent, onProgress, had, agreed, keepReadme, update) }
     finally { synchronized(installing) { installing.remove(mine) } }
 }
 
@@ -502,7 +507,7 @@ internal fun uploadCommand(file: String, sum: String): String =
 
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
-    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean,
+    stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean, update: Boolean,
 ): PluginInstallResult {
     /** What takes the steps so far back, the newest first. */
     val undo = ArrayDeque<String>()
@@ -530,7 +535,10 @@ private suspend fun install(
     saw.entries.firstOrNull { it.value == "other" }?.let { return failed("Looking at the server", "${plugin.folder}/${it.key} is not a file. Nothing was changed.") }
     val was = if (plugin.host == PluginHost.HERMES) null
         else herdr.pluginInfo(plugin.id, connection) ?: return failed("Looking at the server", "$NO_LIST Nothing was changed.")
-    val wasOn = plugin.host == PluginHost.HERMES && (herdr.readPlugins(connection, emptyMap())[plugin] as? PluginState.Installed)?.enabled == true
+    val bridge = if (plugin.host == PluginHost.HERMES) herdr.readPlugins(connection, emptyMap())[plugin] else null
+    if (bridge is PluginState.Unknown) return failed("Looking at the server", bridge.why)
+    val wasOn = (bridge as? PluginState.Installed)?.enabled == true
+    val keepOff = update && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
     val clashes = saw.filter { (name, at) -> at != "-" && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
         PluginClash("$name $at", "${plugin.folder}/$name " + (if (at == "link") "is a link of your own" else if (at == "unread") "can't be read" else "was changed, or is not from the app"), "the app's $name", file = name)
     } + listOfNotNull(was?.root?.takeIf { was.installed && !was.ours(plugin) && it != had?.own }?.let {
@@ -551,7 +559,7 @@ private suspend fun install(
         if (copy.exit != 0) return failed("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
         kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
-    val before = if (plugin == AppPlugin.BOARD && had != null) herdr.pluginInfo(plugin.id, connection)?.root else null
+    val before = if (plugin == AppPlugin.BOARD && update) was?.root else null
     val store = before?.let { herdr.boardStore(it, connection) }
     sums.entries.forEachIndexed { index, (name, sum) ->
         if (!stillCurrent()) return disconnected()
@@ -567,7 +575,7 @@ private suspend fun install(
     if (!stillCurrent()) return disconnected()
     if (plugin.host == PluginHost.HERMES) {
         if (!wasOn) undo.addFirst("$HERMES plugins disable ${plugin.id}")
-        return when (val done = enableInHermes(plugin, herdr, connection, bundledVersion, onProgress)) {
+        return when (val done = enableInHermes(plugin, herdr, connection, bundledVersion, !keepOff, onProgress)) {
             is PluginInstallResult.Success -> done.copy(kept = kept)
             is PluginInstallResult.Failure -> failed(done.step, done.message)
             is PluginInstallResult.Asks -> done
@@ -594,7 +602,10 @@ private suspend fun install(
     if (!stillCurrent()) return disconnected()
     val linked = herdr.pluginInfo(plugin.id, connection) ?: return failed("Verifying plugin", "Could not read `herdr plugin list --json`.")
     if (!linked.installed) return failed("Linking plugin", "Herdr did not register ${plugin.id}.")
-    if (!linked.enabled) {
+    if (keepOff && linked.enabled) {
+        val off = herdr.now(herdr.cmd("plugin", "disable", plugin.id), connection)
+        if (off.exit != 0) return failed("Restoring plugin setting", off.said("Could not keep the plugin off"))
+    } else if (!keepOff && !linked.enabled) {
         onProgress("Enabling ${plugin.label} plugin...")
         val on = herdr.now(herdr.cmd("plugin", "enable", plugin.id), connection)
         if (on.exit != 0) return failed("Enabling plugin", on.said("Could not enable ${plugin.id}"))
@@ -602,8 +613,8 @@ private suspend fun install(
     if (!stillCurrent()) return disconnected()
     onProgress("Verifying installation...")
     val now = herdr.pluginInfo(plugin.id, connection)
-    if (now == null || !now.installed || !now.enabled || now.root == null)
-        return failed("Verifying plugin", "The ${plugin.label} plugin is not listed as enabled in `herdr plugin list --json`.")
+    if (now == null || !now.installed || now.enabled == keepOff || now.root == null)
+        return failed("Verifying plugin", "The ${plugin.label} plugin does not have the expected state in `herdr plugin list --json`.")
     if (bundledVersion != null && now.version != null && now.version != bundledVersion)
         return failed("Verifying plugin", "Installed plugin version is ${now.version} (at ${now.root}), expected v$bundledVersion.")
     plugin.answersInfo?.let { script ->
@@ -621,7 +632,7 @@ private suspend fun install(
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
     }
     // The Board has its own first-time setup, which looks for an existing board before it makes one. An update sets nothing up again.
-    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD && had == null
+    val initialize = linked.hasInitializeAction && plugin != AppPlugin.BOARD && !update
     if (initialize) {
         if (!stillCurrent()) return disconnected()
         onProgress("Initializing ${plugin.label} plugin...")
@@ -636,26 +647,29 @@ private suspend fun Herdr.boardStore(root: String, connection: Any): String? =
     try { callPlugin(root, "board.py", "info", JSONObject(), connection, "Board").optString("store_id").ifBlank { null } }
     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-private suspend fun enableInHermes(plugin: AppPlugin, herdr: Herdr, connection: Any, bundledVersion: String?, onProgress: (String) -> Unit): PluginInstallResult {
+private suspend fun enableInHermes(plugin: AppPlugin, herdr: Herdr, connection: Any, bundledVersion: String?, enable: Boolean, onProgress: (String) -> Unit): PluginInstallResult {
     onProgress("Checking the files with Hermes...")
     val valid = herdr.now("$HERMES plugins validate ${plugin.shellFolder}", connection, 40)
     if (valid.exit != 0) return PluginInstallResult.Failure("Checking plugin", valid.said("Hermes did not accept the files"))
-    onProgress("Enabling ${plugin.label}...")
-    val on = herdr.now("$HERMES plugins enable --no-allow-tool-override ${plugin.id}", connection, 40)
-    if (on.exit != 0) return PluginInstallResult.Failure("Enabling plugin", on.said("Could not enable ${plugin.id}"))
+    if (enable) {
+        onProgress("Enabling ${plugin.label}...")
+        val on = herdr.now("$HERMES plugins enable --no-allow-tool-override ${plugin.id}", connection, 40)
+        if (on.exit != 0) return PluginInstallResult.Failure("Enabling plugin", on.said("Could not enable ${plugin.id}"))
+    }
     onProgress("Verifying installation...")
     val now = herdr.readPlugins(connection, emptyMap())[plugin] as? PluginState.Installed
-    if (now?.enabled != true || bundledVersion != null && now.version != null && now.version != bundledVersion)
-        return PluginInstallResult.Failure("Verifying plugin", "Hermes does not list ${plugin.id} as enabled in this version.")
-    return PluginInstallResult.Success(PluginInfo(true, true, null, now.version), false)
+    if (now == null || now.enabled != enable || bundledVersion != null && now.version != null && now.version != bundledVersion)
+        return PluginInstallResult.Failure("Verifying plugin", "Hermes does not list ${plugin.id} in the expected state and version.")
+    return PluginInstallResult.Success(PluginInfo(true, enable, null, now.version), false)
 }
 
 /** What a tap on a plugin's row can do. */
-internal enum class PluginAct(val label: String) { INSTALL("Install"), UPDATE("Update"), ENABLE("Turn on"), REMOVE("Remove") }
+internal enum class PluginAct(val label: String) { INSTALL("Install"), UPDATE("Update"), ENABLE("Turn on"), DISABLE("Turn off"), REMOVE("Remove") }
 
 private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): String = when {
     plugin.host == PluginHost.HERMES && act == PluginAct.ENABLE -> "$HERMES plugins enable --no-allow-tool-override ${plugin.id}"
     plugin.host == PluginHost.HERMES -> "$HERMES plugins disable ${plugin.id}"
+    act == PluginAct.DISABLE -> herdr.cmd("plugin", "disable", plugin.id)
     else -> herdr.cmd("plugin", if (act == PluginAct.ENABLE) "enable" else "unlink", plugin.id)
 }
 
@@ -665,10 +679,10 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
         if (it.exit != 0) return it.said("Nothing was removed. The command in ~/.local/bin could not be deleted")
     }
     // The tab that the install opened goes with it. Its program must be asked before herdr forgets the plugin; a tab that stays does no harm.
-    val info = if (act == PluginAct.REMOVE && plugin.host == PluginHost.HERDR) herdr.pluginInfo(plugin.id, connection) else null
-    if (act == PluginAct.REMOVE && plugin == AppPlugin.ADVICE) {
+    val info = if ((act == PluginAct.REMOVE || act == PluginAct.DISABLE) && plugin.host == PluginHost.HERDR) herdr.pluginInfo(plugin.id, connection) else null
+    if ((act == PluginAct.REMOVE || act == PluginAct.DISABLE) && plugin == AppPlugin.ADVICE) {
         val root = info?.root ?: return "Could not find the recommendation service to stop it."
-        val reply = herdr.callPlugin(root, "advice.py", "stop", JSONObject(), connection, "recommendations", 150)
+        val reply = herdr.callPlugin(root, "advice.py", "stop", JSONObject().put("source", if (act == PluginAct.DISABLE) "switch" else "remove"), connection, "recommendations", 150)
         if (reply.optJSONObject("error")?.optString("code") == "changed") return PLUGIN_CHANGED
         if (reply.opt("ok") != true || reply.opt("running") != false) return "Could not confirm that the recommendation service stopped."
     }
@@ -778,12 +792,17 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
                 own?.let { "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is." },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
-                "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server on the Coordinator screen.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
+                "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server under Coordinator recommendations.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "Then it opens the Hermes Telegram tab in herdr.".takeIf { plugin == AppPlugin.HERMES_TELEGRAM && act == PluginAct.INSTALL },
                 "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",
                 "The plugin's own install uses no sudo and deletes nothing of yours.",
             ).joinToString("\n\n") + restart
+        }
+        PluginAct.DISABLE -> when (plugin) {
+            AppPlugin.APPROVAL_CODE -> "The app will stop generating approval codes for $server. Your key stays on the server."
+            AppPlugin.APPROVAL_QUEUE -> "The app will stop showing approval requests from $server. Your requests stay on the server."
+            else -> "Turn off ${plugin.label} on $server? Its files and settings stay on the server." + restart
         }
         PluginAct.ENABLE -> "The plugin is on $server but turned off. The app runs $command enable ${plugin.id}$who." + restart
         PluginAct.REMOVE -> "The app runs $command ${if (hermes) "disable" else "unlink"} ${plugin.id} on $server$who. $program stops using the plugin. ${if (plugin.links.isEmpty()) "" else "The app also deletes its own link in ~/.local/bin. "}${if (plugin == AppPlugin.HERMES_TELEGRAM) "The app also closes its tab in herdr. " else ""}Then it deletes the plugin's own files. A file that you changed stays in ${plugin.folder}, and so does a backup. You can install it again here. Its settings stay as they are, and show again if you install it again." +

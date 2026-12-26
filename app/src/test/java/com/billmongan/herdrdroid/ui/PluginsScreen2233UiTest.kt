@@ -1,13 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -52,9 +49,10 @@ class PluginsScreen2233UiTest {
         val rig = AskRig(); rig.a.plugins.listWorks = true; rig.b.plugins.listWorks = true
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
-    private fun AskRig.open(font: Float = 1f, back: Screen = Screen.Home) {
-        vm.screen = Screen.Plugins(back)
-        rule.setContent { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) { PluginsScreen(vm, back) } }
+    private fun AskRig.open(font: Float = 1f, back: Screen = Screen.Home) = rule.showPluginPages(this, font, back)
+    private fun AskRig.detail(plugin: AppPlugin = AppPlugin.APPROVALS) {
+        rule.onNodeWithTag("plugin-row-${plugin.key}").performScrollTo().performClick()
+        settled(); settled(b.server.id)
     }
     private fun AskRig.settled(id: String = a.server.id) = rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
     private fun AskRig.look() { rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }.let { job -> rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } } } }
@@ -62,21 +60,19 @@ class PluginsScreen2233UiTest {
     @Test fun settingsShowOnlyWhereTheirPluginIsAndMessagingAlways() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         open(); settled(); settled(b.server.id)
-        rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
-        rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
-        // 2.3.5: the coordinator's settings are on its own screen.
-        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertDoesNotExist()
-        rule.onNodeWithTag("settings-pause-messages").assertDoesNotExist()
-        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-status-${p.key}-${a.server.id}").assertExists()
         rule.onNodeWithText("Agent cross-server messaging").performScrollTo().assertExists()
         rule.onNodeWithText("It needs no plugin on a server", substring = true).assertExists()
-        // Two of the same control on one page are told apart by what they say.
         rule.onNodeWithContentDescription("Lower quota limit").assertExists()
+        detail()
+        rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
+        rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("coordinator-advice-always-${a.server.id}").assertDoesNotExist()
+        rule.onNodeWithTag("settings-pause-messages").assertDoesNotExist()
         rule.onNodeWithContentDescription("Lower quota limit for questions and approvals").assertExists()
     }
 
     @Test fun coordinatorAdviceDefaultsOnAndRemembersEachServersChoice() = rig {
-        rule.setContent { androidx.compose.foundation.layout.Column { CoordinatorAdviceSettings(vm, vm.servers) } }
+        open(); detail(AppPlugin.ADVICE)
         rule.onNodeWithText("Ask the coordinator for a recommendation").assertExists()
         fun first(mode: String) = rule.onNodeWithTag("coordinator-advice-$mode-${a.server.id}")
         fun saved() = AppPrefs(app).let { it.coordinatorAdviceOff to it.coordinatorAdviceIdle }
@@ -93,7 +89,7 @@ class PluginsScreen2233UiTest {
     }
 
     @Test fun anInstallShowsTheSettingsAndARemovalHidesThem() = rig {
-        open(); settled()
+        open(); detail()
         rule.onNodeWithTag(setting).assertDoesNotExist()
         fun run(act: PluginAct) {
             rule.runOnUiThread { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act) }
@@ -108,14 +104,14 @@ class PluginsScreen2233UiTest {
     @Test fun anOfflineServerKeepsWhatItHadAndSaysSo() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         a.plugins.listWorks = false
-        open(); settled()
+        open(); detail()
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("plugin-state-approvals-${a.server.id}").assertTextContains("It was there at the last look.", substring = true)
     }
 
     @Test fun aLookThatConfirmsAGonePluginHidesItsSettings() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
-        open(); settled()
+        open(); detail()
         rule.onNodeWithTag(setting).assertExists()
         a.plugins.herdr.clear()
         a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
@@ -135,6 +131,7 @@ class PluginsScreen2233UiTest {
             rule.onNodeWithText("Tell agents about cross-server messaging").assertIsOn()
             rule.onNodeWithTag("ask-before-agent-messages").assertIsOn()
             rule.onNodeWithText("Skip agents at or above 80% of quota").assertExists()
+            detail()
             rule.runOnUiThread { vm.changeApprovalNotice(a.server.id, true) }
             rule.onNodeWithTag(setting).assertDoesNotExist()
             assertEquals(setOf(a.server.id), AppPrefs(app).approvalNoticeServers)
@@ -144,10 +141,11 @@ class PluginsScreen2233UiTest {
     @Test fun howOftenIsChosenForEachNoticeAndKept() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         vm.changeApprovalNotice(a.server.id, true); vm.changeAgentMessaging(true)
-        open(); settled()
+        open(); detail()
         rule.onNodeWithTag("approval-notice-hours").performScrollTo().performClick()
         rule.onNodeWithTag("approval-notice-hours-8").performClick()
         rule.onNodeWithText("How often: Every 8 hours at most").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithTag("notice-hours").performScrollTo().performClick()
         rule.onNodeWithTag("notice-hours-24").performClick()
         assertEquals(8 to 24, AppPrefs(app).run { approvalNoticeHours to crossServerNoticeHours })
@@ -167,18 +165,28 @@ class PluginsScreen2233UiTest {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; a.plugins.herdr[AppPlugin.COGLOAD.id] = FakePlugins.Entry("1.0.0", true, "/work/other")
         look(); vm.changeApprovalNotice(a.server.id, true); vm.changeAgentMessaging(true)
         open(font = 2f); settled()
-        for (tag in listOf("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited",
-            "plugins-check", "plugin-fold-approvals", "plugin-more-approvals", "plugin-settings-cogload", "notice-hours", "notice-now", "ask-before-agent-messages")) {
-            val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
-            assertTrue("$tag $b", b.left >= 0.dp && b.right <= width.dp && b.bottom - b.top >= 40.dp)
+        fun fits(vararg tags: String) {
+            for (tag in tags) {
+                val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
+                assertTrue("$tag $b", b.left >= 0.dp && b.right <= width.dp && b.bottom - b.top >= 40.dp)
+            }
         }
-        for (said in listOf("Lower quota limit", "Raise quota limit for questions and approvals")) {
+        fun fitsLabel(said: String) {
             val b = rule.onNodeWithContentDescription(said).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$said $b", b.left >= 0.dp && b.right <= width.dp)
         }
+        fits("plugins-check", "plugin-row-approvals", "notice-hours", "notice-now", "ask-before-agent-messages")
+        fitsLabel("Lower quota limit")
+        detail()
+        fits("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited",
+            "plugin-more-approvals", "plugin-on-approvals-${a.server.id}")
+        fitsLabel("Raise quota limit for questions and approvals")
+        rule.onNodeWithContentDescription("Back").performClick()
+        detail(AppPlugin.COGLOAD)
+        fits("plugin-settings-cogload")
     }
 
-    /** What a screen reader goes through: the page, each plugin's name before its button and its settings, messaging last. */
+    /** Check the list's reading order and then the page that opens from the Approvals row. */
     @Test fun headingsAndControlsAreReadInOrder() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         open(); settled()
@@ -191,8 +199,14 @@ class PluginsScreen2233UiTest {
         }
         walk(rule.onRoot().fetchSemanticsNode())
         assertEquals(listOf("Plugins", "Updates", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
-        val order = listOf(AppPlugin.APPROVALS.label, "Tell agents how you answer", "On ${a.server.label}", "Agent messaging", "Agent cross-server messaging")
-            .map { read.indexOf(it) }
-        assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())
+        fun inOrder(vararg labels: String) {
+            val order = labels.map { read.indexOf(it) }
+            assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())
+        }
+        inOrder(AppPlugin.APPROVALS.label, "Agent messaging", "Agent cross-server messaging")
+        detail()
+        read.clear()
+        walk(rule.onRoot().fetchSemanticsNode())
+        inOrder(AppPlugin.APPROVALS.label, "On your servers", "Tell agents how you answer", "On ${a.server.label}")
     }
 }
