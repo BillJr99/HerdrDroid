@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardPrimaryChoice
 import com.billmongan.herdrdroid.herdr.grantsStandingPermission
+import com.billmongan.herdrdroid.herdr.movesThenConfirms
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh

@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.chosenRowFocused
 import com.billmongan.herdrdroid.herdr.menuKeys
 import org.junit.Assert.assertEquals
