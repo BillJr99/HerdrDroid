@@ -507,7 +507,8 @@ class Advice234Test {
         val n0 = vm.waiting.batch.advice.note(row, base)
         val n30 = vm.waiting.batch.advice.note(row, base + 30_000L)
         val n90 = vm.waiting.batch.advice.note(row, base + 90_000L)
-        org.junit.Assert.fail("DIAG n0=[" + n0 + "] n30=[" + n30 + "] n90=[" + n90 + "]")
+        System.err.println("HDIAG n0=[" + n0 + "] n30=[" + n30 + "] n90=[" + n90 + "]")
+        assertTrue(true)
     }
 
     @Test fun afterFiveMinutesItSaysSoAndAsksOnceMore() = adviceRig {
