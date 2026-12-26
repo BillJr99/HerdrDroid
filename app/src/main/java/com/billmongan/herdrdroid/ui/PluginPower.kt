@@ -21,6 +21,6 @@ internal fun PluginPower(
     }
     SettingSwitch("On", on, tag = "plugin-on-$row", enabled = !busy, onChange = change)
     if (status != "On") Text(status, color = Palette.Ink, fontSize = 14.sp)
-    if (worker && !busy && (!running || problem != null))
+    if (on && worker && !busy && (!running || problem != null))
         TextButton(onClick = retry) { Text("Try again") }
 }

@@ -41,7 +41,7 @@ internal fun Screen.leadsBackTo(page: Screen): Boolean = this == page || when (t
 
 /** 2.3.6: the plugin's own page, back to where the user came from. [server]: the server a card came from. */
 internal fun AppViewModel.openPlugin(plugin: AppPlugin, server: String? = null) {
-    pluginChecks.fold(plugin, open = false)
+    pagePlaces.remove("plugin-${plugin.key}")
     seek = null
     screen = Screen.Plugin(plugin.key, server, screen)
 }
@@ -84,9 +84,9 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     add(SettingEntry("Tell me when a limit passes 80% or 95%, or resets", "Usage", "quota alerts notifications", seek = SEEK_USAGE))
     add(SettingEntry("Keep connected in the background", "Servers", "connection battery", seek = SEEK_CONNECTION))
     add(SettingEntry("Clear cache", "Servers", "cached chats storage", seek = SEEK_CONNECTION))
-    // 2.3.6: both are the Coordinator plugin's settings, so the search opens its page.
     add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator recommendations", "advice always idle never", plugin = AppPlugin.ADVICE))
-    add(SettingEntry("Pause messages", "Coordinator recommendations", "quiet hold 15 minutes automatic", plugin = AppPlugin.ADVICE))
+    add(SettingEntry("Private panes", "Coordinator recommendations", "privacy names", plugin = AppPlugin.ADVICE))
+    add(SettingEntry("Pause messages", "Coordinator", "quiet hold 15 minutes automatic", seek = SEEK_PAUSE))
     add(SettingEntry("Agent cross-server messaging", "Plugins", "agents other servers", seek = SEEK_MESSAGING))
     add(SettingEntry("Ask before delivering agent messages", "Plugins", "agents other servers confirm", seek = SEEK_MESSAGING))
     add(SettingEntry("Tell agents about cross-server messaging", "Plugins", "notice", seek = SEEK_MESSAGING))

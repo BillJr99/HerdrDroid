@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.board.BoardDetail
@@ -271,6 +272,7 @@ import com.billmongan.herdrdroid.store.ServerStore
 import com.billmongan.herdrdroid.store.SshKeyVault
 import com.billmongan.herdrdroid.ui.ReadingFont
 import com.billmongan.herdrdroid.ui.ThemeMode
+import com.billmongan.herdrdroid.ui.openPlugin
 import com.billmongan.herdrdroid.ui.openFrom
 import com.billmongan.herdrdroid.ui.startServer
 import com.billmongan.herdrdroid.questions.KeptAnswer
@@ -1097,7 +1099,8 @@ class AppViewModel internal constructor(
 
     /** The server list and the screens opened from it: a server's form, and Settings with its line to Plugins. */
     private fun inServersFlow(s: Screen): Boolean =
-        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && inServersFlow(s.back)) || (s is Screen.Part && inServersFlow(s.back)) || (s is Screen.Plugins && inServersFlow(s.back))
+        s == Screen.Servers || s is Screen.EditServer || (s is Screen.Settings && inServersFlow(s.back)) || (s is Screen.Part && inServersFlow(s.back)) ||
+            (s is Screen.Plugins && inServersFlow(s.back)) || (s is Screen.Plugin && inServersFlow(s.back))
 
     /** Opens the server list (the drawer's "Servers"), remembering where Back returns to. */
     fun openServers() {
@@ -11827,6 +11830,8 @@ class AppViewModel internal constructor(
             WhatsNewTarget.QUESTIONS -> screen = Screen.Questions
             WhatsNewTarget.USAGE -> openFrom(Screen.Usage)
             WhatsNewTarget.PLUGINS -> screen = Screen.Plugins(back)
+            WhatsNewTarget.ADVICE -> openPlugin(AppPlugin.ADVICE)
+            WhatsNewTarget.APPROVAL_CODE -> openPlugin(AppPlugin.APPROVAL_CODE)
             WhatsNewTarget.SETTINGS -> screen = Screen.Settings(back)
             WhatsNewTarget.COORDINATOR -> openFrom(Screen.Cogload)
         }

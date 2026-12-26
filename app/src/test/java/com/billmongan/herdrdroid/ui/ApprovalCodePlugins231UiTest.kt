@@ -1,8 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -48,7 +45,7 @@ class ApprovalCodePlugins231UiTest {
         rule.setContent { PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { s ->
-                rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } } }
+                rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking && rig.vm.waiting.code.answered(s.server.id) } } }
             rule.waitForIdle()
             rig.test()
         } finally { rule.runOnUiThread { rig.close() } }

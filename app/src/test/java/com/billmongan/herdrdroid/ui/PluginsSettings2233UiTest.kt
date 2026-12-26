@@ -1,11 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -13,17 +8,18 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.FakePlugins
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -43,14 +39,10 @@ class PluginsSettings2233UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    private fun screen(font: Float = 1f, test: AskRig.() -> Unit) {
+    private fun screen(plugin: AppPlugin? = AppPlugin.APPROVALS, font: Float = 1f, test: AskRig.() -> Unit) {
         val rig = AskRig()
         rig.a.plugins.listWorks = true; rig.b.plugins.listWorks = true
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
-                Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { PluginsSettings(rig.vm) }
-            }
-        }
+        rule.showPluginPages(rig, font, plugin = plugin)
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
 
@@ -135,7 +127,7 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugin-state-approvals-fixture-a").assertTextContains("tells agents how to ask you questions", substring = true)
     }
 
-    @Test fun everyServerHasARowOfItsOwnAndNoneIsChosen() = screen {
+    @Test fun everyServerHasARowOfItsOwnAndNoneIsChosen() = screen(AppPlugin.COGLOAD) {
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         b.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, "/home/dev/.local/share/herdrdroid/plugins/cogload")
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
@@ -143,6 +135,9 @@ class PluginsSettings2233UiTest {
         rule.onNodeWithTag("plugins-server").assertDoesNotExist()
         status(AppPlugin.COGLOAD).assertTextEquals("Up to date")
         button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Update")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithTag("plugin-row-approvals").performScrollTo().performClick()
+        settled(); settled(b.server.id)
         button(AppPlugin.APPROVALS, b.server.id).performClick(); rule.onNodeWithTag("plugin-confirm").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(b.server.id, AppPlugin.APPROVALS)?.running == false } }
         status(AppPlugin.APPROVALS, b.server.id).assertTextEquals("Up to date")
@@ -150,7 +145,7 @@ class PluginsSettings2233UiTest {
         assertEquals("only the server whose button was tapped", emptyList<String>(), a.plugins.ran)
     }
 
-    @Test fun aSlowServerHoldsUpOnlyItsOwnRows() = screen {
+    @Test fun aSlowServerHoldsUpOnlyItsOwnRows() = screen(AppPlugin.COGLOAD) {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         // The gate holds one read: the look that the screen itself began has to be over.
         settled(); settled(b.server.id)
@@ -162,7 +157,7 @@ class PluginsSettings2233UiTest {
         gate.complete(Unit); settled()
     }
 
-    @Test fun aServerThatIsAwaySaysWhy() = screen {
+    @Test fun aServerThatIsAwaySaysWhy() = screen(AppPlugin.COGLOAD) {
         settled(); settled(b.server.id)
         rule.runOnUiThread { seed(error = "Connection refused"); state("servers", vm.servers.map { if (it.id == b.server.id) it.copy(useKey = false, passwordCipher = null) else it }) }
         rule.waitForIdle()
@@ -196,16 +191,13 @@ class PluginsSettings2233UiTest {
     }
 
     /** 2.3.6: the Coordinator's settings are on its own page now, so the row opens it and Back returns here. */
-    @Test fun theCoordinatorsSettingsOpenOnItsPageAndBackReturnsHere() = screen {
+    @Test fun theCoordinatorsSettingsOpenOnItsPageAndBackReturnsHere() = screen(null) {
         settled()
-        rule.runOnUiThread { vm.screen = com.billmongan.herdrdroid.Screen.Plugins(com.billmongan.herdrdroid.Screen.Tabs) }
         rule.onNodeWithTag("plugin-row-cogload").performScrollTo().performClick()
-        val opened = rule.runOnIdle { vm.screen }
-        assertTrue("the row opened the plugin's page", opened is com.billmongan.herdrdroid.Screen.Plugin)
-        assertEquals(com.billmongan.herdrdroid.plugins.AppPlugin.COGLOAD.key, (opened as com.billmongan.herdrdroid.Screen.Plugin).plugin)
+        assertEquals(Screen.Plugin(AppPlugin.COGLOAD.key, null, Screen.Plugins(Screen.Tabs)), rule.runOnIdle { vm.screen })
         rule.onNodeWithTag("plugin-settings-cogload").performScrollTo().assertExists()
-        rule.runOnUiThread { vm.leavePage() }
-        assertEquals(com.billmongan.herdrdroid.Screen.Plugins(com.billmongan.herdrdroid.Screen.Tabs), rule.runOnIdle { vm.screen })
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(Screen.Plugins(Screen.Tabs), rule.runOnIdle { vm.screen })
     }
 
     @Test fun savesListsTheManifestPaths() = screen {
@@ -249,9 +241,17 @@ class PluginsSettings2233UiTest {
         settled()
         more(AppPlugin.APPROVALS)
         // The changed Approvals has no main button of its own: replacing it is the user's choice.
-        for (tag in AppPlugin.entries.filter { it != AppPlugin.APPROVALS && vm.pluginChecks.state("fixture-a", it) is PluginState.Absent }.map { "plugin-button-${it.key}-fixture-a" } + "plugin-remove-approvals-fixture-a" + "plugin-replace-approvals-fixture-a") {
+        fun fits(tag: String) {
             val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
+        }
+        fits("plugin-remove-approvals-fixture-a")
+        fits("plugin-replace-approvals-fixture-a")
+        for (p in AppPlugin.entries.filter { it != AppPlugin.APPROVALS && vm.pluginChecks.state(a.server.id, it) is PluginState.Absent }) {
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.onNodeWithTag("plugin-row-${p.key}").performScrollTo().performClick()
+            settled()
+            fits("plugin-button-${p.key}-${a.server.id}")
         }
     }
 }

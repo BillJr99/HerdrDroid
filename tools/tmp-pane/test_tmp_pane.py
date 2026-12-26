@@ -459,7 +459,13 @@ class ProbeStatus(unittest.TestCase):
         self.assertEqual((rc, reply["phase"]), (2, "privacy"))
         path.unlink()
         rc, reply = e.run("privacy")
-        self.assertEqual((rc, reply["phase"], reply["why"]), (3, "probe", "no launcher"))
+        self.assertEqual((rc, reply["private"], reply["private_panes"]), (0, [], []))
+        path.write_text(json.dumps({"never_open": ["writer"], "private_panes": ["p1"]}))
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["private"], reply["private_panes"]), (0, ["writer"], ["p1"]))
+        self.assertEqual(e.run("probe")[0], 3)
+        path.write_text('{"private_panes":[null]}')
+        self.assertNotEqual(e.run("privacy")[0], 0)
 
     def test_probe(self):
         e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}],

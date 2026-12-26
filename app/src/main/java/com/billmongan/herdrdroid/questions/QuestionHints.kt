@@ -157,10 +157,20 @@ internal class QuestionHints(private val vm: AppViewModel) {
         }
         val probe = probes[server] ?: return ADVICE_SOON
         val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
-        // 2.3.6: the list is a setting, so "the server doesn't say" is gone. A pane the app cannot place at all
-        // is left out, as a private one is.
-        val private = vm.paneIsPrivate(server, pane, probe) ?: return ADVICE_LEFT_OUT
+        val private = vm.paneIsPrivate(server, pane, probe) ?: return "Checking which panes are private."
         return if (pane.canShareAdvice(lead, private, includeOwn = true) && asks(pane).any(matches)) ADVICE_SOON else ADVICE_LEFT_OUT
+    }
+
+    suspend fun privacyChanged(server: String) {
+        jobs.remove(server)?.cancel()
+        val hidden = (known[server].orEmpty() + awaited[server].orEmpty() + replies[server].orEmpty().keys)
+            .distinct().filter { vm.paneIsPrivate(server, it.pane, null) != false }
+        if (hidden.isEmpty()) return
+        known[server] = known[server].orEmpty() - hidden.toSet()
+        awaited[server] = awaited[server].orEmpty() - hidden.toSet()
+        replies[server] = replies[server].orEmpty() - hidden.toSet()
+        val lead = vm.adviceLead(server) ?: return
+        vm.waiting.keptAdvice.questions(lead.coordinatorTab, hidden, emptyMap())
     }
 
     fun lookup(server: String, matches: (AdviceQuestion) -> Boolean): QuestionAdvice? {
@@ -325,6 +335,7 @@ private fun AppViewModel.keptRecommendation(server: String, paneId: String, card
     if (locked || !coordinatorAdviceEnabled(server)) return null
     val lead = adviceLead(server) ?: return null
     val pane = paneOn(server, paneId) ?: return null
+    if (paneIsPrivate(server, pane) == true) return null
     val q = card(pane) ?: return null
     return waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
 }

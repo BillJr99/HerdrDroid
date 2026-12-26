@@ -608,7 +608,10 @@ class Advice234Test {
         assertEquals(emptyList<String>(), a.prompts)
         assertEquals("also after five minutes: nobody asked it yet", ADVICE_BUSY, vm.recommendations().note)
         assertEquals(ADVICE_BUSY, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
-        // 2.3.6: the recommendations are the Coordinator plugin's settings, so the bar opens that page.
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list")
+            ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp)
+        } }
         for (tag in listOf("recommended-advice", "ask-advice")) {
             vm.screen = Screen.Tabs
             rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()

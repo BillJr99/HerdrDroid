@@ -7,6 +7,8 @@ enum class WhatsNewTarget(val label: String) {
     QUESTIONS("Waiting on you"),
     USAGE("Usage"),
     PLUGINS("Plugins"),
+    ADVICE("Coordinator recommendations"),
+    APPROVAL_CODE("Approval code"),
     SETTINGS("Settings"),
     COORDINATOR("Coordinator"),
 }
@@ -25,6 +27,8 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.6",
         listOf(
+            WhatsNewItem("Each plugin has its own page for settings and server status.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Choose which panes to keep private when asking the coordinator for recommendations.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Each server remembers which plugins you turn on, even after an update.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The coordinator sees the command in an open permission dialog and ignores notes above it.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("An answer to one command cannot carry over to a different command.", WhatsNewTarget.QUESTIONS),
@@ -39,7 +43,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("“Send all immediately” sends queued messages in order and stops if delivery is uncertain."),
             WhatsNewItem("The app checks the chat before retrying a queued command you may have run at the computer."),
             WhatsNewItem("If the choices move, your tap still follows the words you chose.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Install Coordinator recommendations to get suggestions while your phone is off.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Install Coordinator recommendations to get suggestions while your phone is off.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Mark a fallback agent “Public work only” to keep the coordinator’s own questions away from it.", WhatsNewTarget.COORDINATOR),
             WhatsNewItem("Usage shows provider spending and each agent’s token totals for today and the last seven days.", WhatsNewTarget.USAGE),
             WhatsNewItem("Use “Find a setting” to open a setting that moved.", WhatsNewTarget.SETTINGS),
@@ -51,11 +55,11 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.4",
         listOf(
             WhatsNewItem("The coordinator recommends answers while it works too, and one button sends them all.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.COORDINATOR),
+            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Your answer follows a question that was only drawn again.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("What you send no longer fails because the computer runs too many commands."),
             WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.APPROVAL_CODE),
         ),
     ),
 )

@@ -3,13 +3,14 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.FakePlugins
@@ -25,6 +26,22 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
+/** Follow list and detail navigation without mounting the rest of the app. */
+internal fun ComposeContentTestRule.showPluginPages(rig: AskRig, font: Float = 1f, back: Screen = Screen.Tabs, plugin: AppPlugin? = null) {
+    val vm = rig.vm
+    vm.screen = Screen.Plugins(back)
+    if (plugin != null) vm.openPlugin(plugin)
+    setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
+            when (val page = vm.screen) {
+                is Screen.Plugins -> PluginsScreen(vm, page.back)
+                is Screen.Plugin -> PluginScreen(vm, AppPlugin.entries.single { it.key == page.plugin }, page.server, page.back)
+                else -> Unit
+            }
+        }
+    }
+}
+
 /**
  * 2.3.6: every plugin has a page of its own. The page holds what the plugin does, how it stands on each server and
  * only this plugin's settings; the Plugins screen is the short list, and the coordinator page keeps only who
@@ -35,7 +52,6 @@ import org.robolectric.annotation.Config
 class PluginPages236UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
-    private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     private val approvals = FakePlugins.Entry("1.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals")
 
     private fun rig(test: AskRig.() -> Unit) {
@@ -46,21 +62,11 @@ class PluginPages236UiTest {
     private fun AskRig.settled(id: String = a.server.id) =
         rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
 
-    private fun AskRig.openPlugins() {
-        vm.screen = Screen.Plugins(Screen.Tabs)
-        rule.setContent { PluginsScreen(vm, Screen.Tabs) }
-    }
-
-    private fun AskRig.openPlugin(plugin: AppPlugin) {
-        vm.screen = Screen.Plugin(plugin.key, null, Screen.Plugins(Screen.Tabs))
-        rule.setContent { PluginScreen(vm, plugin, null, Screen.Plugins(Screen.Tabs)) }
-    }
-
     @Test fun onlyInstalledServersHaveASwitchAndQueueOffAsksOnce() = rig {
         val p = AppPlugin.APPROVAL_QUEUE
         a.plugins.links += p.links.map { it.name }
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + p.home)
-        openPlugin(p); settled(); settled(b.server.id)
+        rule.showPluginPages(this, plugin = p); settled(); settled(b.server.id)
         rule.onNodeWithTag("plugin-on-${p.key}-${b.server.id}").assertDoesNotExist()
         rule.onNodeWithTag("plugin-button-${p.key}-${b.server.id}").assertExists()
         rule.onNodeWithTag("plugin-on-${p.key}-${a.server.id}").performScrollTo().performClick()
@@ -72,11 +78,27 @@ class PluginPages236UiTest {
 
     /** Every plugin has a page, and the Plugins screen row for it opens that page. */
     @Test fun everyPluginHasAPageAndTheRowOpensIt() = rig {
-        openPlugins(); settled()
+        a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
+        a.plugins.herdr[AppPlugin.APPROVAL_CODE.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.APPROVAL_CODE.home)
+        a.plugins.links += "user-totp"
+        val settings = mapOf(
+            AppPlugin.COGLOAD to "plugin-settings-cogload",
+            AppPlugin.ADVICE to "coordinator-advice-always-${a.server.id}",
+            AppPlugin.APPROVALS to "approval-notice-${a.server.id}",
+            AppPlugin.APPROVAL_CODE to "approval-code-${a.server.id}",
+        )
+        rule.showPluginPages(this); settled()
         for (p in AppPlugin.entries) {
             rule.onNodeWithTag("plugin-row-${p.key}").performScrollTo().performClick()
-            assertEquals("the ${p.label} row opened its own page", p, rule.runOnIdle { (vm.screen as Screen.Plugin).plugin })
-            rule.runOnUiThread { vm.leavePage() }
+            assertEquals("the ${p.label} row opened its own page", p.key, rule.runOnIdle { (vm.screen as Screen.Plugin).plugin })
+            settled(); settled(b.server.id)
+            rule.onNodeWithText(p.does).performScrollTo().assertIsDisplayed()
+            for (server in vm.servers) rule.onNodeWithTag("plugin-status-${p.key}-${server.id}").assertExists()
+            for ((owner, tag) in settings) {
+                if (p == owner) rule.onNodeWithTag(tag).assertExists() else rule.onNodeWithTag(tag).assertDoesNotExist()
+            }
+            if (p !in settings) rule.onNodeWithText("This plugin has no settings.").assertExists()
+            rule.onNodeWithContentDescription("Back").performClick()
             rule.waitForIdle()
             assertEquals(Screen.Plugins(Screen.Tabs), rule.runOnIdle { vm.screen })
         }
@@ -85,7 +107,7 @@ class PluginPages236UiTest {
     /** The page says what the plugin does, and holds this plugin's settings and no other plugin's. */
     @Test fun aPluginPageHoldsItsOwnSettingsAndNoOtherPlugins() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
-        openPlugin(AppPlugin.APPROVALS); settled()
+        rule.showPluginPages(this, plugin = AppPlugin.APPROVALS); settled()
         rule.onNodeWithText(AppPlugin.APPROVALS.does).assertIsDisplayed()
         rule.onNodeWithTag("plugin-setting-APPROVAL_NOTICE").assertExists()
         // The coordinator's advice is not here: it is the ADVICE plugin's setting.
@@ -95,16 +117,18 @@ class PluginPages236UiTest {
 
     /** A plugin with no settings of its own says so, rather than showing another plugin's. */
     @Test fun aPluginWithNoSettingsSaysSo() = rig {
-        openPlugin(AppPlugin.HERMES_TELEGRAM); settled()
+        rule.showPluginPages(this, plugin = AppPlugin.HERMES_TELEGRAM); settled()
         rule.onNodeWithText("This plugin has no settings.").performScrollTo().assertExists()
     }
 
     /** The Plugins screen is the short list: name, one line, state. It holds no settings. */
     @Test fun thePluginsScreenIsTheShortList() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
-        openPlugins(); settled()
+        rule.showPluginPages(this); settled()
         rule.onNodeWithTag("plugins-check").assertExists()
-        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-status-${p.key}-${a.server.id}").assertExists()
+        for (p in AppPlugin.entries) for (server in vm.servers) {
+            rule.onNodeWithTag("plugin-status-${p.key}-${server.id}", useUnmergedTree = true).assertExists()
+        }
         rule.onNodeWithTag("plugin-setting-APPROVAL_NOTICE").assertDoesNotExist()
         rule.onNodeWithTag("settings-pause-messages").assertDoesNotExist()
     }
@@ -115,6 +139,9 @@ class PluginPages236UiTest {
         rule.setContent { CogloadScreen(vm) }
         rule.waitForIdle()
         rule.onNodeWithText("Recommendations").performScrollTo().assertExists()
-        rule.onNodeWithTag("plugin-setting-COORDINATOR_ADVICE").assertDoesNotExist()
+        val server = a.server.id
+        rule.onNodeWithTag("coordinator-advice-always-$server").assertDoesNotExist()
+        rule.onNodeWithTag("coordinator-recommendations-link").performScrollTo().performClick()
+        assertEquals(Screen.Plugin(AppPlugin.ADVICE.key, server, Screen.Cogload), rule.runOnIdle { vm.screen })
     }
 }

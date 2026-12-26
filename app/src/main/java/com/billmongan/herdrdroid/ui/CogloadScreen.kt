@@ -92,7 +92,6 @@ import com.billmongan.herdrdroid.cogload.summarizeBoard
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.sameOccupant
-import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginInstallResult
 import com.billmongan.herdrdroid.store.Server
 import org.json.JSONObject
@@ -302,14 +301,17 @@ internal fun CogloadScreen(vm: AppViewModel) {
         CogloadHelpDialog(onDismiss = { showHelp = false })
     }
 
-    val advicePlace = remember { BringIntoViewRequester() }
     val pausePlace = remember { BringIntoViewRequester() }
     LaunchedEffect(vm.seek) {
         val seek = vm.seek ?: return@LaunchedEffect
-        val to = if (seek == SEEK_PAUSE) pausePlace else if (seek.startsWith(SEEK_ADVICE)) advicePlace else return@LaunchedEffect
+        if (seek.startsWith(SEEK_ADVICE)) {
+            vm.openAdviceSettings(seek.removePrefix(SEEK_ADVICE).trim().ifBlank { null })
+            return@LaunchedEffect
+        }
+        if (seek != SEEK_PAUSE) return@LaunchedEffect
         // The page is laid out first.
         withFrameNanos { }
-        to.bringIntoView()
+        pausePlace.bringIntoView()
         vm.seek = null
     }
 
@@ -420,11 +422,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
         },
         advice = {
             // 2.3.6: the recommendations are the ADVICE plugin's settings, so this page keeps only the link to them.
-            Column(Modifier.bringIntoViewRequester(advicePlace).testTag("coordinator-settings-advice")) {
+            Column(Modifier.testTag("coordinator-settings-advice")) {
                 Section("Recommendations") {
-                    Text("Who answers for you, per server: Always, Only when the coordinator is not busy, or Never.",
-                        color = Palette.Muted, fontSize = 13.sp)
-                    OutlinedButton(onClick = { vm.openPlugin(AppPlugin.ADVICE, id) },
+                    OutlinedButton(onClick = { vm.openAdviceSettings(serverId) },
                         modifier = Modifier.testTag("coordinator-recommendations-link")) { Text("Recommendations settings") }
                 }
             }

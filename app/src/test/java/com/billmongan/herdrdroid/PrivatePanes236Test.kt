@@ -40,6 +40,8 @@ class PrivatePanes236Test {
 
     /** Point 2: nothing marked is all public, and no agent is private by itself any more. */
     @Test fun notSetMeansAllPublicAndNoAgentIsPrivateByItself() = fixture {
+        assertEquals(null, vm.paneIsPrivate("fixture", pane(agent = "hermes"), null))
+        marks("fixture", emptyList())
         assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
         assertEquals(false, vm.paneIsPrivate("fixture", pane(agent = "copilot")))
         assertEquals(false, vm.paneIsPrivate("fixture", pane(tab = "claude", agent = "claude")))
@@ -72,6 +74,7 @@ class PrivatePanes236Test {
         marks("fixture", listOf("hermes"), unreadable = true)
         val got = vm.privateMarks("fixture")
         assertEquals(true, got.unreadable)
+        assertEquals(null, vm.paneIsPrivate("fixture", pane(tab = "writer", agent = "writer")))
         assertEquals(true, vm.paneIsPrivate("fixture", pane(agent = "hermes")))
         // Two servers hold different lists.
         marks("other", listOf("claude"))
@@ -86,7 +89,7 @@ class PrivatePanes236Test {
         // The fixture server has answered: an ordinary pane there is public.
         state("tmpProbeServerId", "fixture")
         state("tmpProbeResult", com.billmongan.herdrdroid.herdr.TmpProbeResult.Supported(
-            com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList())))
+            com.billmongan.herdrdroid.herdr.TmpProbe(true, emptyList(), null, emptyList(), privateAgents = emptyList())))
         marks("fixture", listOf("hermes"))
         assertEquals(false, vm.paneIsPrivateForReport("fixture", pane(tab = "claude", agent = "claude")))
         assertEquals(true, vm.paneIsPrivateForReport("fixture", pane(agent = "hermes")))
@@ -96,7 +99,7 @@ class PrivatePanes236Test {
 
     /** Point 7: the same rule in a report, where a private pane's screen stays out. */
     @Test fun aMarkedPaneIsPrivateInAReportToo() = fixture {
-        marks("fixture", listOf("hermes"))
+        marks("fixture", listOf("claude"))
         val r = vm.noteFailure("fixture", "p1", "Not sent.", mark = "m1")
         assertEquals(PRIVATE_SCREEN, r?.leftOut)
     }

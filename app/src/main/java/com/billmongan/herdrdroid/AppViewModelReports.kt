@@ -33,15 +33,19 @@ private const val TRIED = 20
  */
 internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
+    val answer = (probe as? TmpProbeResult.Supported)?.probe
     val marks = privateMarks(serverId)
-    if (marks.unreadable) return null
-    if (pane.id.isNotBlank() && pane.id in marks.panes) return true
-    return marks.names.any { name ->
-        listOf(pane.agent, pane.tabLabel, pane.serverTabLabel).any {
-            it.equals(name, true) || it?.startsWith("$name-", true) == true
-        }
-    }
+    if (marks.matches(pane) || answer?.privatePanes?.contains(pane.id) == true ||
+        answer?.privateAgents?.any { pane.matchesName(it) } == true) return true
+    if (marks.unreadable || probe != null && answer?.privateAgents == null) return null
+    return false.takeIf { answer?.privateAgents != null || marks.known }
 }
+
+private fun Pane.matchesName(name: String) = listOf(agent, tabLabel, serverTabLabel).any {
+    it.equals(name, true) || it?.startsWith("$name-", true) == true
+}
+
+internal fun PrivateMarks.matches(pane: Pane) = pane.id in panes || names.any { pane.matchesName(it) }
 
 /**
  * Whether the pane is private **for a report or a check** (Report this, Second opinion, the away summary). This rule
@@ -50,11 +54,9 @@ internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: Tm
  */
 internal fun AppViewModel.paneIsPrivateForReport(serverId: String, pane: Pane?, probe: TmpProbeResult? = tmpProbeFor(serverId)): Boolean? {
     if (pane == null || pane.agent.isNullOrBlank() && pane.tabLabel.isBlank()) return null
-    fun named(name: String) = listOf(pane.agent, pane.tabLabel).any {
-        it.equals(name, true) || it?.startsWith("$name-", true) == true
-    }
-    if (named("hermes") || named("copilot")) return true
-    return paneIsPrivate(serverId, pane, probe)
+    if (pane.matchesName("hermes") || pane.matchesName("copilot")) return true
+    val private = paneIsPrivate(serverId, pane, probe)
+    return private.takeIf { it == true || (probe as? TmpProbeResult.Supported)?.probe?.privateAgents != null }
 }
 
 /**
@@ -69,28 +71,43 @@ internal fun AppViewModel.savePrivateMarks(serverId: String, got: com.billmongan
     }.toString())
 }
 
-/** Reads the server's own list and keeps it; null when the plugin is not there or the read failed. */
-internal suspend fun AppViewModel.readPrivateMarks(serverId: String): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
-    pluginChecks.recommendations.privatePanes(serverId)?.also { savePrivateMarks(serverId, it) }
+internal suspend fun AppViewModel.readPrivateMarks(serverId: String): Boolean {
+    val got = pluginChecks.recommendations.privatePanes(serverId)
+    val old = privateMarks(serverId)
+    savePrivateMarks(serverId, got ?: com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes(
+        old.names.toList(), old.panes.toList(), "Could not read private panes."))
+    if (old != privateMarks(serverId)) waiting.batch.questionHints.privacyChanged(serverId)
+    return got != null
+}
 
-/** Writes one change on the server and keeps the list it answers with. */
-internal suspend fun AppViewModel.changePrivatePane(
-    serverId: String, name: String?, pane: String?, on: Boolean,
-): com.billmongan.herdrdroid.plugins.ServerAdvice.PrivatePanes? =
-    pluginChecks.recommendations.setPrivatePane(serverId, name, pane, on)?.also { savePrivateMarks(serverId, it) }
+/** The server changes one entry per call. Read back after a partial write as well. */
+internal suspend fun AppViewModel.changePrivatePane(serverId: String, name: String?, pane: String?, on: Boolean): Boolean {
+    for ((key, value) in listOf("name" to name, "pane" to pane)) {
+        if (value == null) continue
+        val got = pluginChecks.recommendations.privatePanes(serverId, JSONObject().put(key, value).put("on", on))
+        if (got == null) {
+            readPrivateMarks(serverId)
+            return false
+        }
+        savePrivateMarks(serverId, got)
+        waiting.batch.questionHints.privacyChanged(serverId)
+    }
+    return true
+}
 
 /** The private marks a server has, as the app last read them. A server that could not be read keeps its last list. */
-internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>, val unreadable: Boolean = false)
+internal data class PrivateMarks(val names: Set<String>, val panes: Set<String>, val unreadable: Boolean = false, val known: Boolean = true)
 
 /**
  * The marks for [serverId]: the phone's own copy of the server's file. A read failure is not "not set" (the brief's
  * point 6): [PrivateMarks.unreadable] says so, and nothing is sent in that state.
  */
 internal fun AppViewModel.privateMarks(serverId: String): PrivateMarks = runCatching {
-    val doc = org.json.JSONObject(prefs.privatePanesFor(serverId))
+    val doc = JSONObject(prefs.privatePanesFor(serverId))
+    if (doc.length() == 0) return@runCatching PrivateMarks(emptySet(), emptySet(), known = false)
     fun list(key: String): Set<String> {
-        val a = doc.optJSONArray(key) ?: return emptySet()
-        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet()
+        val a = doc.getJSONArray(key)
+        return (0 until a.length()).map { requireNotNull((a.opt(it) as? String)?.takeIf(String::isNotBlank)) }.toSet()
     }
     PrivateMarks(list("names"), list("panes"), unreadable = doc.optBoolean("unreadable"))
 }.getOrElse { PrivateMarks(emptySet(), emptySet(), unreadable = true) }

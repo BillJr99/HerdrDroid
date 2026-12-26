@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.changePrivatePane
 import com.billmongan.herdrdroid.privateMarks
-import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.matches
 import com.billmongan.herdrdroid.readPrivateMarks
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.board.boardSetupConfirmation
@@ -63,7 +63,6 @@ import com.billmongan.herdrdroid.plugins.NeedsStep
 import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginClash
 import com.billmongan.herdrdroid.plugins.PluginHost
-import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
 import com.billmongan.herdrdroid.plugins.PluginChecks
@@ -111,12 +110,12 @@ internal fun awayText(signIn: Boolean, known: Boolean?): String = (if (signIn) "
  * a tap opens its own page. No plugin's settings are here.
  */
 @Composable
-internal fun PluginsSettings(vm: AppViewModel, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
+internal fun PluginsSettings(vm: AppViewModel) {
     val checks = vm.pluginChecks
     if (vm.servers.isEmpty()) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
     vm.servers.forEach { s -> key(s.id) { LaunchedEffect(vm.serverLive(s.id)) { checks.onOpen(s.id); vm.discoverBoard(s.id) } } }
     Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Tap a name for its page.", color = Palette.Muted, fontSize = 13.sp)
-    AppPlugin.entries.forEach { p -> key(p) { PluginRow(vm, p, scroll) } }
+    AppPlugin.entries.forEach { p -> key(p) { PluginRow(vm, p) } }
 }
 
 /** One line that shows the choice and opens the others; [choices] are id and text. */
@@ -174,7 +173,7 @@ internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p
  * opens the plugin's own page ([Screen.Plugin]); no settings are here.
  */
 @Composable
-private fun PluginRow(vm: AppViewModel, plugin: AppPlugin, scroll: androidx.compose.foundation.ScrollState) {
+private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
     val checks = vm.pluginChecks
     val alert = vm.servers.any { checks.needsYou(it.id, plugin) }
     Surface(color = Palette.Card, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Palette.Line),
@@ -186,27 +185,13 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin, scroll: androidx.comp
                 color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("plugin-stands-${plugin.key}"))
             vm.servers.forEach { s -> key(s.id) {
-                Row(Modifier.fillMaxWidth().testTag("plugin-status-${plugin.key}-${s.id}"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(s.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Column(Modifier.fillMaxWidth().testTag("plugin-status-${plugin.key}-${s.id}")) {
+                    Text(s.label, color = Palette.Ink, fontSize = 15.sp)
                     Text(pluginStatus(checks.state(s.id, plugin), !vm.serverLive(s.id), checks.work(s.id, plugin)),
                         color = if (!vm.serverLive(s.id) || checks.needsYou(s.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp)
                 }
             } }
         }
-    }
-}
-
-/** 2.3.6: the settings of one plugin, drawn on its own page. */
-@Composable
-internal fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, having: List<Server>) {
-    if (having.isEmpty()) return
-    if (plugin.settings.isEmpty()) { Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp); return }
-    Column(Modifier.testTag("plugin-settings-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (PluginSetting.APPROVAL_NOTICE in plugin.settings) Column(Modifier.testTag("plugin-setting-APPROVAL_NOTICE"), verticalArrangement = Arrangement.spacedBy(8.dp)) { ApprovalNoticeSettings(vm, having) }
-        if (plugin == AppPlugin.APPROVAL_CODE) ApprovalCodeSettings(vm, having)
-        if (PluginSetting.COORDINATOR_ADVICE in plugin.settings) CoordinatorAdviceSettings(vm, having)
-        if (PluginSetting.MESSAGE_PAUSE in plugin.settings) MessagePauseSettings(vm)
-        if (plugin == AppPlugin.ADVICE) PrivatePanesSettings(vm, having)
     }
 }
 
@@ -220,7 +205,6 @@ internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
     if (servers.isEmpty()) { SettingNote("Add a server first."); return }
     servers.forEach { s -> key(s.id) {
         // The server's own file is the source, so a visit reads it; a failure keeps the last list and says so.
-        LaunchedEffect(s.id) { vm.readPrivateMarks(s.id) }
         PrivatePanesServer(vm, s)
     } }
     SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
@@ -229,40 +213,66 @@ internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
 @Composable
 private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
     val live = vm.serverLive(server.id)
-    val marks = vm.privateMarks(server.id)
-    val busy = vm.pluginChecks.recommendations.busy(server.id)
-    if (server.label.isNotBlank()) Text(server.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    when {
-        !live -> SettingNote("Not connected, so the server's list cannot be read.")
-        marks.unreadable -> SettingNote("Checking which panes are private. Nothing is sent until it reads.")
-        else -> {
-            val panes = vm.sessions().filter { it.server.id == server.id }.map { it.pane }.filter { !it.isProbe }
-            val rows = panes.map { it to (vm.paneIsPrivate(server.id, it) == true) }
-            if (rows.isEmpty()) SettingNote("No panes are open on this server yet.")
-            rows.forEach { (pane, on) ->
-                val name = pane.tabLabel.ifBlank { pane.agent.orEmpty() }.ifBlank { pane.id }
-                SettingSwitch(name, on, tag = "private-pane-${pane.id}") { want ->
-                    vm.viewModelScope.launch { vm.changePrivatePane(server.id, name, null, want) }
-                }
-            }
-            // A pane that is not open now can be marked by name (point 1).
-            var add by remember { mutableStateOf("") }
-            OutlinedTextField(add, { add = it }, singleLine = true, label = { Text("Add a name") },
-                modifier = Modifier.fillMaxWidth().testTag("private-pane-add-${server.id}"))
-            TextButton(enabled = add.isNotBlank(), onClick = {
-                vm.viewModelScope.launch { vm.changePrivatePane(server.id, add.trim(), null, true) }
-                add = ""
-            }, modifier = Modifier.testTag("private-pane-add-go-${server.id}")) { Text("Mark that name private") }
-            SettingNote(if (marks.names.isEmpty() && marks.panes.isEmpty()) "None marked, so every pane is public."
-            else "Marked: " + (marks.names + marks.panes).sorted().joinToString(", "))
+    val id = server.id
+    var marks by remember(id) { mutableStateOf(vm.privateMarks(id)) }
+    var busy by remember(id) { mutableStateOf(true) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    var retry by remember(id) { mutableStateOf(0) }
+    LaunchedEffect(id, live, retry) {
+        if (live) {
+            busy = true
+            error = if (vm.readPrivateMarks(id)) null else "Could not read private panes. Check the setup file and the plugin version."
+            marks = vm.privateMarks(id)
+            busy = false
         }
     }
-    if (busy) SettingNote("Reading the server's list…")
+    fun change(name: String?, pane: String?, on: Boolean) {
+        busy = true
+        vm.viewModelScope.launch {
+            error = if (vm.changePrivatePane(id, name, pane, on)) null else "Could not save every change. Check the name and file permissions."
+            marks = vm.privateMarks(id)
+            busy = false
+        }
+    }
+    if (server.label.isNotBlank()) Text(server.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    if (!live) SettingNote("Not connected, so the server's list cannot be read.")
+    if (live && (busy || marks.unreadable)) SettingNote("Checking which panes are private.")
+    error?.let {
+        SettingNote(it)
+        TextButton(enabled = live && !busy, onClick = { retry++ }) { Text("Try again") }
+    }
+    val enabled = live && !busy && !marks.unreadable && marks.known
+    val panes = vm.sessions().filter { it.server.id == id }.map { it.pane }.filter { !it.isProbe }
+    val names = panes.associateWith { it.serverTabLabel ?: it.tabLabel.ifBlank { it.agent.orEmpty() } }
+    for ((pane, name) in names) {
+        val covered = marks.names.firstOrNull { mark ->
+            !mark.equals(name, true) && (name.startsWith("$mark-", true) || pane.agent.equals(mark, true))
+        }
+        SettingSwitch(name.ifBlank { pane.id }, marks.matches(pane), tag = "private-pane-${pane.id}",
+            enabled = enabled && covered == null, note = covered?.let { "$it also covers $name." }) { want ->
+            change(name.takeIf { it.isNotBlank() && (want || it in marks.names) }, pane.id, want)
+        }
+    }
+    for (name in marks.names - names.values.toSet())
+        SettingSwitch(name, true, enabled = enabled) { change(name, null, false) }
+    for (pane in marks.panes - panes.map { it.id }.toSet())
+        SettingSwitch(pane, true, enabled = enabled) { change(null, pane, false) }
+    var add by remember(id) { mutableStateOf("") }
+    OutlinedTextField(add, { add = it }, singleLine = true, label = { Text("Add a name") },
+        modifier = Modifier.fillMaxWidth().testTag("private-pane-add-$id"))
+    TextButton(enabled = enabled && add.isNotBlank(), onClick = {
+        change(add.trim(), null, true)
+        add = ""
+    }, modifier = Modifier.testTag("private-pane-add-go-$id")) { Text("Mark that name private") }
+    if (marks.known && !marks.unreadable && marks.names.isEmpty() && marks.panes.isEmpty()) SettingNote("None")
+    else if (marks.names.isNotEmpty() || marks.panes.isNotEmpty())
+        SettingNote("Marked: " + (marks.names + marks.panes).sorted().joinToString(", "))
+    SettingNote("Marking an agent also prevents temporary panes from opening for that agent.")
 }
 
 /** What few people need: where it shows, the versions, what it works with and what it leaves on a server. */
 @Composable
-internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin) {
+internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin, servers: List<Server>) {
     val checks = vm.pluginChecks
     var more by rememberSaveable(plugin.key) { mutableStateOf(false) }
     TextButton(onClick = { more = !more }, modifier = Modifier.testTag("plugin-more-${plugin.key}").semantics { contentDescription = (if (more) "Less about " else "More about ") + plugin.label }) { Text(if (more) "Less" else "More") }
@@ -272,7 +282,7 @@ internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin) {
     if (!checks.needsMet(plugin)) Text("Works with: ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-works-with-${plugin.key}"))
     Text("What this saves on the server:" + if (plugin.leaves.isEmpty()) " nothing beyond its own files." else "", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-${plugin.key}"))
     plugin.leaves.forEach { leaf -> Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-path-${plugin.key}")) }
-    vm.servers.forEach { s -> key(s.id) { RemovePlugin(vm, s, plugin) } }
+    servers.forEach { s -> key(s.id) { RemovePlugin(vm, s, plugin) } }
 }
 
 /** Taking [plugin] off [server], where the app may do that. */
@@ -312,8 +322,8 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
     val justRemoved = work != null && !work.running && !work.failed && work.text.startsWith("Removed.") &&
         !work.text.startsWith("Removed leftovers")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("plugin-row-$row")) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth()) {
+            Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.semantics { heading() })
             Text(pluginStatus(state, away, work), color = if (away || checks.needsYou(server.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("plugin-status-$row"))
         }
         if (away || state is PluginState.Unknown) {
@@ -333,8 +343,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         val known = checks.known(server.id, plugin)
         val previous = checks.previous(server.id, plugin)
         val says = pluginStatus(state, away, work)
-        // Up to date says it all; anything else says why, when there is more to say than the words beside the name.
-        if (away || state !is PluginState.Installed || state.newer != null || !state.enabled || state.changed || state.own != null || state.theirs || state.less != null) when {
+        when {
             away -> awayText(signIn, known)
             setup != null && !setup.actionable -> setup.kind.label
             previous != null -> "Checking. Last result: " + pluginStateText(plugin, previous)

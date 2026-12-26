@@ -369,7 +369,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      */
     private suspend fun readCommands(serverId: String, p: Pane, screen: String) {
         val who = Follows.key(serverId, p)
-        if (!p.status.over || vm.paneOnScreen(serverId, p.id) || vm.paneIsPrivate(serverId, p) == true ||
+        if (!p.status.over || vm.paneOnScreen(serverId, p.id) || vm.paneIsPrivateForReport(serverId, p) == true ||
             !ASKS_TO_RUN.containsMatchIn(sanitizeLivePaneText(screen))) return
         val h = vm.clientFor(serverId) ?: return
         val connection = h.connectionIdentity

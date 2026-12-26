@@ -2,10 +2,6 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import android.content.ClipboardManager
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -45,9 +41,7 @@ class NeedsInstall234UiTest {
         rig.setup()
         // 2.3.6: the Coordinator plugin's settings are on its own page.
         rule.runOnUiThread { rig.vm.openPlugin(p) }
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
-            PluginScreen(rig.vm, p, null, com.billmongan.herdrdroid.Screen.Tabs)
-        } }
+        rule.setContent { PluginScreen(rig.vm, p, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { rig.vm.pluginChecks.state(it.server.id, p) != PluginState.Checking } } }
             rule.waitForIdle()

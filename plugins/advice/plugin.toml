@@ -28,6 +28,12 @@ sha256 = "972a5adb1113346cec2e11bdfd6e80f80429001255333a346a23b325df70214f"
 path = "README.md"
 sha256 = "a11a8a20e461af22e64073d837cd3b4d833e1d24751020b0430ccceb2fbfdb81"
 
+[[settings]]
+key = "coordinator-advice"
+label = "Ask the coordinator for a recommendation"
+text = "The coordinator can suggest answers to approval requests and open questions. You decide what to send."
+scope = "per-server"
+
 [[leaves]]
 path = ".local/share/herdrdroid/plugins/advice"
 
