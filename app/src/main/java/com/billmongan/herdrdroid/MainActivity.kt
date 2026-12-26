@@ -138,6 +138,12 @@ class MainActivity : FragmentActivity() {
             }
     }
 
+    /** 2.3.5 step 4: memory pressure drops kept chats past half the budget, never drafts or cards. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        vm.memoryPressure(level)
+    }
+
     override fun onDestroy() {
         if (HandsFreeService.command === handsFreeCommand) {
             stopHandsFree()

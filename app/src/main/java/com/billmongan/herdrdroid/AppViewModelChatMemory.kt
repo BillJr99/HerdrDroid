@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.QState
 import com.billmongan.herdrdroid.transcript.UserItem
@@ -7,6 +8,7 @@ import com.billmongan.herdrdroid.transcript.coercedToPhoneLimits
 import com.billmongan.herdrdroid.transcript.memSize
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** 2.3.5 step 2: the chats kept in memory, held to a budget. Split out of AppViewModel, which has a file-size budget of its own. */
@@ -42,6 +44,30 @@ internal fun AppViewModel.dropCached(key: String) {
     shownAt.remove(key)
 }
 
+/**
+ * A chat evicted from memory, back from the phone copy (2.3.5 review 2 M1): the same checks as
+ * [prefetchChats] (evicting, epoch, agent, other chat), kept in memory, read off the main thread.
+ * Null when there is no phone copy, or it no longer belongs to this pane.
+ */
+internal suspend fun AppViewModel.loadKeptFromDisk(sid: String, p: Pane): CachedChat? {
+    val key = ck(p.id)
+    transcriptCache[key]?.let { return it }
+    if (chatDiskEvicting.containsKey(key)) return null
+    val epoch = chatDiskEvictEpoch[key]
+    withContext(Dispatchers.IO) {
+        if (chatDiskEvicting.containsKey(key) || chatDiskEvictEpoch[key] != epoch) null
+        else chatStore?.load(sid, p.id)
+    }?.takeIf {
+        !chatDiskEvicting.containsKey(key) && chatDiskEvictEpoch[key] == epoch &&
+            (it.agent == null || p.agent == null || it.agent == p.agent.lowercase()) &&
+            !otherChat(it, p, current, liveSessions[key])
+    }?.let {
+        // A read that landed while the disk was read wins over it.
+        return transcriptCache[key] ?: keepCached(key, it)
+    }
+    return transcriptCache[key]
+}
+
 /** Whether a kept chat may leave memory (2.3.5 step 2 M3): never with a rebind or resume wait, an open question, or a message still being sent. */
 internal fun AppViewModel.evictionSafe(key: String): Boolean {
     if (hermesRebindHold.containsKey(key) || hermesResumeWait.containsKey(key)) return false
@@ -51,15 +77,31 @@ internal fun AppViewModel.evictionSafe(key: String): Boolean {
 }
 
 /**
- * Drops kept chats past [chatBudgetBytes], least recently shown first, until the total fits
- * (2.3.5 step 2). Disk first: a chat leaves memory only after its copy is safely on the phone;
- * a failed write keeps it in memory, as does a missing phone store. Keys in [except] (the chat
- * on screen) and unsafe chats never go. Everything here runs on [chatSaveDispatcher], never on
- * the main thread (2.3.5 step 3 H3).
+ * Reports Android memory pressure (2.3.5 step 4): at [ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW]
+ * and above, or with the heap 80 % full, kept chats past half the normal budget go. Drafts, the
+ * send queue and cards are never touched: eviction only drops kept chats.
  */
-internal suspend fun AppViewModel.evictChatsIfNeeded(except: Set<String> = emptySet()) {
+internal fun AppViewModel.memoryPressure(level: Int) {
+    val runtime = Runtime.getRuntime()
+    val heapFull = runtime.totalMemory() - runtime.freeMemory() >= runtime.maxMemory() * 4L / 5L
+    if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && !heapFull) return
+    viewModelScope.launch {
+        evictChatsIfNeeded(
+            except = setOfNotNull(transcriptPane?.let { "${current?.id}|$it" }),
+            budget = chatBudgetBytes() / 2,
+        )
+    }
+}
+
+/**
+ * Drops kept chats past [budget] ([chatBudgetBytes] by default), least recently shown first,
+ * until the total fits (2.3.5 step 2). Disk first: a chat leaves memory only after its copy is
+ * safely on the phone; a failed write keeps it in memory, as does a missing phone store. Keys
+ * in [except] (the chat on screen) and unsafe chats never go. Everything here runs on
+ * [chatSaveDispatcher], never on the main thread (2.3.5 step 3 H3).
+ */
+internal suspend fun AppViewModel.evictChatsIfNeeded(except: Set<String> = emptySet(), budget: Long = chatBudgetBytes()) {
     withContext(chatSaveDispatcher) {
-        val budget = chatBudgetBytes()
         // Weigh each changed chat once; an unchanged re-read recounts nothing.
         for ((key, c) in transcriptCache.entries) {
             if (sizedContent[key] != c) {

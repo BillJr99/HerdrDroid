@@ -235,6 +235,8 @@ import com.billmongan.herdrdroid.herdr.paneWarningCount
 import com.billmongan.herdrdroid.herdr.hasVisiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.visiblePaneWarnings
 import com.billmongan.herdrdroid.herdr.paneWarningGuidance
+import com.billmongan.herdrdroid.herdr.paneSnapshot
+import com.billmongan.herdrdroid.herdr.paneQuotas
 import com.billmongan.herdrdroid.herdr.DeliveryUncertain
 import com.billmongan.herdrdroid.herdr.footerModel
 import com.billmongan.herdrdroid.herdr.withAnsweredModel
@@ -4045,7 +4047,13 @@ class AppViewModel internal constructor(
             if (was.status == p.status || p.id == transcriptPane || !hasTranscriptReader(p.id)) continue
             val key = "$sid|${p.id}"
             if (hermesResumeWait.containsKey(key) || hermesRebindHold.containsKey(key)) continue
-            val c = transcriptCache[ck(p.id)] ?: continue
+            val c = transcriptCache[ck(p.id)]
+            if (c == null) {
+                // 2.3.5 review 2 M1: an evicted chat whose agent just finished is reloaded from
+                // the phone copy, then caught up, so its question still shows.
+                viewModelScope.launch { loadKeptFromDisk(sid, p)?.let { catchUp(sid, p, it) } }
+                continue
+            }
             viewModelScope.launch { catchUp(sid, p, c) }
         }
     }
@@ -4069,9 +4077,11 @@ class AppViewModel internal constructor(
         ) return
         val next = mergeRead(c, r).readFrom(r, reading.sessionId, reading, current)
         persistChat(sid, p.id, keepCached(key, next))
-        evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" }))
         readBangCards(sid, currentPane, next)
         noteProse(sid, p.id, next)
+        // 2.3.5 review 2 H1: eviction runs on its own, never holding up cards or questions:
+        // the save lane can stand still when the phone's key store does not answer.
+        viewModelScope.launch { evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" })) }
     }
 
     /** 2.3.0: what the agent asked in a message, from a log read in the background. */
@@ -4155,8 +4165,9 @@ class AppViewModel internal constructor(
                 if (sid != null && (kept == null || r.reset || r.items.isNotEmpty())) persistChat(sid, p.id, keptNext)
                 if (sid != null) noteProse(sid, p.id, next)
             }
-            // The round just filled the cache; drop whatever is past the budget, disk first.
-            evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" }))
+            // The round just filled the cache; drop whatever is past the budget, disk first,
+            // on its own: no chat read waits for the save lane (2.3.5 review 2 H1).
+            viewModelScope.launch { evictChatsIfNeeded(setOfNotNull(transcriptPane?.let { "$sid|$it" })) }
         }
     }
 

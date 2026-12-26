@@ -81,7 +81,11 @@ fun takeNewestWithin(items: List<Item>, maxItems: Int, maxChars: Int): List<Item
             continue
         }
         val n = it.memSize()
-        if (count >= maxItems || (chars + n > maxChars && count > 0)) break
+        if (count >= maxItems || (chars + n > maxChars && count > 0)) {
+            // Past the limit: this item goes, but the scan goes on — an older unsent message
+            // is still kept by the check above (2.3.5 review 2 L1).
+            continue
+        }
         keep += it
         chars += n
         count++

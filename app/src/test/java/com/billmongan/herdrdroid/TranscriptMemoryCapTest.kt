@@ -355,6 +355,36 @@ class TranscriptMemoryCapTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    /** 2.3.5 step 4: memory pressure drops kept chats past half the budget, never drafts. */
+    @Test fun memoryPressureDropsKeptChatsButNeverDrafts() {
+        start()
+        try {
+            runBlocking {
+                vm.memoryBudgetForTest = 1_000L
+                vm.shownAt["mem|p0"] = 1L
+                vm.shownAt["mem|p1"] = 2L
+                vm.keepCached("mem|p0", CachedChat(listOf(TextItem("t", "kept one")), "cur", false, null))
+                vm.keepCached("mem|p1", CachedChat(listOf(TextItem("t", "kept two")), "cur", false, null))
+                val draft = AppViewModel.PendingSend(1, "p0", "draft text", System.currentTimeMillis(), 0)
+                vm.pendingSends = listOf(draft)
+                vm.memoryPressure(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+                val deadline = System.nanoTime() + 30_000_000_000L
+                while (cache().size > 1 && System.nanoTime() < deadline) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    kotlinx.coroutines.delay(5)
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals("half the budget keeps one chat", 1, cache().size)
+                assertTrue("the total fits half the budget", vm.cachedBytesTotal() <= 500L)
+                assertEquals("the draft survives", listOf(draft), vm.pendingSends)
+            }
+        } finally {
+            vm.clearForTest()
+            dir.deleteRecursively()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     /** Review 2 M1: an evicted chat comes back from the phone copy when its agent finishes. */
     @Test fun anEvictedChatComesBackFromThePhoneCopy() {
         start()
@@ -366,7 +396,7 @@ class TranscriptMemoryCapTest {
                     listOf(
                         UserItem("u9", "dig the beds"),
                         TextItem("t9", "The beds are dug. Want me to plant the beans now?", ends = true)),
-                    "cur", false, null, agent = "codex")
+                    "cur", false, null, agent = "codex", session = "sess-p1", terminal = "term-p1")
                 assertTrue("the phone copy is written", vm.chatStoreForTest!!.save("mem", "p1", saved))
                 val loaded = kotlinx.coroutines.withTimeout(15_000) { vm.loadKeptFromDisk("mem", panes()[1]) }
                 assertNotNull("the evicted chat comes back from the phone copy", loaded)
