@@ -223,25 +223,171 @@ class HermesApproval236Test {
         }
     }
 
-    /** hd236 D: while Hermes has not redrawn, a second Deny tap ends the first wait and goes through. */
-    @Test fun denySupersedesADenyStillWaitingForItsRedraw() {
+    /**
+     * hd236 H1 test a: cursor on Deny, Allow once confirmed, no redraw yet. A Deny tap then
+     * sends no Enter from the stale screen: only after a read shows row 1 do the arrows go
+     * back down, and Enter only after row 4 shows.
+     */
+    @Test fun denyRetargetsAWaitingAllowOnce() {
+        val start = cursorAt(cutFour(liveText()), 4, fourOptions)
+        val row1 = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val row4 = cursorAt(cutFour(liveText()), 4, fourOptions)
+        fixture(start) {
+            vm.hermesCutWaitTries = 8
+            vm.hermesCutWaitPollMs = 10
+            var waiting = false
+            var polls = 0
+            afterKeys = { keys ->
+                when (keys) {
+                    "up up up" -> {
+                        waiting = true
+                        null
+                    }
+                    "down down down" -> null
+                    "enter" -> answered(row4, "denied")
+                    else -> null
+                }
+            }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (waiting) {
+                    polls++
+                    if (polls == 3) frame = row1 else if (polls == 6) frame = row4
+                }
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
+            status(Status.DONE)
+            readSelectedPane()
+            val card = displayed()
+            tap(card, "Allow once", mutableListOf())
+            checkNotNull(vm.approveAllPending)
+            vm.confirmApproveAll()
+            drainUntil { sent.isNotEmpty() }
+            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
+                target = checkNotNull(vm.cardTarget("p1")), feedback = {})
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("up up up", "down down down", "enter"), sent)
+        }
+    }
+
+    /**
+     * hd236 H1 test b: the wait runs out with no redraw. A Deny tap on the old screen sends
+     * no Enter and no second batch of arrows: the outstanding moves are never cleared by time.
+     */
+    @Test fun tapAfterTimeoutSendsNoEnter() {
         fixture(cursorAt(cutFour(liveText()), 1, fourOptions)) {
-            vm.hermesCutWaitTries = 60
+            vm.hermesCutWaitTries = 3
             vm.hermesCutWaitPollMs = 10
             afterKeys = { _ -> null }
             status(Status.DONE)
             readSelectedPane()
             val card = displayed()
-            val firstSaid = mutableListOf<String>()
-            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
-                target = checkNotNull(vm.cardTarget("p1")), feedback = { firstSaid += it })
-            drainUntil { sent.isNotEmpty() }
-            val denySaid = mutableListOf<String>()
-            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
-                target = checkNotNull(vm.cardTarget("p1")), feedback = { denySaid += it })
+            tap(card, "Deny", mutableListOf())
+            assertEquals(listOf("down down down"), sent)
+            vm.answerChoice("p1", displayed(), displayed().choices.single { it.label == "Deny" },
+                target = checkNotNull(vm.cardTarget("p1")), feedback = {})
             drainUntil { !vm.answerInFlight("p1") }
-            assertEquals(listOf("down down down", "down down down"), sent)
-            assertTrue("deny=$denySaid", denySaid.none { "lane" in it || "busy" in it })
+            assertEquals(listOf("down down down"), sent)
+        }
+    }
+
+    /**
+     * hd236 H1 test c: the fake moves its own cursor with the arrows and draws late. Every
+     * Enter must find the real cursor on the row the user tapped last.
+     */
+    @Test fun entersOnlyLandOnTheRowTappedLast() {
+        val start = cursorAt(cutFour(liveText()), 4, fourOptions)
+        val row1 = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val row4 = cursorAt(cutFour(liveText()), 4, fourOptions)
+        fixture(start) {
+            vm.hermesCutWaitTries = 10
+            vm.hermesCutWaitPollMs = 10
+            var real = 4
+            var lastTap = 0
+            var polls = 0
+            val enters = mutableListOf<Int>()
+            afterKeys = { keys ->
+                when (keys) {
+                    "up up up" -> {
+                        real -= 3
+                        null
+                    }
+                    "down down down" -> {
+                        real += 3
+                        null
+                    }
+                    "enter" -> {
+                        enters += real
+                        answered(if (lastTap == 1) row1 else row4, "ok")
+                    }
+                    else -> null
+                }
+            }
+            // Drawn lags the real cursor: the frame follows it after four polls.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                polls++
+                if (polls % 4 == 0) frame = cursorAt(cutFour(liveText()), real, fourOptions)
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
+            status(Status.DONE)
+            readSelectedPane()
+            val card = displayed()
+            tap(card, "Allow once", mutableListOf())
+            checkNotNull(vm.approveAllPending)
+            lastTap = 1
+            vm.confirmApproveAll()
+            drainUntil { sent.isNotEmpty() }
+            lastTap = 4
+            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
+                target = checkNotNull(vm.cardTarget("p1")), feedback = {})
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf(4), enters)
+        }
+    }
+
+    /**
+     * hd236 H2 test d: one wait for each pane. A Deny tap during a waiting Deny joins it:
+     * the arrows go once, Enter exactly once.
+     */
+    @Test fun denyDuringWaitingDenySendsOneEnter() {
+        val start = cursorAt(cutFour(liveText()), 1, fourOptions)
+        val moved = cursorAt(cutFour(liveText()), 4, fourOptions)
+        fixture(start) {
+            vm.hermesCutWaitTries = 6
+            vm.hermesCutWaitPollMs = 10
+            var waiting = false
+            var polls = 0
+            afterKeys = { keys ->
+                when (keys) {
+                    "down down down" -> {
+                        waiting = true
+                        null
+                    }
+                    "enter" -> answered(moved, "denied")
+                    else -> null
+                }
+            }
+            // The fixture spends the hook on every visible read: re-arm it for every poll.
+            var rearm: (() -> Unit)? = null
+            rearm = {
+                if (waiting) { polls++; if (polls >= 3) frame = moved }
+                afterGuardedVisibleRead = rearm
+            }
+            afterGuardedVisibleRead = rearm
+            status(Status.DONE)
+            readSelectedPane()
+            val card = displayed()
+            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
+                target = checkNotNull(vm.cardTarget("p1")), feedback = {})
+            drainUntil { sent.isNotEmpty() }
+            vm.answerChoice("p1", card, card.choices.single { it.label == "Deny" },
+                target = checkNotNull(vm.cardTarget("p1")), feedback = {})
+            drainUntil { !vm.answerInFlight("p1") }
+            assertEquals(listOf("down down down", "enter"), sent)
         }
     }
 
