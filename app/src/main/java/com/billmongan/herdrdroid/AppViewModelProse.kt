@@ -319,6 +319,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The log of [p] was just read: [items], with their [times] on the computer's clock, which is [offset] ms behind this phone's. */
     suspend fun logged(serverId: String, p: Pane, items: List<Item>, times: Map<String, Long>, offset: Long) {
         if (p.agent == null || items.isEmpty()) return
+        // hd236 B4: while herdr still names the session the pane was in before a restart, the log is
+        // not the one the running process writes, so its last sentence is never a question.
+        if (vm.liveSession(p.id)?.herdrStale == true) return
         val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt) }.getOrNull() }
         val key = key(serverId, p.id)
         val was = held[key]?.takeIf { same(serverId, it.pane, p) }

@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
+import com.billmongan.herdrdroid.transcript.LiveSession
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.ui.AgentScreen
