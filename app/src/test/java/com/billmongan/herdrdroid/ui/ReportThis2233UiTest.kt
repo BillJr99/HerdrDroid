@@ -221,7 +221,9 @@ class ReportThis2233UiTest {
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("View report: ${r.title}").performClick()
-            rule.onNodeWithTag("report-text").assertExists()
+            // The problem review is the dialog's own line list and note box, not a crash file's raw text.
+            rule.onNodeWithTag("report-line-0").assertExists()
+            rule.onNodeWithTag("report-note").assertExists()
         } finally {
             vm.clearForTest()
         }
@@ -271,11 +273,13 @@ class ReportThis2233UiTest {
             val crash = CrashReport.pending(app).single()
             rule.setContent {
                 Column {
-                    ReportsList(vm, listOf(entry(crash)), onCopy = { _, text -> clip = text }, onView = {}, onClose = {})
+                    ReportsList(vm, listOf(entry(crash)), onCopy = { _, body -> clip = body }, onView = {}, onClose = {})
                 }
             }
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(crash.text, clip) }
+            rule.setContent { Column { ReportsSetting(vm) } }
+            rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
