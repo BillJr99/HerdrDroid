@@ -36,7 +36,8 @@ internal class AgentUseStore {
     }
 
     fun took(serverId: String, key: String, read: AgentUse) {
-        if (read.complete) incomplete.remove(key) else incomplete.add(key)
+        val retryKey = "$serverId|$key"
+        if (read.complete) incomplete.remove(retryKey) else incomplete.add(retryKey)
         val map = use[serverId] ?: emptyMap()
         use = use + (serverId to (map + (key to read)))
     }

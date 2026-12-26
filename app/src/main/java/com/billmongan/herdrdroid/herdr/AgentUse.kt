@@ -75,7 +75,7 @@ internal fun summarizeAgentUse(agent: String, use: AgentUse?, settings: UseSetti
     val week = use.rows.filter { day(it)?.isBefore(cutoff) == false }
     val todays = week.filter { day(it) == today }
     val tokens = { rows: List<AgentUseRow> -> rows.sumOf { it.kinds() } }
-    val recorded = use.rows.sumOf { it.cost }
+    val recorded = week.sumOf { it.cost }
     val dollars = if (QuotaProfiles.noPlan(agent)) {
         // A free route is $0 unless its log recorded a real cost (F4).
         if (recorded > 0.0) UseDollars(recorded, null, estimated = false, known = true, missing = false, unpriced = emptyList())

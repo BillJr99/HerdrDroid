@@ -66,7 +66,10 @@ class AgentUseSummaryTest {
     }
 
     @Test fun a_free_route_with_a_recorded_cost_shows_it() {
-        val use = AgentUse("omp", listOf(row(day(0), "some/paid-model", 1000, 100, cost = 0.4)), complete = true)
+        val use = AgentUse("omp", listOf(
+            row(day(6), "some/paid-model", 1000, 100, cost = 0.4),
+            row(day(7), "some/paid-model", 1000, 100, cost = 0.8),
+        ), complete = true)
         val s = summarizeAgentUse("omp", use, settings)
         assertEquals(0.4, s.dollars!!.total, 0.0001)
         assertFalse(s.dollars.estimated)

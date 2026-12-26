@@ -12,19 +12,21 @@ class AgentUseStoreTest {
     private val row = AgentUseRow("2026-12-25", "m", 1, 0, 0, 1, 0.0, 1)
 
     @Test fun a_counting_read_is_asked_again_soon() {
-        val key = "s|cwd"
+        val key = "claude|/a"
         val start = 1_000_000L
-        assertTrue(store.due(key, AGENT_USE_EVERY_MS, start))
+        assertTrue(store.due("s|$key", AGENT_USE_EVERY_MS, start))
         store.took("s", key, AgentUse("claude", listOf(row), complete = false))
-        assertFalse(store.due(key, AGENT_USE_EVERY_MS, start + 19_000))
-        assertTrue(store.due(key, AGENT_USE_EVERY_MS, start + 21_000))
+        assertFalse(store.due("s|$key", AGENT_USE_EVERY_MS, start + 19_000))
+        assertTrue(store.due("s|$key", AGENT_USE_EVERY_MS, start + 21_000))
+        store.took("s", key, AgentUse("claude", listOf(row), complete = true))
+        assertFalse(store.due("s|$key", AGENT_USE_EVERY_MS, start + 42_000))
     }
 
     @Test fun a_complete_read_waits_the_full_interval() {
-        val key = "s|cwd"
+        val key = "claude|/a"
         val start = 1_000_000L
-        assertTrue(store.due(key, AGENT_USE_EVERY_MS, start))
+        assertTrue(store.due("s|$key", AGENT_USE_EVERY_MS, start))
         store.took("s", key, AgentUse("claude", listOf(row), complete = true))
-        assertFalse(store.due(key, AGENT_USE_EVERY_MS, start + 60_000))
+        assertFalse(store.due("s|$key", AGENT_USE_EVERY_MS, start + 60_000))
     }
 }
