@@ -172,3 +172,14 @@ except OSError as e:
         target.flush()
     }
 }
+
+
+/** The document supplied by the system picker. */
+internal class PickedDocument(private val write: () -> OutputStream, private val size: () -> Long?,
+                              private val delete: () -> Boolean) {
+    fun open() = write()
+
+    fun failed() {
+        if (!runCatching { delete() }.getOrDefault(false)) runCatching { write().close() }
+    }
+}

@@ -9,7 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private fun receiver(file: File, size: Long, mode: String = "put"): Process =
-    ProcessBuilder("sh", "-c", FileTransfer.command("python3", mode, file.path, size)).start()
+    ProcessBuilder("sh", "-c", "umask 027; " + FileTransfer.command("python3", mode, file.path, size)).start()
 
 /** Separate VM so an accidental readBytes fails even when Gradle has gigabytes available. */
 object SmallHeapTransfer {
@@ -46,6 +46,40 @@ object SmallHeapTransfer {
 class FileTransfer238Test {
     @get:Rule val folder = TemporaryFolder()
     private val target get() = File(folder.root, "a file's name")
+
+    @Test fun failedBeforeOpeningProtectsExistingAndUnknownDocumentsButRemovesEmptyOnes() {
+        for (known in listOf(true, false)) {
+            target.writeText("existing")
+            val doc = PickedDocument({ target.outputStream() }, { if (known) target.length() else null }, { target.delete() })
+            doc.failed()
+            assertTrue("Existing document deleted before opening", target.exists())
+            assertEquals("existing", target.readText())
+        }
+        target.writeText("")
+        PickedDocument({ error("Do not open") }, { target.length() }, { target.delete() }).failed()
+        assertFalse(target.exists())
+    }
+
+    @Test fun growingLogDownloadsOnlyTheAnnouncedBytes() = runBlocking {
+        target.writeText("first")
+        val p = receiver(target, -1, "get")
+        val bytes = ByteArrayOutputStream()
+        FileTransfer.download(p.inputStream, p.outputStream, bytes) { count, _ ->
+            if (count == 0L) target.appendText("later")
+        }
+        assertEquals("first", bytes.toString("UTF-8"))
+        assertEquals("firstlater", target.readText())
+    }
+
+    @Test fun projectUploadRespectsUmaskAndAttachmentStaysPrivate() = runBlocking {
+        for ((mode, permissions) in listOf("put" to "rw-r-----", "attach" to "rw-------")) {
+            val file = File(folder.root, mode)
+            val p = receiver(file, 2, mode)
+            FileTransfer.upload("ok".byteInputStream(), 2, p.inputStream, p.outputStream) { _, _ -> }
+            val bits = java.nio.file.Files.getPosixFilePermissions(file.toPath())
+            assertEquals(permissions, java.nio.file.attribute.PosixFilePermissions.toString(bits))
+        }
+    }
 
     @Test fun twoHundredMiBRoundTripWith24MiBHeap() {
         val cp = listOf(SmallHeapTransfer::class.java, FileTransfer::class.java, Unit::class.java, Job::class.java)

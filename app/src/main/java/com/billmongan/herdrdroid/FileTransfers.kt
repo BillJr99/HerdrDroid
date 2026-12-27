@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.PickedDocument
 import com.billmongan.herdrdroid.herdr.FileTransfer
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.LongText
@@ -122,17 +123,22 @@ internal class FileTransfers(private val vm: AppViewModel) {
             }) { h, connection ->
                 val resolver = app.contentResolver
                 val command = FileTransfer.command(h.PY, "get", path, -1)
+                val document = PickedDocument(
+                    write = { resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the document.") },
+                    size = {
+                        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                            val index = c.getColumnIndex(OpenableColumns.SIZE)
+                            if (index >= 0 && c.moveToFirst() && !c.isNull(index)) c.getLong(index) else null
+                        }
+                    },
+                    delete = { DocumentsContract.deleteDocument(resolver, uri) },
+                )
                 try {
                     h.ssh.transfer(command, connection) { input, output ->
-                        val stream = resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the document.")
-                        stream.use { FileTransfer.download(input, output, it, ::progress) }
+                        document.open().use { FileTransfer.download(input, output, it, ::progress) }
                     }
                 } catch (e: Exception) {
-                    // CreateDocument gives us a new document, never an existing one.
-                    runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-                        .getOrDefault(false).let { deleted ->
-                            if (!deleted) runCatching { resolver.openOutputStream(uri, "wt")?.close() }
-                        }
+                    document.failed()
                     throw e
                 }
             }
