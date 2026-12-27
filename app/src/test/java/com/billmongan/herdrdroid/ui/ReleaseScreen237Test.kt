@@ -65,13 +65,16 @@ class ReleaseScreen237Test {
         assertEquals("s1" to "b", opened)
     }
 
-    @Test fun emptyStatesArePlainSentences() {
+    @Test fun noReleasesIsAPlainSentence() {
         rule.setContent {
             ReleaseScreen(releases = emptyList(), selected = "", onSelect = {}, plan = null, age = null,
                 onRefresh = {}, onOpen = { _, _ -> }, onBack = {})
         }
         rule.onNodeWithTag("release-empty").assertIsDisplayed()
         rule.onNodeWithText("No releases on this board.").assertIsDisplayed()
+    }
+
+    @Test fun aReleaseWithNoCardsIsAPlainSentence() {
         rule.setContent {
             ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7", onSelect = {}, plan = null, age = null,
                 onRefresh = {}, onOpen = { _, _ -> }, onBack = {})

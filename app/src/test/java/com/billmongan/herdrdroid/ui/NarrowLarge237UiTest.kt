@@ -474,16 +474,19 @@ class NarrowLarge237UiTest {
             mapOf(LONG_SERVER to BoardServer("store", cards = cards))) { _, _ -> false }
         val found = mutableListOf<NarrowLargeFit237.Fault>()
         val rows = mutableListOf("case\tstatus\tdetail")
-        for ((scale, name) in scales) {
-            rule.setContent {
-                CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
-                    Box(Modifier.width(320.dp).fillMaxHeight()) {
-                        ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",
-                            onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
-                            onOpen = { _, _ -> }, onBack = {})
-                    }
+        var index by mutableStateOf(0)
+        rule.setContent {
+            val (scale, _) = scales[index]
+            CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",
+                        onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
+                        onOpen = { _, _ -> }, onBack = {})
                 }
             }
+        }
+        for ((_, name) in scales) {
+            rule.runOnUiThread { index = scales.indexOfFirst { it.second == name } }
             rule.waitForIdle()
             val got = faults("release:$name")
             found += got

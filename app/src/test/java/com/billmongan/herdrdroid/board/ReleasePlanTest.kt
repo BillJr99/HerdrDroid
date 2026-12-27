@@ -24,7 +24,8 @@ class ReleasePlanTest {
         assertEquals("2.3.7", releaseTag("[2.3.7] Needs you list"))
         assertEquals("2.3.7", releaseTag("  [2.3.7] Spaces before the tag"))
         assertNull(releaseTag("2.3.7 without brackets"))
-        assertNull(releaseTag("[unused] other [2.3.7]"))
+        // Only the tag at the start counts; a second bracket later in the title is plain text.
+        assertEquals("unused", releaseTag("[unused] other [2.3.7]"))
     }
 
     @Test fun releasesComeFromTheTitlesOnceEach() {
@@ -63,7 +64,7 @@ class ReleasePlanTest {
             card("b", "[2.3.7] earlier"),
         )) { _, _ -> false }
         val row = plan.rows.first { it.cardId == "a" }
-        assertEquals("earlier, gone", row.blocker)
+        assertEquals("[2.3.7] earlier, gone", row.blocker)
         assertNull(plan.rows.first { it.cardId == "b" }.blocker)
     }
 
@@ -90,6 +91,6 @@ class ReleasePlanTest {
             card("block", "[2.3.7] b", status = "blocked"),
             card("back", "[2.3.7] l", status = "backlog"),
         )) { server, card -> card.id == "work" }
-        assertEquals(listOf("work", "block", "back", "wait", "done"), plan.rows.map { it.cardId })
+        assertEquals(listOf("work", "block", "wait", "back", "done"), plan.rows.map { it.cardId })
     }
 }

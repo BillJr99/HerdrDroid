@@ -79,7 +79,8 @@ internal fun buildReleasePlan(
     val rows = boards.flatMap { (serverId, board) ->
         board.cards.values.filter { releaseTag(it.title)?.equals(release, ignoreCase = true) == true }
             .map { card ->
-                val pending = needsYou(serverId, card)
+                // A card already waiting on the user needs you whatever its owner's panes do.
+                val pending = card.status == "waiting-on-user" || needsYou(serverId, card)
                 ReleaseRow(
                     serverId = serverId,
                     cardId = card.id,
