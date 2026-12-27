@@ -2430,6 +2430,10 @@ data class Prompt(
     internal val claudeWriteInFocused: Boolean = false,
     /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
     internal val claudeWriteInMax: Int = 0,
+    /** 2.3.8: the dialog draws its own note affordance beside a picked option (claude `n`, codex/muse `Tab`). */
+    internal val noteWithChoice: Boolean = false,
+    /** The note text this screen already shows; null while the field is closed. */
+    internal val noteText: String? = null,
     /** 2.2.15: Copilot's ask_user dialog ("↑/↓ select · enter accept · ctrl+d decline · esc cancel"), read by [copilotAskUser]. */
     internal val copilotAsk: Boolean = false,
     /**
@@ -2467,6 +2471,11 @@ data class Prompt(
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
 
+    /** 2.3.8: longest note the dialog can hold on this screen width; 0 when unknown. Not in Prompt
+     * equality or [copy]: it is a width, not the card's identity, and the same dialog read with and
+     * without styles is the same card. */
+    internal var noteMax: Int = 0
+
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
@@ -2482,10 +2491,11 @@ data class Prompt(
     /** 2.3.7: display-only words from the session log; not in Prompt equality, carried by [withSpanOf]. */
     internal var logDisplay: LogDisplayWords? = null
 
-    /** This card with [other]'s [dialogRows] and [logDisplay] (a [copy] of a parsed card made in a parser). */
+    /** This card with [other]'s [dialogRows], [logDisplay] and [noteMax] (a [copy] of a parsed card made in a parser). */
     internal fun withSpanOf(other: Prompt): Prompt = also {
         it.dialogRows = other.dialogRows
         it.logDisplay = other.logDisplay
+        it.noteMax = other.noteMax
     }
 
     /**
@@ -6727,8 +6737,10 @@ private fun detectPlainPrompt(
             // fall through as a generic actionable menu based on its numbered rows.
             if (newer != null) return detectPlainPrompt(rows.drop(newer).joinToString("\n"), false, agent, version)
             if (footer < 0 && !confirmation) return null
+            // 2.3.8: the notes box opens as a "› Add notes" selector row beside the options; it is not
+            // an option, so the first option is the first numbered row.
             val firstOpt = if (confirmation || head < 0) footer
-                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_OPTION.matches(rows[it].trim()) } ?: footer
+                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_NUMBERED.matches(rows[it].trim()) } ?: footer
             val question = when {
                 confirmation -> CODEX_UNANSWERED_TITLE
                 head < 0 -> "Codex has a question"
@@ -6750,10 +6762,17 @@ private fun detectPlainPrompt(
                 // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
                 // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
                 // submit row end the options, they are not option text.
-                val optEnd = (firstOpt until footer).firstOrNull { at ->
+                val hintEnd = (firstOpt until footer).firstOrNull { at ->
                     (at until footer).all { rows[it].isBlank() || CODEX_QUESTION_HINT_ROW.matches(rows[it].trim()) } &&
                         rows[at].isNotBlank()
                 } ?: footer
+                // 2.3.8: the notes box opens after the options as a "› Add notes" selector row (the typed note
+                // replaces the placeholder), so it ends the options and is read as the note.
+                val noteRowIdx = (firstOpt until footer).firstOrNull { at ->
+                    val t = rows[at].trimStart()
+                    (t.startsWith("> ") || t.startsWith("› ")) && !CODEX_QUESTION_NUMBERED.matches(rows[at].trim())
+                }
+                val optEnd = listOfNotNull(noteRowIdx, hintEnd).min()
                 for (rIdx in firstOpt until optEnd) {
                     val line = rows[rIdx]
                     if (line.isBlank()) continue
@@ -6797,6 +6816,14 @@ private fun detectPlainPrompt(
                     val identity = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(identityRows.joinToString("\n").toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
+                    // 2.3.8: Codex's own note affordance is the "tab to add notes" hint; once Tab is
+                    // pressed the same frame shows "› Add notes" (or the typed note) after the options.
+                    val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
+                        noteRowIdx != null
+                    val drawnNote = noteRowIdx?.let { at ->
+                        rows[at].trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    }
+                    val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(
                         question,
                         parsedOpts.map { (_, num, label) -> Choice(label, num.toString(), false) },
@@ -6804,8 +6831,11 @@ private fun detectPlainPrompt(
                         parts = builtParts,
                         codexQuestion = true,
                         shortcuts = false,
+                        noteWithChoice = noteHint,
+                        noteText = drawnNote,
                         approvalIdentity = identity,
                     ).also { p ->
+                        p.noteMax = noteMax
                         p.dialogRows = DialogRows(rows.subList(head, footer + 1).map(::cardRegionRow), parsedOpts.map { it.first - head })
                     }
                 }

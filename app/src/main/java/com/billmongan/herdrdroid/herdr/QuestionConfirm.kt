@@ -697,6 +697,7 @@ internal fun buildClaudeAskPrompt(
     styledWindow: List<String>?,
     preview: String?,
     previewMalformed: Boolean = false,
+    note: String? = null,
     wrapWidth: Int = claudeAskWrapWidth(window),
 ): Prompt {
     val region = window.subList(regionStart, window.size)
@@ -791,6 +792,10 @@ internal fun buildClaudeAskPrompt(
         else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
         Choice(opt.label, opt.key, false, description = desc)
     }
+    // 2.3.8: Claude's own note affordance is the "n to add notes" hint; its text comes back in
+    // the right-hand preview area ("Notes: ..."), read by [extractClaudeAskPreview].
+    val noteDrawn = note?.lines()?.firstOrNull { it.trimStart().startsWith("Notes:") }
+        ?.substringAfter("Notes:")?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("press n") }
     return Prompt(
         title,
         choices,
@@ -801,7 +806,10 @@ internal fun buildClaudeAskPrompt(
         claudeWriteIn = writeIn,
         claudeWriteInFocused = writeInFocused,
         claudeWriteInMax = writeInMax,
+        noteWithChoice = "n to add notes" in footerText,
+        noteText = noteDrawn,
     ).also {
+        it.noteMax = writeInMax
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }
 }
@@ -908,6 +916,7 @@ internal fun claudeGutteredTabAsk(
         styledWindow = styledWindow,
         preview = extracted.preview,
         previewMalformed = extracted.malformed,
+        note = extracted.note,
         wrapWidth = (claudeAskWrapWidth(window) - if (hasAskMargin) 2 else 0).coerceAtLeast(20),
     )
 }
@@ -915,7 +924,7 @@ internal fun claudeGutteredTabAsk(
 private val CLAUDE_PREVIEW_TOP = Regex("""┌─+┐\s*""")
 private val CLAUDE_PREVIEW_BOTTOM = Regex("""└─+┘\s*""")
 
-internal data class ClaudeAskPreview(val rows: List<String>, val preview: String?, val malformed: Boolean = false)
+internal data class ClaudeAskPreview(val rows: List<String>, val preview: String?, val malformed: Boolean = false, val note: String? = null)
 
 /** Remove a complete right-hand preview in a live Claude AskUserQuestion frame and keep its text. */
 internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
@@ -955,6 +964,7 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
     }
     if (end < 0 || previewLines.isEmpty()) return ClaudeAskPreview(rows, null, malformed = true)
     val noteIndices = mutableSetOf<Int>()
+    val noteLines = mutableListOf<String>()
     var inNotes = false
     for (i in end + 1 until footer) {
         if (CLAUDE_DIALOG_TOP_RULE.matches(rows[i])) break
@@ -965,8 +975,10 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
         if (startsNote) {
             noteIndices += i
             inNotes = true
+            noteLines += tail
         } else if (inNotes && tail.isNotEmpty() && rows[i].length > col && rows[i].take(col).isBlank()) {
             noteIndices += i
+            noteLines += tail
         } else if (rows[i].isNotBlank()) {
             inNotes = false
         }
@@ -979,7 +991,8 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
         .dropLastWhile { it.isBlank() }
         .joinToString("\n")
         .takeIf { it.isNotBlank() }
-    return ClaudeAskPreview(cleanedRows, cleanedPreview)
+    val cleanedNote = noteLines.joinToString("\n").trim().takeIf { it.isNotEmpty() }
+    return ClaudeAskPreview(cleanedRows, cleanedPreview, note = cleanedNote)
 }
 
 /** Remove a complete right-hand preview only in a live Claude AskUserQuestion frame. */
@@ -1070,6 +1083,7 @@ internal fun claudeGutteredVisibleAsk(text: String, styled: String? = null): Pro
         styledWindow = styledWindow,
         preview = extracted.preview,
         previewMalformed = extracted.malformed,
+        note = extracted.note,
     )
     return prompt.takeUnless { it.terminalReview }
 }

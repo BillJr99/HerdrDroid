@@ -274,6 +274,17 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             feed.poke()
         },
         onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
+        noteChoice = { e, p -> p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull() },
+        noteDraft = { e, p, c -> vm.cardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)) },
+        onNoteDraft = { e, p, c, v -> vm.setCardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), v) },
+        onSendNote = { e, p, c ->
+            val t = e.target as? AppViewModel.CardTarget
+            vm.answerNote(t, p, c, vm.cardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)),
+                { feed.note(e.key, vm.questionsRefusal(t, it)) }) {
+                vm.setCardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), "")
+                feed.poke()
+            }
+        },
         onStep = { e, i, t ->
             val target = e.target as? AppViewModel.CardTarget
             val prompt = e.prompt
@@ -442,6 +453,10 @@ internal fun QuestionsList(
     onChoice: (QuestionEntry, Prompt, Choice) -> Unit,
     onKey: (QuestionEntry, Prompt, String) -> Unit,
     onType: (QuestionEntry, Prompt, Choice?) -> Unit,
+    noteChoice: (QuestionEntry, Prompt) -> Choice? = { _, _ -> null },
+    noteDraft: (QuestionEntry, Prompt, Choice) -> String = { _, _, _ -> "" },
+    onNoteDraft: (QuestionEntry, Prompt, Choice, String) -> Unit = { _, _, _, _ -> },
+    onSendNote: (QuestionEntry, Prompt, Choice) -> Unit = { _, _, _ -> },
     onStep: ((QuestionEntry, Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: ((QuestionEntry) -> Unit)? = null,
     /**
@@ -580,6 +595,10 @@ internal fun QuestionsList(
                         onReconnect = if (needsReconnect(e)) ({ onReconnect(e.source.serverId) }) else null,
                         onOpen = { onOpen(e) }, onPress = { onPress(e, it) },
                         onChoice = { p, c -> onChoice(e, p, c) }, onKey = { p, k -> onKey(e, p, k) }, onType = { p, c -> onType(e, p, c) },
+                        noteChoice = e.prompt?.let { p -> noteChoice(e, p) },
+                        noteDraft = { c -> e.prompt?.let { p -> noteDraft(e, p, c) }.orEmpty() },
+                        onNoteDraft = { c, v -> e.prompt?.let { p -> onNoteDraft(e, p, c, v) } },
+                        onSendNote = { c -> e.prompt?.let { p -> onSendNote(e, p, c) } },
                         timedRemainingMs = timedRemainingMs(e),
                         onKeepWaiting = { onKeepWaiting(e) },
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
@@ -780,6 +799,8 @@ private fun QuestionEntryCard(
     onReconnect: (() -> Unit)? = null,
     onOpen: () -> Unit, onPress: (Boolean) -> Unit,
     onChoice: (Prompt, Choice) -> Unit, onKey: (Prompt, String) -> Unit, onType: (Prompt, Choice?) -> Unit,
+    noteChoice: Choice? = null, noteDraft: (Choice) -> String = { "" },
+    onNoteDraft: (Choice, String) -> Unit = { _, _ -> }, onSendNote: (Choice) -> Unit = {},
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     timedRemainingMs: Long? = null,
@@ -848,6 +869,10 @@ private fun QuestionEntryCard(
                         onKey = { k -> onKey(p, k) },
                         onTypeAnswer = { onType(p, null) },
                         onTypedChoice = { c -> onType(p, c) },
+                        noteChoice = noteChoice,
+                        noteDraft = noteDraft,
+                        onNoteDraft = onNoteDraft,
+                        onSendNote = onSendNote,
                         onStep = stepHandler,
                         onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
                         // The terminal is the pane's own: open it there.
