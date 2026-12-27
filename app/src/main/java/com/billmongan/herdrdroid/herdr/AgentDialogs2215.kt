@@ -137,6 +137,95 @@ private fun grokOffersOnScreen(rows: List<String>) =
 /** True when the screen shows Grok's Upgrade or Buy rows: no generic option parser may make buttons from it. */
 internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(grokLimitRows(plain))
 
+private val AGY_PRO_LIMIT_HEAD = Regex(
+    """^\s*You(?:'ve| have) reached your Google AI(?: Pro| Ultra)? quota limit\.?(?:\s*Resets\s+([^.\n]+?))?\.?\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val AGY_5H_LIMIT_BANNER = Regex(
+    """^\s*5\s*-?\s*hour(?:\s+[\w-]+){0,3}\s+usage\s+limit\s+reached\b""",
+    RegexOption.IGNORE_CASE,
+)
+private val AGY_LIMIT_ROW = Regex("""^\s*([❯>›])?\s*(\d+)[.)]\s+(.+?)\s*$""")
+private val AGY_LIMIT_PURCHASE_LABELS = setOf("upgrade", "add ai credits")
+private val AGY_LIMIT_SAFE_LABELS = setOf("switch model", "not now")
+private val AGY_LIMIT_RULE_ROW = Regex("""^[─━═\s]+$""")
+private val AGY_LIMIT_FOOTER_CHROME = Regex(
+    """^(?:[─━═\s]+|[❯>›]|(?:\?\s*for shortcuts|esc\s+to\s+|↑/↓|use\s+arrow|enter\s+to\s+select).*|[^│·]+·\s*(?:minimal|low|medium|high|xhigh|max))$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun normLimitLabel(label: String): String = label.trim().replace(Regex("""\s+"""), " ").lowercase()
+
+/** Shared whole-label check for the safe choices on Antigravity's Google AI Pro/Ultra limit menu. */
+internal fun isAgyLimitSafeLabel(label: String): Boolean = normLimitLabel(label) in AGY_LIMIT_SAFE_LABELS
+
+private data class AgyLiveLimitMenu(
+    val headRow: String?,
+    val headMatch: MatchResult?,
+    val menuRows: List<MatchResult>,
+)
+
+private fun agyNonChromeEnd(rows: List<String>): Int {
+    var end = rows.lastIndex
+    while (end >= 0 && AGY_LIMIT_FOOTER_CHROME.matches(rows[end])) end--
+    return end
+}
+
+/**
+ * Recognizes a live Antigravity Google AI Pro/Ultra quota-limit menu sitting at the bottom of [plain]:
+ * contiguous numbered rows with nothing but footer/hint/rule chrome below them, carrying Upgrade or
+ * Add AI credits, and either the Google AI quota-limit headline directly above or both purchase rows.
+ * Stale headlines in scrollback and quoted headlines in prose return null.
+ */
+private fun agyLiveLimitMenu(plain: String): AgyLiveLimitMenu? {
+    val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
+    val menuEnd = agyNonChromeEnd(rows)
+    if (menuEnd < 1) return null
+    val collected = mutableListOf<MatchResult>()
+    var idx = menuEnd
+    while (idx >= 0) {
+        val m = AGY_LIMIT_ROW.matchEntire(rows[idx]) ?: break
+        collected.add(0, m)
+        idx--
+    }
+    if (collected.size < 2) return null
+    val labels = collected.map { normLimitLabel(it.groupValues[3]) }
+    if (labels.none { it in AGY_LIMIT_PURCHASE_LABELS }) return null
+    while (idx >= 0 && AGY_LIMIT_RULE_ROW.matches(rows[idx])) idx--
+    val headRow = rows.getOrNull(idx)
+    val headMatch = headRow?.let { AGY_PRO_LIMIT_HEAD.matchEntire(it) }
+    val hasBothPurchaseRows = AGY_LIMIT_PURCHASE_LABELS.all { it in labels }
+    if (headMatch == null && !hasBothPurchaseRows) return null
+    return AgyLiveLimitMenu(if (headMatch != null) headRow else null, headMatch, collected)
+}
+
+/** True only while Antigravity's Google AI Pro/Ultra limit menu is live at the bottom of the screen. */
+internal fun agyLimitOffersShown(plain: String): Boolean = agyLiveLimitMenu(plain) != null
+
+/**
+ * 2.3.8 (hd238-agy-5h-quota): Antigravity's Google AI Pro/Ultra quota-limit menu ("You've/You have reached your
+ * Google AI Pro quota limit. Resets H:MM [AM/PM]." with "1. Upgrade / 2. Add AI credits / 3. Switch model / 4. Not now").
+ * Offers only Switch model and Not now (whole-label match) with their real row numbers and captured cursor, never
+ * Upgrade or Add AI credits.
+ */
+internal fun agyLimitNotice(plain: String, agent: String?): Prompt? {
+    if (agent?.let(::canonicalAgent) != "agy") return null
+    val live = agyLiveLimitMenu(plain) ?: return null
+    val selected = live.menuRows.firstOrNull { it.groupValues[1].isNotEmpty() }?.groupValues?.get(2)
+    val safeChoices = live.menuRows.mapNotNull { m ->
+        val label = m.groupValues[3].trim()
+        if (isAgyLimitSafeLabel(label)) Choice(label, m.groupValues[2], false) else null
+    }
+    val groupName = footerModel("agy", plain)?.let(::quotaGroupOfModel)?.let(::quotaGroupName)
+    val base = live.headMatch?.value?.trim()?.trimEnd('.') ?: "Google AI quota limit reached"
+    val question = if (groupName != null) "$groupName: $base" else base
+    val region = buildList {
+        live.headRow?.let(::add)
+        live.menuRows.forEach { add(it.value.trim()) }
+    }.take(8)
+    return Prompt(question, safeChoices, selected = selected, limitNotice = true, region = region)
+}
+
 /**
  * "0% left" after a usage window's name: Muse's "5h: 0% left", Codex's "Weekly limit: [...] 0% left", Antigravity's
  * "Gemini Week 0% left". 2.2.18: a bare "0% left" in text (a relayed message naming "usageLimitScreen 0% left") is not one.
@@ -150,7 +239,14 @@ private const val WINDOW_ZERO_LEFT = """(?:\b\d+h(?:\s+limit)?|\bweek(?:ly)?(?:\
  * label names it. Only the last rows are read, so history above the box does not count.
  */
 internal fun usageLimitScreen(screen: String): String? {
-    val rows = stripAnsi(screen).lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(24)
+    val plain = stripAnsi(screen)
+    if (agyLiveLimitMenu(plain) != null) return "quota limit reached"
+    val rows = plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(24)
+    val lastBanner = agyNonChromeEnd(rows).takeIf { it >= 0 }?.let { rows[it] }
+    if (lastBanner != null) {
+        if (AGY_PRO_LIMIT_HEAD.matches(lastBanner)) return "quota limit reached"
+        if (AGY_5H_LIMIT_BANNER.containsMatchIn(lastBanner)) return "5-hour usage limit reached"
+    }
     val flat = rows.joinToString("\n")
     return when {
         Regex("""Weekly limit left:\s*0%""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "weekly limit reached"

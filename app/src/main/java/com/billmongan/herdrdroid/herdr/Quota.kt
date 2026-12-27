@@ -220,6 +220,14 @@ internal fun QuotaReading.planForModel(model: String?): QuotaItem? {
         .filter { it.group == group || it.group == null }.maxByOrNull { it.usedPercent }
 }
 
+/** The real plan windows that apply to [model]: that model's group for grouped providers, else all real windows. */
+internal fun QuotaReading.itemsForModel(model: String?): List<QuotaItem> {
+    val active = items.filterNot { it.isContextGauge() || it.isSessionSpend() }
+    if (groupPercents.isEmpty()) return active
+    val group = quotaGroupOfModel(model) ?: return active
+    return active.filter { it.group == group || it.group == null }
+}
+
 /** "Gemini" for "gemini-shared", "Claude and GPT" for "claude-gpt-shared"; any other group by its own name. */
 internal fun quotaGroupName(group: String): String = when (group) {
     "gemini-shared" -> "Gemini"
@@ -1068,11 +1076,30 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
     // Holds compare the real figure: an estimate between two readings never holds or releases a pane.
-    val tightest = reading?.real()?.takeIf { it.own }?.let { it.planForModel(model) ?: it.plan } ?: return null
+    // Drop windows whose ISO reset time has already passed so a reset 5-hour window neither masks a
+    // still-active weekly hold nor keeps a pane held after its reset.
+    val real = reading?.real()?.takeIf { it.own } ?: return null
+    val activeItems = real.items.filterNot { item ->
+        item.isContextGauge() || item.isSessionSpend() ||
+            item.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                ?.let { !it.isAfter(now.toInstant()) } == true
+    }
+    val groups = real.groupPercents.keys
+    val tightest = when {
+        groups.isNotEmpty() -> {
+            val chosenGroup = quotaGroupOfModel(model)
+            if (chosenGroup != null) {
+                activeItems.filter { it.group == chosenGroup || it.group == null }.maxByOrNull { it.usedPercent }
+            } else {
+                val roomiest = groups.minByOrNull { g ->
+                    activeItems.filter { it.group == g || it.group == null }.maxOfOrNull { it.usedPercent } ?: 0.0
+                } ?: return null
+                activeItems.filter { it.group == roomiest || it.group == null }.maxByOrNull { it.usedPercent }
+            }
+        }
+        else -> activeItems.maxByOrNull { it.usedPercent }
+    } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
-    // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
-    val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
-    if (resetAt != null && !resetAt.isAfter(now.toInstant())) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
     return (reset?.let { "Held until $it" } ?: "Held") + if (reading.offline) " · " + ago(reading.at, now.toInstant().toEpochMilli()) else ""
 }
