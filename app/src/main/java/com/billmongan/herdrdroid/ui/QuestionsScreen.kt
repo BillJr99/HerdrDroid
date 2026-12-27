@@ -52,10 +52,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -168,6 +170,8 @@ fun QuestionsScreen(vm: AppViewModel) {
         }
         // Large text leaves the title no room beside it.
         if (largeText) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) { historyButton() }
+        Text("Questions, approvals and approval queue requests", color = Palette.Muted, fontSize = 12.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp).testTag("waiting-subtitle"))
         WaitingList(vm, "list", null, vm.waiting.place)
     }
 }
@@ -203,11 +207,10 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val listed = vm.waiting.listed().filter { (own == null || it.noteKey !in own.asks) &&
-        !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
+    val listed = vm.waiting.listed().filter { !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
     val open = listed.filter { vm.waiting.fresh(it.serverId) }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
-    val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && h.noteKey !in openKeys }
+    val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> h.noteKey !in openKeys }
     // Also those that are gone, for as long as the page says what came of them.
     val asks = (listed.filterNot { r -> held.any { it.noteKey == r.noteKey } } + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
@@ -232,7 +235,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     }
     Box(Modifier.weight(1f)) { QuestionsList(
         top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
-        entries = vm.visibleInboxQuestions().filterNot { mine(it.source.serverId, it.source.pane.id) }, now = now,
+        entries = vm.visibleInboxQuestions(), now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },
         policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
         sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
@@ -351,6 +354,10 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         },
         place = listPlace,
         nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
+        statuses = vm.waiting.unchecked(),
+        expired = vm.waiting.expiredRows(),
+        onDismissExpired = vm.waiting::dismissRanOut,
+        alsoChat = { s, p -> own?.pane(s, p) == true },
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
     if (vm.waiting.batch.pendingAt(place).isNotEmpty()) {
@@ -490,11 +497,17 @@ internal fun QuestionsList(
     /** 2.3.0: over the list, or under a request that waits alone, what one tap answers ([RecommendedBar]). */
     top: (@Composable () -> Unit)? = null,
     nothingText: String = NOTHING_WAITS,
+    /** hd238-waiting-has-queue: connected servers whose queue could not be read on this connection. */
+    statuses: List<com.billmongan.herdrdroid.questions.WaitingOnYou.QueueStatus> = emptyList(),
+    expired: List<com.billmongan.herdrdroid.questions.AskRow> = emptyList(),
+    onDismissExpired: (String) -> Unit = {},
+    alsoChat: (String, String) -> Boolean = { _, _ -> false },
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
     remind: @Composable (Waiting) -> Unit = {},
     ticks: (QuestionEntry, Prompt) -> TickDisplay? = { _, _ -> null },
 ) {
-    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
+    val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty() &&
+        statuses.isEmpty() && expired.isEmpty()
     if (nothing) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             NothingWaits(nothingText)
@@ -523,6 +536,8 @@ internal fun QuestionsList(
     val fresh = buildList<Slot> {
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
         if (top != null && topFirst) add(Slot("recommended") { top() })
+        // hd238-waiting-has-queue: what the page holds before anything is listed, and why a server is not counted.
+        statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s) { vm.waiting.poke() } }) }
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -541,7 +556,7 @@ internal fun QuestionsList(
                 })
             }
             add(Slot(w.key) { when (w) {
-                is Waiting.Question -> if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
+                is Waiting.Question -> Column { if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
                     // Plain text only. A saved command cannot offer actions, hints or reminders.
                     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -564,6 +579,9 @@ internal fun QuestionsList(
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                         onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
                 } } }
+                    if (alsoChat(w.entry.source.serverId, w.entry.source.pane.id))
+                        Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
+                }
                 is Waiting.Gateway -> Box(Modifier.padding(horizontal = 12.dp)) {
                     HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
@@ -572,7 +590,14 @@ internal fun QuestionsList(
                     ProseCard(w.wait, now, onOpen = { onProseOpen(w.wait) }, onDismiss = { onProseDismiss(w.wait) },
                         onSend = { onProseSend(w.wait, it) }, onPick = { onProsePick(w.wait, it) }, failed = proseFailed(w.wait))
                 }
-                is Waiting.Approval -> askCard(w.row)
+                is Waiting.Approval -> Box(Modifier.fillMaxWidth().then(
+                    if (vm.waiting.fresh(w.row.serverId)) Modifier else Modifier.alpha(0.6f))) {
+                    Column {
+                        askCard(w.row)
+                        if (alsoChat(w.row.serverId, w.row.item.pane))
+                            Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
                 is Waiting.Message -> StuckMessageCard(w.message, now, onSend = if (w.message.queued != null) ({ onMessageSend(w.message) }) else null,
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
@@ -581,6 +606,7 @@ internal fun QuestionsList(
             })
         }
         if (top != null && !topFirst) add(Slot("recommended") { top() })
+        expired.forEach { r -> add(Slot("ran-out:" + r.noteKey) { RanOutRow(r, onDismissExpired) }) } }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
     }
@@ -619,6 +645,35 @@ private const val NOTHING_WAITS = "Nothing is waiting"
 
 @Composable
 private fun NothingWaits(text: String) = Text(text, color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.testTag("questions-empty"))
+
+/** hd238-waiting-has-queue: one connected server whose queue the page cannot count yet. */
+@Composable
+private fun QueueStatusLine(s: com.billmongan.herdrdroid.questions.WaitingOnYou.QueueStatus, onRetry: () -> Unit) {
+    Surface(color = Palette.OrangeSoft, shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("queue-status-" + s.serverId)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (s.failed) "Could not read the approval queue on ${s.label}" else "Not checked yet: ${s.label}",
+                color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("queue-retry")) { Text("Try again") }
+        }
+    }
+}
+
+/** hd238-waiting-has-queue: one quiet line for a request that ran out of time, until dismissed. */
+@Composable
+private fun RanOutRow(row: com.billmongan.herdrdroid.questions.AskRow, onDismiss: (String) -> Unit) {
+    Surface(color = Palette.Card, shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).testTag("ran-out")) {
+        Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Ran out: ${com.billmongan.herdrdroid.questions.inertLine(row.item.summary)}", color = Palette.Muted,
+                fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("✕", color = Palette.Muted, modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Dismiss") { onDismiss(row.noteKey) }
+                .padding(10.dp).testTag("ran-out-dismiss-" + row.noteKey))
+        }
+    }
+}
 
 /** Leaves the list's place in [place], and goes back to it once that row is listed again; a scroll by hand, or a few seconds, end the wait. */
 @Composable

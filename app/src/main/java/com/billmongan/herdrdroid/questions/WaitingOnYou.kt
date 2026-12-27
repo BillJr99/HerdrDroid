@@ -213,6 +213,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         notes.clear()
         whole.clear()
         masked.clear()
+        ranOut.clear()
         return count
     }
 
@@ -375,6 +376,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
+        // hd238-waiting-has-queue: an expired request gets one quiet line, kept until dismissed.
+        val nowMs = System.currentTimeMillis()
+        for (list in rows.values) for (r in list) if (r.expired(nowMs)) ranOut[r.noteKey] = r else ranOut.remove(r.noteKey)
         if (suggested != null) keptAdvice.requests(fresh.orEmpty(), hints)
         for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
         for (old in before) {
@@ -384,8 +388,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 elsewhereDecided[old.serverId to old.item.id] = d
                 chat.endedElsewhere(old, d)
                 dropPaneCardFor(old, fresh, d)
+            } else if (now == null && old.expired(System.currentTimeMillis())) {
+                // hd238-waiting-has-queue: an unanswered request that ran out of time gets one quiet line.
+                ranOut[old.noteKey] = old
             }
         }
+        if (fresh != null) for (row in fresh) if (!row.expired(System.currentTimeMillis())) ranOut.remove(row.noteKey)
         chat.release(serverId, list?.decided.orEmpty())
         chat.alert(serverId, label, open().filter { it.serverId == serverId })
     }
@@ -433,7 +441,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
-
     /** [open], and the last known ones of a server that can't be asked now. */
     fun listed(): List<AskRow> {
         val all = rows.values.flatten()
@@ -462,9 +469,34 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         return (queued + failed).distinctBy { Triple(it.serverId, it.paneId, it.text) }
     }
 
-    /** What the badge counts besides the questions, without what [own]'s chat shows itself. */
-    fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int = open().count { own == null || it.noteKey !in own.asks } +
-        messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
+    /** What the badge counts besides the questions, without what [own]'s chat shows itself. It never says 0 while anything is open. */
+    fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int {
+        val n = open().count { own == null || it.noteKey !in own.asks } +
+            messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
+        if (n > 0) return n
+        // Everything open is on the chat's own screen: the badge may leave it out, but not say nothing.
+        return if (open().isNotEmpty() || messages().isNotEmpty() || vm.prose.open().isNotEmpty()) 1 else 0
+    }
+
+    /** A server whose queue has not been read on this connection yet, or whose last read failed. */
+    data class QueueStatus(val serverId: String, val label: String, val failed: Boolean)
+
+    /** Connected servers the page cannot call read yet. Offline servers are not required. */
+    fun unchecked(): List<QueueStatus> = vm.servers.filter { s ->
+        vm.serverLive(s.id) && vm.clientFor(s.id)?.connectionIdentity != null && !checked(s.id)
+    }.map { s -> QueueStatus(s.id, s.label, failed = reads[s.id]?.let { !it.ok && !it.without } == true) }
+
+    /** The last read of [serverId] was a success on the connection it has now, or a read that said there is no queue. */
+    fun checked(serverId: String): Boolean {
+        val last = reads[serverId] ?: return false
+        if (!vm.serverLive(serverId) || last.connection !== vm.clientFor(serverId)?.connectionIdentity) return false
+        return last.ok || last.without
+    }
+
+    /** Requests that ran out of time without an answer, until dismissed (hd238-waiting-has-queue). */
+    private val ranOut = mutableStateMapOf<String, AskRow>()
+    fun expiredRows(): List<AskRow> = ranOut.values.sortedBy { it.item.summary }
+    fun dismissRanOut(key: String) { ranOut.remove(key) }
 
     /** When the app first saw a Hermes gateway prompt, which has no time of its own. */
     fun gatewaySince(p: com.billmongan.herdrdroid.hermes.GatewayPrompt): Long =
