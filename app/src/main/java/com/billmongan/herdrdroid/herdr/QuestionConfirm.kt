@@ -808,8 +808,8 @@ internal fun buildClaudeAskPrompt(
         claudeWriteInMax = writeInMax,
         noteWithChoice = "n to add notes" in footerText,
         noteText = noteDrawn,
-        noteMax = writeInMax,
     ).also {
+        it.noteMax = writeInMax
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }
 }

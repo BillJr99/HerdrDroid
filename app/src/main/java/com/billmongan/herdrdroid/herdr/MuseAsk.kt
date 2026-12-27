@@ -101,12 +101,16 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     if (typing || focus == null || found.first().key != "1" || question.isEmpty() || found.size < 2)
         return Prompt(question.ifEmpty { "Muse asks a question." }, emptyList(), selected = if (typing) focus?.key else null,
             region = rows.subList(top, end + 1), museAsk = true,
-            noteWithChoice = noteAllowed, noteText = drawnNote, noteMax = (width - 8).coerceAtLeast(20))
+            noteWithChoice = noteAllowed, noteText = drawnNote)
+            .also { it.noteMax = (width - 8).coerceAtLeast(20) }
     val place = step?.takeIf { it.groupValues[2] != "1" }?.let { QBlock(QKind.TEXT, "Question ${it.groupValues[1]} of ${it.groupValues[2]}") }
     return Prompt(question, choices, selected = focus.key, multi = choices.any { isCheckbox(it.label) }, museAsk = true,
-        noteWithChoice = noteAllowed, noteText = drawnNote, noteMax = (width - 8).coerceAtLeast(20),
+        noteWithChoice = noteAllowed, noteText = drawnNote,
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + listOfNotNull(place)))
-        .also { p -> p.dialogRows = DialogRows(rows.subList(top, last + 1).map(::cardRegionRow), found.map { it.at - top }) }
+        .also { p ->
+            p.noteMax = (width - 8).coerceAtLeast(20)
+            p.dialogRows = DialogRows(rows.subList(top, last + 1).map(::cardRegionRow), found.map { it.at - top })
+        }
 }
 
 private fun museReview(rows: List<String>, end: Int): Prompt? {

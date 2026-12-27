@@ -2429,8 +2429,6 @@ data class Prompt(
     internal val noteWithChoice: Boolean = false,
     /** The note text this screen already shows; null while the field is closed. */
     internal val noteText: String? = null,
-    /** Longest note the dialog can hold on this width; 0 when unknown. */
-    internal val noteMax: Int = 0,
     /** 2.2.15: Copilot's ask_user dialog ("↑/↓ select · enter accept · ctrl+d decline · esc cancel"), read by [copilotAskUser]. */
     internal val copilotAsk: Boolean = false,
     /**
@@ -2467,6 +2465,11 @@ data class Prompt(
 ) {
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
+
+    /** 2.3.8: longest note the dialog can hold on this screen width; 0 when unknown. Not in Prompt
+     * equality or [copy]: it is a width, not the card's identity, and the same dialog read with and
+     * without styles is the same card. */
+    internal var noteMax: Int = 0
 
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
@@ -6822,9 +6825,9 @@ private fun detectPlainPrompt(
                         shortcuts = false,
                         noteWithChoice = noteHint,
                         noteText = drawnNote,
-                        noteMax = noteMax,
                         approvalIdentity = identity,
                     ).also { p ->
+                        p.noteMax = noteMax
                         p.dialogRows = DialogRows(rows.subList(head, footer + 1).map(::cardRegionRow), parsedOpts.map { it.first - head })
                     }
                 }

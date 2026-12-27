@@ -295,7 +295,6 @@ internal fun normalizedForFit(p: Prompt): Prompt {
 internal fun withoutVolatileRows(p: Prompt): Prompt = p.copy(
     question = volatileFree(p.question),
     region = p.region?.map(::volatileFreeRow),
-    noteMax = 0,
     parts = p.parts?.let { parts ->
         parts.copy(blocks = parts.blocks.map { if (it.kind == QKind.COMMAND) it else it.copy(text = volatileFree(it.text)) })
     },
