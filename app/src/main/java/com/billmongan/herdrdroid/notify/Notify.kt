@@ -1115,12 +1115,15 @@ object Notify {
         queued: Int = 0,
         /** 2.2.33: finished agents whose message asks you something, a line for each. */
         asked: List<String> = emptyList(),
+        /** 2.3.7: total list count when supplied by the app, so the notification matches the Waiting on you list. */
+        totalCount: Int? = null,
     ): android.app.Notification? {
         if (!allowed(ctx)) return null
-        val count = agg.openCount() + queued + asked.size
+        val count = totalCount ?: (agg.openCount() + queued + asked.size)
         WaitingTileState.asked = asked.size
         WaitingTileState.aggregator = agg
         WaitingTileState.queued = queued
+        WaitingTileState.total = totalCount
         WaitingTileState.count = count
         if (count == 0) {
             clearWaiting(ctx)
@@ -1145,7 +1148,7 @@ object Notify {
             val cmd = (if (e.prompt?.junieDialog == true || e.prompt?.freehandPicker == true) maskDialogText(text) else redactCommandText(text)).take(80)
             val number = if (entries.size == 1) "" else "#${index + 1} "
             "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
-        } + asked + inQueue).joinToString("\n")
+        } + asked + inQueue).joinToString("\n").ifBlank { publicText }
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
         // hd2218-lows-4 L3: the three action slots go to the first rows that can be approved, and each
@@ -1204,8 +1207,9 @@ object Notify {
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
         queued: Int = 0,
         asked: List<String> = emptyList(),
+        totalCount: Int? = null,
     ): Boolean {
-        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor, queued = queued, asked = asked) ?: return false
+        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor, queued = queued, asked = asked, totalCount = totalCount) ?: return false
         return post(ctx, WAITING_NOTIFICATION_ID, n)
     }
 

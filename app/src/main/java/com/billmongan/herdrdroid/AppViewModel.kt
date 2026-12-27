@@ -2689,12 +2689,14 @@ class AppViewModel internal constructor(
 
     /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
     internal fun refreshWaitingSummaryAndTile() {
+        syncWidgetWaitingCounts()
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
-        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size)
+        val total = openQuestionCount()
+        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
         val hideWhileAway = !foreground && (appLock || Vaults.deviceSecure(app))
@@ -2702,7 +2704,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked,
+            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked, totalCount = total,
         )
     }
 
