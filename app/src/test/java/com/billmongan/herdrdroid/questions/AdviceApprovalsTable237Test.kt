@@ -29,7 +29,7 @@ class AdviceApprovalsTable237Test {
         requestNotice(target, rows.toList())?.keys.orEmpty()
 
     @Test fun `a normal request is asked`() {
-        assertEquals(setOf("q1"), asked(row("q1")))
+        assertEquals(setOf("server|q1|" + "q1".repeat(32)), asked(row("q1")))
     }
 
     @Test fun `a blank command is left out`() {
@@ -38,7 +38,7 @@ class AdviceApprovalsTable237Test {
     }
 
     @Test fun `a duplicate id is asked once`() {
-        assertEquals(setOf("q1"), asked(row("q1"), row("q1", command = "ls /tmp")))
+        assertEquals(setOf("server|q1|" + "q1".repeat(32)), asked(row("q1"), row("q1", command = "ls /tmp")))
     }
 
     @Test fun `a command over 8192 characters is left out today`() {
