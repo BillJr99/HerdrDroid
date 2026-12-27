@@ -55,7 +55,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -69,6 +72,12 @@ class ChangesScreen231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
+    // TEMPORARY hd238-changes-stall probe, never in the final commit: each test method runs 50 times.
+    @get:Rule(order = -200) val fiftyTimes = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement = object : Statement() {
+            override fun evaluate() { repeat(50) { base.evaluate() } }
+        }
+    }
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val server = Server(id = "changes231", name = "C", host = "127.0.0.1", port = 1, user = "u", herdrPath = "herdr")
