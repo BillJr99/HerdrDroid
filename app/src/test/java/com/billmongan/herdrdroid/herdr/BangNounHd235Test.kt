@@ -55,4 +55,29 @@ class BangNounHd235Test {
             assertEquals("no card for: $text", emptyList<String>(), cards(text))
         }
     }
+
+    /** 2.3.7: the user's report, word for word but for the names, and its near shapes. */
+    @Test fun aStepForSomeoneElseIsNoRequest() {
+        for (text in listOf(
+            "Next step is claude's: review the confirmations, then run `make quick lows` once 2.3.6 is on main.",
+            "No background shells of mine are running. Next step is claude\u2019s: review the confirmations, then run `make quick lows` once 2.3.6 is on main.",
+            "The next step is for codex: run `make test` now.",
+            "Next steps for the coordinator: read the log, then run `make test`.",
+            "The next step is codex's: run this:\n\n```sh\nmake test\n```",
+        )) assertEquals("no card for: $text", emptyList<String>(), cards(text))
+    }
+
+    @Test fun aStepForTheReaderStillOpensACard() {
+        val before = com.billmongan.herdrdroid.ui.TextQuestion.readers
+        try {
+            com.billmongan.herdrdroid.ui.TextQuestion.readers = setOf("dev")
+            for (text in listOf(
+                "The next step is yours: check the plan, then run `make test`.",
+                "The next step is Dev's: check the plan, then run `make test`.",
+                "The next step is simple: run `make test`.",
+                "The next step is claude's. Please run `make test`.",
+                "Next step for you: run `make test`.",
+            )) assertEquals("a card for: $text", listOf("make test"), cards(text))
+        } finally { com.billmongan.herdrdroid.ui.TextQuestion.readers = before }
+    }
 }
