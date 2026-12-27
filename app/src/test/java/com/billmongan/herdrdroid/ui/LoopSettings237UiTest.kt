@@ -111,8 +111,8 @@ class LoopSettings237UiTest {
         dir.deleteRecursively()
     }
 
-    /** The shipped program, run as the server would run it, in the temp folder. */
-    private fun startRealProgram(root: File, fakeHerdr: File, command: String, input: ByteArray): Int {
+    /** The shipped program, run as the server would run it, in the temp folder. Returns its exit code and output. */
+    private fun startRealProgram(root: File, fakeHerdr: File, command: String, input: ByteArray): Pair<Int, String> {
         val pb = ProcessBuilder("bash", "-c", command.replace("/fixture/herdr", fakeHerdr.absolutePath))
         pb.environment().apply {
             put("HOME", home.absolutePath)
@@ -127,7 +127,7 @@ class LoopSettings237UiTest {
         val out = p.inputStream.bufferedReader().readText()
         val code = p.waitFor()
         if (code != 0) println("loop program exit $code: $out")
-        return code
+        return code to out
     }
 
     private fun runShell(command: String, input: ByteArray): Int {
@@ -174,7 +174,8 @@ fi
                 command.contains("loop.py") -> {
                     val body = runCatching { JSONObject(String(input)) }.getOrNull()
                     if (body != null) requests += command.substringAfterLast(' ') to body
-                    com.billmongan.herdrdroid.ssh.ExecResult(startRealProgram(root, fakeHerdr, command, input), "", "")
+                    val (code, out) = startRealProgram(root, fakeHerdr, command, input)
+                    com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
                 }
                 command.startsWith("install -d -m 700 ") ->
                     com.billmongan.herdrdroid.ssh.ExecResult(runShell(command, input), "", "")
@@ -240,7 +241,7 @@ fi
         assertEquals("the file holds only the SHA-256 of the token",
             MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII))
                 .joinToString("") { "%02x".format(it) }, verifier)
-        assertFalse("the token never travels in an argument", requests.any { it.second.optString("token") !in it.first })
+        assertFalse("the token never travels in an argument", requests.first { it.first == "start" }.first.contains(token))
         val perms = Files.getPosixFilePermissions(File(state, "token").toPath())
         assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
     }

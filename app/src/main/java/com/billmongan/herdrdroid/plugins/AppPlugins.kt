@@ -701,10 +701,12 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
     }
     if ((act == PluginAct.REMOVE || act == PluginAct.DISABLE) && plugin == AppPlugin.LOOP) {
         val stopRoot = info?.root ?: return "Could not find the loop plugin to stop it."
+        var why: String? = null
         val stopped = try {
             herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        if (stopped?.opt("ok") != true || stopped.opt("running") != false) return "The loop worker did not stop. Nothing was changed."
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e.message; null }
+        if (stopped?.opt("ok") != true || stopped.opt("running") != false)
+            return "The loop worker did not stop." + (why?.let { " ($it)" } ?: "") + " Nothing was changed."
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }
