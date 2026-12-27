@@ -10158,7 +10158,7 @@ class AppViewModel internal constructor(
                 live.claudeAsk -> "n"
                 else -> null
             }
-            refusal = "DEBUG live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected} keys=${live.choices.map { it.keys }} noteKey=$noteKey"
+            refusal = "DEBUG live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected} keys=${live.choices.map { it.keys.orEmpty() }} noteKey=$noteKey"
             return@answerCardInput false
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
