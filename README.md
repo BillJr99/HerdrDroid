@@ -795,7 +795,7 @@ A plugin is a small program that runs on your server and adds something to the a
 | **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | Its own page links to **Open Board** when a board is available. No settings | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
 | **Coordinator** ([README](plugins/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | Its own page links to **Coordinator** for the coordinator, fallback order, quota and [**Pause messages**](#coordinator-pause) | `install_plugin cogload` |
 | **Coordinator recommendations** ([README](plugins/advice/README.md)) | Asks for suggestions while the phone is off | herdr, Python 3, optional approval queue | Its own page shows the worker status, [when to ask](#ask-the-coordinator-for-a-recommendation) and [**Private panes**](#private-panes) for each server | `install_plugin advice` |
-| **Loop** ([README](plugins/loop/README.md)) | Types one prompt into an idle pane every few minutes, and stops after a number of rounds or a phrase | herdr, Python 3 | Its own page has no settings. Start, list and stop a loop from the app | `install_plugin loop` |
+| **Loop** ([README](plugins/loop/README.md)) | Types one prompt into an idle pane every few minutes, and stops after a number of rounds or a phrase | herdr, Python 3 | Its own page lists the loops and starts one: pane, prompt, minutes, rounds, [stop phrase](#loop) | `install_plugin loop` |
 | **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | Its own page has no settings. Open the Hermes Telegram tab to read messages | `install_plugin hermes-telegram` |
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | Its own page has [**Tell agents how you answer**](#telling-agents-how-you-answer) for each server, the notice schedule and **Tell them now** | `install_plugin approvals` |
 | **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | Its own page has [Approval code and Run as me](#approval-code). Create, replace or copy a code there | `install_plugin approval-code`, then [the link](plugins/approval-code/README.md#by-hand) |
@@ -935,7 +935,7 @@ fi
 ### Update and remove
 
 - **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you say so. When a server connects for the first time after the app starts, the app compares the versions, and asks once if something is older: **Update all**, **Choose**, which opens the Plugins screen, or **Not now**. **Not now** is quiet until the app is updated. The question names every plugin and server, never comes up over a question or an approval, and leaves out copies that you changed, linked yourself or turned off. You can also tap **Update** on the Plugins screen at any time. **Check for updates** at the top of that screen asks every server at once, says when it last did, names the servers that aren't connected, and lists each update with its own button and **Update all**. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
-- **Remove.** On the Plugins screen, open the plugin, tap **More** and then **Remove from** the server. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.advice`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+- **Remove.** On the Plugins screen, open the plugin, tap **More** and then **Remove from** the server. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.advice`, `herdrdroid.loop`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
 
@@ -1006,6 +1006,35 @@ Always asks right away, including for requests already open when you connect. Th
 
 A filled choice with a border and the words **Coordinator recommends** marks the suggested choice, so colour is not the only sign. The lines under the card give the answer and a reason. Since 2.3.4 **Send recommended:** with the answer is under them, and one tap sends exactly that answer. It is not there for a form with several boxes to tick, or for an option that also allows what comes later. Until then the card says when it waits for the advice, or when the coordinator cannot be reached. If the agent recommends another answer, you see both. You can keep typing or ticking boxes while you wait. A change to the question or its choices invalidates the advice. Since 2.3.4 the coordinator is also asked about an agent's own permission dialog, with the whole command, so the advice fits that command only. A dialog that shows a part of it is not sent. **Answer all** never sends a yes to such a dialog. If the agent's message before the question may hold a password or a code, the coordinator gets the question without that message. Nothing goes to the asking agent until you send an answer. [Question cards](docs/question-cards.md#coordinator-recommendations) explains which answers you can send together.
 
+### Loop
+
+Open **Plugins**, install **Loop** and tap its name. Each server has its own list.
+It shows the pane, next round, rounds completed, stop phrase and last result.
+**Stop** ends the loop on that row. **Stop all** ends the listed loops on that
+server and leaves the worker ready. If the list changes first, check it again.
+
+Choose a public pane with a supported agent, enter your prompt and set an interval
+of at least five minutes. Set a round limit, a stop phrase or both. Ask the agent
+to put the phrase on a line of its own in its newest reply. The first rule reached
+ends the loop. With a phrase alone, the limit is 50 rounds. Check the summary
+before starting or replacing a loop. A replacement applies only to the loop you saw.
+
+The worker checks the agent, terminal, session, privacy, idle state and empty
+input box before each delivery. It skips open questions and approvals. The screen
+can still change between the last check and delivery. An uncertain send counts
+as a round. The worker never retries it. Once started, the loop can run while
+the phone is offline. Refresh the page to check the worker when you reconnect.
+
+The phone seals a random 32-byte start token in its vault. It sends the token on
+standard input. The server stores only a SHA-256 verifier with owner-only access.
+Anyone who can write to the same account can replace the verifier.
+
+Updating, turning off or removing Loop ends its loops. After you confirm any
+conflicts, the app sends its bundled shutdown code over standard input, even if
+someone edited the server copy. It preserves edited files. If it cannot confirm
+shutdown, loops may still run. Check the server, reconnect and retry before
+removing files. A prompt already delivered cannot be recalled.
+
 ### How an agent suggests an answer
 
 An agent writes one file for each request, `~/.local/share/user-suggestions/` and the request's id with `.json`, for example `~/.local/share/user-suggestions/Q-1a2b.json`. An ordinary file write is enough. The file is no part of the approval tool or its store, and the app only reads it.
@@ -1032,6 +1061,7 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Board** reads and writes its own Git store in herdr's state folder.
 - **Coordinator** runs the server's own tools for pane health, the message queue, the board and decisions, and writes the short hold while you type. It does not return the text of queued messages.
 - **Coordinator recommendations** reads the open requests, checks public panes and asks the coordinator for suggestions. It skips unknown and private panes and never answers a request.
+- **Loop** reads the pane list and the screen of the pane its loop is on, and types the prompt when the pane is ready. It writes one file per loop and a verifier for the start token in its state folder.
 - **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code. It can prepare a notice with the displayed request for the coordinator.
 - **Approval code** makes the key for your codes on the server when you set one up, keeps it in your home folder, and checks codes. It uses no network. A program that runs as your user can read the key. See [what it does not stop](plugins/approval-code/README.md#what-it-does-not-stop).
@@ -1076,6 +1106,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
 | <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, stop source, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
+| <a id="saves-loop"></a>Loop | `~/.local/state/herdr/plugins/herdrdroid.loop/` | One file per loop (pane, prompt, cadence, stop rule, last round) and a SHA-256 verifier of the start token, with `state.lock` | While a loop runs | One small file per loop, removed when the loop stops or is removed | The prompt and the verifier | Remove only after shutdown. The phone replaces a missing verifier on the next start |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
@@ -1651,11 +1682,11 @@ To keep a new test class safe:
 
 ### 2.3.7
 
+- **Loop.** A new **Loop** plugin types one prompt into an idle pane every few minutes and stops after a number of rounds or a phrase. Its page lists the loops and starts one.
 - **Large text on narrow phones.** The version number moves below the app name when it needs more room. On the home screen and in **Diagnostics**, the buttons wrap so you can still read each label. In the left menu, TalkBack names the new session and new task buttons and the session search field.
 - **One count everywhere.** **Waiting on you**, the menu, the home-screen widget, the quick-settings tile and the notification show the same number for all connected servers. Tap the agent's name on a request to open its chat.
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
-- **Tick several boxes in a row.** Claude and Oh My Pi cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **A release at a glance.** **Release** on the board shows the cards of one release, who has each, what it waits for and which ones need you.
 
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.

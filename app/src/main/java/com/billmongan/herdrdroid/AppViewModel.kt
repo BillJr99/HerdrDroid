@@ -475,6 +475,8 @@ class AppViewModel internal constructor(
      * from the list, and dropped as soon as they go anywhere else.
      */
     private var serversOrigin by mutableStateOf<Screen?>(null)
+    internal val loopClient by lazy { com.billmongan.herdrdroid.plugins.LoopClient(this) }
+    internal var loopVisit = 0L
     private var currentScreen by mutableStateOf<Screen>(Screen.Servers)
     private var sheetOpen by mutableStateOf(false)
     /** 2.3.0: the waiting list is open as a sheet over a chat ([com.billmongan.herdrdroid.ui.WaitingSheet]). */
@@ -522,6 +524,7 @@ class AppViewModel internal constructor(
                 questionsVisit++
                 if (approveAllPending?.inQuestions == true) cancelApproveAll()
             }
+            if (currentScreen != value) loopVisit++
             currentScreen = value
             screenServer = current?.id
         }

@@ -338,6 +338,8 @@ internal class FakePlugins {
     val uploaded = LinkedHashMap<String, ByteArray>()
     /** Answers a plugin's own script: its command and the request. */
     var script: (String, JSONObject) -> JSONObject? = { command, _ -> if (command == "info") JSONObject().put("ok", true) else null }
+    /** Runs a command on a real shell instead of the fake, for tests that use the shipped program. */
+    var real: ((String, ByteArray) -> ExecResult?)? = null
     /** A plugin command whose real answer is not JSON, such as the advice `waiting` list. */
     var raw: ((String, JSONObject) -> String?)? = null
 
@@ -356,6 +358,7 @@ internal class FakePlugins {
 
     private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
     suspend fun immediate(command: String): ExecResult? {
+        real?.invoke(command, ByteArray(0))?.let { return it }
         raw?.invoke(command.substringAfterLast(' '), JSONObject())?.let { return ExecResult(0, it, "") }
         return when {
         "# needs-look" in command -> ExecResult(0, needsLook, "")
@@ -425,6 +428,7 @@ internal class FakePlugins {
     }
 
     fun input(command: String, input: ByteArray): ExecResult? {
+        real?.invoke(command, input)?.let { return it }
         // The app's own look for a Board changes nothing.
         if (" -I -B -c " in command && "hashlib.sha256(text)" !in command) return null
         if (" -I -B " !in command && !command.startsWith("cat > ")) return null

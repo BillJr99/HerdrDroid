@@ -64,6 +64,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UseDollars
 import com.billmongan.herdrdroid.herdr.amountText
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
@@ -572,6 +573,7 @@ class NarrowLarge237UiTest {
                 "Agent" to Screen.Agent(rig.a.pane().id),
                 "Settings" to Screen.Settings(Screen.Home),
                 "Plugins" to Screen.Plugins(Screen.Home),
+                "Loop" to Screen.Plugin(AppPlugin.LOOP.key, null, Screen.Home),
                 "Files" to Screen.Files(LONG_FOLDER, Screen.Agent(rig.a.pane().id)),
                 "Away" to Screen.Away(Screen.Agent(rig.a.pane().id)),
                 "Work" to Screen.Work(rig.a.pane().id),
@@ -589,7 +591,7 @@ class NarrowLarge237UiTest {
                 "Bench" to Screen.Bench(Screen.Settings(Screen.Home)),
                 "WhatsNew" to Screen.WhatsNew,
             ) + SettingsPart.entries.map { "Part:${it.name}" to Screen.Part(it, Screen.Home) }
-            assertTrue("screens: ${screens.size}", screens.size == 23 + SettingsPart.entries.size)
+            assertTrue("screens: ${screens.size}", screens.size == 24 + SettingsPart.entries.size)
             val cases = screens.flatMap { (label, s) ->
                 scales.map { (scale, name) -> Case("screen:$label@$name", scale, s) }
             }

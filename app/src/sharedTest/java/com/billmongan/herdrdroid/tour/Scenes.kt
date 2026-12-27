@@ -242,6 +242,11 @@ internal val SCENES: List<Scene> = listOf(
         part("search chats") { openPane("w1:p1"); more("Search chats"); picture("empty"); type("search-all-box", "dark theme"); goTag("search-all-submit"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
     },
+    Scene("loop", mapOf(HARBOR to scene(*AGENTS))) {
+        part("sign in") { signIn(); settle(3_000) }
+        part("plugins") { fromDrawer("Plugins"); settle(2_000); picture("plugins") }
+        part("loop page") { goTag("plugin-row-loop"); settle(2_000); pages("loop", 4) }
+    },
     Scene("settings", mapOf(HARBOR to scene(*AGENTS))) {
         part("sign in") { signIn() }
         part("every section") { fromDrawer("Settings"); picture("list"); for (name in listOf("Appearance", "App lock", "Chats", "Updates")) { fromDrawer("Settings"); go(name); settle(800); pages(name, 5) } }

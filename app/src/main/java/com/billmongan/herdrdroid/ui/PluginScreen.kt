@@ -24,6 +24,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.discoverBoard
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginState
 
 /**
  * 2.3.6: one plugin's own page. What it does, how it stands on each server, and below that only this plugin's
@@ -73,6 +74,11 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
         AppPlugin.ADVICE -> Column(tag, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CoordinatorAdviceSettings(vm, servers)
             if (having.isNotEmpty()) PrivatePanesSettings(vm, having)
+        }
+        AppPlugin.LOOP -> {
+            val installed = servers.filter { vm.pluginChecks.state(it.id, AppPlugin.LOOP) is PluginState.Installed }
+            if (installed.isEmpty()) Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp)
+            else Column(tag) { LoopSettings(vm, installed) }
         }
         AppPlugin.APPROVALS -> Column(tag) {
             Column(Modifier.testTag("plugin-setting-APPROVAL_NOTICE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {

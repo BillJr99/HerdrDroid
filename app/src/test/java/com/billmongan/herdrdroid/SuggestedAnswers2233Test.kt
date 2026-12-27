@@ -92,10 +92,12 @@ class SuggestedAnswers2233Test {
         }
         File(a.hints, "Q-1.json").delete()
         read()
-        if (mode == AdviceMode.ALWAYS) assertEquals(advice, hint()) else assertNull(hint())
+        // The agent's own suggestion is gone, so nothing stands behind the coordinator's any more.
+        val alone = advice.copy(local = null)
+        if (mode == AdviceMode.ALWAYS) assertEquals(alone, hint()) else assertNull(hint())
         file.writeText(valid)
         read()
-        assertEquals(advice, hint())
+        assertEquals(alone, hint())
         assertEquals(NO, pick())
         a.ask("Q-1", command = "echo changed")
         read()
