@@ -1239,9 +1239,21 @@ def runner_lock():
     return lock()
 
 
+def stopped_since(begun):
+    try:
+        return (STATE / "stop").stat().st_mtime_ns > begun
+    except FileNotFoundError:
+        return False
+
+
 def run():
+    begun = int(os.environ.get("ADVICE_BEGUN") or time.time_ns())
     fd = runner_lock()
     if fd is None:
+        return info()
+    # Two starts at once leave a second runner waiting for the lock. A stop given meanwhile is meant for it too.
+    if stopped_since(begun):
+        os.close(fd)
         return info()
     try:
         me = dict(pid=os.getpid(), start=time.time_ns(), version=VERSION, pull=True)
@@ -1321,7 +1333,7 @@ def execute(command, data):
             return info()
         child = subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "run"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 cwd=HOME, start_new_session=True)
+                                 cwd=HOME, start_new_session=True, env=dict(os.environ, ADVICE_BEGUN=str(time.time_ns())))
         for _ in range(100):
             running = owner()
             if running.get("version") == VERSION and running.get("pull"):

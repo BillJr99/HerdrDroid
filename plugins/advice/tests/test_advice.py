@@ -957,6 +957,29 @@ class Advice(unittest.TestCase):
         for p in self.a.STATE.iterdir():
             self.assertEqual(p.stat().st_mode & 0o777, 0o600)
 
+    def test_a_runner_that_waited_through_a_stop_does_not_take_over(self):
+        for stopped in (True, False):
+            with self.subTest(stopped=stopped):
+                fd = self.a.lock()
+                waiting = subprocess.Popen(self.cli("run"), stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                           env=dict(os.environ, ADVICE_BEGUN=str(time.time_ns())))
+                try:
+                    time.sleep(.05)
+                    if stopped:
+                        self.a.save("stop", dict(pid=1, start=1, source="command"))
+                    os.close(fd)
+                    if stopped:
+                        self.assertFalse(json.loads(waiting.communicate(timeout=10)[0])["running"])
+                    else:
+                        deadline = time.time() + 10
+                        while self.a.owner().get("pid") != waiting.pid and time.time() < deadline:
+                            time.sleep(.05)
+                        self.assertEqual(waiting.pid, self.a.owner().get("pid"))
+                finally:
+                    subprocess.check_output(self.cli("stop"), input=b"{}")
+                    waiting.wait(timeout=10)
+                    waiting.stdout.close()
+
     def test_foreign_pid(self):
         put(self.a.STATE / "owner", dict(pid=os.getpid(), start=1))
         self.assertFalse(self.a.execute("stop", {})["running"])
