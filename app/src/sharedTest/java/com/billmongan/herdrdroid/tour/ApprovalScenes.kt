@@ -180,7 +180,7 @@ private val APPROVAL_SCENES = listOf(
     Scene("advice-setting", mapOf(HARBOR to scene(WEBSITE,
         coordinator(busy = true, then = listOf(after("wake", "claude/idle.ansi", "idle"), after("work", "claude/working.ansi", "working"))),
         files = COORDINATOR_FILE, run = listOf(WITH_QUEUE)))) {
-        fun choose(mode: String) { fromDrawer("Coordinator"); settle(2_000); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
+        fun choose(mode: String) { plugin("advice"); settle(2_000); goTag("coordinator-advice-$mode-harbor"); picture("chosen") }
         fun stays(asked: Int) { fromDrawer("Waiting on you"); settle(60_000); picture("a minute later"); check(notices().size == asked) { "the coordinator got ${notices().size} notices, not $asked" } }
         part("sign in") { signIn() }
         part("never") {
