@@ -42,8 +42,8 @@ class AnswerNote238Test {
         "  › Add notes",
         "  tab or esc to clear notes",
         "",
-        "  › 1. Red",
-        "    2. Green",
+        "    1. Red",
+        "  › 2. Green",
         "    3. Blue",
         "",
         "  tab to add notes | enter to submit answer | esc to interrupt",
@@ -73,7 +73,7 @@ class AnswerNote238Test {
         claudeOpen.replace("❯ 1. Wide", "  1. Wide").replace("  2. Tall", "❯ 2. Tall")
 
     private fun claudeNotes(text: String) =
-        claudeOpen.replace("Notes: press n to add notes", "Notes: $text")
+        claudeFocused().replace("Notes: press n to add notes", "Notes: $text")
 
     private fun card(agent: String, screen: String) =
         checkNotNull(detectPrompt(screen, blocked = true, agent = agent)) { "$agent card" }
@@ -185,7 +185,7 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             f.afterKeys = { keys -> when (keys) {
                 "down" -> claudeFocused()
-                "n" -> claudeOpen
+                "n" -> claudeFocused()
                 "enter" -> "● Answered Claude's questions:\n  ⎿  · ${c.question} → Tall\n\n❯ "
                 else -> null
             } }
