@@ -79,6 +79,8 @@ class UsageScreen238UiTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText("Could not read the log.").fetchSemanticsNodes().isNotEmpty()
         }
+        // The read has answered by now; the retry is a new read, not a second one while the first runs.
+        rule.waitUntil(timeoutMillis = 10_000) { !vm.contextParts.loading }
         rule.onNodeWithText("Try again").performClick()
         rule.waitUntil(timeoutMillis = 10_000) { seen.count { it.contains("\"parts\"") } >= 2 }
 
