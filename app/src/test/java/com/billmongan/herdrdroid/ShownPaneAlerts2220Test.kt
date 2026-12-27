@@ -1009,7 +1009,7 @@ class ShownPaneAlerts2220Test {
 
     /** The title of the one untagged alert showing. */
     private fun title(p: Pane): String? =
-        if (!shows(p)) null else active().single { it.tag == null }.notification.extras.getCharSequence("android.title")?.toString()
+        if (!shows(p)) null else active().single { it.tag == null && it.id != Notify.WAITING_NOTIFICATION_ID }.notification.extras.getCharSequence("android.title")?.toString()
 
     private fun silent(p: Pane) =
         active().single { it.tag == null && it.id == "${server.id}|${p.id}".hashCode() }.notification.group == NotificationCompat.GROUP_KEY_SILENT

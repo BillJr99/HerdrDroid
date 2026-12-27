@@ -4022,10 +4022,12 @@ class SuccessiveCardAnswerTest {
             Pane("p2", "tab2", "w1", "claude", Status.NEEDS_YOU, "", "/work"),
         )
         m.invoke(vm, listOf(pane))
-        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
-        vm.questionsFeed.aggregator.update(listOf(src))
-        m.invoke(vm, listOf(pane))
+        // 2.3.7: the fixture's own agent waits, and the tile counts it also while the list is closed.
         assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        vm.questionsFeed.aggregator.update(listOf(src, src.copy(pane = src.pane.copy(id = "p3"))))
+        vm.questionsFeed.publish()
+        assertEquals("equal to Waiting on you", vm.openQuestionCount(), com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertEquals(2, com.billmongan.herdrdroid.notify.WaitingTileState.count)
     }
 
     @Test fun lockingVaultRedactsAlreadyPostedWaitingSummaryWithoutPaneCountChange() = fixture("claude", firstStep) {
@@ -4088,26 +4090,27 @@ class SuccessiveCardAnswerTest {
         assertTrue(afterHigh.extras.getCharSequence(androidx.core.app.NotificationCompat.EXTRA_BIG_TEXT).toString().contains("rm -rf /tmp/sample"))
     }
 
-    @Test fun questionsHiddenClearsPostedSummaryAndTileCountWithUnchangedWidgetSig() = fixture("codex", command("hello")) {
+    @Test fun closingTheListForgetsItsWordsAndKeepsTheCount() = fixture("codex", command("hello")) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(android.app.NotificationManager::class.java)
         val updateWidget = AppViewModel::class.java.getDeclaredMethod("updateWidget", List::class.java).apply { isAccessible = true }
         val idlePane = Pane("p1", "tab", "w1", "codex", Status.IDLE, "", "/fixture", terminalId = "t1")
-        // Widget records zero open questions before the feed publishes.
         updateWidget.invoke(vm, listOf(idlePane))
-        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertEquals("the fixture's agent waits", 1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
 
         vm.screen = Screen.Questions
         kotlinx.coroutines.runBlocking { vm.questionsFeed.refreshNow() }
         assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
         assertNotNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
 
-        // Hiding Questions resets the aggregator and must immediately cancel the posted summary and zero the tile.
+        // 2.3.7: the agent still waits, so the tile and the notification keep the count. The question's words go.
         vm.questionsHidden()
-        assertEquals(0, com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertEquals(vm.openQuestionCount(), com.billmongan.herdrdroid.notify.WaitingTileState.count)
+        assertEquals(1, com.billmongan.herdrdroid.notify.WaitingTileState.count)
         assertSame(vm.questionsFeed.aggregator, com.billmongan.herdrdroid.notify.WaitingTileState.aggregator)
-        assertNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
+        val left = checkNotNull(nm.activeNotifications.firstOrNull { it.id == com.billmongan.herdrdroid.notify.Notify.WAITING_NOTIFICATION_ID })
+        assertFalse("hello" in left.notification.extras.toString())
     }
 
     @Test fun answeredNotificationRefreshesASecondQuestionWithoutAStatusChange() = fixture("claude", firstStep) {

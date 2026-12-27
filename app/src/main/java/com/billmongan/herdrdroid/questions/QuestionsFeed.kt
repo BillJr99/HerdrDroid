@@ -187,12 +187,13 @@ class QuestionsFeed(
         }
     }
 
-    private fun publish() {
+    internal fun publish() {
         val next = aggregator.entries()
         val previous = entries
         if (next != previous) {
-            onPublished(previous, next)
+            // First the list, then who counts it: the tile and the notification were one step behind.
             entries = next
+            onPublished(previous, next)
         }
     }
 

@@ -61,6 +61,7 @@ MainActivity.kt: if (glance != null) {
 MainActivity.kt: val glance = vm.glance
 transcript/ChatCache.kt: @Synchronized fun loadScreens(serverId: String): String? {
 transcript/ChatCache.kt: @Synchronized fun saveScreens(serverId: String, json: String): Boolean =
+ui/AgentScreen.kt: ?: vm.structuredCheckingCard(paneId).takeIf { screenText.isBlank() }
 ui/AgentScreen.kt: QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget, preview = openingPreview != null, screenText,
 ui/AgentScreen.kt: screenText: String,
 ui/AgentScreen.kt: !backgroundDrawer && openingPreview == null && !waitingForHermes &&

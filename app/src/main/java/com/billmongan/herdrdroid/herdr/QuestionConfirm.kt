@@ -77,7 +77,9 @@ internal fun selfFramed(p: Prompt): Boolean =
     // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
     // 2.3.1: Oh My Pi's approval box is proven whole by [ompToolApproval]. Its card can hold the command from the log, or the
     // note that a part is hidden (2.2.33), which its screen alone never gives, so such a card never counted as read.
-    p.ompApproval || p.piCall != null || p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
+    // 2.3.7: Kiro's V3 startup picker is proven by its title and exact options, with nothing under them. It has no footer,
+    // and its highlighted row looks like an echoed prompt.
+    p.kiroStartupMigration || p.ompApproval || p.piCall != null || p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
     p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.museAsk && p.choices.isNotEmpty() || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
 
 /**

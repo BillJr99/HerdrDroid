@@ -212,10 +212,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val hints = mutableStateMapOf<String, AskHint>()
     /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
     fun hintOf(row: AskRow): AskHint? {
-        if (vm.locked || row.item.command.isBlank()) return null
+        if (vm.locked) return null
         val hint = hints[row.key] ?: keptAdvice.request(row)
         // What the agent itself suggests stays on its own server, so a private pane may show that.
         if (hint?.coordinator != true) return hint
+        if (row.item.command.isBlank()) return hint.local
         val lead = vm.adviceLead(row.serverId) ?: return hint.local
         if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
         if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
