@@ -76,6 +76,16 @@ class UsageScreen238UiTest {
 
         rule.setContent { UsageScreen(vm) }
         rule.onNodeWithText("Tokens today", substring = true).performClick()
+        val tapped = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < tapped) {
+            Thread.sleep(50)
+            rule.waitForIdle()
+        }
+        assertTrue(
+            "tap read: seen=$seen client=${vm.clientFor(server.id) != null} sessions=${vm.sessions().map { it.pane.cwd }}" +
+                " loading=${vm.contextParts.loading} failed=${vm.contextParts.failed} parts=${vm.contextParts.parts.keys}",
+            seen.isNotEmpty(),
+        )
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText("Could not read the log.").fetchSemanticsNodes().isNotEmpty()
         }
