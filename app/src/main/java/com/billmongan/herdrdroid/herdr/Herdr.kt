@@ -6751,10 +6751,17 @@ private fun detectPlainPrompt(
                 // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
                 // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
                 // submit row end the options, they are not option text.
-                val optEnd = (firstOpt until footer).firstOrNull { at ->
+                val hintEnd = (firstOpt until footer).firstOrNull { at ->
                     (at until footer).all { rows[it].isBlank() || CODEX_QUESTION_HINT_ROW.matches(rows[it].trim()) } &&
                         rows[at].isNotBlank()
                 } ?: footer
+                // 2.3.8: the notes box opens after the options as a "› Add notes" selector row (the typed note
+                // replaces the placeholder), so it ends the options and is read as the note.
+                val noteRowIdx = (firstOpt until footer).firstOrNull { at ->
+                    val t = rows[at].trimStart()
+                    (t.startsWith("> ") || t.startsWith("› ")) && !CODEX_QUESTION_NUMBERED.matches(rows[at].trim())
+                }
+                val optEnd = listOfNotNull(noteRowIdx, hintEnd).min()
                 for (rIdx in firstOpt until optEnd) {
                     val line = rows[rIdx]
                     if (line.isBlank()) continue
@@ -6799,13 +6806,11 @@ private fun detectPlainPrompt(
                         .digest(identityRows.joinToString("\n").toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
                     // 2.3.8: Codex's own note affordance is the "tab to add notes" hint; once Tab is
-                    // pressed the same frame shows "› Add notes" above "tab or esc to clear notes".
-                    val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true }
-                    val noteRow = rows.firstOrNull { r ->
-                        r?.trimStart().orEmpty().let { it.startsWith("> Add notes") || it.startsWith("› Add notes") }
-                    }
-                    val drawnNote = noteRow?.let { r ->
-                        r.trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    // pressed the same frame shows "› Add notes" (or the typed note) after the options.
+                    val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
+                        noteRowIdx != null
+                    val drawnNote = noteRowIdx?.let { at ->
+                        rows[at].trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
                     }
                     val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(

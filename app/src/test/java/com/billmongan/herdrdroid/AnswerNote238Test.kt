@@ -39,14 +39,13 @@ class AnswerNote238Test {
         "Question 1/1 (1 unanswered)",
         "Which color do you prefer?",
         "",
-        "  › Add notes",
-        "  tab or esc to clear notes",
-        "",
         "    1. Red",
         "  › 2. Green",
         "    3. Blue",
         "",
-        "  tab to add notes | enter to submit answer | esc to interrupt",
+        "  › Add notes",
+        "",
+        "  tab or esc to clear notes | enter to submit answer",
     ).joinToString("\n")
 
     private val museOpen = listOf(
@@ -64,7 +63,7 @@ class AnswerNote238Test {
     private val musePretzels = museOpen.replace("    ⟩ 1. Apples\n    2. Pretzels", "    1. Apples\n    ⟩ 2. Pretzels")
 
     private fun museTyped(text: String) =
-        musePretzels.replace("    1 of 2", "    Note (optional): $text\n\n    1 of 2")
+        musePretzels.replace("    ⟩ 2. Pretzels", "    ⟩ 2. Pretzels\n      Note (optional): $text")
 
     private val claudeOpen = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-preview/screen.ansi")).readText()
@@ -132,7 +131,7 @@ class AnswerNote238Test {
                 "enter" -> "• Questions 1/1 answered\n  • Which color do you prefer?\n    answer: Green\n\n❯ "
                 else -> null
             } }
-            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› Add notes $it") }
+            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› $it") }
             var delivered = false
             var said: String? = null
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger", { said = it }) { delivered = true }
@@ -152,7 +151,7 @@ class AnswerNote238Test {
                 "tab" -> codexNotesOpen
                 else -> null
             } }
-            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› Add notes $it") }
+            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› $it") }
             var said: String? = null
             f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], words, { said = it }) {}
             drain { !f.vm.answerInFlight("p1") }
@@ -229,6 +228,24 @@ class AnswerNote238Test {
             assertFalse(delivered)
             assertTrue(f.sent.isEmpty())
             assertNotNull(said)
+        }
+    }
+
+    @Test fun debugClaudeFrames() {
+        fixture("claude", claudeOpen) { f ->
+            val c = card("claude", f.frame)
+            val choice = c.choices[1]
+            val frames = mutableListOf<String>()
+            f.afterKeys = { keys -> frames.add(keys); when (keys) {
+                "down" -> claudeFocused()
+                "n" -> claudeFocused()
+                "enter" -> "❯ "
+                else -> null
+            } }
+            f.afterTextFn = { claudeNotes(it) }
+            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals("frames=$frames sent=${f.sent}", listOf("down", "n", "enter"), frames)
         }
     }
 }
