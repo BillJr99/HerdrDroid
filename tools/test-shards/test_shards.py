@@ -117,6 +117,13 @@ class Aggregate(unittest.TestCase):
         self.assertEqual(lines[-1], "TESTS total=5 failures=0 errors=0 skipped=1 shards=2 classes=2")
         self.assertEqual(lines[0], "shard 0: tests=3 failures=0 errors=0 skipped=1 classes=1")
 
+    def test_measure_lists_classes_of_two_seconds_or_more(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, took in (("a.Slow", "12.6"), ("a.Quick", "0.4")):
+                with open(os.path.join(d, f"TEST-{name}.xml"), "w", encoding="utf-8") as f:
+                    f.write(f'<testsuite name="{name}" tests="1" time="{took}"/>')
+            self.assertEqual(shards.measured(d), {"a.Slow": 13})
+
     def test_failures_missing_shard_duplicate_and_empty(self):
         d = self.results({0: [("a.A", suite("a.A", 3, failures=1, errors=1))], 1: [("a.B", suite("a.B", 2))]})
         lines, rc = shards.aggregate(d, 2)
