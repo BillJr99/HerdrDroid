@@ -16,6 +16,7 @@ import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.itemsForModel
 import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.quota.QUOTA_HOLD_PERCENT
@@ -36,7 +37,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     figure?.let { PaneQuotaText(it, withServer) }
     val held = liveHold(reading, model, hold)
     if (held == null) {
-        val status = quotaStatus(figure, reading, held, now, agent, hold)
+        val status = quotaStatus(figure, reading, held, now, agent, hold, model)
         // Above pace is orange, never red; held comes first and stays as it is (2.3.5).
         val above = status.startsWith("Above pace") || status.startsWith("Was above pace")
         Text(status, color = if (above) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp)
@@ -93,7 +94,7 @@ internal fun paceWindow(label: String): String = when {
     else -> label
 }
 
-internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null): String {
+internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null, model: String? = null): String {
     // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure. Only a reset that has
     // passed estimates less than that, and then the window is no longer at its limit.
     val last = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
@@ -116,7 +117,7 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
     val old = quotaAge(figure, now) != null
     // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
     if (old && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) return "Was at limit"
-    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated)
+    val pace = paceStatus(reading.itemsForModel(model), now.toEpochMilli(), reading.estimated)
     if (pace == null) {
         // No reset or no duration: no word on pace, only the figure (2.3.5).
         val pct = quotaPercent(realPercent ?: figure.usedPercent)
@@ -142,7 +143,7 @@ internal data class PaceDetail(val text: String, val highlight: Boolean)
 
 internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
     if (reading?.plan == null) return null
-    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated) ?: return null
+    val pace = paceStatus(reading.itemsForModel(model), now.toEpochMilli(), reading.estimated) ?: return null
     val stale = reading.past || reading.offline ||
         now.toEpochMilli() - reading.at > QUOTA_REPORT_MAX_AGE_MS
     val est = if (pace.estimated) " (estimated)" else ""

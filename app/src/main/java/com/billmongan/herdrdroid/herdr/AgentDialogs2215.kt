@@ -137,6 +137,68 @@ private fun grokOffersOnScreen(rows: List<String>) =
 /** True when the screen shows Grok's Upgrade or Buy rows: no generic option parser may make buttons from it. */
 internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(grokLimitRows(plain))
 
+private val AGY_PRO_LIMIT_HEAD = Regex(
+    """You(?:'ve| have) reached your Google AI(?: Pro| Ultra)? quota limit\.?(?:\s*Resets\s+([^.\n]+?))?\.?\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val AGY_LIMIT_ROW = Regex("""^\s*([❯>›])?\s*(\d+)[.)]\s+(.+?)\s*$""")
+private val AGY_LIMIT_KNOWN_LABEL = Regex("""^(?:upgrade|add\s+ai\s+credits|switch\s+model|not\s+now)\b""", RegexOption.IGNORE_CASE)
+private val AGY_LIMIT_SAFE_LABEL = Regex("""^(?:switch\s+model|not\s+now)\b""", RegexOption.IGNORE_CASE)
+private val AGY_USER_PROMPT_ROW = Regex("""^\s*[❯>›]\s+\S""")
+
+private fun agyLimitTail(plain: String): List<String> {
+    val rows = plain.lines().map { it.trim().trim('│', '┃', ' ').trim() }.filter { it.isNotEmpty() }.takeLast(30)
+    // Ignore stale limit menus above a later user prompt.
+    var start = 0
+    for (i in rows.indices.reversed()) {
+        val row = rows[i]
+        if (AGY_USER_PROMPT_ROW.containsMatchIn(row)) {
+            val menu = AGY_LIMIT_ROW.matchEntire(row)
+            if (menu == null || !AGY_LIMIT_KNOWN_LABEL.containsMatchIn(menu.groupValues[3])) {
+                start = i + 1
+                break
+            }
+        }
+    }
+    return rows.drop(start)
+}
+
+/** True when Antigravity's Google AI Pro/Ultra limit menu or purchase rows sit at the bottom of the screen. */
+internal fun agyLimitOffersShown(plain: String): Boolean {
+    val rows = agyLimitTail(plain)
+    if (rows.any { AGY_PRO_LIMIT_HEAD.containsMatchIn(it) }) return true
+    val labels = rows.mapNotNull { AGY_LIMIT_ROW.matchEntire(it)?.groupValues?.get(3)?.trim() }
+    return labels.any { it.equals("Upgrade", ignoreCase = true) } &&
+        labels.any { it.contains("AI credits", ignoreCase = true) }
+}
+
+/**
+ * 2.3.8 (hd238-agy-5h-quota): Antigravity's Google AI Pro/Ultra quota-limit menu ("You've/You have reached your
+ * Google AI Pro quota limit. Resets H:MM [AM/PM]." with "1. Upgrade / 2. Add AI credits / 3. Switch model / 4. Not now").
+ * Offers only Switch model and Not now with their real row numbers and captured cursor, never Upgrade or Add AI credits.
+ */
+internal fun agyLimitNotice(plain: String, agent: String?): Prompt? {
+    if (canonicalAgent(agent) != "agy") return null
+    val rows = agyLimitTail(plain)
+    val headIdx = rows.indexOfLast { AGY_PRO_LIMIT_HEAD.containsMatchIn(it) }
+    val headMatch = if (headIdx >= 0) AGY_PRO_LIMIT_HEAD.find(rows[headIdx]) else null
+    val menuRows = (if (headIdx >= 0) rows.drop(headIdx + 1) else rows).mapNotNull { AGY_LIMIT_ROW.matchEntire(it) }
+    val selected = menuRows.firstOrNull { it.groupValues[1].isNotEmpty() }?.groupValues?.get(2)
+    val safeChoices = menuRows.mapNotNull { m ->
+        val label = m.groupValues[3].trim()
+        if (AGY_LIMIT_SAFE_LABEL.containsMatchIn(label)) Choice(label, m.groupValues[2], false) else null
+    }
+    if (headMatch == null && safeChoices.isEmpty()) return null
+    val groupName = footerModel("agy", plain)?.let(::quotaGroupOfModel)?.let(::quotaGroupName)
+    val base = headMatch?.value?.trim()?.trimEnd('.') ?: "Google AI quota limit reached"
+    val question = if (groupName != null) "$groupName: $base" else base
+    val region = buildList {
+        if (headIdx >= 0) add(rows[headIdx])
+        menuRows.forEach { add(it.value.trim()) }
+    }.take(8)
+    return Prompt(question, safeChoices, selected = selected, limitNotice = true, region = region)
+}
+
 /**
  * "0% left" after a usage window's name: Muse's "5h: 0% left", Codex's "Weekly limit: [...] 0% left", Antigravity's
  * "Gemini Week 0% left". 2.2.18: a bare "0% left" in text (a relayed message naming "usageLimitScreen 0% left") is not one.
@@ -155,6 +217,8 @@ internal fun usageLimitScreen(screen: String): String? {
     return when {
         Regex("""Weekly limit left:\s*0%""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "weekly limit reached"
         Regex("""You hit your (\w+ )?limit\b""", RegexOption.IGNORE_CASE).containsMatchIn(flat) && flat.contains("Upgrade tier") -> "usage limit reached"
+        Regex("""You(?:'ve| have) reached your Google AI(?: Pro| Ultra)? quota limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "quota limit reached"
+        Regex("""5\s*-?\s*hour\b.*?\busage\s+limit\s+reached""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "5-hour usage limit reached"
         Regex("""reached your monthly (premium request )?usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "monthly limit reached"
         Regex("""Usage exhausted|usage limit was reached|$WINDOW_ZERO_LEFT""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage exhausted"
         Regex("""Claude usage limit reached|You've hit your usage limit|reached your usage limit""", RegexOption.IGNORE_CASE).containsMatchIn(flat) -> "usage limit reached"
