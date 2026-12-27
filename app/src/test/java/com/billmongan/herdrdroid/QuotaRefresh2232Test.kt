@@ -18,6 +18,7 @@ import com.billmongan.herdrdroid.herdr.CrossServerNotice
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.herdr.pollQuota
 import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_READ_COMMAND
 import com.billmongan.herdrdroid.herdr.PANE_HOLD_SCRIPT
 import com.billmongan.herdrdroid.herdr.Pane
@@ -90,6 +91,7 @@ class QuotaRefresh2232Test {
         var providerExit = 0
         var liveExit = 0
         var cancelProvider = false
+        var cancelUsage = false
         override val connection: Any? = Any()
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, """{"ok":false,"why":"no log"}""", "")
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 0
@@ -108,10 +110,12 @@ class QuotaRefresh2232Test {
                 }
                 "--report" in command -> {
                     sent += "report"
+                    if (cancelUsage) throw kotlinx.coroutines.CancellationException()
                     ExecResult(reportExit, if (reportExit != 0) "" else """{"observed_at":${now / 1000.0},"providers":{"claude":{"windows":[{"scope":"all","used_percent":$claudeUsed,"duration_seconds":604800,"reset_at":${(now + 72 * hour) / 1000}}]}}}""", "")
                 }
                 "muse usage" in command -> {
                     sent += "muse"
+                    if (cancelUsage) throw kotlinx.coroutines.CancellationException()
                     if (liveExit != 0) return ExecResult(liveExit, "", "")
                     ExecResult(0, """{"allowance":{"weekly":{"resetsAtMs":${now + 72 * hour},"usedPercent":9}}}""", "")
                 }
@@ -265,6 +269,30 @@ class QuotaRefresh2232Test {
         assertTrue("${fake.sent}", fake.sent.containsAll(expected))
     }
 
+    @Test fun cancelledServerReadsRetryNormallyAfterOneMinute() {
+        val fake = connected()
+        fake.cancelUsage = true
+        fake.cancelProvider = true
+        vm.refreshProviderUsage()
+        settle()
+        val muse = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.forAgent("muse"))
+        fun read() = kotlinx.coroutines.runBlocking {
+            try { fake.client.savedReport() } catch (_: kotlinx.coroutines.CancellationException) { }
+            try { fake.client.pollQuota(emptyList(), muse, true, UsageRequest.NORMAL) }
+            catch (_: kotlinx.coroutines.CancellationException) { }
+        }
+        read()
+        val expected = setOf("provider", "report", "muse")
+        assertTrue(fake.sent.toString(), fake.sent.containsAll(expected))
+        age(fake, 1)
+        fake.cancelUsage = false
+        fake.cancelProvider = false
+        read()
+        vm.refreshProviderUsage()
+        settle()
+        assertTrue(fake.sent.toString(), fake.sent.containsAll(expected))
+    }
+
     @Test fun cancelledProviderDoesNotBlockAPull() {
         val fake = connected()
         fake.cancelProvider = true
@@ -316,8 +344,8 @@ class QuotaRefresh2232Test {
         val now = System.currentTimeMillis()
         val past = Instant.ofEpochMilli(now - 60_000).toString()
         for ((r, want) in listOf(
-            // 2.3.0: a passed reset shows 0% estimated; two days without one is only the last known figure.
-            reading(97.0, now - 30 * 60_000L, past) to "Quota week 0% (estimated) · 30m ago",
+            // After a reset only the dated, last known figure is available.
+            reading(97.0, now - 30 * 60_000L, past) to "Quota week 97% · 30m ago",
             reading(97.0, now - 72 * hour) to "Quota week 97% · 3d ago",
         )) {
             val fake = connected(mapOf("claude" to r))
@@ -325,11 +353,7 @@ class QuotaRefresh2232Test {
             tick()
             assertEquals(want, label())
             val shown = vm.quotaFor(claude)
-            if (r.items.single().resets != null) {
-                assertEquals("Was 0% used", quotaStatus(shownPaneQuota(shown, claude), shown, null))
-            } else {
-                assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
-            }
+            assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
             assertNull("an old window holds nothing", quotaHeldLabel(shown, ZonedDateTime.now()))
             assertFalse("and skips nothing", CrossServerNotice.quotaSkips(shown, 95))
             assertEquals("Usage has the same figure", 97.0, vm.usageOverview().first { it.first == "claude" }.second.plan!!.usedPercent, 0.0)

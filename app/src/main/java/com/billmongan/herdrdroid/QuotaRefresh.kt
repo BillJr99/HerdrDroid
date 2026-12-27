@@ -105,7 +105,11 @@ internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaRe
     val base = shownQuotaBase(serverId, pane, own, key)
     // A figure borrowed from another server is estimated from that server's own previous reading.
     val source = base?.from?.let { label -> servers.firstOrNull { it.label == label }?.id } ?: serverId
-    return estimateQuota(quotaPrevious[source]?.get(key), base, System.currentTimeMillis())
+    val previous = quotaPrevious[source]?.get(key)
+    val now = System.currentTimeMillis()
+    return estimateQuota(previous, base, now) { item ->
+        if (previous == null || base == null) null else agentUse.samples.growth(source, key, item, previous.at, base.at, now)
+    }
 }
 
 /** The real figure before any estimate: [shownQuota]'s old choice, plus the fallback to another saved server. */

@@ -23,6 +23,7 @@ internal val AGENT_USE_READABLE = setOf("claude", "codex", "pi", "omp")
 
 /** 2.3.5: the token totals each server's agent session logs hold, per agent and folder. */
 internal class AgentUseStore {
+    val samples = com.billmongan.herdrdroid.quota.TokenSamples()
     var use by mutableStateOf<Map<String, Map<String, AgentUse>>>(emptyMap())
         private set
     private val tried = mutableMapOf<String, Long>()
@@ -36,6 +37,7 @@ internal class AgentUseStore {
     }
 
     fun took(serverId: String, key: String, read: AgentUse) {
+        samples.record(serverId, key.substringAfter('|'), read, System.currentTimeMillis())
         val retryKey = "$serverId|$key"
         if (read.complete) incomplete.remove(retryKey) else incomplete.add(retryKey)
         val map = use[serverId] ?: emptyMap()

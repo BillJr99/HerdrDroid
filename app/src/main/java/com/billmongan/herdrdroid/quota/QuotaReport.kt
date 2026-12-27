@@ -19,30 +19,25 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-/**
- * Estimates a figure between two real readings of the same window (same reset time), for display only (2.3.0).
- * From the last two readings it takes their rate and adds the elapsed share; it never drops below the last real
- * reading, never rises past 99% on an estimate, needs at least two readings and a reading newer than two hours,
- * and never crosses a reset or works from one reading alone. A flat or falling history stays a plain real reading.
- */
-internal fun estimateQuota(previous: QuotaReading?, latest: QuotaReading?, nowMs: Long): QuotaReading? {
+/** A measured token delta scales the change between real readings. Only display code uses it. */
+internal fun estimateQuota(
+    previous: QuotaReading?, latest: QuotaReading?, nowMs: Long,
+    growth: (QuotaItem) -> Double? = { null },
+): QuotaReading? {
     val last = latest ?: return null
+    if (last.past || last.estimated || previous?.estimated == true) return last
     // One estimate per window: every real plan window moves on its own rate, not just the fullest one.
-    val items = last.items.map { estimateItem(it, previous, last.at, nowMs) }
+    val items = last.items.map { estimateItem(it, previous, last.at, nowMs, growth) }
     return last.copy(items = items, estimated = items.any { it.estimated })
 }
 
 /** A single window's estimate; a context gauge or session spend is copied unchanged. */
-private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, nowMs: Long): QuotaItem {
-    if (!item.isEstimableWindow()) return item
+private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, nowMs: Long, growth: (QuotaItem) -> Double?): QuotaItem {
+    if (!item.isEstimableWindow() || item.estimated || item.manual || item.resets == null) return item
     val real = item.realUsedPercent()
-    // The window reset since the last real reading: its new window starts empty, never with the old figure.
-    item.resets?.let { reset ->
-        val passed = resetTime(reset, Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
-        if (passed != null && !passed.toInstant().isAfter(Instant.ofEpochMilli(nowMs))) {
-            return item.copy(usedPercent = 0.0, estimated = true, realPercent = real)
-        }
-    }
+    // The new window is unknown until the first real reading. Keep the dated reading.
+    val reset = resetTime(item.resets, Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())) ?: return item
+    if (reset.toInstant().toEpochMilli() <= nowMs) return item
     // 2.3.3: at 99% or more there is nothing left to estimate, and a range from 100 to 99 crashed the app.
     if (real >= ESTIMATE_MAX_PERCENT) return item
     val before = previous ?: return item
@@ -50,9 +45,12 @@ private fun estimateItem(item: QuotaItem, previous: QuotaReading?, at: Long, now
     // Whole-number percents need a base of at least ten minutes or the rate is noise.
     if (before.at >= at || at - before.at < ESTIMATE_MIN_BASE_MS ||
         nowMs - at < ESTIMATE_MIN_AGE_MS || nowMs - at > ESTIMATE_MAX_AGE_MS) return item
-    val prior = before.items.firstOrNull { b -> b.label == item.label && sameResetTime(b.resets, before.at, item.resets, at) } ?: return item
-    val rate = (real - prior.realUsedPercent()) / (at - before.at)
-    val value = (real + rate * (nowMs - at)).coerceIn(real, ESTIMATE_MAX_PERCENT)
+    val prior = before.items.singleOrNull { b ->
+        !b.estimated && !b.manual && b.label == item.label && b.group == item.group &&
+            b.durationSeconds == item.durationSeconds && sameResetTime(b.resets, before.at, item.resets, at)
+    } ?: return item
+    val ratio = growth(item)?.takeIf { it.isFinite() && it > 0 } ?: return item
+    val value = (real + (real - prior.realUsedPercent()) * ratio).coerceIn(real, ESTIMATE_MAX_PERCENT)
     if (value <= real) return item
     return item.copy(usedPercent = value, estimated = true, realPercent = real)
 }

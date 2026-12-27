@@ -99,6 +99,7 @@ internal fun buildUsageAccounts(
     quotaHistory: String,
     previous: Map<String, Map<String, QuotaReading>>,
     nowMs: Long,
+    samples: com.billmongan.herdrdroid.quota.TokenSamples? = null,
 ): List<UsageAccount> {
     val byAgent = servers.flatMap { (sid, quotas) -> quotas.map { (agent, source) -> Triple(agent, sid, source) } }
         .groupBy({ it.first }, { Triple(it.second, it.third.reading, it.third) })
@@ -110,7 +111,13 @@ internal fun buildUsageAccounts(
         }
         val groups = accounts.map { g -> g.maxByOrNull { it.second.at }!! }
         // Each account estimates from its own server's previous reading, and charts only that account's servers.
-        val readings = groups.map { g -> g.third.copy(reading = estimateQuota(previous[g.first]?.get(agent), g.second, nowMs) ?: g.second) }
+        val readings = groups.map { g ->
+            val earlier = previous[g.first]?.get(agent)
+            val shown = estimateQuota(earlier, g.second, nowMs) { item ->
+                earlier?.let { samples?.growth(g.first, agent, item, it.at, g.second.at, nowMs) }
+            }
+            g.third.copy(reading = shown ?: g.second)
+        }
         val histories = accounts.map { g -> mergeHistory(agent, g.map { it.first }, quotaHistory) }
         UsageAccount(agent, readings, histories)
     }

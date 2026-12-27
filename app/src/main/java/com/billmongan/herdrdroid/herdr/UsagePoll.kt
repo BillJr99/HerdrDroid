@@ -89,6 +89,9 @@ internal suspend fun Herdr.pollQuota(ids: List<String>, profile: QuotaProfile, f
         // A cached report can fill the display but cannot make a failed command or footer a success.
         if (live != null) reading = result
         return result
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        noChannel = true
+        throw e
     } finally {
         poll.finish(usagePolls.now(), reading?.windows().orEmpty(), noChannel)
     }

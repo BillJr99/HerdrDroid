@@ -128,5 +128,5 @@ internal fun AppViewModel.usageAccounts(): List<UsageAccount> {
         val own = if (sid == current?.id) quotas else serverQuotas[sid].orEmpty()
         sid to effectiveReadings(sid, own, now)
     }
-    return buildUsageAccounts(perServer, prefs.quotaHistory, quotaPrevious, now)
+    return buildUsageAccounts(perServer, prefs.quotaHistory, quotaPrevious, now, agentUse.samples)
 }

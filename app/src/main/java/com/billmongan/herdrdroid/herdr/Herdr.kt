@@ -1856,6 +1856,9 @@ class Herdr internal constructor(
             noChannel = r.exit == NO_CHANNEL
             lastReport = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
             lastReport
+        } catch (e: CancellationException) {
+            noChannel = true
+            throw e
         } finally {
             usagePolls.reportRead(lastReport, noChannel)
         }

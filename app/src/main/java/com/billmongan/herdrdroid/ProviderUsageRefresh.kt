@@ -46,6 +46,7 @@ internal fun AppViewModel.refreshProviderUsage(request: UsageRequest = UsageRequ
                         h.readProviderUsageFile()?.let { parseProviderUsage(it, allowSynthetic = false) }
                             ?.also { windows = it.pollWindows() }
                     } catch (e: kotlinx.coroutines.CancellationException) {
+                        noChannel = true
                         throw e
                     } catch (e: Exception) {
                         noChannel = e is HerdrError && e.exit == NO_CHANNEL
