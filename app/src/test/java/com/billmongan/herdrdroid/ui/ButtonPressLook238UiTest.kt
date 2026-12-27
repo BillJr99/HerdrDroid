@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -81,7 +82,7 @@ class ButtonPressLook238UiTest {
     }
 
     private fun buttonNode(label: String): SemanticsNodeInteraction =
-        rule.onNode(hasText(label, substring = true) and hasClickAction())
+        rule.onNode(hasText(label, substring = true) and hasClickAction() and !hasTestTag("send-recommended"))
 
     private fun <T> SemanticsConfiguration.getOrNull(key: SemanticsPropertyKey<T>): T? =
         if (contains(key)) get(key) else null
@@ -222,8 +223,8 @@ class ButtonPressLook238UiTest {
                 Modifier
                     .width(280.dp)
                     .optionsPlace(guard)
-                    .optionHeight(guard, "row1")
-                    .onGloballyPositioned { outerBoundsHeight = it.size.height.toFloat() },
+                    .onGloballyPositioned { outerBoundsHeight = it.size.height.toFloat() }
+                    .optionHeight(guard, "row1"),
             ) {
                 Box(
                     Modifier
@@ -236,6 +237,8 @@ class ButtonPressLook238UiTest {
             }
         }
         rule.waitForIdle()
+        settleGuard()
+        // Trigger a second frame past CARD_STILL_MS so Settle marks fresh = false.
         settleGuard()
         val restHeight = childDrawnHeight
         assertTrue("rest height > 0", restHeight > 0)

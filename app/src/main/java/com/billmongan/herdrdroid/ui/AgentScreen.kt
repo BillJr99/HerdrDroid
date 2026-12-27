@@ -2932,7 +2932,7 @@ internal fun PromptCard(
                     // 2.3.6: the row you tapped says at once that it is on its way, and stays blue while the others wait.
                     val going = held?.answer?.takeIf { it.phase == AnswerPhase.SENDING }?.choice
                     val onItsWay = going != null && going.keys == c.keys && going.label == c.label
-                    val what = when {
+                    val tapStatus = when {
                         onItsWay -> when {
                             held?.answer?.arrived == true -> "\u2713 Sent"
                             held?.answer?.mayHaveGone == true -> "may have been sent"
@@ -2945,6 +2945,9 @@ internal fun PromptCard(
                                 held.answer.phase == com.billmongan.herdrdroid.AnswerPhase.DROPPED -> "not sent"
                                 else -> "your answer"
                             }
+                        else -> null
+                    }
+                    val restWhat = when {
                         typed -> "opens an answer field in Chat"
                         p.codexQueued -> if (c.keys == com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.SKIP_KEYS)
                             "opens the picker and skips the question" else "opens the picker and verifies this answer"
@@ -2953,6 +2956,10 @@ internal fun PromptCard(
                         p.openCodePermission && c.keys == "1" -> "checks the live selection before confirming"
                         else -> keysLabel(com.billmongan.herdrdroid.herdr.menuKeys(p, c), c).takeIf { showKeys }
                     }
+                    // 2.3.8 (hd238-button-press-look): when the option had no second line at rest, keep tap
+                    // status on the label's row so it never grows past PressGuard's held height.
+                    val what = if (restWhat != null) tapStatus ?: restWhat else null
+                    val inlineStatus = if (restWhat == null) tapStatus else null
                     val pick = { if (typed) onTypedChoice(c) else onChoice(c) }
                     val caution = when {
                         p.kiroStartupMigration && c.label == com.billmongan.herdrdroid.herdr.KIRO_SKIP_STARTUP_REMINDER ->
@@ -2993,24 +3000,29 @@ internal fun PromptCard(
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                             AdviceLabeled(advice.marks(c.label), option != shownLabel, first) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (selectedBox != null) {
-                                        val ink = if (first) Palette.OnBlue else Palette.Ink
-                                        Checkbox(checked = selectedBox, onCheckedChange = null,
-                                            modifier = Modifier.testTag("claude-choice-checkbox"),
-                                            colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
-                                                checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
+                                val leadingControl: (@Composable () -> Unit)? = if (selectedBox != null || wanted != null || pending) {
+                                    {
+                                        if (selectedBox != null) {
+                                            val ink = if (first) Palette.OnBlue else Palette.Ink
+                                            Checkbox(checked = selectedBox, onCheckedChange = null,
+                                                modifier = Modifier.testTag("claude-choice-checkbox"),
+                                                colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
+                                                    checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
+                                        }
+                                        // Reserve the space so a pending mark never moves the next tap.
+                                        if (wanted != null || pending) Text(if (pending) "…" else "",
+                                            color = if (first) Palette.OnBlue else Palette.Ink,
+                                            modifier = Modifier.width(16.dp).clearAndSetSemantics {})
                                     }
-                                    // Reserve the space so a pending mark never moves the next tap.
-                                    if (wanted != null || pending) Text(if (pending) "…" else "",
-                                        color = if (first) Palette.OnBlue else Palette.Ink,
-                                        modifier = Modifier.width(16.dp).clearAndSetSemantics {})
-                                    Text(optionLabel(label,
-                                        if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
-                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
-                                        color = if (first) Palette.OnBlue else Palette.Ink,
-                                        modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
-                                }
+                                } else null
+                                OptionLabelRow(
+                                    label = optionLabel(label, if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
+                                    labelColor = if (first) Palette.OnBlue else Palette.Ink,
+                                    statusColor = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted,
+                                    labelTag = if (first) "choice-label-focused" else "choice-label",
+                                    inlineStatus = inlineStatus,
+                                    leading = leadingControl,
+                                )
                                 // The button under a row to type in is no description of it.
                                 (p.displayChoiceNote(c) ?: optionNotes[c.keys])?.takeUnless { typed && it.trim() == p.claudeCheckboxAction?.label }?.let { note ->
                                     // 2.2.2: the description under its label, smaller and quieter, one paragraph.
@@ -3025,10 +3037,10 @@ internal fun PromptCard(
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).adviceMark(advice, c.label).then(
-                        if (selectedBox == null && !pending) Modifier
+                        if (selectedBox == null && !pending && inlineStatus == null) Modifier
                         else Modifier.semantics {
                             val checked = selectedBox?.let { if (it) "Checked" else "Unchecked" }
-                            stateDescription = listOfNotNull(checked, "sending".takeIf { pending }).joinToString(", ")
+                            stateDescription = listOfNotNull(checked, "sending".takeIf { pending }, inlineStatus).joinToString(", ")
                         }
                     )
                     // Switching composables when the highlight moves cancels a press already on this choice.
