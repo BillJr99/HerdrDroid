@@ -1969,15 +1969,13 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock == true) {
             writeGate.revokeAll()
             locked = true
-            waiting.code.locked()
+            waiting.locked()
             forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }
             // Steps still queued never go by themselves after the unlock; the card lists them.
             tickCards.values.toList().forEach { it.stop(LOCKED_BEFORE_SENT) }
             summaryOrigins.clear()
             cardCache.clear()
-            waiting.locked()
-            questionsFeed.hide(forget = true)
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             failureReports.forgetScreens()
             issues.draft = null
@@ -8105,7 +8103,7 @@ class AppViewModel internal constructor(
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
-        read = { src -> forWaiting(src, readQuestionSource(src)) },
+        read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },

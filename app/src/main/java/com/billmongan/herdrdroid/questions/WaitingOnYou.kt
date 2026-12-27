@@ -201,6 +201,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private var visit = 0L
 
     fun locked() {
+        code.locked()
+        vm.questionsFeed.hide(forget = true)
         visit++
         preview.clear()
         rows = emptyMap()

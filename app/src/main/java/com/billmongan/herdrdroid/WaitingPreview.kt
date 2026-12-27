@@ -19,7 +19,15 @@ internal class WaitingPreview(private val vm: AppViewModel) {
     private var saved by mutableStateOf<List<QuestionEntry>>(emptyList())
     private var load: Job? = null
 
+    private val readDuringLoad = mutableSetOf<String>()
+
+    fun checked(key: String) {
+        if (load?.isActive == true) readDuringLoad += key
+        if (saved.any { it.key == key }) saved = saved.filterNot { it.key == key }
+    }
+
     fun clear() {
+        readDuringLoad.clear()
         load?.cancel()
         load = null
         saved = emptyList()
@@ -37,12 +45,13 @@ internal class WaitingPreview(private val vm: AppViewModel) {
                     previews(server.id, server.label, kept)
                 }
                 if (vm.locked) return@launch
-                if (server in vm.servers) saved += entries
+                if (server in vm.servers) saved += entries.filterNot { it.key in readDuringLoad }
             }
+            readDuringLoad.clear()
         }
     }
 
-    fun previews(id: String, label: String, kept: KeptPanes): List<QuestionEntry> {
+    private fun previews(id: String, label: String, kept: KeptPanes): List<QuestionEntry> {
         val screens = kept.screens.associateBy { it.pane }
         return kept.panes.mapNotNull { pane ->
             val screen = screens[pane.id]?.takeIf { it.fits(pane) && it.listedStatus == Status.NEEDS_YOU }
@@ -67,8 +76,10 @@ internal class WaitingPreview(private val vm: AppViewModel) {
         val disk = saved.associateBy { it.key }
         for (source in vm.questionSources()) {
             val old = shown[source.key]
-            if (old != null && (old.state != EntryState.READING || old.readAt > 0) && QuestionsAggregator.sameOccupant(old.source.pane, source.pane)) continue
-            if (old != null && !QuestionsAggregator.sameOccupant(old.source.pane, source.pane)) shown.remove(source.key)
+            if (old != null) {
+                if (!QuestionsAggregator.sameOccupant(old.source.pane, source.pane)) shown.remove(source.key)
+                else if (old.state != EntryState.READING || old.readAt > 0) continue
+            }
             val pane = source.pane
             val cached = vm.cardCache.get(source.serverId, pane.id, pane)
             val restored = disk[source.key]?.takeIf { QuestionsAggregator.sameOccupant(it.source.pane, pane) }
