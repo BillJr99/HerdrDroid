@@ -32,7 +32,7 @@ class MoreLinesContrast237Test {
     }
 
     private fun assertSurfaces(theme: String) {
-        listOf("the page", Palette.Ground, "a card", Palette.Card, "the own-message bubble", Palette.Bubble).chunked(2)
+        listOf("the page" to Palette.Ground, "a card" to Palette.Card, "the own-message bubble" to Palette.Bubble)
             .forEach { (where, bg) ->
                 val ratio = contrast(Palette.Blue, bg)
                 assertTrue("$theme: the more-lines text on $where is $ratio:1", ratio >= 4.5)
