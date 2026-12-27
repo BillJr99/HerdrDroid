@@ -1,12 +1,15 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,7 +21,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -27,10 +34,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -132,7 +142,14 @@ class NarrowLarge237UiTest {
             else f.detail.substringBefore(" lies ").substringBefore(" is ")
             else -> f.detail.substringAfter('"').substringBefore('"')
         }
-        return f.screen + "\t" + f.rule + "\t" + control.replace(Regex(" ?#\\d+"), "")
+        val name = control.replace(Regex(" ?#\\d+"), "")
+        val version = com.billmongan.herdrdroid.BuildConfig.VERSION_NAME
+        val stable = when (name) {
+            version -> "VERSION"
+            "HerdrDroid $version" -> "HerdrDroid VERSION"
+            else -> name
+        }
+        return f.screen + "\t" + f.rule + "\t" + stable
     }
 
     /**
@@ -297,6 +314,21 @@ class NarrowLarge237UiTest {
         assertTrue("rule a missing: $got", got.any { it.rule == "a" })
     }
 
+    @Test fun trailingSpacesAreNotMissingText() {
+        rule.setContent { Text("Agent · ", maxLines = 1) }
+        rule.waitForIdle()
+        val got = faults("trailing-space")
+        assertTrue("reported a missing space as cut text: $got", got.none { it.rule == "d" })
+    }
+
+    @Test fun onlyVersionLabelsChangeInFaultKeys() {
+        val version = com.billmongan.herdrdroid.BuildConfig.VERSION_NAME
+        fun label(text: String) = key(NarrowLargeFit237.Fault("sample", "a", "\"$text\"")).substringAfterLast('\t')
+        assertTrue(label(version) == "VERSION")
+        assertTrue(label("HerdrDroid $version") == "HerdrDroid VERSION")
+        assertTrue(label("Cost 2.50") == "Cost 2.50")
+    }
+
     /** H3: a plain clickable card is not an "open the whole thing" control, so cut text is still a fault. */
     @Test fun aPlainClickableAncestorDoesNotOpenTheWholeText() {
         val cut = "A very long line of text that cannot fit on one line and is clipped without any ellipsis at all"
@@ -323,6 +355,59 @@ class NarrowLarge237UiTest {
         assertTrue("expected 2 cut faults (plain cards), got $cutFaults: $got", cutFaults == 2)
     }
 
+    /**
+     * Rule (d) counts a sideways scroll as a way to read the whole line, which is how the app shows a
+     * one-line command or path: it is cut on purpose and the box scrolls. The plain-clickable case
+     * above still fails, so relaxing this does not switch rule (d) off.
+     */
+    @Test fun aSidewaysScrollOpensTheWholeLine() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    for ((scale, _) in scales) {
+                        CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                            Text(
+                                LONG_COMMAND, fontFamily = Fonts.Mono, fontSize = 13.sp, softWrap = false,
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("scroll-opens")
+        assertTrue("rule d fired on a sideways scroll: $got", got.none { it.rule == "d" })
+    }
+
+    @Test fun expandedAndPartlyScrolledTargetsHaveTheirFullTouchHeight() {
+        rule.setContent {
+            Column(Modifier.width(320.dp).height(80.dp).verticalScroll(rememberScrollState())) {
+                Box(Modifier.padding(8.dp).width(80.dp).height(40.dp).clickable { })
+                Box(Modifier.width(80.dp).height(40.dp).clickable { })
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("expanded-and-scrolled")
+        assertTrue("reported a full touch target as short: $got", got.none { it.rule == "c" })
+    }
+
+    @Test fun aRealShortTouchTargetStillFails() {
+        rule.setContent {
+            val view = LocalViewConfiguration.current
+            val small = object : ViewConfiguration by view {
+                override val minimumTouchTargetSize = DpSize(32.dp, 32.dp)
+            }
+            CompositionLocalProvider(LocalViewConfiguration provides small) {
+                Box(Modifier.width(120.dp).height(32.dp).clickable { })
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("short-target")
+        assertTrue("missed a short target: $got", got.any { it.rule == "c" && "under 48dp" in it.detail })
+    }
+
     /** M2: the touch target, not the layout box, is what a finger reaches; past the window is a fault. */
     @Test fun touchBoundsPastTheWindowAreReported() {
         rule.setContent {
@@ -337,6 +422,41 @@ class NarrowLarge237UiTest {
         val got = faults("touch-off-window")
         val off = got.filter { it.rule == "c" && "outside the window" in it.detail }
         assertTrue("no off-window fault: $got", off.isNotEmpty())
+    }
+
+    /**
+     * Rule (c) reads height from the touch bounds, which are empty for a target an ancestor clipped
+     * away: its own size is real, so it is not called short. A target that is itself zero high has
+     * neither touch bounds nor a height and still fails. Neither box has a scroll parent.
+     */
+    @Test fun aClippedAwayTargetIsNotShortAndAZeroHeightOneStillIs() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    // Reports no height of its own, but measures the child as if it had room: this is a
+                    // target an ancestor clipped away, whose own size is real and whose touch bounds are
+                    // empty. (requiredHeight would constrain the child to 0 too, which is the other case.)
+                    Box(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                        layout(placeable.width, 0) { placeable.place(0, 0) }
+                    }) {
+                        Box(
+                            Modifier.fillMaxWidth().height(60.dp)
+                                .clickable { }.semantics { contentDescription = "clipped-away" },
+                        ) {}
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(0.dp)
+                            .clickable { }.semantics { contentDescription = "zero-height" },
+                    ) {}
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("clip-and-zero")
+        val heights = got.filter { it.rule == "c" && " under 48dp" in it.detail }
+        assertTrue("clipped-away target reported as short: $heights", heights.none { "clipped-away" in it.detail })
+        assertTrue("zero-height target not reported: $heights", heights.any { "zero-height" in it.detail })
     }
 
     /** L1: three controls that share one long label are still told apart by their ids. */
@@ -399,6 +519,46 @@ class NarrowLarge237UiTest {
         write("narrow-large-237-cards.tsv", rows)
         checkKnown("card", found)
         assertTrue("every case drawn", rows.size - 1 == cases.size)
+    }
+
+    @Test fun aPartlyVisibleDrawerStillReportsUnreachableButtons() {
+        rule.setContent {
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.offset(x = (-60).dp).width(120.dp).testTag("session-drawer")) {
+                    Box(Modifier.width(48.dp).height(48.dp).clickable { })
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("partly-open")
+        assertTrue("missed the button outside the window: $got",
+            got.any { it.rule == "c" && "outside the window" in it.detail })
+    }
+
+    @Test fun openDrawerControlsAreNamedAndReachable() {
+        val rig = longRig()
+        try {
+            var scale by mutableStateOf(1.3f)
+            rule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                    SessionDrawer(rig.vm)
+                }
+            }
+            for ((font, name) in scales) {
+                rule.runOnUiThread { scale = font }
+                rule.waitForIdle()
+                for (label in listOf("New session", "New task", "Search sessions")) {
+                    val node = rule.onNodeWithContentDescription(label).fetchSemanticsNode()
+                    val touch = node.touchBoundsInRoot
+                    assertTrue("$label at $name: $touch", touch.height >= 48 * rule.density.density &&
+                        touch.left >= -1 && touch.right <= root().size.width + 1)
+                }
+                val got = faults("drawer@$name")
+                assertTrue("drawer controls: $got", got.none { it.rule == "c" })
+            }
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
     }
 
     /** Item 4, screens: every top level screen and every settings page at 320 dp with the two large font scales. */

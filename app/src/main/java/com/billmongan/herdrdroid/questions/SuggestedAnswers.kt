@@ -14,7 +14,7 @@ import org.json.JSONObject
  */
 
 /** One suggestion, for the request with exactly [digest]. [by] and [reason] are drawn as they are here: plain characters, on one line, and cut. */
-internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean, val coordinator: Boolean = false)
+internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean, val coordinator: Boolean = false, val local: AskHint? = null)
 
 /** Prints "ID file" for each of [ids] that has a plain file, each on one line. It writes nothing. */
 internal fun hintsCommand(ids: List<String>): String = "sh -c " + shq(
@@ -36,7 +36,11 @@ internal fun parseHints(out: String, expected: Map<String, String>): Map<String,
         if (o.opt("v") != 1 || text("id") != id || text("digest") != expected[id]) null
         else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), short(reason, 200), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) }, coordinator = file != id)
     }.getOrNull()?.let { id to it }
-}.toMap()
+}.fold(mutableMapOf<String, AskHint>()) { hints, (id, hint) ->
+    // The reader prints the local file first. Keep it if the coordinator file cannot be shown.
+    hints[id] = if (hint.coordinator) hint.copy(local = hints[id]?.takeUnless { it.coordinator }) else hint
+    hints
+}
 
 private fun short(text: String, most: Int): String = inertLine(text).let { if (it.length <= most) it else it.take(most - 1).trimEnd(Char::isHighSurrogate) + "…" }
 

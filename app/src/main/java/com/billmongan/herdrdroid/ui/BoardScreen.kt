@@ -117,7 +117,7 @@ internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun BoardScreen(
     servers: List<BoardSource>,
@@ -191,9 +191,9 @@ internal fun BoardScreen(
     BackHandler(enabled = handleBack, onBack = ::back)
 
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val toolbar: @Composable (Modifier) -> Unit = { titleModifier ->
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
-            Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = titleModifier)
             if (active != null) TextButton(onClick = ::back) {
                 Text(if (navigation.size > 1) "Back to card" else if (showRelease) "Back to release" else "Back to boards")
             }
@@ -226,6 +226,12 @@ internal fun BoardScreen(
             }
         }
 
+        val bar = Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f) {
+            androidx.compose.foundation.layout.FlowRow(bar) { toolbar(Modifier.align(Alignment.CenterVertically)) }
+        } else {
+            Row(bar, verticalAlignment = Alignment.CenterVertically) { toolbar(Modifier.weight(1f)) }
+        }
         ScreenToast()
         if (showRelease && active == null) {
             ReleaseScreen(

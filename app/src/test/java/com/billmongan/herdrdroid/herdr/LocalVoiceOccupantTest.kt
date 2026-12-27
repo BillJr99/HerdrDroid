@@ -10,11 +10,12 @@ class LocalVoiceOccupantTest {
 
     private class Fake(var current: Pane?) : LocalPromptSend.Port {
         var afterViewport: () -> Unit = {}
+        var screen = "❯ "
         var reads = 0
         var refuseAtHost = false
         val writes = mutableListOf<Pair<String, String>>()
         override suspend fun pane(id: String): Pane? { reads++; return current?.takeIf { it.id == id } }
-        override suspend fun viewport(id: String): String { afterViewport(); return "❯ " }
+        override suspend fun viewport(id: String): String { afterViewport(); return screen }
         override fun blocked(fresh: Pane, viewport: String) = false
         override suspend fun send(fresh: Pane, text: String, permit: WritePermit) {
             permit.admit()
@@ -25,6 +26,16 @@ class LocalVoiceOccupantTest {
 
     private val gate = WriteGate()
     private val sender = LocalPromptSend(PaneDispatch(), gate)
+
+    @Test fun aMenuCannotReuseAnIdleScreenAfterWorkStarts() = runBlocking {
+        val idle = pane.copy(agent = "claude")
+        val fake = Fake(idle)
+        fake.screen = checkNotNull(javaClass.getResource("/screens/claude/background-agent-2.1.352/idle.ansi")).readText()
+        fake.afterViewport = { fake.current = idle.copy(status = Status.WORKING) }
+        val result = sender.send("local", Occupant.of(idle), "Check the build", { true }, fake, byScreen = true)
+        assertEquals(LocalPromptSend.Stop.WORKING, result.stop)
+        assertTrue(fake.writes.isEmpty())
+    }
 
     @Test fun `unchanged occupant gets exactly one write`() = runBlocking {
         val fake = Fake(pane)

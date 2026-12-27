@@ -949,8 +949,9 @@ object PasswordVault {
     fun decrypt(blob: String): String = Vaults.reading {
         val isNew = blob.startsWith(Vaults.PW_PREFIX)
         val bytes = Base64.decode(blob.removePrefix(Vaults.PW_PREFIX), Base64.NO_WRAP)
-        val key = if (isNew) Vaults.existing(Vaults.PW_NEW) else Vaults.existing(Vaults.PW_OLD)
-        key ?: throw IllegalStateException("the key for this saved secret is gone")
+        val key = (if (isNew) Vaults.existing(Vaults.PW_NEW) else Vaults.existing(Vaults.PW_OLD))
+            // A v2 blob whose new key is gone was invalidated for good: the caller must say locked, not damaged.
+            ?: throw VaultLocked(IllegalStateException("the key for this saved secret is gone"), permanent = isNew)
         val c = Vaults.cipher(Cipher.DECRYPT_MODE, key, bytes.copyOfRange(0, 12))
         String(c.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
     }

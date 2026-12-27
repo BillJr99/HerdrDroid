@@ -17,6 +17,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Recommendations on approvals came with plugin 1.4.0; every later version has them. */
+internal fun supportsPermissions(info: JSONObject): Boolean {
+    val (major, minor) = Regex("""(\d{1,4})\.(\d{1,4})\.\d{1,4}""").matchEntire(info.optString("version"))?.destructured ?: return false
+    return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 4
+}
+
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&
         info.opt("running") == true && now - info.optLong("last_round", 0) in -15L..90L
@@ -41,6 +47,30 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
+    private val privacy = mutableStateMapOf<String, Pair<Any, TmpProbeResult?>>()
+    private val privacyAt = mutableMapOf<String, Long>()
+    private val privacyJobs = mutableMapOf<String, Job>()
+
+    fun probe(server: String) = privacy[server]?.takeIf {
+        it.first === vm.clientFor(server)?.connectionIdentity
+    }?.second
+
+    suspend fun readPrivacy(server: String, client: Herdr, connection: Any): TmpProbeResult? {
+        val result = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (client.connectionIdentity !== connection) return null
+        privacy[server] = connection to result
+        privacyAt[server] = SystemClock.elapsedRealtime()
+        return result
+    }
+
+    /** Reads the private panes in the background when the last read is older than thirty seconds: another phone can change them. */
+    fun refreshPrivacy(server: String, client: Herdr, connection: Any) {
+        val recent = SystemClock.elapsedRealtime() - (privacyAt[server] ?: Long.MIN_VALUE / 2) < 30_000
+        if (privacyJobs[server]?.isActive == true || probe(server) != null && recent) return
+        privacyJobs[server] = vm.viewModelScope.launch { readPrivacy(server, client, connection) }
+    }
+
     private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
     /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
@@ -50,6 +80,13 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
+    // Only 1.4 distinguishes a permission occurrence from a text-only question.
+    fun permissions(server: String): Boolean {
+        val check = status(server) ?: return false
+        return server !in errors && (check.info == null || supportsPermissions(check.info))
+    }
+    /** The installed plugin was read and is older than recommendations on approvals. */
+    fun outdated(server: String) = status(server)?.info?.let { !supportsPermissions(it) } == true
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
@@ -216,8 +253,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 logAdvice(old?.info, info, server)
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
-                    val probe = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
-                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    val probe = readPrivacy(server, client, connection)
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)

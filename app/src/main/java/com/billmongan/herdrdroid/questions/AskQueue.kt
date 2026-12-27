@@ -192,9 +192,22 @@ internal const val MASK = "[masked]"
 /** Without spaces and without the lines of a box drawn around it. */
 private fun String.packed() = filterNot { it.isWhitespace() || it in '\u2500'..'\u257f' }
 
-/** Whether [screen], the rows of a card without a command of its own, holds this request's command. A short one proves nothing. */
-internal fun AskItem.commandIn(screen: String): Boolean =
-    command.packed().let { !cut && MASK !in it && it.length >= 8 && it in screen.packed() }
+/**
+ * Whether this request's command stands on rows of its own in [screen], the rows of a card without a command block. A
+ * sentence that quotes the command, or a longer command, is another question. A short one proves nothing.
+ */
+internal fun AskItem.commandIn(screen: String): Boolean {
+    val mine = command.packed()
+    if (cut || MASK in mine || mine.length < 8) return false
+    val rows = screen.lines().map { it.packed().removePrefix("Command:") }
+    return rows.indices.any { from ->
+        var at = 0
+        var next = from
+        while (next < rows.size && rows[next].isNotEmpty() && at < mine.length && mine.startsWith(rows[next], at)) at += rows[next++].length
+        // Another row right under it can be the rest of a longer command, unless it asks.
+        at == mine.length && rows.getOrNull(next).orEmpty().let { it.isEmpty() || it.endsWith("?") }
+    }
+}
 
 /**
  * Whether [card], a command an approval card shows, is the one of this request. The screen wraps lines, so spaces do

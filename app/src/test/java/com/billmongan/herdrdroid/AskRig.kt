@@ -115,6 +115,8 @@ internal open class AskSide(id: String) : Herdr.Commands {
     var answerBreaks = false
     /** Whether the lists fail once a code has arrived. */
     var downAfterCode = false
+    /** Whether the computer names its private panes; until it does, no coordinator's words show. */
+    var saysPrivacy = false
     /** Every other command, such as one that types into a pane. */
     val others = mutableListOf<String>()
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
@@ -129,6 +131,7 @@ internal open class AskSide(id: String) : Herdr.Commands {
             if ("'${codeTool.gateAt}'" in command) codeTool.gate?.await()
             return codeTool.answer(command, text)
         }
+        if (saysPrivacy && command.endsWith(" - privacy")) return ExecResult(0, """{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""", "")
         if (" ask-queue " !in command) return plugins.input(command, input) ?: ExecResult(0, "", "").also { others += command }
         check(expectedConnection === connection) { "an answer on another connection" }
         val args = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).map { it.groupValues[1] }.toList()
@@ -496,5 +499,16 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         state("panes", listOf(a.pane(), com.billmongan.herdrdroid.herdr.Pane("p9", "t9", "w1", "codex",
             com.billmongan.herdrdroid.herdr.Status.IDLE, "", "/work", tabLabel = name, terminalId = "t9")))
         vm.coordinatorSync.files[a.server.id] = com.billmongan.herdrdroid.cogload.CoordinatorFile(name = name)
+    }
+
+    /** The app has read the recommendations plugin and the private panes of [a], as it does before it shows a coordinator's words. */
+    fun adviceChecked() {
+        a.saysPrivacy = true
+        val advice = vm.pluginChecks.recommendations
+        advice.refresh(a.server.id, force = true)
+        runBlocking { advice.readPrivacy(a.server.id, a.client, checkNotNull(a.connection)) }
+        val end = System.nanoTime() + 8_000_000_000L
+        while (!advice.permissions(a.server.id) && System.nanoTime() < end) { idle(); Thread.sleep(2) }
+        check(advice.permissions(a.server.id)) { "the plugin was not read: ${advice.line(a.server.id)}" }
     }
 }

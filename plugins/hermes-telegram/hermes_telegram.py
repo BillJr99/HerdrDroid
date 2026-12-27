@@ -96,13 +96,23 @@ _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x80-\x9f​-‏‪-‮⁦-⁩]")
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
 
 
-def clean(text) -> str:
+def _terminal_text(text) -> str:
     """Terminal-safe text: escape sequences dropped, control and bidi characters shown as spaces."""
     if text is None:
         return ""
     if not isinstance(text, str):
         text = str(text)
     return _CTRL.sub(" ", _ANSI.sub("", text).replace("\t", "    ").replace("\r", ""))
+
+
+# A terminal wrap can put any substring in column zero. Reserve the pane's
+# header anywhere in outside text, even when the # arrives in the next delta.
+_HEADER_NUMBER = re.compile(r"(?<=== approval )#|(?<=== question )#")
+
+
+def clean(text, tail="") -> str:
+    value = _terminal_text(text).replace("\n", "\n    ")
+    return _HEADER_NUMBER.sub("No. ", tail + value)[len(tail):]
 
 
 def message_text(row) -> str:
@@ -1161,11 +1171,13 @@ class App:
         kind = params.get("type")
         payload = params.get("payload") if isinstance(params.get("payload"), dict) else {}
         if kind == "message.delta":
-            text = clean(payload.get("text"))
+            text = clean(payload.get("text"), self.stream_tail if self.streaming else "")
             if text:
                 if not self.streaming:
                     self.out("hermes> ", end="")
                     self.streaming = True
+                    self.stream_tail = ""
+                self.stream_tail = (self.stream_tail + text)[-len("== approval "):]
                 self.out(text, end="")
         elif kind == "message.complete":
             if self.streaming:
@@ -1258,7 +1270,7 @@ class App:
     @staticmethod
     def command_whole(payload) -> bool:
         command = payload.get("command")
-        return isinstance(command, str) and 0 < len(command) <= MAX_COMMAND_SHOWN
+        return isinstance(command, str) and 0 < len(command) <= MAX_COMMAND_SHOWN and not _HEADER_NUMBER.search(_terminal_text(command))
 
     def _target_for(self, p):
         """Lock held: the Target for payload ``p`` in this attachment epoch (numbered once)."""
@@ -1287,8 +1299,8 @@ class App:
         n = t.number
         if t.kind == "approval":
             self.out(f"== approval #{n} ==")
-            command = clean(p.get("command"))
             if t.whole:
+                command = _terminal_text(p.get("command"))
                 self.out("command (redacted by Hermes, shown in full):")
                 for line in command.split("\n"):
                     self.out(f"  | {line}")
@@ -1297,7 +1309,8 @@ class App:
                 # apart from a reason row, however wide the pane is.
                 self.out(f"-- end of command #{n} --")
             else:
-                self.out(f"command: (too long or empty to show in full; deny only)  {command[:400]}")
+                command = clean(p.get("command"))
+                self.out(f"command: (cannot show verbatim; deny only)  {command[:400]}")
             if p.get("description"):
                 self.out(f"reason: {clean(p.get('description'))}")
             self.out("choices: " + ", ".join(self.allowed_choices(t)) + f"   (/approve {n} CHOICE, /deny {n})")
@@ -1719,7 +1732,8 @@ def run_tui(stdin=sys.stdin, no_attach=False) -> int:
     try:
         while True:
             try:
-                line = input("> " if not app.session_id else f"{app.title[:20]}> ")
+                title = app.title[:20].replace("\n", " ") if app.session_id else ""
+                line = input("> " if title.strip() in ("user", "hermes") else f"{title}> ")
             except EOFError:
                 break
             try:

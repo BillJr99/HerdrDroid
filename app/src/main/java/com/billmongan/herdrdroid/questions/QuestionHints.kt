@@ -19,7 +19,6 @@ import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
-import com.billmongan.herdrdroid.herdr.tmpProbe
 import com.billmongan.herdrdroid.adviceQuotaHold
 import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.sendAdvice
@@ -83,13 +82,14 @@ internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<
     )
     val keys = mutableSetOf<String>()
     for (q in open) {
+        if (q.permission && !q.boundPermission) continue
         val own = q.pane.id == target.id
         if (q.key in sent || q.key in keys || (own || q.pane.tabId == target.tabId) && !(own && q.isProse)) continue
         val line = JSONObject().put("id", q.id).put("digest", q.digest)
             .put("agent", q.pane.coordinatorTab.ifBlank { q.pane.agent.orEmpty() }).put("question", q.question)
             .put("options", JSONArray(q.options)).put("context", q.context)
-            .apply { if (own) put("source", "This is your own request") }.toString()
-        if (notice.length + line.length + 1 > 8192) continue
+            .apply { if (own) put("source", "This is your own request") }.toString().noticeData()
+        if (notice.length + line.length + 1 > NOTICE_MOST) continue
         notice.append('\n').append(line)
         keys.add(q.key)
     }
@@ -117,13 +117,14 @@ internal fun readQuestionHints(
                 2 -> serverQuestion(o, file, open)?.takeUnless { it.shortened }
                 else -> null
             } ?: continue
-            if (containsKey(q)) continue
+            if (containsKey(q) || q.permission && !q.boundPermission) continue
             val reason = o.opt("reason") as? String ?: continue
             val answers = when (val a = o.opt("answer")) {
                 is String -> listOf(a)
                 is JSONArray -> List(a.length()) { a.opt(it) as? String ?: "" }
                 else -> continue
             }
+            if (q.permission && answers.singleOrNull() !in q.options) continue
             if (answers.isEmpty() || answers.size != answers.distinct().size || reason.length > 200 ||
                 answers.any { it.length > 500 || o.opt("v") == 1 && answers.size > 1 && it !in q.options }) continue
             if ((answers + reason).any { it.isBlank() || it.any(Char::isISOControl) || BangCommands.hidden(it) }) continue
@@ -168,7 +169,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
             val pane = vm.paneOn(server, paneId)
             val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
-            if (q != null) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
+            if (q != null && !q.permission) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
         }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
@@ -191,7 +192,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
         val probe = probes[server] ?: return ADVICE_SOON
         val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
         val private = vm.paneIsPrivate(server, pane, probe) ?: return "Checking which panes are private."
-        return if (pane.canShareAdvice(lead, private, includeOwn = true) && asks(pane).any(matches)) ADVICE_SOON else ADVICE_LEFT_OUT
+        val ask = asks(pane).filter(matches)
+        if (!private && ask.isNotEmpty() && ask.all { it.permission }) {
+            // Never asked, so never "on its way".
+            if (ask.none { it.boundPermission }) return ADVICE_LEFT_OUT
+            if (!vm.pluginChecks.recommendations.permissions(server))
+                return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
+        }
+        return if (pane.canShareAdvice(lead, private, includeOwn = true) && ask.isNotEmpty()) ADVICE_SOON
+        else leftOutLine(private)
     }
 
     suspend fun privacyChanged(server: String) {
@@ -220,7 +229,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
     }
 
     private fun kept(q: AdviceQuestion, lead: String) =
-        if (q.shortened) null else vm.waiting.keptAdvice.question(q.keptKey(lead))
+        if (q.permission || q.shortened) null else vm.waiting.keptAdvice.question(q.keptKey(lead))
 
     private fun enabled(server: String) = (vm.agentMessagingForeground || vm.watching) && !vm.locked &&
         vm.coordinatorAdviceEnabled(server) && vm.serverLive(server)
@@ -256,7 +265,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             val rec = previous.singleOrNull { r -> r.asked.all { continues(it, q) } } ?: OpenPrompt(q)
             previous.remove(rec)
             records += rec
-            val current = if (!q.shortened) q else {
+            val current = if (q.permission || !q.shortened) q else {
                 val id = rec.asked.firstOrNull { it.shortened && it.digest == q.digest }?.id
                     ?: java.util.UUID.randomUUID().toString().replace("-", "")
                 q.copy(id = id)
@@ -317,9 +326,12 @@ internal class QuestionHints(private val vm: AppViewModel) {
             }
             jobs[server] = vm.viewModelScope.launch {
                 try {
-                    val probe = client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true)
+                    val probe = vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                     if (!current()) return@launch
-                    fun open() = vm.adviceQuestions(server, lead, probe)
+                    val service = vm.pluginChecks.recommendations
+                    fun open() = vm.adviceQuestions(server, lead, service.probe(server)).filter {
+                        !it.permission || it.boundPermission && service.permissions(server)
+                    }
                     fun AdviceQuestion.dialogOfLead() = pane.id == lead.id && !isProse
                     val raw = open().filterNot { it.dialogOfLead() && it.alreadyMarked }
                     val questions = reconcilePrompts(server, raw)
@@ -349,7 +361,6 @@ internal class QuestionHints(private val vm: AppViewModel) {
                             if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
-                    val service = vm.pluginChecks.recommendations
                     if (questions.isNotEmpty() && service.installed(server)) {
                         val r = client.commands?.immediate(serverHintsCommand, 5L, connection)
                             ?: client.ssh.execNow(serverHintsCommand, 5L, connection)
@@ -380,13 +391,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
-                    if (service.handles(server)) return@launch
+                    val local = ready.filter { it.permission || !service.handles(server) }
                     val skip = (sent - sent.toAskAgain(overdue)) + found.keys.map { it.key }
-                    val batch = alternate?.let { questionNotice(it, ready.filter { q -> q.dialogOfLead() }, skip) }
-                        ?: questionNotice(lead, ready, skip) ?: return@launch
+                    val batch = alternate?.let { questionNotice(it, local.filter { q -> q.dialogOfLead() }, skip) }
+                        ?: questionNotice(lead, local, skip) ?: return@launch
                     val target = batch.target
                     val requested = raw.filterIndexed { i, _ -> questions[i].key in batch.keys }.map { it.key }
-                    fun allowed() = current() && !service.handles(server) && !CogloadPrefs.quiet(vm.getApplication()) &&
+                    val permissionsOnly = local.filter { it.key in batch.keys }.all { it.permission }
+                    fun allowed() = current() && service.probe(server) != null &&
+                        (!service.handles(server) || permissionsOnly) && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, target, probe) == false &&
                         (target.id == lead.id || backup(server, lead, probe)?.let { sameOccupant(it, target) } == true) &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
@@ -416,17 +429,30 @@ internal class QuestionHints(private val vm: AppViewModel) {
     }
 }
 
+/** The coordinator's words show only for a live pane known to be public; one that is gone or can't be told is treated as private. */
+private fun AppViewModel.adviceHidden(serverId: String, paneId: String): Boolean {
+    val pane = paneOn(serverId, paneId) ?: return true
+    return paneIsPrivate(serverId, pane, pluginChecks.recommendations.probe(serverId) ?: tmpProbeFor(serverId)) != false
+}
+
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, prompt: Prompt): QuestionAdvice? {
-    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
+    if (adviceHidden(serverId, paneId)) return null
     if (!locked && coordinatorAdviceEnabled(serverId) && adviceLead(serverId)?.id == paneId) {
         ownRecommendation(prompt)?.let { return it }
+    }
+    if (asksPermission(prompt)) {
+        val target = adviceLead(serverId) ?: return null
+        if (!pluginChecks.recommendations.permissions(serverId)) return null
+        val live = adviceQuestions(serverId, target, pluginChecks.recommendations.probe(serverId)).singleOrNull { it.boundPermission && it.matches(serverId, paneId, prompt) }
+            ?: return null
+        return waiting.batch.questionHints.lookup(serverId) { it.id == live.id && it.digest == live.digest }
     }
     return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, prompt) }
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForPrompt(serverId, pane, prompt).singleOrNull { it.matches(serverId, paneId, prompt) } }
 }
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? {
-    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
+    if (adviceHidden(serverId, paneId)) return null
     return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForProse(serverId, pane, question).singleOrNull() }
 }
@@ -435,7 +461,6 @@ private fun AppViewModel.keptRecommendation(server: String, paneId: String, card
     if (locked || !coordinatorAdviceEnabled(server)) return null
     val lead = adviceLead(server) ?: return null
     val pane = paneOn(server, paneId) ?: return null
-    if (paneIsPrivate(server, pane) == true) return null
     val q = card(pane)?.takeUnless { it.shortened } ?: return null
     return waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
 }
@@ -453,11 +478,20 @@ internal const val ADVICE_WAITING = "Recommendation on its way"
 internal const val ADVICE_SOON = "Recommendation on its way"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
-internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
+internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a secret or is not all in view."
+/** 2.3.7 (hd237-advice-approvals, gap 5): the split reasons for a left-out card. */
+internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
+internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
+internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
+internal const val ADVICE_CHECKING = "Checking the recommendations plugin on this server."
+internal const val ADVICE_READING = "No recommendation yet: the app is still reading this request."
+/** The true reason a card is left out. */
+internal fun leftOutLine(isPrivate: Boolean): String = if (isPrivate) ADVICE_PRIVATE else ADVICE_LEFT_OUT
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
-    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, NONE_SET, ADVICE_OFF)
+    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
+    ADVICE_UNREADABLE, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
@@ -494,7 +528,11 @@ internal fun AppViewModel.adviceHold(server: String): String? {
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, prompt: Prompt): String? =
     if (prompt.hermesClarify || prompt.hermesTelegram || questionAdvice(serverId, paneId, prompt) != null) null
-    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt) }) { it.matches(serverId, paneId, prompt) }
+    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt, instance = "shown") }) { it.matches(serverId, paneId, prompt) }?.let { line ->
+        // Without its own occurrence a permission is never sent, so it is not on its way.
+        if (line == ADVICE_SOON && asksPermission(prompt) && prompt.ompCallId.isNullOrBlank() && occurrenceOf(serverId, paneId, prompt,
+                visibleQuestions().firstOrNull { it.source.serverId == serverId && it.source.pane.id == paneId }).isBlank()) ADVICE_READING else line
+    }
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, question: TextQuestion): String? =
     waiting.batch.questionHints.note(serverId, paneId, { adviceForProse(serverId, it, question) }) { it.matches(serverId, paneId, question) }

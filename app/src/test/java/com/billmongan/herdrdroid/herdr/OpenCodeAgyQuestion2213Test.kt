@@ -23,6 +23,12 @@ class OpenCodeAgyQuestion2213Test {
     private val labels = listOf("Stop and report (Recommended)", "Clean them up")
     private val question = "The release check found 3 stale branches on the build server. What should I do next?"
 
+    @Test fun anUnknownOpenCodeFrameDoesNotTakePlainYesNoKeys() {
+        val framed = "┃  Questions\n┃\n┃  Continue? (y/n)\n┃  ↑↓ select  enter confirm  esc dismiss"
+        assertNull(detectPrompt(framed, true, "opencode"))
+        assertEquals(listOf("y", "n"), detectPrompt("Continue? (y/n)", true, "opencode")?.choices?.map { it.keys })
+    }
+
     @Test fun openCodeQuestionIsAnAnswerableCardWithDigitsAndItsOwnAnswerRow() {
         for (name in listOf("question", "question-down", "question-own")) {
             val p = checkNotNull(detectPrompt(screen("opencode", name), true, "opencode")).forCard()

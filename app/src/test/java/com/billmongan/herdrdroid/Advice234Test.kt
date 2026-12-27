@@ -55,6 +55,7 @@ import com.billmongan.herdrdroid.ui.QuestionsScreen
 import com.billmongan.herdrdroid.ui.WithQuestionAdvice
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +79,8 @@ internal class AdviceSide(id: String) : AskSide(id) {
     /** Whether the coordinator's file is there. */
     var named = true
     var settings = JSONObject()
+    /** The names this computer keeps private; another phone can change them. */
+    var privateNames = listOf("hermes")
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
     /** So many times the computer has no free channel for an answer: it never runs. */
@@ -107,7 +110,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
 {"result":{"tabs":[${rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }}]}}""")
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
-        command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
+        command.endsWith(" - privacy") -> ok(JSONObject().put("ok", true).put("agents", JSONArray()).put("tmp", JSONArray()).put("private", JSONArray(privateNames)).toString())
         "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"${coordinator.label}","pane_id":"${coordinator.id}","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
         log != null && "transcript.py" in command -> { logReads++; log?.invoke()?.let(::ok) ?: ExecResult(1, "", "the log can't be read") }
@@ -314,15 +317,15 @@ class Advice234Test {
         }
     }
 
-    @Test fun aReopenedShortCommandGetsItsOwnAnswerFile() = adviceRig {
+    @Test fun aReopenedShortCommandCannotReceiveAnApproval() = adviceRig {
         val boxes = com.billmongan.herdrdroid.questions.AdviceChatMatch237Test()
         a.workerAgent = "omp"
         question(a, boxes.shortenedBox("2m"))
         look(); later()
-        assertEquals(1, a.leadAnswers("garden", "Approve"))
+        assertEquals(0, a.leadAnswers("garden", "Approve"))
         later()
         fun advice() = vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))
-        assertEquals("Approve", advice()?.answer)
+        assertNull(advice())
         a.worker.status = "idle"
         a.worker.frame = "Done.\n❯ "
         look(); later()
@@ -335,7 +338,7 @@ class Advice234Test {
         val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
         val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
         assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
-            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
+            0, requests.size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
@@ -414,6 +417,19 @@ class Advice234Test {
         rule.onAllNodesWithTag("recommended-soon").assertCountEquals(0)
     }
 
+    @Test fun aPaneMadePrivateOnAnotherPhoneLosesTheCoordinatorsHint() = adviceRig {
+        a.ask("Q-1"); look(); later()
+        a.leadAnswers("Q-1", "no"); later(); later()
+        fun shown() = vm.waiting.hintOf(vm.waiting.open().single { it.item.id == "Q-1" })?.coordinator == true
+        assertTrue("public", shown())
+        a.privateNames = listOf("hermes", "worker")
+        later(31); later()
+        assertFalse("private now, on the same connection", shown())
+        a.privateNames = listOf("hermes")
+        later(31); later()
+        assertTrue("public again", shown())
+    }
+
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */
     @Test fun aRequestIsAskedAboutWithItsMaskedPartStillMasked() = adviceRig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, "/srv/approvals")
@@ -421,9 +437,9 @@ class Advice234Test {
         a.ask("Q-2", tab = "t9")
         look(); later()
         val line = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-1\"") })
-        assertEquals("tool --key [masked] run", line.getString("command"))
+        assertEquals("the command is masked", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
-        assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
+        assertEquals(listOf("", "", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
         assertFalse(line.has("note"))
         val own = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-2\"") })
         assertEquals("This is your own request", own.getString("note"))
@@ -494,6 +510,13 @@ class Advice234Test {
         rule.waitForIdle()
         settle { a.keys.any { "enter" in it } }
         assertEquals("three rows down", "down down down enter", a.keys.joinToString(" "))
+    }
+
+    @Test fun aCommandThatMayHoldASecretIsNeverCalledOnItsWay() = adviceRig {
+        question(a, permission.replace("ls part1 part2", "deploy --token sample-value"))
+        look(); later(); look()
+        assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertTrue(a.prompts.none { "sample-value" in it })
     }
 
     /** An agent's own permission dialog is an approval too. The advice is for this command and no other. */

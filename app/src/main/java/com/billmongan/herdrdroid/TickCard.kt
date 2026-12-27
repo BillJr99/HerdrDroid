@@ -103,6 +103,8 @@ internal fun AppViewModel.queueTick(a: HeldAnswer): Boolean {
     return true
 }
 
+internal const val LOCKED_BEFORE_SENT = "The app locked before every step was sent."
+
 /** Both views share this sender. Only the original connection, occupant and question can spend a tap. */
 internal class TickCard(
     private val vm: AppViewModel, private val first: HeldAnswer, private val target: AppViewModel.CardTarget,
@@ -132,8 +134,8 @@ internal class TickCard(
         vm.heldTarget(first)?.let(::sameTarget) == true &&
         (call == null || vm.runningCall(first.server, first.pane.id, menu = first.prompt.claudeAsk) == call)
 
-    fun stop() {
-        reason = CURRENT_CARD_NOTE
+    fun stop(why: String = CURRENT_CARD_NOTE) {
+        reason = why
         removal?.cancel()
         queue.stop()
         if (active && vm.tickCards[key] === this) vm.tickCards.remove(key)

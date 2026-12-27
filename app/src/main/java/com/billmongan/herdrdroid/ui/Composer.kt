@@ -151,6 +151,24 @@ object SlashCommands {
 }
 
 /**
+ * bugs-f3d96feadb: what the split Send button shows and announces. A steer or queue label describes
+ * its own action, so it is announced as itself; with no override the button says Send and announces
+ * what that click does (immediately, or when a working agent is ready).
+ */
+internal fun splitSendLabels(
+    sendLabel: String?,
+    steerLabel: String?,
+    working: Boolean,
+    hasText: Boolean,
+    steered: Boolean,
+): Pair<String, String> {
+    val workingSteer = working && steerLabel != null && hasText
+    val visible = sendLabel ?: (if (workingSteer) steerLabel else null) ?: "Send"
+    val announced = if (sendLabel != null || workingSteer) visible else if (steered) "Send when ready" else "Send immediately"
+    return visible to announced
+}
+
+/**
  * The message box for every chat: text that grows to six lines; a + button for attaching a file;
  * the mic for dictation (Android's own speech recognizer, so the text can be checked before it
  * is sent); "/" for the agent's commands; and Send, which becomes Stop while the agent is working
@@ -223,7 +241,7 @@ fun ChatComposer(
 
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
-        val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        val (label, announced) = splitSendLabels(sendLabel, steerLabel, working, value.isNotBlank(), onSteer != null)
         // The split surface shows for every working draft that carries Stop or Steer. Without
         // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
@@ -243,10 +261,10 @@ fun ChatComposer(
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = if (onSteer != null) "Send when ready" else "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
+                                onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                         Box(

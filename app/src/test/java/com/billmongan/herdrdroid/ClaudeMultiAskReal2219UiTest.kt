@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.QuestionView
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -91,11 +92,18 @@ class ClaudeMultiAskReal2219UiTest {
     }
 
     @Test fun chatViewTicksTheThirdBoxWithArrowsAndSpace() {
-        // The screen after the keys, drawn by the model the captures check ([ClaudeMultiAskReal2219Test]).
-        val after = ClaudeAskSim(simQuestions("q3.json"), 60).also { s -> listOf("1", "1", "down", "down", "space").forEach(s::press) }.screen()
-        chat(capture("q3-t3-60.visible.ansi"), after) { f ->
+        val sim = ClaudeAskSim(simQuestions("q3.json"), 60).also { it.press("1"); it.press("1") }
+        chat(capture("q3-t3-60.visible.ansi"), sim.screen()) { f ->
+            // Claude redraws focus after the arrows. Only Space changes the tick.
+            f.afterKeys = { keys ->
+                keys.split(" ").forEach(sim::press)
+                sim.screen()
+            }
             tap(f, "Stage rm-wrapper lane check")
-            assertEquals("notice=${f.vm.notice}", listOf("down down space"), f.sent)
+            val card = f.vm.tickCards.values.single()
+            f.drainWithTime { card.display.sending.isEmpty() }
+            assertEquals("notice=${f.vm.notice}", listOf("down down", "space"), f.sent)
+            assertNull(card.display.note)
         }
     }
 

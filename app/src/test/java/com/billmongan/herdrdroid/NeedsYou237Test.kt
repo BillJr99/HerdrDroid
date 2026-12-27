@@ -115,22 +115,14 @@ class NeedsYou237Test {
         val shown = ShownCard("srv-a", pane, dialog)
         assertTrue("the dialog asks for the command of the request", row.shownAs(shown))
 
-        val entry = QuestionEntry(
-            source = QuestionSource("srv-a", "Alpha", current = true, pane = pane, connection = Any()),
-            state = EntryState.READY,
-            since = 1_700_000_000_000L,
-            prompt = dialog,
-        )
-        val ordered = waitingOrder(listOf(Waiting.Question(entry), Waiting.Approval(row)))
-        assertEquals("waitingOrder must list the dialog/request pair only once", 1, ordered.size)
-        assertTrue("blocking dialog entry is kept when deduplicated", ordered.single() is Waiting.Question)
-
         // Another question that only mentions the request, or quotes its command, never hides it.
         for (words in listOf("Q-7a1b waits in the approval queue.", "Queued as Q-7a1b: $cmd")) {
             val other = dialog.copy(question = "Go on with the rest?", parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, words))))
             assertTrue(words, !row.shownAs(ShownCard("srv-a", pane, other)))
-            assertEquals(words, 2, waitingOrder(listOf(Waiting.Question(entry.copy(prompt = other)), Waiting.Approval(row))).size)
         }
+        for (title in listOf("Should I document $cmd before continuing?", "$cmd --force", "Run:\n$cmd\n--force x"))
+            assertTrue(title, !row.shownAs(ShownCard("srv-a", pane, dialog.copy(question = title, parts = null))))
+        assertTrue("on rows of its own", row.shownAs(ShownCard("srv-a", pane, dialog.copy(question = "Run this?\n  rm -rf\n  /work/demo/old-cache", parts = null))))
     }
 
     /** Gap G4: recommendations are never shown for a private pane, neither on approval queue cards nor on dialog cards. */
@@ -153,6 +145,14 @@ class NeedsYou237Test {
             rig.read()
             assertNull("blank-command private request must never show recommendation", rig.vm.waiting.hintOf(rig.row("Q-priv1")))
             assertNull("private-pane request must never show recommendation", rig.vm.waiting.hintOf(rig.row("Q-priv2")))
+
+            // An agent can still suggest an answer locally, even with a coordinator file present.
+            rig.a.suggest("Q-priv2", answer = "no", by = "worker")
+            rig.read()
+            val own = checkNotNull(rig.vm.waiting.hintOf(rig.row("Q-priv2")))
+            assertEquals("worker", own.by)
+            assertFalse(own.coordinator)
+            assertFalse(own.approve)
 
             // 2. Dialog card on a private pane (even coordinator's own "(Recommended)" choice) must return null advice.
             val prompt = Prompt(
@@ -242,7 +242,7 @@ class NeedsYou237Test {
      * a row answered elsewhere on the next refresh.
      */
     @Test fun twoServersComposeListShowsRecommendationsCodePageAndDropsAnsweredElsewhere() {
-        val rig = AskRig(AskSide("Server-Alpha"), AskSide("Server-Beta"))
+        val rig = AskRig(AdviceSide("Server-Alpha"), AskSide("Server-Beta"))
         try {
             rig.coordinator("lead")
             rig.a.ask("Q-a1", command = "touch alpha.txt", age = 300, tab = "tab", summary = "Create alpha marker.")

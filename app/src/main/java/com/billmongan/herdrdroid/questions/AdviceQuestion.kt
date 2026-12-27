@@ -37,8 +37,9 @@ import com.billmongan.herdrdroid.ui.TextQuestion
 internal data class AdviceQuestion(
     val id: String, val digest: String, val pane: Pane, val question: String,
     val options: List<String>, val context: String, val serverId: String = "",
-    private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false,
+    private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false, val boundPermission: Boolean = false,
 ) {
+    val permission get() = card?.let(::asksPermission) == true
     val shortened get() = isOmpCut(card) && card?.ompFromLog != true
     val isProse get() = prose != null
 
@@ -47,6 +48,7 @@ internal data class AdviceQuestion(
 
     /** The same card as [other], for an answer asked on one reading and a later one of the same open prompt. */
     internal fun fits(other: AdviceQuestion): Boolean {
+        if (permission || other.permission) return id == other.id && digest == other.digest
         val a = card ?: return false
         val b = other.card ?: return false
         return serverId == other.serverId && pane.id == other.pane.id && sameFit(a, b)
@@ -78,12 +80,16 @@ internal data class AdviceQuestion(
         this.serverId == serverId && pane.id == paneId && prose == question
 }
 
+/** Telegram panes stay out even when hermes CLI panes share: direct messages are never coordinator input. */
+private val telegramName = Regex("^hermes[-_ ]telegram(?:[-_ ]|$)", RegexOption.IGNORE_CASE)
+internal fun isHermesTelegramName(name: String): Boolean = telegramName.containsMatchIn(name)
+
 internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn: Boolean = false): Boolean =
     privatePane == false && coordinatorLabel.matches(agent.orEmpty()) && coordinatorLabel.matches(coordinatorTab) &&
         !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe &&
         (includeOwn && sameOccupant(this, target) || id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
             !coordinatorTab.equals(target.coordinatorTab, true)) &&
-        listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
+        listOfNotNull(agent, tabLabel, serverTabLabel, title).none(::isHermesTelegramName)
 
 /** The command text a card shows, whole or cut: its command block, or the question when the box only shows rows. */
 internal fun visibleCommand(p: Prompt): String {
@@ -102,7 +108,8 @@ private val sensitive = Regex(
         """|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"""
 )
 
-private fun unsafe(text: String): Boolean = sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
+private val secretFlag = Regex("""(?i)--(?:token|secret|authorization)(?:\s|=)""")
+internal fun unsafe(text: String): Boolean = secretFlag.containsMatchIn(text) || sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
     redactCommandText(text) != text
 
 /** 2.3.4: what an agent wrote before its question is only left out when it may hold a secret. Its question can still be advised on. */
@@ -113,7 +120,7 @@ private fun hashFields(fields: List<String>) =
 
 private fun candidate(
     server: String, pane: Pane, instance: String, step: Int, question: String, options: List<String>,
-    context: String, card: Prompt? = null, prose: TextQuestion? = null,
+    context: String, card: Prompt? = null, prose: TextQuestion? = null, boundPermission: Boolean = false,
 ): AdviceQuestion {
     val digest = hashFields(listOf(question) + options)
     val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
@@ -121,7 +128,7 @@ private fun candidate(
     return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server,
         // A copy has no rows of its own, and they tell whether the command was shortened.
         card?.let { it.copy(selected = null).withSpanOf(it) }, prose,
-        alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
+        boundPermission = boundPermission, alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
 }
 
 internal fun adviceForProse(server: String, pane: Pane, q: TextQuestion, mark: String = q.message): List<AdviceQuestion> {
@@ -158,24 +165,43 @@ private fun permissionText(p: Prompt): String? =
     (askRows(p) + listOfNotNull(p.parts?.command, p.approvalIdentity?.takeUnless(hash::matches))).map { it.trim() }
         .filter { it.isNotEmpty() && it.words() != p.question.words() }.distinct().joinToString("\n").ifBlank { null }
 
+/** What a masked or secret-holding command says instead of its text, on both ask paths. */
+internal const val MASKED_COMMAND = "the command is masked"
+
+/** The command text the coordinator may see: replaced when it is masked or holds a secret word. */
+internal fun shareableCommand(item: AskItem): AskItem =
+    if (item.masked || unsafe(item.command)) item.copy(command = MASKED_COMMAND, masked = true, summary = "", reason = "", cwd = "")
+    else item.copy(summary = shareable(item.summary), reason = shareable(item.reason), cwd = shareable(item.cwd))
+
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
 ): List<AdviceQuestion> {
-    if (p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
+    if (p.hermesTelegram || p.hermesExpandCommand ||
         p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
         p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
     val context = shareable(turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty())
-    if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
-        p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
-
     if (asksPermission(p)) {
         // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
         // one command never fits the next.
-        val asked = permissionText(p)?.takeUnless { partlyRead(p) || unsafe(it) } ?: return emptyList()
-        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked",
-            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
+        // A secret question or choice cannot be shown at all; a secret command still asks, masked.
+        if (unsafe(p.question) || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
+        val raw = permissionText(p) ?: return emptyList()
+        // Secret words never travel: the masked form says what happened instead of the text.
+        val hidden = unsafe(raw) || unsafe(p.approvalIdentity.orEmpty()) || p.parts?.blocks?.any { unsafe(it.text) } == true
+        val asked = if (hidden) MASKED_COMMAND else raw
+        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() } ?: instance
+        val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
+            (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
+            !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
+        // Keep a diagnostic description for cards that cannot receive advice.
+        val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
+        val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence, if (hidden) "" else p.approvalIdentity.orEmpty()))
+        return listOf(candidate(server, pane, "permission:$identity", 0, "${p.question}\n$asked$incomplete",
+            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound))
     }
+    if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
+        p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
     val tool = turn.filterIsInstance<ToolItem>()
         .firstOrNull { it.name in askTools }?.takeIf { it.state == ToolState.RUNNING || it.name.endsWith("_async") }
     val options = shownChoices(p.choices, p.copilotAsk).filterNot { isTypedAnswerChoice(it.label) || it.keys == OmpAsk.SUBMIT || it.label == OmpAsk.CANCEL_LABEL }
@@ -207,6 +233,16 @@ internal fun AppViewModel.hasAdviceQuestions(server: String): Boolean = !locked 
     )
 
 /** A confirmed card can stay open in chat while the list is hidden. Never take text from the raw terminal. */
+/** Which open request [prompt] is, or blank when the app can't tell. */
+internal fun AppViewModel.occurrenceOf(server: String, paneId: String, prompt: Prompt, entry: QuestionEntry?): String {
+    // The feed preserves both values across redraws. Its counter alone restarts with the app.
+    if (asksPermission(prompt) && entry != null && entry.generation > 0) return "feed:${entry.since}:${entry.generation}"
+    if (server != current?.id) return ""
+    return questionsFor(paneId).lastOrNull()?.takeIf {
+        it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
+    }?.key.orEmpty()
+}
+
 internal fun AppViewModel.adviceQuestions(
     server: String, target: Pane, probe: TmpProbeResult? = tmpProbeFor(server),
 ): List<AdviceQuestion> {
@@ -227,10 +263,7 @@ internal fun AppViewModel.adviceQuestions(
             val prompt = entry?.prompt ?: cached?.prompt ?: continue
             val pane = entry?.source?.pane ?: cached?.pane ?: continue
             if (!allowed(pane) || recentAnswerAge(server, pane.id) { it == prompt || com.billmongan.herdrdroid.herdr.sameOmpBox(it, prompt) } != null) continue
-            val open = if (server == current?.id) questionsFor(pane.id).lastOrNull()?.takeIf {
-                it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
-            } else null
-            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), open?.key.orEmpty()))
+            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), occurrenceOf(server, pane.id, prompt, entry)))
         }
         for (wait in prose.open()) {
             if (wait.serverId == server && allowed(wait.pane)) addAll(adviceForProse(server, wait.pane, wait.question, wait.mark))

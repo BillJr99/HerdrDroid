@@ -98,6 +98,9 @@ import org.json.JSONObject
 
 internal val cogloadSections = listOf("Health", "Queue", "Decisions", "Message")
 
+/** A successful poll clears the note, except the Since follow-up after a failed Needs (races-17ff53439e). */
+internal fun cogloadSuccessNote(previous: String?, which: String): String? = if (which == "Since") previous else null
+
 internal fun cogloadSectionSubtitle(section: String): String = when (section) {
     "Status" -> "Counts board cards cached on this phone; no model call and no plugin needed."
     "Needs you" -> "Cards waiting on you plus work finished since your last Mark seen."
@@ -170,7 +173,8 @@ internal fun CogloadScreen(vm: AppViewModel) {
             }
             return
         }
-        pluginNote = null
+        // races-17ff53439e: a successful Since must not erase a Needs error shown just before it.
+        pluginNote = cogloadSuccessNote(pluginNote, which)
         when (which) {
             "Health" -> lines = parseHealth(reply).map { it.line() }.ifEmpty { listOf("No panes reported.") }
             "Queue" -> {
@@ -424,7 +428,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
             // 2.3.6: the recommendations are the ADVICE plugin's settings, so this page keeps only the link to them.
             Column(Modifier.testTag("coordinator-settings-advice")) {
                 Section("Recommendations") {
+                    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f
                     OutlinedButton(onClick = { vm.openAdviceSettings(serverId) },
+                        contentPadding = if (large) PaddingValues(8.dp) else androidx.compose.material3.ButtonDefaults.ContentPadding,
                         modifier = Modifier.testTag("coordinator-recommendations-link")) { Text("Recommendations settings") }
                 }
             }

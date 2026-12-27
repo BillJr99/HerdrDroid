@@ -99,7 +99,7 @@ private fun SettingsGroup(rows: @Composable () -> Unit) =
 @Composable
 internal fun PageBar(title: String, onBack: () -> Unit) = Surface(color = Palette.Card, border = BorderStroke(1.dp, Palette.Line)) {
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink) }
+        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Palette.Ink) }
         BarTitle(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
     }
 }
@@ -433,6 +433,7 @@ internal fun rememberTextSave(say: (String) -> Unit, text: (String) -> String?):
  * It holds no addresses of WebSocket servers, keys, passwords or file contents.
  */
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun Diagnostics() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -445,7 +446,7 @@ private fun Diagnostics() {
         }
     }
     val save = rememberTextSave({ note = it }) { DiagLog.text() }
-    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             // 2.2.7: the newest lines, whole, with a note when the oldest were left out.
             val copy = DiagLog.forClipboard()

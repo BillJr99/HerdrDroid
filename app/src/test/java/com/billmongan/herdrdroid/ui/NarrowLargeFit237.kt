@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -92,7 +91,8 @@ object NarrowLargeFit237 {
         // d) the text does not all fit, has no ellipsis, and nothing opens the whole of it.
         val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
         val pastTheBox = (0 until r.lineCount).any { r.getLineRight(it) > width + 1f }
-        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.length
+        // A visible line end excludes trailing spaces even when every glyph fits.
+        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.trimEnd().length
         if ((pastTheBox || omitted) && !ellipsized && !opensWhole(n)) {
             out += Fault(screen, "d", "$name is cut (box ${width.toInt()}px, last line ends at " +
                 "${r.getLineEnd(r.lineCount - 1, true)} of ${text.length}) with no ellipsis and nothing to open it")
@@ -135,16 +135,22 @@ object NarrowLargeFit237 {
         rootWidth: Float,
         out: MutableList<Fault>,
     ) {
-        // The touch bounds are what a finger reaches, so they are the one measure here too: a target
-        // whose touch area crosses the window edge is reported, not its layout box.
+        // Material expands a small drawing to its touch target. A scroll viewport can clip that
+        // target at either edge. The clipped fragment and the drawing can both be smaller
+        // than the full touch area. Only judge height when visible. Zero height still fails.
         val touch = n.touchBoundsInRoot
-        val heightDp = touch.height / density
         val name = nameOf(n)
-        if (heightDp < 48f) {
-            out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.0f", heightDp)}dp high " +
-                "(${touch.height.toInt()}px), under 48dp")
+        val height = when {
+            n.size.height == 0 -> 0f
+            touch.isEmpty || n.boundsInRoot.isEmpty -> null
+            n.boundsInRoot.height < n.size.height && scrollParent(n) -> null
+            else -> touch.height
         }
-        if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n)) {
+        if (height != null && height < 48f * density) {
+            out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.1f", height / density)}dp high " +
+                "(${height.toInt()}px), under 48dp")
+        }
+        if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n) && !inClosedDrawer(n, rootWidth)) {
             out += Fault(screen, "c", "$name lies outside the window (${touch.left.toInt()}..${touch.right.toInt()} of " +
                 "${rootWidth.toInt()}px) and no scroll parent reaches it")
         }
@@ -179,6 +185,21 @@ object NarrowLargeFit237 {
         }
     }
 
+    // ModalNavigationDrawer keeps the closed sheet composed just outside the window.
+    // Only the fully hidden drawer is exempt from the window edge check. Its open state
+    // is measured separately, including the same buttons and search field.
+    private fun inClosedDrawer(n: SemanticsNode, rootWidth: Float): Boolean {
+        var at = n.parent
+        while (at != null) {
+            if (at.config.getOrNull(SemanticsProperties.TestTag) == "session-drawer") {
+                val x = at.positionInRoot.x
+                return x + at.size.width <= 0f || x >= rootWidth
+            }
+            at = at.parent
+        }
+        return false
+    }
+
     /** An ancestor with a scroll action, which can bring an off-window target into view. */
     private fun scrollParent(n: SemanticsNode): Boolean {
         var at = n.parent
@@ -192,12 +213,15 @@ object NarrowLargeFit237 {
     /**
      * Whether something up the tree opens the whole text. A click is not enough: nearly every card
      * and drawer row is clickable, so only a click whose own label says it opens the whole of the
-     * text (a card's Show raw or Show terminal) counts.
+     * text (a card's Show raw or Show terminal) counts. A box that scrolls sideways also reaches the
+     * whole of a long line, which is how the app shows a one-line command or path: it is cut on
+     * purpose and there is a way to read all of it.
      */
     private fun opensWhole(n: SemanticsNode): Boolean {
         var at: SemanticsNode? = n
         var up = 0
         while (at != null && up < 6) {
+            if ((at.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 0f) return true
             val click = at.config.getOrNull(SemanticsActions.OnClick) != null ||
                 at.config.getOrNull(SemanticsActions.OnLongClick) != null
             if (click && opensWholeLabel(at)) return true

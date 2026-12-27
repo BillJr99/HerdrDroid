@@ -56,7 +56,8 @@ internal fun SettingSwitch(label: String, on: Boolean, note: String? = null, mor
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).tagged(tag)
             .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 4.dp else 12.dp),
     ) {
         Label(label, note, enabled, Modifier.weight(1f))
         if (info != null) AboutInfoIcon(open = infoOpen, about = "About $label") { infoOpen = !infoOpen }

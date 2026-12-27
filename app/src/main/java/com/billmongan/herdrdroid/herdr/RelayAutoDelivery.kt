@@ -80,15 +80,48 @@ internal object RelaySecretScan {
         return pieces.sum() >= 24 && pieces.sum() < 3 * pieces.size
     }
 
-    /** A key or token broken over lines, or one with a known prefix broken by spaces. */
-    private fun split(text: String): Boolean {
+    /**
+     * A key or token broken over lines, or one with a known prefix broken by spaces.
+     * speed-f79e585824: every offset is searched in one concatenation with a matcher region,
+     * instead of rebuilding the suffix as a new string each time (quadratic on a large paste).
+     */
+    internal fun split(text: String): Boolean {
         val lines = text.lines().map(String::trim)
-        if ((0 until lines.size - 1).any { bare(lines.drop(it).joinToString("")) }) return true
-        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return (0 until words.size - 1).any { i ->
-            val joined = words.drop(i).joinToString("")
-            Redact.TOKENS.any { (re, _) -> re.find(joined)?.let { it.range.first < words[i].length } == true }
+        if (lines.size > 1) {
+            val all = lines.joinToString("")
+            val at = offsets(lines)
+            for (i in 0 until lines.size - 1) if (suffixBare(all, at[i])) return true
         }
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size > 1) {
+            val all = words.joinToString("")
+            val at = offsets(words)
+            for (i in 0 until words.size - 1) if (suffixTokenHit(all, at[i], words[i].length)) return true
+        }
+        return false
+    }
+
+    private fun offsets(parts: List<String>): IntArray {
+        val at = IntArray(parts.size)
+        var p = 0
+        for (i in parts.indices) { at[i] = p; p += parts[i].length }
+        return at
+    }
+
+    private fun suffixBare(all: String, start: Int): Boolean {
+        val m = RUN.toPattern().matcher(all)
+        m.region(start, all.length)
+        while (m.find()) if (random(m.group())) return true
+        return false
+    }
+
+    private fun suffixTokenHit(all: String, start: Int, firstLen: Int): Boolean {
+        for ((re, _) in Redact.TOKENS) {
+            val m = re.toPattern().matcher(all)
+            m.region(start, all.length)
+            if (m.find() && m.start() < start + firstLen) return true
+        }
+        return false
     }
 }
 

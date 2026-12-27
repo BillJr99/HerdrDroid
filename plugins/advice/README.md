@@ -4,8 +4,20 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
-When OpenCode asks for permission, the notice shows the command and the buttons
-in the permission box. Without a dialog, a question ending in a question
+Update the plugin to 1.4.0 on the Plugins page for permission recommendations.
+With 1.3.0 the app can still show advice on ordinary questions. For a permission
+dialog, keep the phone connected. The phone matches the command and choices to
+the current agent, terminal or session, and the open request in the question list,
+log or tool call. It skips permission advice if it cannot identify that occurrence,
+if the command is incomplete or if it may contain a secret. The server worker
+handles queue requests and ordinary questions while the phone is away.
+
+The server worker saves delivery history before sending a notice. Phones keep
+separate histories for notices they send themselves. Two phones, or a restart
+before a phone saves its history, can send a duplicate request for advice.
+A recommendation never submits an answer.
+
+Without a dialog, a question ending in a question
 mark above a bulleted list gets a typed reply. The notice includes the question
 alone. A list under a heading alone creates no request.
 
@@ -65,8 +77,7 @@ tabs by their pane id, for a tab whose name does not say which one it is.
 
 That file is read on every pass, so a change takes effect without a restart and the app
 and this plugin always agree. With no file, or with neither list, every pane is public:
-no server, agent, pane or app is private by itself, and Hermes and Copilot are ordinary
-names here too. A private mark matches the agent, the pane label or the tab, ignoring
+Hermes CLI and Copilot follow these settings. Hermes Telegram tabs always stay out. A private mark matches the agent, the pane label or the tab, ignoring
 case, and a mark on a name covers its whole family (`hermes` covers `hermes-telegram`),
 every session of it, a new session after `/new`, and a resume. A mark on a pane id covers
 that tab only, and still holds when the tab is renamed, because the id stays the same.
@@ -101,7 +112,7 @@ means the list is current.
 Run `python3 -I -B advice.py waiting` to see the oldest items first, including the
 coordinator’s own questions. Each row gives the wait in seconds as `waited`. The
 notice holds up to 8192 characters. Pull again after recommending answers to see
-the next items. The command skips masked requests and reads the worker’s saved
+the next items. Masked requests omit the command text, folder, summary and reason. The command reads the worker’s saved
 list without opening a pane or sending a message. It returns `{"ok": true, "waiting": 0}`
 when the list is empty. If no complete item fits, the command returns the count
 and IDs so you can open the pane. For example, one oversized request returns

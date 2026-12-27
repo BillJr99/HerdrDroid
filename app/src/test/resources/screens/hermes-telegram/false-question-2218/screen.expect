@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Hermes Telegram question #1
+options: <choice one removed> (Recommended) | <choice two removed> | <choice three removed> | Skip
+source: Hermes Telegram redacted question fixture, read from the screen.
