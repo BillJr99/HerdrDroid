@@ -56,15 +56,30 @@ class AdviceChatMatch237Test {
     /** (b) asked while the card is cut, the whole command arrives from omp's log afterwards. */
     @Test fun adviceAskedWhileCutFitsTheWholeCommandThatArrivesLater() {
         val asked = ask(card(cut("2m")))
-        val whole = card(cut("2m"), listOf(PiCall("call-1", command)))
-        assertTrue("the cut advice must fit the whole card: " + why(asked, whole), asked.matches(server, "p1", whole))
+        val whole = adviceForPrompt(server, pane, card(cut("2m"), listOf(PiCall("call-1", command)))).single()
+        assertTrue("the cut advice must fit the whole card", asked.fits(whole))
     }
 
     /** (c) the reverse: asked on the whole card, Chat reads the cut box. */
     @Test fun adviceAskedOnTheWholeCardFitsTheCutReading() {
         val asked = ask(card(cut("2m"), listOf(PiCall("call-1", command))))
-        val cut = card(cut("2m"))
-        assertTrue("the whole-card advice must fit the cut reading: " + why(asked, cut), asked.matches(server, "p1", cut))
+        val cut = adviceForPrompt(server, pane, card(cut("2m"))).single()
+        assertTrue("the whole-card advice must fit the cut reading", asked.fits(cut))
+    }
+
+    /** H1: only the box's decoration comes out of the comparison; a sign is part of the command. */
+    @Test fun aSignInTheCommandIsNotDecoration() {
+        assertEquals("rm-rf/~", cardNorm("rm -rf /~"))
+        assertFalse(cardNorm("a > b") == cardNorm("a | b"))
+        assertFalse(cardNorm("x -v") == cardNorm("x v"))
+        assertEquals("abc", cardNorm("a\u2500b\u2502c"))
+    }
+
+    /** H2: an unread cut card fits nothing. */
+    @Test fun aBlankCutFitsNothing() {
+        val whole = ask(card(cut("2m"), listOf(PiCall("call-1", command))))
+        val blank = card(cut("2m")).copy(question = "", parts = null)
+        assertFalse("a cut with no command visible must not fit any command", whole.fitsPromptCard(blank))
     }
 
     /** (d) two different commands that show the same start must never share advice. */
@@ -87,7 +102,8 @@ class AdviceChatMatch237Test {
         )
         val bad = mutableListOf<String>()
         variants.forEach { (name, q) ->
-            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", listOf(asked)) { true }
+            val aliases = mapOf("coordinator/${asked.id}" to (asked to q))
+            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", aliases, mutableSetOf())
             if (!got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
         }
         assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
@@ -97,8 +113,8 @@ class AdviceChatMatch237Test {
     @Test fun adviceOnAClosedCutCardNeverFitsANewPromptWithTheSameVisibleStart() {
         val asked = ask(card(cut("2m")))
         val later = ask(card(cut("9m")))
-        // The reopened prompt was not continuously open, so the old answer is not taken for it.
-        val got = readQuestionHints(adviceFile(asked), listOf(later), "lead", listOf(asked)) { false }
-        assertTrue("a prompt that closed and reopened must not keep the old advice: ${got.keys.map { it.id.take(10) }}", got.isEmpty())
+        // The reopened prompt was not continuously open; the id was answered once and is consumed.
+        val got = readQuestionHints(adviceFile(asked), listOf(later), "lead", emptyMap(), mutableSetOf(asked.id))
+        assertTrue("a prompt that closed and reopened must not keep the old advice", got.isEmpty())
     }
 }
