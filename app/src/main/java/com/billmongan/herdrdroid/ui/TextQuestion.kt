@@ -594,7 +594,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             else -> vm.prose.read(server, p, screen)
         }
     }
-    var repliedTo by rememberSaveable(paneId) { mutableStateOf<String?>(null) }
+    var repliedTo by rememberSaveable(server, paneId, vm.pane(paneId)?.sessionId, item) { mutableStateOf<String?>(null) }
     var settled by remember(paneId) { mutableStateOf<String?>(null) }
     LaunchedEffect(q?.message, status == Status.WORKING) {
         if (status == Status.WORKING && settled != q?.message) delay(TEXT_QUESTION_SETTLE_MS)
@@ -611,6 +611,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         // The log is judged on another thread: until then another agent's message leaves the card, and your own does not.
         if (q == null) w.moved || same && items?.lastOrNull { it is UserItem }?.let(TextQuestion::saidByYou) == false else same
     }
+    if (vm.prose.checking(server, paneId)) return
     if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return
     val card = (if (ready) q else before?.question) ?: return
     val asked = TextQuestion.key(card.question) // the same from the screen and then from its log, so a half-typed reply stays
@@ -642,6 +643,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     // One call for both, so that the card on the screen and a half-typed reply in it stay the same ones.
     androidx.compose.runtime.key(asked) {
         TextQuestionCard(card, sending && before == null,
+            draft = before?.draft.orEmpty(),
             said = if (before != null) listOfNotNull(vm.prose.failed(before), before.movedOn(System.currentTimeMillis())).joinToString("\n").ifEmpty { null }
                 else card.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, card) },
             onDismiss = { if (before != null) vm.prose.dismiss(before) else vm.prose.dismiss(server, paneId, card, item) },
@@ -710,30 +712,46 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
     val chat = paneVisit
     val item = if (log) transcriptItems.lastOrNull { it is TextItem }?.key else null
     fun present() = here() && visit == answerVisit && chat == paneVisit && pane(pane.id)?.sameCardOccupant(pane) == true
+    val canRetry = !pane.sessionId.isNullOrBlank() && !agent.isNullOrBlank() && AnswerLog.plainAnswer(q.message, text)
     var retried = false
     fun open(): Boolean {
         if (!present()) return false
         if (!log) return TextQuestion.onScreen(paneText, agent)?.let(q::sameAsk) == true
-        if (!retried) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
-            TextQuestion.inLog(transcriptItems, agent)?.message == q.message
+        val latest = TextQuestion.inLog(transcriptItems, agent)
+        if (latest != null) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
+            if (retried) q.sameAsk(latest) else latest.message == q.message && !latest.forAgent
+        if (!retried) return false
         val current = TextQuestion.openInLog(transcriptItems, pane(pane.id)?.atPrompt == true, agent)
         return current != null && current.item == item && q.sameAsk(current.question)
     }
+    suspend fun retry(): Boolean {
+        if (retried || !canRetry || !present()) return false
+        retried = true
+        return refresh() && open()
+    }
+    if (prose.checking(server.orEmpty(), pane.id)) return
     viewModelScope.launch {
-        val bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED)
-        var asked = refresh() && open()
-        // No send has started. A later progress message can leave an earlier question open.
-        if (!asked && present() && !pane.sessionId.isNullOrBlank() && !agent.isNullOrBlank() &&
-            AnswerLog.plainAnswer(q.message, text)) {
-            retried = true
-            asked = refresh() && open()
+        prose.checkChat(server.orEmpty(), pane.id) {
+            // A queued row can outlive its first read. Only the pre-write check can spend the second look.
+            var checkedScreen = false
+            val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
+                admitted = { present() && (!checkedScreen && canRetry && !retried || open()) },
+                atScreen = { screen, now ->
+                    checkedScreen = true
+                    val drawn = TextQuestion.onScreen(screen, agent)
+                    val other = drawn?.waits == true && !q.sameAsk(drawn)
+                    if (other || now.status == Status.NEEDS_YOU ||
+                        com.billmongan.herdrdroid.herdr.detectPrompt(screen, blocked = false, agent = now.agent) != null) null
+                    else if (open() || retry()) text else null
+                })
+            val asked = refresh() && (open() || retry())
+            if (asked) sendMessage(pane, text, bound = bound, delivered = { prose.received(server.orEmpty(), pane, q, item) })
+            else {
+                bound.state.denied = true
+                refuseBound(bound, server)
+            }
+            done(asked)
         }
-        if (asked) sendMessage(pane, text, bound = bound, delivered = { prose.received(server.orEmpty(), pane, q, item) })
-        else {
-            bound.state.denied = true
-            refuseBound(bound, server)
-        }
-        done(asked)
     }
 }
 
@@ -751,7 +769,7 @@ internal const val TEXT_QUESTION_CHANGED = "Not sent: the app couldn't confirm t
 
 /** 2.2.33: the question card under the message, looking like the other question cards. [said]: the message, when the chat lacks it. */
 @Composable
-internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, onSend: (String) -> Unit, onDismiss: () -> Unit,
+internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: String? = null, draft: String = "", onSend: (String) -> Unit, onDismiss: () -> Unit,
     onPick: (TextQuestion.Choice) -> Unit = { onSend(it.send) }) {
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange),
         modifier = Modifier.pressGuarded(TextQuestion.key(q.question), held = true).fillMaxWidth().padding(top = 10.dp).testTag("text-question")) {
@@ -762,7 +780,7 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
             }
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
             val advice = LocalQuestionAdvice.current?.prose(q)
-            ProseAnswer(q, sending, onSend, onPick, advice)
+            ProseAnswer(q, sending, onSend, onPick, advice, draft)
             QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, { LocalQuestionAdvice.current?.note(q) },
                 onSend = recommendedReply(q, advice, onSend, onPick), sending = sending)
         }

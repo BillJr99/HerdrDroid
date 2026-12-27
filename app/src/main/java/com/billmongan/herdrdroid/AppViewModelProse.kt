@@ -83,6 +83,16 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     fun failed(w: ProseWait): String? = failures[w.key]
 
+    fun checking(server: String, pane: String) = key(server, pane) in sending
+
+    /** Both views own the same answer while Chat suspends to check the transcript. */
+    suspend fun checkChat(server: String, pane: String, check: suspend () -> Unit) {
+        val key = key(server, pane)
+        if (key in sending) return
+        sending[key] = true
+        try { check() } finally { sending.remove(key) }
+    }
+
     /** The chat or the list answered what [paneId] asked. */
     fun answered(serverId: String, paneId: String) {
         val key = key(serverId, paneId)
@@ -149,7 +159,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val why = try { deliver(w.copy(mustShow = mustShow, pick = pick), text, ::back) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.key)
-            if (why == null) answered(w.serverId, w.pane.id) else back(why)
+            if (why != null) back(why)
+            else if (held[w.key]?.mark == w.mark) answered(w.serverId, w.pane.id)
             ended(why == null)
         }
         vm.refreshWaitingSummaryAndTile()
@@ -191,31 +202,10 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         // A tap reads the log before the screen, so what is on the screen is the newer of the two.
         var before: List<Item>? = null
         val check = AnswerCheck(w.question, w.pick, text, w.mustShow) { again -> if (again || w.pick == null) read() else before }
-        var retried = false
         lateinit var fresh: suspend () -> String
-        suspend fun checked(pane: Pane, screen: String): Pair<String?, String> {
-            val result = check.over(pane, screen)
-            if (w.pick != null) return result
-            if (!present()) return null to CHANGED
-            if (!retried && result.second != CHANGED) return result
-            val current = if (retried) screen else {
-                if (pane.sessionId.isNullOrBlank() || pane.agent.isNullOrBlank() || !AnswerLog.plainAnswer(w.question.message, text))
-                    return result
-                retried = true
-                fresh()
-            }
-            last = current
-            val shown = sanitizeLivePaneText(current)
-            val agent = canonicalAgent(pane.agent.orEmpty())
-            if (!present() || detectPrompt(shown, blocked = false, agent = pane.agent) != null || pane.status == Status.NEEDS_YOU)
-                return null to CHANGED
-            val drawn = TextQuestion.onScreen(shown, agent)
-            val same = if (drawn != null) w.question.sameAsk(drawn) else {
-                val open = read()?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
-                open != null && w.mark == markOf(w.question, open.item) && w.question.sameAsk(open.question)
-            }
-            return if (same && present()) text to "" else null to CHANGED
-        }
+        val written = TypedProseCheck(w, text, ::present, { fresh().also { last = it } }, { read() })
+        suspend fun checked(pane: Pane, screen: String): Pair<String?, String> =
+            if (w.pick == null) written.over(pane, screen) else check.over(pane, screen)
         suspend fun at(screen: String, pane: Pane): String? {
             newest[w.key] = ""
             last = screen
@@ -226,7 +216,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         /** A screen that the app has read since the send's own says otherwise. */
         fun overtaken(): Boolean {
             val screen = newest[w.key]?.takeIf(String::isNotEmpty) ?: return false
-            return w.pick != null && check.still(vm.paneOn(w.serverId, w.pane.id) ?: w.pane, screen).first != typed[w.key]
+            if (w.pick == null) return !written.still(screen)
+            return check.still(vm.paneOn(w.serverId, w.pane.id) ?: w.pane, screen).first != typed[w.key]
         }
         if (w.serverId == vm.current?.id) {
             val h = vm.clientFor(w.serverId) ?: return "that server is not connected"
@@ -242,7 +233,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 val no = refused
                 if (no == null && !overtaken()) return false
                 vm.viewModelScope.launch {
-                    if (no == null && again) return@launch send(w, text, later, again = false)?.let(later) ?: Unit
+                    if (w.pick != null && no == null && again) return@launch send(w, text, later, again = false)?.let(later) ?: Unit
                     if (present() && (no ?: CHANGED) == CHANGED) renew(w, pane, newest[w.key].orEmpty().ifEmpty { last })
                     later(no ?: CHANGED)
                 }
@@ -268,7 +259,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null.also { record(w, typed[w.key] ?: out, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }
             com.billmongan.herdrdroid.herdr.RelayResult.UNCERTAIN -> UNSURE
             else -> when {
-                refused == null && overtaken() -> if (again) send(w, text, later, again = false) else CHANGED.also { renew(w, route.pane, newest[w.key].orEmpty()) }
+                refused == null && overtaken() -> if (w.pick != null && again) send(w, text, later, again = false) else CHANGED.also { renew(w, route.pane, newest[w.key].orEmpty()) }
                 else -> refused?.also { if (present() && it == CHANGED) renew(w, route.pane, last) } ?: why ?: "it was refused"
             }
         }
@@ -288,7 +279,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The question [p] waits with, or null once it was answered or dismissed. */
     fun of(serverId: String, p: Pane): ProseWait? {
         val w = held[key(serverId, p.id)] ?: return null
-        if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.mark)) return null
+        if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
         if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         return w.copy(moved = w.moved || working, working = working).takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
@@ -305,16 +296,21 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     // Only confirmed deliveries with a log item can be distinguished from the same words asked later.
     fun received(serverId: String, pane: Pane, q: TextQuestion, item: String?) {
         if (item.isNullOrBlank() || pane.sessionId.isNullOrBlank()) return
-        dismiss("sent|" + key(serverId, pane.id), "${pane.sessionId.hashCode()}|" + markOf(q, item))
+        dismiss("sent|" + key(serverId, pane.id), receipt(pane, q, markOf(q, item)))
     }
 
-    private fun receivedBefore(key: String, pane: Pane, mark: String) =
-        "sent|$key|${pane.sessionId.hashCode()}|$mark" in dismissedMarks
+    private fun receipt(pane: Pane, q: TextQuestion, mark: String): String {
+        val parts = listOf(pane.agent, pane.sessionId, pane.terminalId, mark, q.questions, q.choices.map { it.full })
+        return com.billmongan.herdrdroid.herdr.sha256Hex(org.json.JSONArray(parts).toString().toByteArray())
+    }
+
+    private fun receivedBefore(key: String, pane: Pane, q: TextQuestion, mark: String) =
+        dismissedMarks.any { it.startsWith("sent|$key|") } && "sent|$key|${receipt(pane, q, mark)}" in dismissedMarks
 
     fun dismissed(serverId: String, paneId: String, q: TextQuestion, item: String?): Boolean {
         val key = key(serverId, paneId)
         val mark = markOf(q, item)
-        return dismissed(key, mark) || vm.paneOn(serverId, paneId)?.let { receivedBefore(key, it, mark) } == true
+        return dismissed(key, mark) || vm.paneOn(serverId, paneId)?.let { receivedBefore(key, it, q, mark) } == true
     }
 
     private fun dismissed(key: String, mark: String): Boolean {
@@ -355,7 +351,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && kept === same.question) return
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         if (same == null) failures.remove(key)
-        held[key] = ProseWait(serverId, label, p, kept, mark, since, moved)
+        held[key] = ProseWait(serverId, label, p, kept, mark, since, moved,
+            draft = same?.takeIf { it.mark == mark && it.pane.sameCardOccupant(p) }?.draft.orEmpty())
         if (same == null) vm.refreshWaitingSummaryAndTile()
     }
 
@@ -541,7 +538,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun forget(serverId: String) {
         held.keys.filter { it.startsWith("$serverId|") }.forEach(held::remove)
         newest.keys.removeAll { it.startsWith("$serverId|") }
-        prefs.dismissedQuestions = prefs.dismissedQuestions.filterNot { it.startsWith("$serverId|") }.toSet()
+        prefs.dismissedQuestions = prefs.dismissedQuestions.filterNot { it.startsWith("$serverId|") || it.startsWith("sent|$serverId|") }.toSet()
         dismissedMarks = prefs.dismissedQuestions
         logs.keys.removeAll { it.startsWith("$serverId|") }
     }

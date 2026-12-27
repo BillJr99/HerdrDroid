@@ -586,6 +586,24 @@ class ProseQuestions2233Test {
         }
     }
 
+    @Test fun theListChecksAgainOnlyOnceAndOnlyBeforeWriting() = runBlocking {
+        val p = pane(status = Status.WORKING).copy(sessionId = "first")
+        val ask = checkNotNull(TextQuestion.of(question))
+        val w = ProseWait(server.id, server.label, p, ask, ProseQuestions.markOf(ask, "one"), 0)
+        val same = screen("claude", question, 80)
+        val different = screen("claude", "Should I water the peas?", 80)
+        val items = listOf(TextItem("one", question, ends = true), TextItem("later", "Checking the weather."))
+        var reads = 0
+        val check = TypedProseCheck(w, "After lunch", { true }, { reads++; same }, { items })
+        assertEquals("After lunch", check.over(p, different).first)
+        assertEquals("After lunch", check.over(p, same).first)
+        assertNull(check.over(p, different).first)
+        assertEquals(1, reads)
+        val gone = TypedProseCheck(w, "After lunch", { true }, { same }, { items + UserItem("u", "Done") })
+        assertNull(gone.over(p, same).first)
+        assertNull(gone.over(p.copy(sessionId = "next"), same).first)
+    }
+
     @Test fun aConfirmedReplySurvivesRestartOnlyForThatMessageAndSession() {
         val original = pane().copy(sessionId = "first")
         val ask = checkNotNull(TextQuestion.of(question))
