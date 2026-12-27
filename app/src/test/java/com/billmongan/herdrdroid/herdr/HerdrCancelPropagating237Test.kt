@@ -26,4 +26,8 @@ class HerdrCancelPropagating237Test {
     @Test fun anyOtherFailureStillTakesTheDefault() = runBlocking {
         assertEquals("default", cancelPropagating<String>({ throw IllegalStateException("read failed") }, { "default" }))
     }
+
+    @Test fun anAssertionErrorStillTakesTheDefault() = runBlocking {
+        assertEquals("default", cancelPropagating<String>({ throw AssertionError("fixture") }, { "default" }))
+    }
 }

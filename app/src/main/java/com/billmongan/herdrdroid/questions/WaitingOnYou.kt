@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.asksPermission
 import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -120,7 +121,7 @@ internal fun AskItem.namesPane(pane: Pane): Boolean =
 /** [this] request is the one [card] asks on the pane's screen, so the list has it once: as the card, which the agent waits on. */
 internal fun AskRow.shownAs(card: ShownCard): Boolean {
     if (card.serverId != serverId) return false
-    if (!item.namesPane(card.pane)) return false
+    if (!item.namesPane(card.pane) || !asksPermission(card.prompt)) return false
     // Words around the question don't count: a question that only mentions a request must not hide it.
     val command = card.prompt.parts?.command?.takeIf { it.isNotBlank() }
     return if (command != null) item.sameCommand(command)
@@ -219,8 +220,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (row.item.command.isBlank()) return hint.local
         val lead = vm.adviceLead(row.serverId) ?: return hint.local
         if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
-        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
-                !row.item.approveCanBeMarked())) return hint.local
+        // A request that can't be undone keeps the coordinator's words on its card; only answering all at once leaves it out.
+        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked)) return hint.local
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return hint.local
         return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)

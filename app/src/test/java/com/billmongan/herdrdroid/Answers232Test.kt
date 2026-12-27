@@ -75,7 +75,7 @@ class Answers232Test {
 
     @Test fun theCoordinatorCanRecommendOnItsOwnFiledRequestWithoutAnsweringIt() = rig {
         coordinator("lead")
-        a.ask("Q-1", tab = "t9"); coordinatorSays("Q-1", by = "lead")
+        a.ask("Q-1", tab = "t9", agent = "codex"); coordinatorSays("Q-1", by = "lead")
         read()
         assertEquals(true, vm.waiting.hintOf(row("Q-1"))!!.coordinator)
         assertEquals(1, vm.recommendations().coordinator.size)
@@ -86,7 +86,7 @@ class Answers232Test {
     @Test fun onlyTheNameOfTheCoordinatorNamedNowCounts() = rig {
         a.ask("Q-1"); coordinatorSays("Q-1", by = "helper")
         read()
-        fun counts() = vm.waiting.hintOf(row("Q-1"))!!.coordinator to vm.recommendations().coordinator.size
+        fun counts() = (vm.waiting.hintOf(row("Q-1"))?.coordinator == true) to vm.recommendations().coordinator.size
         assertEquals("no coordinator file", false to 0, counts())
         coordinator("lead")
         assertEquals("another name in the folder", false to 0, counts())

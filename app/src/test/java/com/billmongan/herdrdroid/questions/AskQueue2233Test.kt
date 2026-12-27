@@ -211,6 +211,16 @@ class AskQueue2233Test {
         assertEquals("its own id is its alone", "Waiting on you: Makes Q-1.", line(north, ask("Q-1", tab = "p1"), panes = all + pane("p5", "p1", "x")))
     }
 
+    @Test fun onlyAnApprovalCanStandForAQueuedCommand() {
+        val request = row("Q-merge")
+        val command = "gh pr merge 12 --squash -R example/demo"
+        val approval = card(null, question = "$command\nProceed?")
+        assertTrue(request.shownAs(approval))
+        val menu = approval.copy(prompt = approval.prompt.copy(claudeAsk = true))
+        assertFalse(request.shownAs(menu))
+        assertFalse(request.shownAs(menu.copy(prompt = card(command).prompt.copy(claudeAsk = true))))
+    }
+
     @Test fun theSameCommandInTheSamePaneIsOneRow() {
         assertTrue(row("Q-merge").shownAs(card("gh pr merge 12\n  --squash -R example/demo")))
         assertTrue("a masked part stands for any text", row("Q-publish").shownAs(card("./scripts/publish.sh --token=abc\necho done", pane("p2", "w1:t2"))))
