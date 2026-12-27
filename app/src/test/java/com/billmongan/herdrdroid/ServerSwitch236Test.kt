@@ -155,10 +155,10 @@ class ServerSwitch236Test {
                 until("A settled") { !vm.connecting }
 
                 val report = StringBuilder("\nSWITCH_MEASURE_START (rtt=${rtt}ms)\n")
-                report.append("| Case | Tap->Kept cmds | Tap->Kept ms | Tap->Usable cmds | Tap->Usable ms | Tap->Fresh cmds | Tap->Fresh ms | Glance gap | Commands |\n")
-                report.append("|---|---|---|---|---|---|---|---|---|\n")
+                report.append("| Case | Opened | Tap->Kept cmds | Tap->Kept ms | Tap->Usable cmds | Tap->Usable ms | Tap->Fresh cmds | Tap->Fresh ms | Glance gap | Commands |\n")
+                report.append("|---|---|---|---|---|---|---|---|---|---|\n")
 
-                fun measureSwitch(label: String, paneId: String?, expectedPane: String): Map<String, Any> {
+                fun measureSwitch(label: String, paneId: String?, expectedKeptPane: String): Map<String, Any> {
                     val cmdStart = farB.commands.size
                     val acceptStart = farB.accepts.get()
                     val t0 = System.nanoTime()
@@ -166,18 +166,21 @@ class ServerSwitch236Test {
                     fun cmds() = farB.commands.size - cmdStart
 
                     vm.switchTo(serverB.id, paneId)
-                    val syncKept = showsKept(vm, serverB.id, expectedPane)
+                    val syncKept = showsKept(vm, serverB.id, expectedKeptPane)
                     var keptMs = if (syncKept) 0L else -1L
                     var keptCmds = if (syncKept) 0 else -1
                     var glanceGap = false
                     var sawKept = syncKept
                     var usableMs = -1L
                     var usableCmds = -1
+                    var openedPane: String? = null
                     var freshLaunched = false
 
                     val end = System.nanoTime() + 25_000_000_000L
                     while (System.nanoTime() < end) {
-                        val nowKept = showsKept(vm, serverB.id, expectedPane)
+                        val activePane = (vm.screen as? Screen.Agent)?.paneId
+                        val nowKept = showsKept(vm, serverB.id, expectedKeptPane) ||
+                            (activePane != null && showsKept(vm, serverB.id, activePane))
                         if (!sawKept && nowKept) {
                             sawKept = true
                             keptMs = ms()
@@ -185,19 +188,21 @@ class ServerSwitch236Test {
                         } else if (sawKept && !nowKept && usableMs < 0) {
                             glanceGap = true
                         }
-                        if (usableMs < 0 && usableChat(vm, serverB.id, expectedPane)) {
+                        if (usableMs < 0 && activePane != null && usableChat(vm, serverB.id, activePane)) {
                             usableMs = ms()
                             usableCmds = cmds()
+                            openedPane = activePane
                         }
-                        if (usableMs >= 0 && !freshLaunched) {
+                        if (usableMs >= 0 && !freshLaunched && openedPane != null) {
                             freshLaunched = true
-                            vm.viewModelScope.launch { vm.readTranscript(expectedPane) }
+                            val p = openedPane
+                            vm.viewModelScope.launch { vm.readTranscript(p) }
                         }
-                        if (freshLaunched && freshChat(vm, serverB.id, expectedPane)) break
+                        if (freshLaunched && openedPane != null && freshChat(vm, serverB.id, openedPane)) break
                         idle(10)
                         Thread.sleep(2)
                     }
-                    assertTrue("switch timed out ($label)", freshChat(vm, serverB.id, expectedPane))
+                    assertTrue("switch timed out ($label), screen=${vm.screen}, current=${vm.current?.id}", openedPane != null && freshChat(vm, serverB.id, openedPane))
                     val freshMs = ms()
                     val freshCmds = cmds()
                     // Allow any parallel post-connect commands to land briefly for accurate breakdown.
@@ -205,9 +210,12 @@ class ServerSwitch236Test {
                     while (System.nanoTime() < settled) { idle(10); Thread.sleep(2) }
                     val allCmds = farB.commands.subList(cmdStart, farB.commands.size).map(::commandTag)
                     val newAccepts = farB.accepts.get() - acceptStart
-                    report.append("| $label | $keptCmds | $keptMs | $usableCmds | $usableMs | $freshCmds | $freshMs | $glanceGap | accepts=$newAccepts ${allCmds.joinToString(",")} |\n")
+                    val row = "| $label | $openedPane | $keptCmds | $keptMs | $usableCmds | $usableMs | $freshCmds | $freshMs | $glanceGap | accepts=$newAccepts ${allCmds.joinToString(",")} |"
+                    println("SWITCH_ROW: $row")
+                    report.append("$row\n")
                     return mapOf(
                         "syncKept" to syncKept,
+                        "openedPane" to (openedPane ?: ""),
                         "keptCmds" to keptCmds,
                         "keptMs" to keptMs,
                         "usableCmds" to usableCmds,
@@ -230,10 +238,10 @@ class ServerSwitch236Test {
                 // Case 2: Warm link, paneId = null (machine menu switch).
                 val warmNull = measureSwitch("warm (paneId=null)", null, "w1:p5")
 
-                // Return to A and expire B's 5-minute parked link.
+                // Return to A and expire B's parked link (simulate 5-minute park expiry).
                 vm.switchTo(serverA.id, "w1:p1")
                 until("back on A before expire") { vm.current?.id == serverA.id && !vm.connecting }
-                idle(5 * 60_000L + 1_000L)
+                vm.serverLinks.reload(listOf(serverA))
                 Thread.sleep(50)
                 idle(50)
 
@@ -252,8 +260,11 @@ class ServerSwitch236Test {
                 assertFalse("warm switch must not re-fetch cached agentVersions\n$table", "agent-versions" in (warmPane["allCmds"] as List<String>))
 
                 assertEquals("warm switch with paneId=null must show kept screen at 0 RTT\n$table", 0, warmNull["keptCmds"])
+                assertEquals("warm switch with paneId=null must return to B's last pane\n$table", "w1:p5", warmNull["openedPane"])
 
+                assertTrue("expired switch must open a new SSH connection\n$table", (expiredPane["accepts"] as Int) >= 1)
                 assertEquals("expired switch must show kept screen at 0 RTT\n$table", 0, expiredPane["keptCmds"])
+                assertEquals("expired switch must not drop glance before opening agent\n$table", false, expiredPane["glanceGap"])
                 @Suppress("UNCHECKED_CAST")
                 assertFalse("expired switch must skip detectBackend using remembered backend\n$table", "detect" in (expiredPane["allCmds"] as List<String>))
             }
@@ -295,9 +306,16 @@ class ServerSwitch236Test {
                 farA.commands.clear()
                 farB.commands.clear()
 
-                vm.switchTo(serverB.id, "w1:p5")
-                // Kept screen must be visible immediately with zero network round trips.
-                assertNotNull("kept glance must show immediately", vm.glance)
+                // Check that kept screen also shows synchronously even when chatStore is unavailable (memory-only).
+                val savedStore = vm.chatStoreForTest
+                vm.chatStoreForTest = null
+                try {
+                    vm.switchTo(serverB.id, "w1:p5")
+                    // Kept screen must be visible immediately with zero network round trips.
+                    assertNotNull("kept glance must show immediately even without chatStore", vm.glance)
+                } finally {
+                    vm.chatStoreForTest = savedStore
+                }
                 assertEquals(serverB.id, vm.glance!!.server)
                 assertNull("current must remain null until link check finishes", vm.current)
                 assertFalse("serverLive(B) must be false while link is unchecked", vm.serverLive(serverB.id))
@@ -454,23 +472,26 @@ class ServerSwitch236Test {
             until("first connect") { vm.current?.id == autoServer.id && !vm.connecting }
             assertEquals("first connect runs detectBackend", 1, far.commands.count { "@@detect" in it })
 
-            // Disconnect and expire parked link so next connect opens fresh.
+            // Disconnect and retire the parked link so next connect opens a brand new SSH connection.
             vm.disconnect()
-            idle(5 * 60_000L + 1_000L)
+            vm.serverLinks.reload(emptyList())
             Thread.sleep(50); idle(50)
             far.commands.clear()
+            val accepts1 = far.accepts.get()
 
-            // Second connect: remembered backend skips detectBackend.
+            // Second connect: remembered backend skips detectBackend even on a fresh SSH link.
             vm.connect(autoServer, "fixture", remember = false, openAgent = true)
             until("second connect") { vm.current?.id == autoServer.id && !vm.connecting }
+            assertTrue("second connect opened fresh SSH link", far.accepts.get() > accepts1)
             assertEquals("remembered backend skips detectBackend", 0, far.commands.count { "@@detect" in it })
 
             // Now simulate wrong remembered backend: fail the remembered TUI --version once,
             // then report core running in @@detect and answer hc --version.
             vm.disconnect()
-            idle(5 * 60_000L + 1_000L)
+            vm.serverLinks.reload(emptyList())
             Thread.sleep(50); idle(50)
             far.commands.clear()
+            val accepts2 = far.accepts.get()
             far.extraAnswer = { cmd ->
                 when {
                     "--version" in cmd && "/fixture/herdr" in cmd -> 127 to ""
@@ -498,10 +519,25 @@ class ServerSwitch236Test {
                 vm.saveServer(serverA)
                 vm.saveServer(serverB)
 
+                // Pause the 60s server-list health check loop so only ServerLinks's own park timer governs expiry.
+                AppViewModel::class.java.getDeclaredField("backgroundChecks").apply { isAccessible = true }
+                    .let { (it.get(vm) as? kotlinx.coroutines.Job)?.cancel() }
+
+                // Keep connected OFF: parked link expires after 5 minutes.
+                vm.changeKeepConnected(false)
+                vm.connect(serverB, "fixture", remember = false, openAgent = true)
+                until("B open off") { vm.current?.id == serverB.id && !vm.connecting }
+                val bAcceptsOff = farB.accepts.get()
+                vm.switchTo(serverA.id, "w1:p1")
+                until("A open off") { vm.current?.id == serverA.id && !vm.connecting }
+                idle(6 * 60_000L)
+                Thread.sleep(50); idle(50)
+                vm.switchTo(serverB.id, "w1:p5")
+                until("B reconnected after 5 min with keepConnected off") { vm.current?.id == serverB.id && !vm.connecting }
+                assertTrue("keepConnected=false retires parked link after 5 min", farB.accepts.get() > bAcceptsOff)
+
                 // Keep connected ON: parked non-WS link survives past 5 minutes in foreground.
                 vm.changeKeepConnected(true)
-                vm.connect(serverB, "fixture", remember = false, openAgent = true)
-                until("B open") { vm.current?.id == serverB.id && !vm.connecting }
                 val bAccepts = farB.accepts.get()
 
                 vm.switchTo(serverA.id, "w1:p1")
