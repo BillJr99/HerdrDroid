@@ -10146,7 +10146,7 @@ class AppViewModel internal constructor(
             val nav = if (live.codexQuestion && moveAll.lastOrNull() == "tab") moveAll.dropLast(1) else moveAll
             if (nav.isNotEmpty()) {
                 send(CardInput.Keys(nav))
-                val moved = t.readUntil(h, prompt) { it.first.selected == choice.keys }
+                val moved = t.readUntil(h, prompt, fits = { _, _ -> true }) { it.first.selected == choice.keys }
                     ?: run { refusal = "Nothing sent. The option never took the highlight."; return@answerCardInput false }
                 live = moved.first
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }

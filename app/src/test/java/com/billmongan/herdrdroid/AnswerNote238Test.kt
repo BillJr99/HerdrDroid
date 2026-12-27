@@ -63,7 +63,8 @@ class AnswerNote238Test {
 
     private val musePretzels = museOpen.replace("    ⟩ 1. Apples\n    2. Pretzels", "    1. Apples\n    ⟩ 2. Pretzels")
 
-    private fun museTyped(text: String) = musePretzels + "\n    Note (optional): $text"
+    private fun museTyped(text: String) =
+        musePretzels.replace("    1 of 2", "    Note (optional): $text\n    1 of 2")
 
     private val claudeOpen = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-preview/screen.ansi")).readText()
