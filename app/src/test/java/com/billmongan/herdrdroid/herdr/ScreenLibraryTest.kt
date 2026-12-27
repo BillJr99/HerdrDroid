@@ -40,7 +40,10 @@ class ScreenLibraryTest {
         for (f in screens) {
             val relative = f.relativeTo(r)
             val rel = relative.path
-            val agent = relative.parentFile.parentFile.name
+            // The herdr "Hermes Telegram" pane has no agent herdr knows: the app identifies it by its
+            // title with a blank agent, and detectPrompt reads its prompt blocks only then. The library
+            // files those screens under "hermes-telegram", so pass no agent for them, as SimMatrixTest does.
+            val agent = relative.parentFile.parentFile.name.takeUnless { it == "hermes-telegram" }
             val text = f.readText()
             val e = expect(f)
             val why: String? = if (e != null) {

@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Sample color?
+options: Blue | Green | Other: type your own | Cancel the questions (Esc)
+source: Omp 19.3 ask radio dialog, read from the screen.
