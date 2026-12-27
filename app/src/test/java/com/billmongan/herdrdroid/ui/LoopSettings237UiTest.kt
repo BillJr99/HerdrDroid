@@ -98,6 +98,7 @@ class LoopSettings237UiTest {
     private fun rig(test: AskRig.() -> Unit) {
         val rig = AskRig()
         rig.a.plugins.listWorks = true
+        rig.a.plugins.links += AppPlugin.LOOP.links.map { it.name }
         rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.LOOP.home)
         rig.a.plugins.script = { command, body -> when (command) {
             "list" -> JSONObject().put("ok", true).put("loops", JSONArray().put(JSONObject()
@@ -111,9 +112,17 @@ class LoopSettings237UiTest {
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
 
+    private fun settled(id: String = a.server.id) {
+        rule.waitUntil(10_000) {
+            rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } }
+        }
+    }
+
     @Test fun thePageListsALoopAndStopsIt() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
-        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) is PluginState.Installed } }
+        settled()
+        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
+        assertTrue("LOOP state: $state", state is PluginState.Installed)
         rule.waitForIdle()
         rule.onNodeWithTag("loop-row-${a.server.id}-w1:p1").assertExists()
         rule.onNodeWithText("1 of 3 rounds").assertExists()
@@ -124,7 +133,9 @@ class LoopSettings237UiTest {
 
     @Test fun startingALoopSendsThePromptAndTheToken() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
-        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) is PluginState.Installed } }
+        settled()
+        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
+        assertTrue("LOOP state: $state", state is PluginState.Installed)
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
@@ -142,7 +153,9 @@ class LoopSettings237UiTest {
         a.plugins.script = { command, _ -> JSONObject().put("ok", false)
             .put("error", JSONObject().put("code", "stop").put("message", "Set rounds or a stop phrase.")) }
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
-        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) is PluginState.Installed } }
+        settled()
+        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
+        assertTrue("LOOP state: $state", state is PluginState.Installed)
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
