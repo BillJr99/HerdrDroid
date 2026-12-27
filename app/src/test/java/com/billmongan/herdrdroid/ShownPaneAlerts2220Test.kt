@@ -304,11 +304,9 @@ class ShownPaneAlerts2220Test {
     }
 
     private fun answeredOnCard() {
-        val card = checkNotNull(detectPrompt(question, blocked = true, agent = "claude"))
-        // The method is internal; its third parameter is the Prompt class itself.
-        AppViewModel::class.java.getDeclaredMethod("rememberCardAnswer", String::class.java, String::class.java,
-            Class.forName("com.billmongan.herdrdroid.herdr.Prompt")).apply { isAccessible = true }
-            .invoke(vm, server.id, here.id, card)
+        // The method is internal, so the test reaches it by name: the answered-question grace the alert's
+        // silence turns on.
+        vm.rememberCardAnswer(server.id, here.id, checkNotNull(detectPrompt(question, blocked = true, agent = "claude")))
     }
 
     /**
