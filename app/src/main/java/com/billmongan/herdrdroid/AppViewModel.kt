@@ -7499,7 +7499,7 @@ class AppViewModel internal constructor(
     private fun answeredAt(key: Pair<String, String>): Long? = listOfNotNull(answeredCards[key]?.second, terminalAnswers[key]).maxOrNull()
         ?.takeIf { android.os.SystemClock.elapsedRealtime() - it < ANSWER_HOLD_MS }
 
-    private fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
+    internal fun rememberCardAnswer(serverId: String, paneId: String, card: Prompt) {
         answeredCards[serverId to paneId] = card to android.os.SystemClock.elapsedRealtime()
     }
 
@@ -7516,6 +7516,19 @@ class AppViewModel internal constructor(
 
     /** A card answered this recently is not answered again: the agent may not have redrawn yet (1.4.8). */
     private val ANSWER_HOLD_MS = 8_000L
+
+    /** 2.3.6: the rows already tapped on each card; [AnswerTapState] owns the set. */
+    private val answerTaps = AnswerTapState()
+    internal var tappedChoices: Set<AnswerTapState.Tapped>
+        get() = answerTaps.choices
+        set(value) = answerTaps.replaceAll(value)
+
+    /** Mark the choice the user tapped on this card, so the row shows it at once (2.3.6). */
+    fun markTapped(server: String?, paneId: String, choice: Choice) =
+        answerTaps.mark(server, paneId, choice)
+
+    /** The answer settled; the card's "Sending" mark goes with it. */
+    fun clearTapped(server: String, paneId: String) = answerTaps.clear(server, paneId)
 
     internal var answeringCards by mutableStateOf<Set<Pair<String, String>>>(emptySet())
 
@@ -8460,6 +8473,12 @@ class AppViewModel internal constructor(
             // A changed request must qualify for this tap before the guarded send.
             answerAttempt.get()?.let { t -> proveAsk(t, it) { h.readCardHistory(pane.id, 200, connection) ?: raw } }
             onViewport(raw)
+            // 2.3.6 wanted item 2: keep this read's own check with the card, so the tap that follows can send
+            // in one round trip instead of reading again. The computer re-runs the same check at the send.
+            if (guard != null && currentPane.status == Status.NEEDS_YOU) {
+                rememberCard(server, currentPane, shown, raw,
+                    readAt = android.os.SystemClock.elapsedRealtime(), guard = guard)
+            }
             it to guard
         }
     }
@@ -9238,6 +9257,7 @@ class AppViewModel internal constructor(
             } finally {
                 typedNoEnter.remove(key)
                 answeringCards = answeringCards - key
+                clearTapped(server, paneId)
                 release()
             }
         }
@@ -9538,6 +9558,9 @@ class AppViewModel internal constructor(
             return
         }
         val agentName = paneOn(target?.server, paneId)?.agentName ?: "the agent"
+        // 2.3.6: show the tap at once. The card shows this row with a tick and "Sending" before any read or
+        // send begins, so nothing sits grey as if the tap were lost.
+        markTapped(target?.server, paneId, choice)
         DiagLog.log("answer", "$paneId: tapped choice ${prompt.choices.indexOf(choice) + 1}", target?.server)
         // 2.3.4: an answer from the list goes by the same rules as one from the chat.
         val nativeChat = voiceAllowed == null && (target?.questionsVisit == -1L || target?.held == true) &&
@@ -9559,6 +9582,26 @@ class AppViewModel internal constructor(
             // Retry a mismatch once. Carry a stale tap for confirmation, never send it to a new question.
             val fitsRule: (Prompt, Prompt) -> Boolean =
                 { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }
+
+            // 2.3.6 wanted item 2 (the user feels this most): one round trip for the normal case.
+            // The card already holds the proof of what was on screen; the computer's own check is run again
+            // from that same read inside the one command, so a dialog that moved since is still refused.
+            // A fresh read is kept only when the card cannot stand in for it.
+            // Only a card that has just been read, and whose pane has not answered anything since, can
+            // stand in for a fresh read. A card that follows an answer keeps the full path so its "already
+            // answered" and "the highlight moved" checks still run.
+            //
+            // A quick path that could not finish (its guard refused, or its arrows landed somewhere the
+            // next read could not confirm) returns false with nothing sent, so the full path below runs in
+            // this same tap and re-reads the screen: the tap is never lost and never answered blind.
+            if (answerQuickPath(h, paneId, prompt, choice, target,
+                    nativeChat = nativeChat, expandOnly = expandOnly, fitsRule = fitsRule)) {
+                // The keys are out and nothing after them waits for the button: answerOnce's finally
+                // releases the pane's lane now. The quick path keeps its "Sending" mark until its own read
+                // of the same pane lands, so the row folds with the card.
+                return@answerOnce
+            }
+
             val checked = target?.freshAnswerRetried(h, prompt, onGone = { gone = true }, onViewport = { priorViewport = it },
                 fits = fitsRule,
                 onOccupant = { otherOccupant = true }, onUnavailable = { unavailable = true })

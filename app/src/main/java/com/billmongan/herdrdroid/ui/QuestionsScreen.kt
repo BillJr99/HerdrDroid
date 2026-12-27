@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.AnswerTapState
 import com.billmongan.herdrdroid.scanTallClaudeAskForQuestion
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -212,6 +213,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
         timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
         onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
+        tapped = vm.tappedChoices.toList(),
         onChoice = { e, p, c ->
             val t = e.target as? AppViewModel.CardTarget
             vm.giveAnswer(HeldAnswer(e.source.serverId, e.source.pane, p, AnswerAct.Pick(c), c.label, fromQuestions = true,
@@ -374,6 +376,8 @@ internal fun QuestionsList(
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
+    /** 2.3.6: the rows already tapped on each card, as (pane, server, keys, label). */
+    tapped: List<AnswerTapState.Tapped> = emptyList(),
     /** 2.2.20: the entry's answer on its way ([HeldAnswer]). */
     held: (QuestionEntry) -> HeldCard? = { null },
     /** Whether an answer given now can wait for the entry's computer. */
@@ -494,6 +498,7 @@ internal fun QuestionsList(
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e),
+                        tapped = tapped,
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e), carriedChange = carriedChange(),
@@ -650,6 +655,8 @@ internal fun AlwaysAllowButton(
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
+    /** 2.3.6: the rows already tapped on this card, as (pane, server, keys, label). */
+    tapped: List<AnswerTapState.Tapped> = emptyList(),
     carried: String?,
     carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },
@@ -718,6 +725,7 @@ private fun QuestionEntryCard(
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
+                        tapped = tapped.filter { it.paneId == pane.id && it.server == e.source.serverId }.map { it.keys to it.label },
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,

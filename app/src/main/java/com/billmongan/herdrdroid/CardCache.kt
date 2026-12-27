@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.mutableStateMapOf
+import com.billmongan.herdrdroid.herdr.CardGuard
 import com.billmongan.herdrdroid.herdr.CardShows
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
@@ -14,8 +15,20 @@ import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.questionRead
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 
-/** A question as some read last showed it, with the pane it was read from and that read's [screen] (for its layout only). */
-internal data class CachedCard(val pane: Pane, val prompt: Prompt, val screen: String, val at: Long)
+/**
+ * A question as some read last showed it, with the pane it was read from and that read's [screen] (for its layout only).
+ *
+ * [guard] is the check the computer can re-run from that same read: the occupant and the screen digest it
+ * hashed. It lets an answer go in one round trip instead of reading again first ([CachedCard.fits] still has
+ * to hold), and the computer's own check is unchanged, so a screen that moved since is still refused.
+ */
+internal data class CachedCard(
+    val pane: Pane,
+    val prompt: Prompt,
+    val screen: String,
+    val at: Long,
+    val guard: CardGuard? = null,
+)
 
 /**
  * 2.2.20 (asked for: "cache the question cards in memory so they can appear immediately when I switch to them"): the last
@@ -70,7 +83,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !historyReviewOnly && !clipped &&
     !readingQuestion && !unreadQuestion
 
-private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
+internal fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
 
 /** Keep the full card for display only when a shorter read still shows the same question rows and every option. */
 private fun Prompt.coversTail(tail: Prompt): Boolean {
@@ -83,12 +96,16 @@ private fun Prompt.coversTail(tail: Prompt): Boolean {
 
 /** A confirmed read of [pane] showed [prompt] (null for none). */
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
-    readAt: Long = android.os.SystemClock.elapsedRealtime()) {
+    readAt: Long = android.os.SystemClock.elapsedRealtime(), guard: CardGuard? = null) {
     if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
     // The agent may not have redrawn yet: the card just answered is not a question to come back to.
     if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
-    val full = if (prompt.topOffScreen) cardCache.get(server, pane.id, pane)?.takeIf { it.prompt.coversTail(prompt) } else null
-    cardCache.put(server, full?.copy(at = readAt) ?: CachedCard(pane, prompt, screen, readAt))
+    val kept = cardCache.get(server, pane.id, pane)
+    // 2.3.6: most reads do not compute a guard. A read of the same screen keeps the guard already stored,
+    // so the tap that follows still has one; a different screen digest drops it.
+    val keptGuard = guard ?: kept?.guard?.takeIf { it.screen == com.billmongan.herdrdroid.herdr.cardScreenDigest(screen, pane.agent) }
+    val full = if (prompt.topOffScreen) kept?.takeIf { it.prompt.coversTail(prompt) } else null
+    cardCache.put(server, full?.copy(at = readAt, guard = keptGuard) ?: CachedCard(pane, prompt, screen, readAt, keptGuard))
 }
 
 /** What the open pane's read showed, confirmed or not yet. */
