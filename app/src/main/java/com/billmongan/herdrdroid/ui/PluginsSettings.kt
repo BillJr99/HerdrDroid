@@ -175,13 +175,20 @@ internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p
 @Composable
 private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
     val checks = vm.pluginChecks
-    val alert = vm.servers.any { checks.needsYou(it.id, plugin) }
+    // 2.3.6 fix round 3 (L3): the list is where the user first looks, so a recommendations worker
+    // that is on but not running is flagged here too, not only on the plugin's own page.
+    val adviceDown = plugin == AppPlugin.ADVICE && vm.servers.any { s ->
+        (checks.state(s.id, plugin) as? PluginState.Installed)?.enabled == true &&
+            checks.recommendations.problem(s.id)?.takeIf { !it.startsWith("Can't check") } != null
+    }
+    val alert = vm.servers.any { checks.needsYou(it.id, plugin) } || adviceDown
     Surface(color = Palette.Card, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Palette.Line),
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openPlugin(plugin) }.testTag("plugin-row-${plugin.key}")) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
             Text(plugin.does, color = Palette.Muted, fontSize = 13.sp)
-            Text(pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }),
+            Text(pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }) +
+                if (adviceDown) " · On, but not running" else "",
                 color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("plugin-stands-${plugin.key}"))
             vm.servers.forEach { s -> key(s.id) {

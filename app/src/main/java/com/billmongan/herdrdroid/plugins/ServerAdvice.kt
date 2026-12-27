@@ -200,7 +200,13 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             try {
                 errors.remove(server)
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
-                if (plugin == null || !plugin.installed || !plugin.enabled || plugin.root == null) {
+                // The switch stopped it here or on another phone. There is no worker to check and nothing to
+                // refresh, so never leave a "Can't check" beside the Off switch.
+                if (plugin != null && plugin.installed && !plugin.enabled) {
+                    errors.remove(server)
+                    return@launch
+                }
+                if (plugin == null || !plugin.installed || plugin.root == null) {
                     if (vm.pluginChecks.state(server, AppPlugin.ADVICE) is PluginState.Installed &&
                         !vm.pluginChecks.off(server, AppPlugin.ADVICE)) errors[server] = "Can't check. Refresh the plugin list."
                     return@launch
@@ -235,8 +241,10 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                errors[server] = if (starting) "The start command failed."
-                else "Can't check. Check the connection and try again."
+                // A switch that arrived mid-check outranks the failure: the plugin is off now.
+                if (!vm.pluginChecks.off(server, AppPlugin.ADVICE))
+                    errors[server] = if (starting) "The start command failed."
+                    else "Can't check. Check the connection and try again."
             } finally {
                 if (vm.clientFor(server)?.connectionIdentity === connection)
                     checks[server] = Check(connection, SystemClock.elapsedRealtime(), info, saved)
