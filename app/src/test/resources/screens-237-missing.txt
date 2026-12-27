@@ -42,6 +42,7 @@ omp/live-2026-11-24-ask/SOURCE.txt
 omp/live-2026-11-24-frames/SOURCE.txt
 omp/live-2026-11-28-approval/SOURCE.txt
 omp/live-2026-11-28-ask/SOURCE.txt
+omp/live-2026-11-28-ask/probe-other-typed.txt
 omp/live-2026-11-29-form/SOURCE.txt
 omp/synthetic-2.2.32-shake-hint/SOURCE.txt
 omp/synthetic-2.2.32-tool-box/SOURCE.txt
