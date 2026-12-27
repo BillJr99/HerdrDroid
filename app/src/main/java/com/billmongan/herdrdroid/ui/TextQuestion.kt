@@ -594,21 +594,27 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         if (status == Status.WORKING && settled != q?.message) delay(TEXT_QUESTION_SETTLE_MS)
         settled = q?.message
     }
+    // 2.3.7 (the user: "Try to avoid disappearing and re-rendering just to add the recommendation"): the words of the card shown last.
+    // An agent that is asked for its recommendation starts a turn and often repeats its question at the end of it. Its card stays through both.
+    var shown by remember(paneId) { mutableStateOf<String?>(null) }
+    val again = q != null && TextQuestion.key(q.question) == shown
+    val ready = q != null && (q.message == settled || again)
     // 2.3.0: the agent went on, and what it asked before still waits.
-    if (q == null) vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { it.moved }?.let { w ->
-        androidx.compose.runtime.key(w.mark) {
-            TextQuestionCard(w.question, said = listOfNotNull(vm.prose.failed(w), w.movedOn(System.currentTimeMillis())).joinToString("\n"),
-                onDismiss = { vm.prose.dismiss(w) }, onPick = { vm.prose.answer(w, it.send, it) }, onSend = { vm.prose.answer(w, it) })
-        }
+    val before = if (ready) null else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
+        val same = TextQuestion.key(w.question.question) == shown
+        // The log is judged on another thread: until then another agent's message leaves the card, and your own does not.
+        if (q == null) w.moved || same && items?.lastOrNull { it is UserItem }?.let(TextQuestion::saidByYou) == false else same
     }
-    if (q == null || q.message != settled || q.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog })) return
-    val asked = TextQuestion.key(q.question) // the same from the screen and then from its log, so a half-typed reply stays
+    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return
+    val card = (if (ready) q else before?.question) ?: return
+    val asked = TextQuestion.key(card.question) // the same from the screen and then from its log, so a half-typed reply stays
     var sending by remember(paneId, asked) { mutableStateOf(false) }
     // 2.2.33: keyed, so that a reply kept while Terminal showed never comes back under another question.
     fun reply(text: String, pick: TextQuestion.Choice?) {
         val pane = vm.pane(paneId)
-        if (pane != null && !sending) {
+        if (q != null && pane != null && !sending) {
             sending = true
+            shown = null
             // Twice: a stream that applied a newer entry meanwhile fails the first read, and the second sees it.
             suspend fun anew() = vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
             vm.replyToTextQuestion(pane, q, text, log = fromLog, pick = pick, refresh = {
@@ -626,8 +632,16 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             }
         }
     }
-    androidx.compose.runtime.key(asked) { TextQuestionCard(q, sending, said = q.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, q) }, onDismiss = { vm.prose.dismiss(server, paneId, q, item) },
-        onPick = { reply(it.send, it) }, onSend = { reply(it, null) }) }
+    androidx.compose.runtime.SideEffect { if (!sending) shown = asked }
+    // One call for both, so that the card on the screen and a half-typed reply in it stay the same ones.
+    androidx.compose.runtime.key(asked) {
+        TextQuestionCard(card, sending && before == null,
+            said = if (before != null) listOfNotNull(vm.prose.failed(before), before.movedOn(System.currentTimeMillis())).joinToString("\n").ifEmpty { null }
+                else card.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, card) },
+            onDismiss = { if (before != null) vm.prose.dismiss(before) else vm.prose.dismiss(server, paneId, card, item) },
+            onPick = { if (before != null) vm.prose.answer(before, it.send, it) else reply(it.send, it) },
+            onSend = { if (before != null) vm.prose.answer(before, it) else reply(it, null) })
+    }
 }
 
 /**
