@@ -111,6 +111,7 @@ internal class HeldAnswer(
  * in a notice comes here instead, so a normal wait shows on the card only.
  */
 internal class AnswerAttempt {
+    var beforeAnswer: (() -> Boolean)? = null
     var job: Job? = null
     /** Text may be in the answer field. Arrows alone do not count: they answer nothing, and each try reads the highlight. */
     var wrote = false
@@ -144,6 +145,7 @@ internal class AnswerAttempt {
             if (keys.all { it in MOVES } && of?.prompt?.claudeModelControl != true) return
             if (keys.all { it in EDITS } || keys == listOf("z") && of?.prompt?.grokAsk == true && of?.act is AnswerAct.Typed) { wrote = true; return }
         }
+        if (beforeAnswer?.invoke() == false) throw AskIsNew()
         wrote = true
         // Text for a tapped row, such as the number of a listed option, is the answer too.
         if (input is CardInput.Text && !input.enter && of?.act is AnswerAct.Typed) text = true else committed = true
@@ -338,6 +340,7 @@ private fun AppViewModel.noteInstance(a: HeldAnswer) {
  */
 internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
     if (answerAttempt.get() != null) return
+    tickCards[server to paneId]?.stop()
     heldAnswer(server, paneId)?.takeIf { it.phase == AnswerPhase.HELD }?.let { it.job?.cancel(); forget(it) }
 }
 
@@ -349,6 +352,7 @@ internal fun AppViewModel.answeredElsewhere(server: String, paneId: String) {
  */
 internal fun AppViewModel.questionClosed(server: String, pane: Pane, screen: String) {
     if (screen.isBlank() || pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU) return
+    tickCards[server to pane.id]?.closed()
     heldAnswer(server, pane.id)?.takeIf { it.phase == AnswerPhase.HELD }?.closed = true
     heldAnswer(server, pane.id)?.takeIf { (it.mayHaveGone || it.phase == AnswerPhase.DROPPED && it.act !is AnswerAct.Typed) && it.pane.sameCardOccupant(pane) }?.let(::forget)
 }
@@ -357,6 +361,7 @@ internal fun AppViewModel.questionClosed(server: String, pane: Pane, screen: Str
 internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) {
     val key = a.server to a.pane.id
     val old = heldAnswers[key]
+    if (old == null && !confirmed && !a.batch && queueTick(a)) return
     if (old?.phase == AnswerPhase.SENDING) {
         flash(ANSWER_ALREADY_SENDING); a.feedback(ANSWER_ALREADY_SENDING); return
     }
@@ -390,11 +395,12 @@ internal fun AppViewModel.cancelAnswer(a: HeldAnswer) {
 }
 
 internal fun AppViewModel.dropAnswers(server: String) {
+    tickCards.keys.filter { it.first == server }.forEach { tickCards.remove(it)?.stop() }
     heldAnswers.filterKeys { it.first == server }.values.toList().forEach { it.job?.cancel(); forget(it) }
 }
 
 /** Arrows and the like only move in a list; Esc is an answer. A tick in a box sends nothing by itself. */
-private fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
+internal fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
     val answers = when (val act = a.act) {
         is AnswerAct.Key -> act.key == "esc"
         is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label)
@@ -539,9 +545,11 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
 internal const val HELD_LOOK_MS = 500L
 private const val HELD_RETRY_MS = 2_000L
 
-private suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget): AnswerAttempt {
+internal suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget,
+    beforeAnswer: (() -> Boolean)? = null): AnswerAttempt {
     val t = AnswerAttempt()
     t.of = a
+    t.beforeAnswer = beforeAnswer
     if (a.strict) t.toProve = a
     answerAttempt.set(t)
     try {

@@ -84,6 +84,29 @@ class LoneCheckbox236Test {
         return delivered
     }
 
+    @Test fun queuedTapChangesTheCardBeforeTheRemoteRead() = fixture(0) {
+        val p = card(0)
+        val server = checkNotNull(vm.current).id
+        afterKeys = { raw(1) }
+        vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(p.choices.first()), "Peas")
+        assertEquals(true, vm.tickDisplay(server, "p1", p)?.wanted?.get("1"))
+        assertFalse(vm.tickDisplay("another", "p1", p)?.wanted?.get("1") == true)
+        drainWithTime { vm.tickCards.isEmpty() }
+        assertEquals(listOf("space"), sent)
+    }
+
+    @Test fun aQueuedSubmitCannotFollowAnUnconfirmedTick() = fixture(0) {
+        val p = card(0)
+        val server = checkNotNull(vm.current).id
+        afterKeys = { raw(0) }
+        for (row in listOf(p.choices.first(), checkNotNull(p.claudeCheckboxAction))) {
+            vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
+        }
+        drainWithTime { vm.tickDisplay(server, "p1", p)?.note != null }
+        assertTrue(vm.tickDisplay(server, "p1", p)?.note.orEmpty().contains("Submit"))
+        assertEquals(listOf("space"), sent)
+    }
+
     @Test fun toggleBothWays() {
         for (i in 0..1) fixture(i) {
             afterKeys = { raw(1 - i) }

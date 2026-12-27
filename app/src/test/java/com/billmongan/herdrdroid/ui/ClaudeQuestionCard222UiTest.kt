@@ -3,10 +3,13 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.TickDisplay
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QBlock
@@ -100,6 +104,45 @@ class ClaudeQuestionCard222UiTest {
             .assertCountEquals(1)
         rule.onNodeWithText("Option 4.2").performScrollTo().performClick()
         assertEquals(listOf(p.choices.single { it.label == "[✔] Option 4.2" }), picked)
+    }
+
+    @Test fun pendingTicksAndSubmitStayTappableAndUseOriginalChoices() {
+        val screen = requireNotNull(javaClass.getResource(
+            "/screens/claude/captured-2.1.332-four-questions/q4-toggled.txt"
+        )).readText()
+        val p = requireNotNull(detectPrompt(screen, true, "claude"))
+        val option = p.choices.single { it.label == "[✔] Option 4.2" }
+        val submit = requireNotNull(p.claudeCheckboxAction)
+        val picked = mutableListOf<Choice>()
+        val ticks = mutableStateOf(TickDisplay(mapOf(option.keys to false), setOf(option.keys), submit.keys, null))
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptCard(p, agent = "Claude", onChoice = { picked += it }, onKey = {}, onTypeAnswer = {},
+                    ticks = ticks.value, sending = true)
+            }
+        }
+        rule.onNodeWithText("Option 4.2").assertIsEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unchecked, sending"))
+            .performScrollTo().performClick()
+        rule.onNodeWithText("Withdraw Submit").assertIsEnabled().performScrollTo().performClick()
+        assertEquals(listOf(option, submit), picked)
+        rule.runOnIdle { ticks.value = TickDisplay(emptyMap(), emptySet(), null, "Could not confirm Option 4.2") }
+        rule.onNodeWithText("Could not confirm Option 4.2").assertExists()
+        rule.onNodeWithText("Option 4.2").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked"))
+        rule.onNodeWithText("Submit").assertIsEnabled()
+    }
+
+    @Test fun ompShowsWantedTicksWhileOtherRowsRemainEnabled() {
+        val choices = listOf(Choice("☐ Red", "1", false), Choice("☑ Blue", "2", false))
+        val p = Prompt("Which colors?", choices, multi = true)
+        rule.setContent {
+            PromptCard(p, agent = "omp", onChoice = {}, onKey = {}, onTypeAnswer = {}, sending = true,
+                ticks = TickDisplay(mapOf("1" to true, "2" to true), setOf("1"), null, null))
+        }
+        rule.onNodeWithText("Red").assertIsEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked, sending"))
+        rule.onNodeWithText("Blue").assertIsEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked"))
     }
 
     @Test fun aCommandInTheQuestionTextShowsAsItsOwnMonospaceBlock() {
