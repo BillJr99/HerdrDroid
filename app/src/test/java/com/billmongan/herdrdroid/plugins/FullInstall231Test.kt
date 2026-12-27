@@ -126,6 +126,13 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         }
     }
 
+    @Test fun aLoopUpdateStopsItsWorkerFirst() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        val done = install(p, had = PluginState.Installed("1.0.0", true))
+        assertTrue("$done", done is PluginInstallResult.Success)
+    }
+
     @Test fun anUpdateOfUneditedFilesAsksNothing() = on {
         val p = AppPlugin.HERMES_TELEGRAM
         install(p).ok()

@@ -109,8 +109,17 @@ internal class LoopClient(private val vm: AppViewModel) {
                 }
                 body.put("token", token)
             }
-            val out = raw(client, connection, root, command, body)
-            when {
+            var out = raw(client, connection, root, command, body)
+            // A reinstall or a wiped state folder leaves the phone's token without its verifier. Make a new one once.
+            if (command == "start" && out?.optJSONObject("error")?.optString("code") == "token") {
+                prefs.edit().remove("token_$server").apply()
+                val retry = ensureToken(server, client, connection)
+                if (retry != null) {
+                    body.put("token", retry)
+                    out = raw(client, connection, root, command, body)
+                }
+            }
+            return when {
                 out == null -> { errors[server] = "The loop program did not answer."; null }
                 out.opt("ok") == true -> { errors.remove(server); reply(out); out }
                 else -> {
