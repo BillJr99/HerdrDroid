@@ -1,0 +1,106 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.questions.ADVICE_FROM
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.TextItem
+import com.billmongan.herdrdroid.transcript.UserItem
+import com.billmongan.herdrdroid.ui.AgentScreen
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
+
+/**
+ * hd237-advice-in-place: the coordinator asks about its own question by typing the request into the pane that
+ * asked it. That message is the app's own and must not take the question away until the agent really answers,
+ * works on or asks something else.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h2000dp")
+class AdviceInPlace237Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
+    private val box = "──────────────────────────────\n❯ \n──────────────────────────────\n  ⏵⏵ auto mode on"
+    private val ask = "The beds are dug. Want me to plant the beans now?"
+    private val notice = ADVICE_FROM +
+        """{"v":1,"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","answer":"Yes","reason":"The soil is warm.","by":"lead"}"""
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AppViewModel.set(name: String, value: Any?) {
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<Any?>).value = value
+    }
+
+    private fun chat(screen: String, status: Status, log: List<Item>, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread {
+                f.status(status)
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                f.vm.openPane("p1")
+            }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            rule.setContent { AgentScreen(f.vm, "p1", readScreen = { f.vm.readPane(it) }) }
+            rule.waitForIdle()
+            rule.runOnIdle {
+                f.reconnected()
+                f.vm.transcriptPane = "p1"
+                f.vm.set("transcriptItems", log)
+                f.vm.set("transcriptState", TranscriptMode.ON)
+            }
+            rule.waitForIdle()
+            test(f)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+
+    private fun cards() = rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size
+
+    private fun step(f: SuccessiveCardAnswerTest.Fixture, status: Status, log: List<Item>, screen: String) {
+        rule.runOnIdle {
+            f.status(status)
+            f.reconnected()
+            f.vm.transcriptPane = "p1"
+            f.vm.set("transcriptItems", log)
+            f.vm.set("transcriptState", TranscriptMode.ON)
+        }
+        f.readSelectedPane()
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { true }
+    }
+
+    /** A1: the app's own request in the coordinator's pane leaves the plain-text question card in place. */
+    @Test fun theAppsOwnRequestInThatPaneDoesNotTakeItsQuestionAway() {
+        chat("● $ask\n\n$box", Status.DONE, listOf(UserItem("u", "go on"), TextItem("t", ask))) { f ->
+            assertEquals("the card shows at first", 1, cards())
+            // The plugin types the request into the very pane whose question it is about. The agent takes it and works.
+            step(f, Status.WORKING, listOf(UserItem("u", "go on"), TextItem("t", ask), UserItem("n", notice)), "● $ask\n\n❯ [FROM:herdrdroid] $notice\n\n$box")
+            assertEquals("still there while the coordinator works on the request", 1, cards())
+            // Its reply asks the very same words again, and now the suggestion file has the answer.
+            step(f, Status.DONE, listOf(UserItem("u", "go on"), TextItem("t", ask), UserItem("n", notice), TextItem("t2", ask)), "● $ask\n\n$box")
+            assertEquals("still there when the question comes back word for word", 1, cards())
+            rule.onAllNodesWithTag("text-question-title").assertCountEquals(1)
+        }
+    }
+}
