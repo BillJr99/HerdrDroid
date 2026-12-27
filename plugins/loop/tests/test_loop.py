@@ -448,18 +448,18 @@ class Captures(Rig):
         capture = REPO / "app/src/test/resources/screens/claude/background-agent-2.1.352/idle.ansi"
         self.assertTrue(capture.is_file(), "the Claude capture is missing")
         text = ANSI.sub("", capture.read_text(errors="replace")).strip()
-        self.assertEqual("empty", loop.box_state(text))
+        self.assertEqual("empty", loop.box_state(text, "claude"))
 
     def test_phrase_counts_with_lines_after_it_and_not_in_the_prompt(self):
         tail = "\n\n✻ Cooked for 45s\n\n────────\n❯ \n────────\n  ? for shortcuts\n"
         ask = "❯ Go on. When finished write ALL DONE\n  on its own line.\n\n"
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail))
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail, "claude"))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail, "claude"))
         # Said to an earlier prompt, not to the newest.
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE", "claude"))
 
 
 class ReviewSafety(Rig):
@@ -589,6 +589,12 @@ class ComposerCorpus(Rig):
     root = REPO / "app/src/test/resources/screens"
     agents = "claude codex agy pi omp opencode muse copilot kiro vibe".split()
 
+    def reply(self, raw, agent):
+        _, top, _ = loop.composer(raw, agent)
+        lines = raw.splitlines()
+        lines.insert(top, "● FINISHED")
+        return "\n".join(lines)
+
     def test_capture_matrix(self):
         for agent in self.agents:
             directory = self.root / agent
@@ -622,9 +628,20 @@ class ComposerCorpus(Rig):
             with self.subTest(agent=agent):
                 self.assertTrue(accepted)
                 self.assertFalse(bad)
+                for capture in accepted:
+                    raw = capture.read_text()
+                    _, top, _ = loop.composer(raw, agent)
+                    lines = raw.splitlines()
+                    lines.insert(top + 1, "continued draft")
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines), agent), capture)
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines[:top + 1]), agent), capture)
                 raw = accepted[0].read_text()
-                self.assertTrue(loop.phrase_said("FINISHED", "● FINISHED\n" + raw, agent))
+                self.assertTrue(loop.phrase_said("FINISHED", self.reply(raw, agent), agent))
                 self.assertFalse(loop.phrase_said("NOT FINISHED", raw, agent))
+                _, top, _ = loop.composer(raw, agent)
+                boundary = {"omp": "╰─", "opencode": "┃"}.get(agent, ">")
+                older = "● FINISHED\n" + boundary + " next request\n" + "\n".join(raw.splitlines()[top:])
+                self.assertFalse(loop.phrase_said("FINISHED", older, agent))
 
     def test_unknown_agent_and_unstyled_cursor_are_not_empty(self):
         self.assertIsNone(loop.box_state(EMPTY, "unknown"))
@@ -653,7 +670,7 @@ class ComposerCorpus(Rig):
                 raw = (self.root / agent / path).read_text()
                 self.screen(raw)
                 self.start(phrase="FINISHED", replace=True)
-                self.screen("● FINISHED\n" + raw)
+                self.screen(self.reply(raw, agent))
                 self.assertEqual(1, self.once()["stopped"])
                 self.assertFalse(self.typed())
 

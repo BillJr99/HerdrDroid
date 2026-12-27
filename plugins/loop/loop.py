@@ -139,51 +139,206 @@ def occupant(p):
 
 
 def screen(pid):
-    text = call("pane", "read", pid, "--source", "visible", "--format", "text")
+    text = call("pane", "read", pid, "--source", "visible", "--format", "ansi")
     if text.startswith("{"):
         try:
             text = json.loads(text)["result"]["text"]
         except (KeyError, ValueError, TypeError):
             pass
-    return text.strip()
+    return text.rstrip("\r\n")
 
 
-def box_state(text):
-    """None when the screen shows no input box at all, else "empty" or "draft"."""
-    lines = text.splitlines()
-    if re.search(r"Queued follow-up inputs|Enter to (select|confirm|approve|submit)|Esc to (cancel|deny|reject)", text, re.I):
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+RULE = re.compile(r"[─━]{3,}")
+DIALOG = re.compile(r"Enter to (select|confirm|approve|submit)|Esc to (cancel|deny|reject)|↑/↓ to navigate", re.I)
+# Herdr.kt 3129
+MUSE_HINTS = {
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V \u2014 file paths and URLs work too",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/fork branches the conversation from the latest point",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+}
+CODEX_HINTS = {"Ask Codex to do anything", "Ask a follow-up question"}
+
+
+def hint(raw, value, known, style):
+    """Plain reads require an exact hint. Styled reads must also show its placeholder colour."""
+    return value in known and ("\x1b" not in raw or
+                               re.search(re.escape(style) + r"(?:\x1b\[48;[0-9;]+m)*" + re.escape(value), raw))
+
+
+def ruled(rows, raw, agent):
+    # Herdr.kt 3360, StuckDraft.kt 23 and AgentComposers.kt 124.
+    marks = {"claude": "❯", "agy": ">", "muse": "❯", "vibe": ">", "copilot": "❯"}
+    if agent == "copilot" and len(rows) >= 4 and "open sidebar" in rows[-1]:
+        # AgentComposers.kt 108. Older Copilot uses a block border.
+        if re.fullmatch("╻▄+", rows[-4]) and rows[-3].startswith("┃") and re.fullmatch("╹▀+", rows[-2]):
+            return len(rows) - 4, "draft" if rows[-3][1:].strip() else "empty"
+    bottom = next((i for i in reversed(range(len(rows))) if RULE.fullmatch(rows[i].strip())), -1)
+    if bottom < 2:
         return None
-    # A bare chevron can belong to a menu or to quoted output. Require the whole composer.
-    def rule(line):
-        return re.fullmatch(r"─{3,}", line.strip())
+    footer = " ".join(rows[bottom + 1:])
+    if any(BOX.match(line) for line in rows[bottom + 1:]):
+        return None
+    if agent == "copilot" and "open sidebar" not in footer:
+        return None
+    if agent == "vibe" and not re.search(r"usage|ctx|← sessions", footer):
+        return None
+    border = r"[─━]{3,}"
+    if agent in ("claude", "vibe"):
+        border += r"(?: [^─━]{1,120} [─━]{1,4})?"
+    top = next((i for i in range(bottom - 1, -1, -1) if re.fullmatch(border, rows[i].strip())), -1)
+    if top < 0 or top + 1 >= bottom:
+        return None
+    line = rows[top + 1].strip()
+    if not line.startswith(marks[agent]):
+        return None
+    value = line[1:].strip()
+    if any(row.strip() for row in rows[top + 2:bottom]):
+        return top, "draft"
+    if agent == "claude" and hint(raw[top + 1], value, {'Try "refactor <filepath>"'}, "\x1b[2m"):
+        value = ""
+    if agent == "muse" and hint(raw[top + 1], value, MUSE_HINTS, "\x1b[38;2;103;108;116m"):
+        value = ""
+    return top, "draft" if value else "empty"
 
-    for i in reversed(range(len(lines))):
-        mark = BOX.match(lines[i])
-        if not mark:
-            continue
-        if i == 0 or not rule(lines[i - 1]):
+
+def codex_box(rows, raw):
+    # Herdr.kt 3215 and 6013. Newer Codex uses blank shaded rows instead of rules.
+    i = len(rows) - 4
+    if i < 1 or not rows[i].startswith("› ") or "? for shortcuts" not in rows[-1]:
+        return None
+    if not (RULE.fullmatch(rows[i - 1]) and RULE.fullmatch(rows[i + 1]) or
+            not rows[i - 1].strip() and not rows[i + 1].strip()):
+        return None
+    value = rows[i][1:].strip()
+    empty = not value or hint(raw[i], value, CODEX_HINTS, "\x1b[2m")
+    return i - 1, "empty" if empty else "draft"
+
+
+def pi_box(rows, raw):
+    # AgentComposers.kt 68. Spaces before the inverse cursor are a draft.
+    bottom = next((i for i in reversed(range(len(rows))) if RULE.fullmatch(rows[i])), -1)
+    if bottom < 2 or not 1 <= len(rows) - bottom - 1 <= 4:
+        return None
+    top = bottom - 2
+    if not RULE.fullmatch(rows[top]) or abs(len(rows[top]) - len(rows[bottom])) > 2:
+        return None
+    if any(BOX.match(line) for line in rows[bottom + 1:]):
+        return None
+    empty = not rows[top + 1].strip() and re.match(r"^(?:\x1b\[0?m)*\x1b\[7m ", raw[top + 1])
+    return top, "empty" if empty else "draft"
+
+
+def omp_box(rows, raw):
+    # AgentComposers.kt 160. The status band and the last editor row belong together.
+    if len(rows) < 2 or not rows[-1].startswith("╰─") or not rows[-2].lstrip().startswith("π > "):
+        return None
+    if "⬢" not in rows[-2] and "▶─" not in rows[-2]:
+        return None
+    value = rows[-1][2:]
+    tip = re.fullmatch(r"\s{2,}⇧⇥ to change thinking effort", value)
+    empty = not value.strip() or tip and ("\x1b" not in raw[-1] or "\x1b[3m" in raw[-1])
+    return len(rows) - 2, "empty" if empty else "draft"
+
+
+def opencode_box(rows, raw):
+    # Herdr.kt 5026 and 5168. Read only the editor columns, excluding the right sidebar.
+    footer = len(rows) - 1
+    if footer >= 0 and re.fullmatch(r"\d+\.\d+\.\d+", rows[footer].strip()):
+        footer -= 1
+        while footer >= 0 and not rows[footer]:
+            footer -= 1
+    if footer < 5 or "ctrl+p commands" not in rows[footer]:
+        return None
+    edge = re.match(r"^(\s*)╹▀+", rows[footer - 1])
+    if not edge:
+        return None
+    top = footer - 5
+    bar = len(edge[1])
+    box = rows[top:footer - 1]
+    if any(not row.startswith(edge[1] + "┃") for row in box) or not re.match(r"┃\s+(Build|Plan)\s+· ", box[3][bar:]):
+        return None
+    if top and rows[top - 1].startswith(edge[1] + "┃"):
+        return None
+    values = [row[bar + 1:edge.end()].strip() for row in box[:3]]
+    hints = {'Ask anything… "Fix broken tests"', 'Ask anything… "Fix a TODO in the codebase"'}
+    if hint(raw[top + 1], values[1], hints, "\x1b[38;2;128;128;128m"):
+        values[1] = ""
+    return top, "draft" if any(values) else "empty"
+
+
+def kiro_box(rows, raw):
+    # Herdr.kt 3173. The status line and return glyph frame the Kiro placeholder.
+    if len(rows) < 4 or not RULE.fullmatch(rows[-4]) or " · " not in rows[-3] or rows[-2]:
+        return None
+    if not rows[-1].startswith("› "):
+        return None
+    empty = rows[-1] == "›  ask a question or describe a task ↵" and (
+        "\x1b" not in raw[-1] or "\x1b[7m " in raw[-1])
+    return len(rows) - 4, "empty" if empty else "draft"
+
+
+def composer(text, agent):
+    """Return plain rows, first box row and state only for a recognized, unobstructed editor."""
+    raw = text.splitlines()
+    rows = [SGR.sub("", row).rstrip() for row in raw]
+    while rows and not rows[-1]:
+        rows.pop()
+        raw.pop()
+    if not rows:
+        return None
+    if agent in ("claude", "agy", "muse", "vibe", "copilot"):
+        found = ruled(rows, raw, agent)
+    else:
+        readers = {"codex": codex_box, "pi": pi_box, "omp": omp_box, "opencode": opencode_box, "kiro": kiro_box}
+        reader = readers.get(agent)
+        if not reader:
             return None
-        if mark.group(1).strip():
-            return "draft"
-        for line in lines[i + 1:]:
-            if rule(line):
-                return "empty"
-            if line.strip():
-                return "draft"
+        found = reader(rows, raw)
+    if found is None or any(DIALOG.search(line) for line in rows[found[0]:]):
         return None
-    return None
+    # Queued items can span many lines above the box, including a hidden picker.
+    if any(row.strip() == "• Queued follow-up inputs" for row in rows):
+        return None
+    return rows, *found
 
 
-def phrase_said(phrase, text):
-    """The phrase stands on a line of its own in the agent's newest reply: above the input box, below your last prompt.
-    A line of its own, because the prompt that asks for the phrase is on the screen too, and agents add lines such as
-    the time they took after their reply."""
-    lines = text.splitlines()
-    marks = [i for i, line in enumerate(lines) if BOX.match(line)]
-    if not marks:
+def box_state(text, agent):
+    box = composer(text, agent)
+    return box[2] if box else None
+
+
+def phrase_said(phrase, text, agent):
+    box = composer(text, agent)
+    if not box:
         return False
-    since = marks[-2] + 1 if len(marks) > 1 else 0
-    return any(line.strip(TRIM) == phrase.strip(TRIM) for line in lines[since:marks[-1]])
+    rows, top, _ = box
+    for line in reversed(rows[:top]):
+        if BOX.match(line) or line.startswith("╰─") or agent == "opencode" and line.lstrip().startswith("┃"):
+            break
+        if line.strip(TRIM) == phrase.strip(TRIM):
+            return True
+    return False
 
 
 def loop_path(pane):
@@ -299,7 +454,7 @@ def ready(loop, p, text, names, pane_ids):
         return "busy"
     if text is None:
         return "unreadable screen"
-    state = box_state(text)
+    state = box_state(text, p.get("agent"))
     if state is None:
         return "no box"
     if state == "draft":
@@ -347,7 +502,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
             remove_loop(pane)
             return "phrase"
         # Right before typing, look again: all of it, not only the agent.
@@ -366,7 +521,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
             remove_loop(pane)
             return "phrase"
         # Count the round before typing: an unclear send is still one round, never typed twice.
@@ -464,7 +619,7 @@ def start(data):
             text = screen(pane)
         except (OSError, ValueError, subprocess.SubprocessError):
             raise Failure("screen", "The pane could not be read.")
-        if box_state(text) is None:
+        if box_state(text, p.get("agent")) is None:
             raise Failure("agent", f"This program cannot read {p.get('agent') or 'that agent'}'s input box.")
         now = time.time()
         loop = dict(id=secrets.token_hex(8), pane=pane, agent=p.get("agent") or "",

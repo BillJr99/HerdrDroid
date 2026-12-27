@@ -10,10 +10,17 @@ The pane must be idle or done. The worker checks its agent, terminal and session
 against the ones recorded at Start. A missing terminal or session id prevents a
 start. A closed pane ends the loop.
 
-The worker needs an empty input line marked with `❯`, `›` or `>` between two
-horizontal rules. It skips an unrecognized layout, placeholder text, a draft
-including a continuation line, a blocked pane, or a visible question control.
-Support depends on the screen layout and session information the agent provides.
+Loop recognizes Claude, Codex, Antigravity (agy), Pi, Oh My Pi (omp), OpenCode,
+Muse, Copilot, Kiro and Vibe. It uses the agent name reported by herdr to choose
+how to read the input box. It skips unknown agents, incomplete boxes, drafts
+including continuation lines, blocked panes and visible question controls.
+Pi needs a visible inverse cursor.
+
+Loop treats a known placeholder as empty only for its own agent. It checks the
+text style when available. On a plain screen, typed text identical to a known
+placeholder can look empty too. Other hints and unfamiliar layouts can cause
+Loop to skip a round.
+
 The worker repeats the checks immediately before asking herdr to deliver the
 prompt. Herdr reads and sends in separate calls, so a change after the last read
 can still race delivery.
