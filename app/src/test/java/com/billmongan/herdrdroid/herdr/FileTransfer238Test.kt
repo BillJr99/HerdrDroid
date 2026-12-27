@@ -38,7 +38,7 @@ object SmallHeapTransfer {
                 repeat(len) { check(b[off + it] == (count++ * 31 + count / 65537).toByte()) }
             }
         }
-        FileTransfer.download(down.inputStream, down.outputStream, sink) { _, _ -> }
+        FileTransfer.download(down.inputStream, down.outputStream, { sink }) { _, _ -> }
         check(down.waitFor() == 0 && sink.count == size)
     }
 }
@@ -60,11 +60,41 @@ class FileTransfer238Test {
         assertFalse(target.exists())
     }
 
+    @Test fun failedGetAndLostFirstBlockDoNotOpenOrTruncateAnExistingDocument() = runBlocking {
+        target.writeText("existing")
+        for (response in listOf("failed\n", "123\n", "0\n", "4\nxy")) {
+            var opened = false
+            val doc = PickedDocument({ opened = true; target.outputStream() }, { target.length() }, { false })
+            val r = runCatching {
+                FileTransfer.download(response.byteInputStream(), ByteArrayOutputStream(), doc::open) { _, _ -> }
+            }
+            assertTrue(r.isFailure)
+            doc.failed()
+            assertFalse(opened)
+            assertEquals("existing", target.readText())
+        }
+        var truncated = false
+        PickedDocument({ truncated = true; target.outputStream() }, { 0L }, { false }).failed()
+        assertFalse(truncated)
+    }
+
+    @Test fun partialDocumentIsCleanedUpOnlyAfterWritingBegan() = runBlocking {
+        val doc = PickedDocument({ target.outputStream() }, { target.length() }, { target.delete() })
+        val input = ("${FileTransfer.CHUNK + 1}\n".toByteArray() + ByteArray(FileTransfer.CHUNK)).inputStream()
+        val r = runCatching {
+            FileTransfer.download(input, ByteArrayOutputStream(), doc::open) { _, _ -> }
+        }
+        assertTrue(r.exceptionOrNull() is EOFException)
+        assertEquals(FileTransfer.CHUNK.toLong(), target.length())
+        doc.failed()
+        assertFalse(target.exists())
+    }
+
     @Test fun growingLogDownloadsOnlyTheAnnouncedBytes() = runBlocking {
         target.writeText("first")
         val p = receiver(target, -1, "get")
         val bytes = ByteArrayOutputStream()
-        FileTransfer.download(p.inputStream, p.outputStream, bytes) { count, _ ->
+        FileTransfer.download(p.inputStream, p.outputStream, { bytes }) { count, _ ->
             if (count == 0L) target.appendText("later")
         }
         assertEquals("first", bytes.toString("UTF-8"))
@@ -130,7 +160,7 @@ class FileTransfer238Test {
         cleaned(p)
         for (bad in listOf("2\nx".toByteArray(), "1\nx".toByteArray() + ByteArray(32))) {
             assertTrue(runCatching {
-                FileTransfer.download(bad.inputStream(), ByteArrayOutputStream(), ByteArrayOutputStream()) { _, _ -> }
+                FileTransfer.download(bad.inputStream(), ByteArrayOutputStream(), { ByteArrayOutputStream() }) { _, _ -> }
             }.isFailure)
         }
     }

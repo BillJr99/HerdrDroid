@@ -135,7 +135,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 )
                 try {
                     h.ssh.transfer(command, connection) { input, output ->
-                        document.open().use { FileTransfer.download(input, output, it, ::progress) }
+                        FileTransfer.download(input, output, document::open, ::progress)
                     }
                 } catch (e: Exception) {
                     document.failed()

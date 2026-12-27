@@ -59,6 +59,10 @@ def receive(folder):
             digest.update(block)
         if (size >= 0 and length != size) or trailer != struct.pack('>Q', length) + digest.digest():
             return status('changed')
+        if mode == 'put':
+            mask = os.umask(0)
+            os.umask(mask)
+            os.fchmod(f.fileno(), 0o666 & ~mask)
         os.link(f.name, path)
     status('ok')
     status(path)
@@ -80,9 +84,8 @@ def send():
             dst.write(data)
             digest.update(data)
             left -= len(data)
-        if os.fstat(fd).st_size == info.st_size:
-            dst.write(digest.digest())
-            dst.flush()
+        dst.write(digest.digest())
+        dst.flush()
 try:
     if mode == 'get':
         send()
@@ -149,7 +152,7 @@ except OSError as e:
         return UploadReceipt(reply.status(), count, digest.joinToString("") { "%02x".format(it) })
     }
 
-    suspend fun download(input: InputStream, output: OutputStream, target: OutputStream,
+    suspend fun download(input: InputStream, output: OutputStream, open: () -> OutputStream,
                          progress: suspend (Long, Long) -> Unit) {
         val wire = DataInputStream(input)
         val size = wire.status().toLongOrNull()?.takeIf { it >= 0 } ?: error("Couldn't read the file size.")
@@ -159,27 +162,38 @@ except OSError as e:
         val hash = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(CHUNK)
         var count = 0L
-        while (count < size) {
-            currentCoroutineContext().ensureActive()
+        fun nextBlock(): Int {
             val n = minOf(size - count, CHUNK.toLong()).toInt()
             wire.readFully(buffer, 0, n)
             hash.update(buffer, 0, n)
-            target.write(buffer, 0, n)
             count += n
-            progress(count, size)
+            if (count == size) check(hash.digest().contentEquals(ByteArray(32).also { wire.readFully(it) })) { MISMATCH }
+            return n
         }
-        check(hash.digest().contentEquals(ByteArray(32).also { wire.readFully(it) })) { MISMATCH }
-        target.flush()
+        // The picker may have confirmed replacement of an existing document. Wait for data before truncating it.
+        var n = nextBlock()
+        currentCoroutineContext().ensureActive()
+        open().use { target ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                target.write(buffer, 0, n)
+                progress(count, size)
+                if (count == size) break
+                n = nextBlock()
+            }
+        }
     }
 }
 
-
-/** The document supplied by the system picker. */
+/** Before opening for write, only a confirmed empty picker result can be removed. */
 internal class PickedDocument(private val write: () -> OutputStream, private val size: () -> Long?,
                               private val delete: () -> Boolean) {
-    fun open() = write()
+    private var opened = false
+    fun open() = write().also { opened = true }
 
     fun failed() {
-        if (!runCatching { delete() }.getOrDefault(false)) runCatching { write().close() }
+        if (!opened && runCatching { size() }.getOrNull() != 0L) return
+        val removed = runCatching { delete() }.getOrDefault(false)
+        if (opened && !removed) runCatching { write().close() }
     }
 }
