@@ -429,9 +429,11 @@ internal class QuestionHints(private val vm: AppViewModel) {
     }
 }
 
-/** The coordinator's words show only for a pane known to be public; one that can't be told is treated as private. */
-private fun AppViewModel.adviceHidden(serverId: String, paneId: String): Boolean =
-    paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it, pluginChecks.recommendations.probe(serverId) ?: tmpProbeFor(serverId)) != false } == true
+/** The coordinator's words show only for a live pane known to be public; one that is gone or can't be told is treated as private. */
+private fun AppViewModel.adviceHidden(serverId: String, paneId: String): Boolean {
+    val pane = paneOn(serverId, paneId) ?: return true
+    return paneIsPrivate(serverId, pane, pluginChecks.recommendations.probe(serverId) ?: tmpProbeFor(serverId)) != false
+}
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, prompt: Prompt): QuestionAdvice? {
     if (adviceHidden(serverId, paneId)) return null

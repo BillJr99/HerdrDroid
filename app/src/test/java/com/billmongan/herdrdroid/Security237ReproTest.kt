@@ -152,4 +152,17 @@ class Security237ReproTest {
             vm.recommendations().coordinator.isEmpty(),
         )
     }
+
+    @Test fun aMissingPaneHidesItsCachedCoordinatorReply() = adviceRig {
+        question(a, cleanupMenu)
+        look()
+        later()
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))
+        later()
+        val p = checkNotNull(entry(a).prompt)
+        assertEquals("Keep everything", vm.questionAdvice(a.server.id, "p1", p)?.answer)
+        ask.state("panes", a.panes().filterNot { it.id == "p1" })
+        assertNull(vm.paneOn(a.server.id, "p1"))
+        assertNull(vm.questionAdvice(a.server.id, "p1", p))
+    }
 }

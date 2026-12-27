@@ -4077,7 +4077,9 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.openCodeForm) {
         if (choice !in prompt.choices) return null
         if (choice.keys == "enter") return listOf("enter")
-        val from = prompt.selected?.toIntOrNull() ?: return null
+        // The highlight may stand on the custom row, whose key is no digit: its place in the list counts.
+        val from = prompt.selected?.toIntOrNull() ?: prompt.choices.indexOfFirst { it.keys == OPENCODE_FORM_CUSTOM && it.keys == prompt.selected }
+            .takeIf { it >= 0 }?.plus(1) ?: return null
         val to = choice.keys.toIntOrNull() ?: return null
         return List(kotlin.math.abs(to - from)) { if (to > from) "down" else "up" } + "enter"
     }

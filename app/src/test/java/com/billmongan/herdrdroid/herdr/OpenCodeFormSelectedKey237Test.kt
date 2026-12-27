@@ -23,4 +23,11 @@ class OpenCodeFormSelectedKey237Test {
         assertEquals("1", opencodeFormSelectedKey(options, 0))
         assertEquals("2", opencodeFormSelectedKey(options, 1))
     }
+
+    @Test fun aNumberedAnswerIsReachableFromTheCustomRow() {
+        val p = Prompt("Database?", options, selected = opencodeFormSelectedKey(options, 2), openCodeForm = true)
+        assertEquals(listOf("up", "enter"), menuKeys(p, options[1]))
+        assertEquals(listOf("up", "up", "enter"), menuKeys(p, options[0]))
+        org.junit.Assert.assertNull(menuKeys(p, options[2]))
+    }
 }
