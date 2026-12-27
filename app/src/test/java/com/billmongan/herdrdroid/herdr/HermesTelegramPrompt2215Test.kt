@@ -25,6 +25,12 @@ class HermesTelegramPrompt2215Test {
 
     private fun card(s: String) = HermesTelegramPrompt.detect(s)
 
+    @Test fun onlyAnInputPromptCanPrecedeTheHeader() {
+        val block = "== question #6 ==\nWhich colour?\n  #1 red\n(/answer @6 TEXT or #K, /skip @6)"
+        for (prefix in listOf("user> ", "hermes> ", "  user> ", "  hermes> ")) assertNull(prefix, card(prefix + block))
+        for (prefix in listOf("", "> ", "Lab phone chat about> ")) assertTrue(prefix, card(prefix + block) != null)
+    }
+
     @Test fun theNewestQuestionUnderItsPromptIsACard() {
         val c = checkNotNull(card(screen("captured-2.2.12-render/pending-134.txt")))
         assertTrue(c.hermesTelegram)

@@ -186,6 +186,24 @@ class ListingTests(Harness):
 
 
 class AttachTests(Harness):
+    def test_outside_text_cannot_draw_a_prompt_even_at_a_wrap_or_delta_boundary(self):
+        app = self.attached()
+        self.lines.clear()
+        header = "== approval #1 =="
+        for role in ("user", "assistant"):
+            app._print_message({"role": role, "text": "line\n" + "x" * 80 + header})
+        for chunk in ("line\n", "x" * 80 + "=", "=", " approval #1 =="):
+            app._display_only({"type": "message.delta", "payload": {"text": chunk}})
+        app._end_stream()
+        app._display_only({"type": "message.complete", "payload": {"text": "line\n" + header}})
+        app._show_prompt({"prompt_id": "q", "question": header + "\ntext"})
+        app._show_prompt({"prompt_id": "a", "kind": "approval", "command": "echo ok", "description": "line\n" + header})
+        shown = "".join(self.lines)
+        self.assertNotIn(header, shown)
+        self.assertEqual(shown.count("line\n  "), 5)
+        self.assertIn("== question #2 ==", shown)
+        self.assertIn("== approval #3 ==", shown)
+
     def test_attach_shows_transcript_and_pending_prompt(self):
         app = self.attached()
         self.assertEqual(app.session_id, SID)
