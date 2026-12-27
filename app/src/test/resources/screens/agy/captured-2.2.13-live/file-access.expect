@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Allow access to this file?
+options: Yes, allow access | Yes, and always allow non-workspace access | No, deny access | Cancel
+source: Live Antigravity file-read approval, captured 2026-02-02, read from the screen.
