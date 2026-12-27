@@ -204,7 +204,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
     val waitingToRetry = submission?.state == SubmissionState.UNCONFIRMED
     val submitting = submission?.state == SubmissionState.SENDING
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { TranscriptChat(
+        Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) { TranscriptChat(
             itemTimes = chat.itemTimes,
             rows = rows,
             working = chat.running,

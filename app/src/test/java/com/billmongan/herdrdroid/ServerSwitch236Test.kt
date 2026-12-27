@@ -10,7 +10,6 @@ import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.UPLOAD_MARKER
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskRow
@@ -776,7 +775,7 @@ class ServerSwitch236Test {
                                 if (failInventory) 1 to "" else null
                             }
                             keyCmd(cmd) || "'pane' 'send-text'" in cmd -> 0 to ""
-                            uploadCmd(cmd) -> 0 to "$UPLOAD_MARKER\n/fixture/inbox/sample.txt\n${payload.size}\nnosum\n"
+                            uploadCmd(cmd) -> 0 to "ok\n/fixture/inbox/sample.txt\n"
                             else -> null
                         }
                     }

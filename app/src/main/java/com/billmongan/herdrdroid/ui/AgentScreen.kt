@@ -1375,7 +1375,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     turnsByRow(rows, com.billmongan.herdrdroid.herdr.TurnProof.turns(items, times, over))
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes) { androidx.compose.runtime.CompositionLocalProvider(LocalChatZoom provides liveSize / 12.5f) { TranscriptChat(
+            Box(Modifier.weight(1f).fillMaxWidth()) { ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) { androidx.compose.runtime.CompositionLocalProvider(LocalChatZoom provides liveSize / 12.5f) { TranscriptChat(
                 rows = rows,
                 working = status == Status.WORKING,
                 workingLabel = "",

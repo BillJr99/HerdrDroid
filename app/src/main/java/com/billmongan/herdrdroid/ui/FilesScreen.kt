@@ -226,7 +226,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
 private fun FileView(vm: AppViewModel, e: DirEntry) {
     val mime = mimeFor(e.name)
     val item = ImageItem("file:${e.path}", path = e.path, mime = mime, name = e.name, kb = (e.size / 1024).toInt())
-    ProvideAttachments(vm::attachmentBytes) {
+    ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) {
         if (!isTextName(e.name) || e.size > 1_000_000) {
             Column(Modifier.fillMaxSize().padding(16.dp)) { AttachmentView(item) }
             return@ProvideAttachments

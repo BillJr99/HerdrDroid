@@ -1014,8 +1014,8 @@ class AppViewModel internal constructor(
     /** 2.2.20: where each pane's chat and terminal were left. */
     internal val viewPlaces = com.billmongan.herdrdroid.ui.ViewPlaces()
     /** True while a file picked in the message box is being copied to the computer. */
-    var uploading by mutableStateOf(false)
-        private set
+    internal val transfers = FileTransfers(this)
+    val uploading get() = transfers.attaching
     internal var hermes: HermesChat? = null
 
     var themeMode by mutableStateOf(runCatching { ThemeMode.valueOf(prefs.theme) }.getOrDefault(ThemeMode.SYSTEM))
@@ -4879,34 +4879,13 @@ class AppViewModel internal constructor(
     }
 
     private fun attachFile(uri: Uri, retry: () -> Unit, done: (String) -> Unit) {
-        if (uploading) return
-        val app = getApplication<Application>()
-        uploading = true
         attachFailure = null
-        act(null, "Couldn't attach the file") { h ->
-            var name = "attachment"
-            try {
-                // 2.3.0: another app's share can name any address; only what a content provider hands over is read.
-                require(uri.scheme == "content") { "It isn't a file that another app shared." }
-                val (n, bytes) = withContext(Dispatchers.IO) {
-                    val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0) else null
-                    } ?: "attachment"
-                    val b = app.contentResolver.openInputStream(uri)?.use { com.billmongan.herdrdroid.herdr.readAtMost(it, 50 * 1024 * 1024) ?: throw IllegalArgumentException("That file is over 50 MB.") } ?: ByteArray(0)
-                    n to b
-                }
-                name = n
-                // 2.2.7: the message points at the file only once the computer has all of it.
-                val receipt = uploadForSend(h, current?.id, name, bytes)
-                notice = "Attached $name (${com.billmongan.herdrdroid.herdr.LongText.size(receipt.size)}), " +
-                    (if (receipt.sha256.isEmpty()) "its size checked on the computer (it has no checksum tool)." else "checked on the computer.")
+        transfers.upload(uri, null) { result ->
+            result.onSuccess { receipt ->
+                notice = "Attached ${transfers.name} (${com.billmongan.herdrdroid.herdr.LongText.size(receipt.size)}), checked on the computer."
                 done(receipt.path)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                attachFailure = AttachFailure(name, DiagLog.describe(e), retry)
-            } finally {
-                uploading = false
+            }.onFailure { e ->
+                if (e !is CancellationException) attachFailure = AttachFailure(transfers.name, DiagLog.describe(e), retry)
             }
         }
     }
@@ -15419,7 +15398,7 @@ class AppViewModel internal constructor(
     fun openFiles(path: String) { screen = Screen.Files(path, screen) }
 
     fun uploadInto(dir: String, uri: Uri, done: (Result<String>) -> Unit) =
-        RemoteFileActions.uploadInto(viewModelScope, getApplication(), { herdr }, dir, uri, done)
+        transfers.upload(uri, dir) { result -> done(result.map { it.path }) }
 
     fun makeFolder(dir: String, name: String, done: (Result<String>) -> Unit) =
         RemoteFileActions.makeFolder(viewModelScope, { herdr }, dir, name, done)

@@ -314,6 +314,7 @@ class MainActivity : FragmentActivity() {
 
 @androidx.compose.runtime.Composable
 internal fun AppScreens(vm: AppViewModel) {
+    TransferDialog(vm.transfers)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.Ground).onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) com.billmongan.herdrdroid.cogload.TypingHold.pulse()

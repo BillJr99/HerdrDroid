@@ -575,7 +575,7 @@ private fun SubagentView(vm: AppViewModel, s: Screen.Work) {
             problem != null && items.isEmpty() -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))
             !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Blue) }
             items.isEmpty() -> Text("Nothing in this subagent's log yet.", color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            else -> ProvideAttachments(vm::attachmentBytes) {
+            else -> ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) {
                 TranscriptChat(
                     rows = remember(items) { rowsOf(items) },
                     itemTimes = times,

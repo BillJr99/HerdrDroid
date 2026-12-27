@@ -91,7 +91,7 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
             problem != null -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))
             list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Blue) }
             list.isEmpty() -> Text("Nothing to show in this session.", color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            else -> ProvideAttachments(vm::attachmentBytes) {
+            else -> ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) {
                 TranscriptChat(
                     rows = remember(list) { rowsOf(list) },
                     itemTimes = times,

@@ -2001,18 +2001,6 @@ class Herdr internal constructor(
     internal fun shellPath(path: String) =
         if (path == "~") "\"\$HOME\"" else if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
 
-    /** Copies a file from the phone into [dir] (never over an existing file) and returns its path. */
-    suspend fun uploadTo(dir: String, name: String, bytes: ByteArray): String {
-        val safe = safeName(name) ?: throw HerdrError("That name can't be used for a file.", 0)
-        val target = shellPath(dir.trimEnd('/') + "/" + safe)
-        val r = ssh.execInput(
-            "set -C; [ -e $target ] && { echo 'A file with that name is already there.' >&2; exit 3; }; cat > $target && printf %s $target",
-            bytes, timeoutSeconds = 120,
-        )
-        if (r.exit != 0) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The upload failed (exit ${r.exit}).", r.exit)
-        return r.out.trim()
-    }
-
     /** Makes a folder inside [dir]. */
     suspend fun makeFolder(dir: String, name: String) {
         val safe = safeName(name) ?: throw HerdrError("That name can't be used for a folder.", 0)
