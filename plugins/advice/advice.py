@@ -560,6 +560,9 @@ def dialog(p, rows):
         return None
     if not blocked and agent != "omp" and not controls:
         return None
+    # Claude file changes have a diff instead of a shell command (Herdr.kt 2761).
+    if agent == "claude" and words.startswith(("Do you want to make this edit", "Do you want to create ")):
+        return words, picks, "", True
     if agent == "agy" and words == "Allow access to this file?":
         return words, picks + ["Cancel"], " ".join(lines[max(0, ask-2):ask]), True
     # hd236-agy-file: the create-file form lists two rows (first and last labels) or three.

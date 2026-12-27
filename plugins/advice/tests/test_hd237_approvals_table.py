@@ -101,6 +101,11 @@ class ApprovalsTable(unittest.TestCase):
     def pane(self, agent):
         return dict(agent=agent, tab="t", pane_id="p1", agent_status="blocked", revision=1)
 
+    def test_worker_leaves_permission_occurrences_to_the_phone(self):
+        for agent in self.AGENTS:
+            with self.subTest(agent=agent):
+                self.assertIsNone(a.question(self.pane(agent), self.capture(agent), worker=True))
+
     def test_every_agent_capture_is_asked_or_names_its_drop(self):
         asked, dropped = [], []
         for agent in self.AGENTS:
