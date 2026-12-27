@@ -175,6 +175,17 @@ class Readiness(Rig):
             self.start(prompt="a\x01b")
         self.assertEqual("prompt", bad.exception.response["error"]["code"])
 
+    def test_a_dash_prompt_is_sent_with_one_space(self):
+        self.screen()
+        for prompt, sent in (("- check tests", " - check tests"), ("--wait", " --wait")):
+            with self.subTest(prompt=prompt):
+                self.start(prompt=prompt, replace=True)
+                self.reset()
+                (self.fake / "typed.txt").unlink(missing_ok=True)
+                self.assertEqual(1, self.once()["rounds"])
+                self.assertEqual([sent], self.typed())
+                loop.execute("stop", {"pane": "w1:p1"})
+
 
 class StopRules(Rig):
     """Point 3: rounds or a last-line phrase, and at least one is required."""

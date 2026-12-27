@@ -531,7 +531,9 @@ def do_round(loop, now):
         write_loop(loop)
         sent = False
         try:
-            call("agent", "prompt", pane, loop["prompt"])
+            prompt = loop["prompt"]
+            # herdr reads a leading dash as an option, so give it one space to stand on.
+            call("agent", "prompt", pane, (" " + prompt) if prompt.startswith("-") else prompt)
             sent = True
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
