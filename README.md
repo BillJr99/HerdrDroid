@@ -645,6 +645,12 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
+- **Release page (2.3.7).** **Release** on the Board opens one release's pieces: a top line of
+  how many are done, blocked and need you, then a row per card with its owner, state in words,
+  blocker and a **Needs you** mark. A card belongs to a release by a `[release]` tag at the start
+  of its title; choose the release at the top. Rows run needs you, blocked, in work, waiting,
+  done, and tapping one opens that card. A build line appears only where the card itself already
+  holds a `build` field or note.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
   Each row shows the card's title, owner and state.
@@ -1646,6 +1652,7 @@ To keep a new test class safe:
 ### 2.3.7
 
 - **Tick several boxes in a row.** Claude and Oh My Pi cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
+- **A release at a glance (2.3.7).** The Board's **Release** page shows what is in one release, who owns each piece, how far along it is, what blocks it and which rows need you. Cards join a release through a `[release]` tag at the start of their title.
 
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
 - **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.
