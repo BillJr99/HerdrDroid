@@ -8,10 +8,13 @@ import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
@@ -42,7 +45,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w392dp-h760dp")
 class QuestionCardRender2215UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val OWN_ROWS = setOf("Type something.", "Chat about this", "Other", "Type your answer…", "Type your own answer")
 
@@ -59,6 +62,7 @@ class QuestionCardRender2215UiTest {
     }
 
     private var shownNow: Prompt? = null
+    private val stuck = mutableListOf<String>()
 
     /** A card measures itself first and then shows or drops its line: a frame later than the first idle moment. */
     private fun settle() {
@@ -86,10 +90,29 @@ class QuestionCardRender2215UiTest {
                 val under = box.positionInRoot.y + box.size.height
                 val line = nodes(more).filter { it.positionInRoot.y >= under - 1 }.minByOrNull { it.positionInRoot.y }
                 assertTrue("$tag has no line to open it on ${shownNow?.question?.take(80)}", line != null)
+                val before = nodes(tag).count()
+                val cutBefore = nodes(tag).zip(nodes("$tag-content")).count { (b, all) -> b.size.height < all.size.height }
                 rule.runOnIdle { line!!.config[SemanticsActions.OnClick].action!!() }
+                fun cutNow() = nodes(tag).zip(nodes("$tag-content")).count { (b, all) -> b.size.height < all.size.height }
+                val opened = runCatching {
+                    rule.waitUntil(5_000) { Snapshot.sendApplyNotifications(); rule.waitForIdle(); cutNow() < cutBefore }
+                }.isSuccess
+                if (!opened) {
+                    fun sizes() = nodes(tag).zip(nodes("$tag-content")).joinToString { (b, all) -> "${b.size.height}/${all.size.height}" }
+                    fun says() = nodes(more).joinToString { n -> (n.config.getOrNull(SemanticsProperties.Text) ?: n.children.mapNotNull { it.config.getOrNull(SemanticsProperties.Text) }).toString() }
+                    val now = "${sizes()} ${says()}"
+                    rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+                    val later = "${sizes()} ${says()}"
+                    rule.runOnUiThread { rule.activity.window.decorView.requestLayout() }; rule.waitForIdle()
+                    val laidOut = "${sizes()} ${says()}"
+                    val again = nodes(more).first()
+                    rule.runOnIdle { again.config[SemanticsActions.OnClick].action!!() }
+                    settle()
+                    stuck += "$tag round $round clock ${rule.mainClock.currentTime} on ${shownNow?.question?.take(50)?.replace('\n', ' ')}: $before boxes; after the tap $now; a second later $later; laid out again $laidOut; second tap ${sizes()} ${says()}"
+                    return
+                }
             }
-            settle()
-            assertTrue("$tag stays cut on ${shownNow?.question?.take(80)}", cut() == null)
+            if (cut() != null) stuck += "$tag stays cut on ${shownNow?.question?.take(80)}"
         }
     }
 
@@ -120,8 +143,7 @@ class QuestionCardRender2215UiTest {
                 // The agents' own typed-answer rows are drawn as the card's answer field, not as an option button.
                 card.choices.filterNot { isTypedAnswerChoice(it.label) || it.label.trim() in OWN_ROWS }.forEach { add("option" to probe(it.label)) }
             }
-            // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
-            // performScrollTo never ends. Open it first, as a reader does.
+            // A cut question or command hides rows in its box. One tap must open it, as a reader does.
             shownNow = card
             openCutBodies()
             for ((what, needle) in needles) {
@@ -131,10 +153,10 @@ class QuestionCardRender2215UiTest {
                     if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
                     problems += "$id: $what \"$needle\" not drawn"; continue
                 }
-                runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
             drawn++
         }
+        assertTrue("${stuck.size} stuck of $drawn:\n" + stuck.joinToString("\n"), stuck.isEmpty())
         if (problems.isNotEmpty()) fail(problems.size.toString() + " problem(s) in $drawn cards:\n" + problems.joinToString("\n"))
     }
 

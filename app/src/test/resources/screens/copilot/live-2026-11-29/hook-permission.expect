@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Do you want to allow this tool call?
+options: Yes | No (Esc)
+source: Live Copilot hook permission box, captured 2026-11-29, read from the screen.

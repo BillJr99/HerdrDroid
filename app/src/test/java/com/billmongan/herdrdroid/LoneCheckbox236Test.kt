@@ -84,6 +84,50 @@ class LoneCheckbox236Test {
         return delivered
     }
 
+    @Test fun queuedTapChangesTheCardBeforeTheRemoteRead() = fixture(0) {
+        val p = card(0)
+        val server = checkNotNull(vm.current).id
+        afterKeys = { raw(1) }
+        vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(p.choices.first()), "Peas")
+        assertEquals(true, vm.tickDisplay(server, "p1", p)?.wanted?.get("1"))
+        assertFalse(vm.tickDisplay("another", "p1", p)?.wanted?.get("1") == true)
+        drainWithTime { vm.tickCards.isEmpty() }
+        assertEquals(listOf("space"), sent)
+    }
+
+    @Test fun aQueuedSubmitCannotFollowAnUnconfirmedTick() = fixture(0) {
+        val p = card(0)
+        val server = checkNotNull(vm.current).id
+        afterKeys = { raw(0) }
+        for (row in listOf(p.choices.first(), checkNotNull(p.claudeCheckboxAction))) {
+            vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
+        }
+        drainWithTime { vm.tickDisplay(server, "p1", p)?.note != null }
+        assertTrue(vm.tickDisplay(server, "p1", p)?.note.orEmpty().contains("Submit"))
+        assertEquals(listOf("space"), sent)
+    }
+
+    @Test fun typedTextAndItsVerifiedEnterSpendOneQueuedAnswer() {
+        val p = card(0)
+        val pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "", "/work")
+        val a = AnswerAttempt()
+        a.of = HeldAnswer("s", pane, p, AnswerAct.Typed(p.choices.last(), "Peas"), "Peas")
+        var writes = 0
+        a.beforeAnswer = { ++writes == 1 }
+        a.writing(CardInput.Text("Peas", enter = false))
+        a.writing(CardInput.Keys(listOf("enter")))
+        assertTrue(a.committed)
+        assertEquals(1, writes)
+        assertThrows(AskIsNew::class.java) { a.writing(CardInput.Keys(listOf("enter"))) }
+    }
+
+    @Test fun commandApprovalsNeverJoinTheQueue() {
+        val p = Prompt("Allow this command?", listOf(Choice("Allow", "1", false)), approvalIdentity = "command")
+        assertFalse(p.queuesTicks())
+        val box = checkNotNull(javaClass.getResource("/captures/hd2215/omp/30-narrow-question.txt")).readText()
+        assertTrue(checkNotNull(detectPrompt(box, false, "omp")).queuesTicks())
+    }
+
     @Test fun toggleBothWays() {
         for (i in 0..1) fixture(i) {
             afterKeys = { raw(1 - i) }
@@ -156,5 +200,68 @@ class LoneCheckbox236Test {
         val p = card(5)
         assertFalse(tap(p, p.claudeCheckboxAction!!))
         assertEquals(listOf("down"), sent)
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.queueFirst() {
+        val p = card(0)
+        vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(p.choices.first()), "Tomatoes")
+    }
+
+    @Test fun lateTickAfterStopUsesThePollAndKeepsTheNote() = fixture(0) {
+        queueFirst()
+        vm.tickCards.values.single().stop()
+        val late = checkNotNull(vm.tickDisplay(vm.current?.id, "p1", card(1)))
+        assertNotNull(late.note)
+        assertTrue(late.sending.isEmpty())
+        assertNull(late.submit)
+        assertEquals(true, late.wanted["1"])
+    }
+
+    @Test fun visibleStopOnlyShowsTheCardNote() = fixture(0) {
+        val previous = vm.notice
+        queueFirst()
+        vm.tickCards.values.single().stop()
+        assertNotNull(vm.tickCards.values.single().display.note)
+        assertEquals(previous, vm.notice)
+    }
+
+    @Test fun confirmedTickSurvivesASlowPollAndTheNextTap() = fixture(0) {
+        val pauses = mutableListOf<kotlinx.coroutines.CompletableDeferred<Unit>>()
+        vm.tickIdlePause = { ms ->
+            assertEquals(3_000L, ms)
+            kotlinx.coroutines.CompletableDeferred<Unit>().also { pauses.add(it) }.await()
+        }
+        afterKeys = { raw(1) }
+        queueFirst()
+        val first = vm.tickCards.values.single()
+        drainWithTime { pauses.size == 1 }
+        assertEquals(true, vm.tickDisplay(vm.current?.id, "p1", card(0))?.wanted?.get("1"))
+        afterKeys = { raw(0) }
+        queueFirst()
+        assertSame(first, vm.tickCards.values.single())
+        drainWithTime { pauses.size == 2 }
+        pauses.first().complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(first, vm.tickCards.values.single())
+        pauses.last().complete(Unit)
+        assertNull(first.display.note)
+        assertEquals(listOf("space", "space"), sent)
+        drainWithTime { vm.tickCards.isEmpty() }
+    }
+
+    @Test fun movingFiveRowsToSubmitCostsOneFocusCheckLikeOneRow() {
+        val counts = mutableListOf<Int>()
+        for (distance in listOf(1, 5)) fixture(5) {
+            if (distance == 5) frame = stripAnsi(raw(5)).replace("❯ 5.", "  5.").replace("  1. [✔]", "❯ 1. [✔]")
+            val p = checkNotNull(parse(frame))
+            assertEquals((6 - distance).toString(), p.selected)
+            afterKeys = { if (it == "enter") raw(7) else raw(6) }
+            val before = guardedVisibleReads
+            vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(checkNotNull(p.claudeCheckboxAction)), "Submit")
+            drainWithTime { vm.tickCards.values.none { it.display.sending.isNotEmpty() } }
+            assertEquals(listOf(List(distance) { "down" }.joinToString(" "), "enter"), sent)
+            counts += guardedVisibleReads - before
+        }
+        assertEquals(counts.first(), counts.last())
     }
 }

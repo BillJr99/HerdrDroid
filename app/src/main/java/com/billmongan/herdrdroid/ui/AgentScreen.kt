@@ -27,6 +27,8 @@ import com.billmongan.herdrdroid.HeldAnswer
 import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.HeldCard
 import com.billmongan.herdrdroid.cachedPaneRows
+import com.billmongan.herdrdroid.TickDisplay
+import com.billmongan.herdrdroid.tickDisplay
 import com.billmongan.herdrdroid.giveCardAnswer
 import com.billmongan.herdrdroid.giveTypedAnswer
 import com.billmongan.herdrdroid.heldCard
@@ -2368,6 +2370,7 @@ private fun QuestionCardBlock(
         carried = vm.carriedAnswerFor(paneId, p), carriedChange = vm.carriedChange,
         sending = vm.answerInFlight(paneId),
         held = vm.heldCard(vm.current?.id, paneId),
+        ticks = vm.tickDisplay(vm.current?.id, paneId, p),
         checking = instant != null,
         scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
         scanNote = vm.questionRescanNote(vm.current?.id, paneId),
@@ -2697,14 +2700,15 @@ internal fun PromptCard(
     /** 2.2.20: drawn from memory while the live question is being read. */
     checking: Boolean = false,
     sendingLabel: String = "Checking",
+    ticks: TickDisplay? = null,
 ) {
-    // Keep the question visible while checking delivery. Sending disables its controls.
+    // Queued rows remain tappable while a previous choice is being verified.
     @Suppress("NAME_SHADOWING") val p = p.forCard()
     val identity = pressIdentity(p)
     val guard = rememberPressGuard(identity, LocalKeptGuard.current)
     var showKeys by rememberSaveable { mutableStateOf(false) }
     val ownKey = onKey
-    @Suppress("NAME_SHADOWING") val sending = sending || held?.answer?.phase == AnswerPhase.SENDING
+    @Suppress("NAME_SHADOWING") val sending = (ticks == null && sending) || held?.answer?.phase == AnswerPhase.SENDING
     // 2.2.20: only a tap that began on this very card, standing still, does anything ([PressGuard]).
     @Suppress("NAME_SHADOWING") val onChoice = { c: Choice -> if (guard.allows()) onChoice(c) }
     @Suppress("NAME_SHADOWING") val onKey = { k: String -> if (guard.allows()) onKey(k) }
@@ -2738,6 +2742,7 @@ internal fun PromptCard(
                     CardMenu(p, showKeys) { showKeys = !showKeys }
                 }
             }
+            ticks?.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp) }
             if (readOnlyPreview) {
                 onShowTerminal?.let { show ->
                     TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") }
@@ -2959,12 +2964,20 @@ internal fun PromptCard(
                     val first = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
                     val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
-                    val nativeBox = shownLabel.take(3).takeIf {
-                        p.claudeCheckboxAction != null && it in setOf("[ ]", "[x]", "[X]", "[✓]", "[✔]")
+                    val wanted = ticks?.wanted?.get(c.keys)
+                    val nativeBox = (p.claudeCheckboxAction != null || wanted != null) &&
+                        com.billmongan.herdrdroid.herdr.isCheckbox(shownLabel)
+                    val selectedBox = wanted ?: if (nativeBox) {
+                        val row = shownLabel.trimStart()
+                        !row.startsWith("[ ]") && row.first() !in "☐◻□"
+                    } else null
+                    val withdraw = ticks?.submit == c.keys
+                    val pending = withdraw || ticks?.sending?.contains(c.keys) == true
+                    val label = when {
+                        withdraw -> "Withdraw ${c.label}"
+                        nativeBox -> option.trimStart().let { it.drop(if (it.startsWith("[")) 3 else 1).trimStart() }
+                        else -> option
                     }
-                    // The native viewport owns the check state. Taps use the same guarded action
-                    // as the other answer rows, and the refreshed viewport shows the outcome.
-                    val selectedBox = nativeBox?.let { it != "[ ]" }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                             AdviceLabeled(advice.marks(c.label), option != shownLabel, first) {
@@ -2976,7 +2989,11 @@ internal fun PromptCard(
                                             colors = CheckboxDefaults.colors(checkedColor = ink, uncheckedColor = ink,
                                                 checkmarkColor = if (first) Palette.Blue else Palette.Terminal))
                                     }
-                                    Text(optionLabel(if (nativeBox == null) option else option.drop(3).trimStart(),
+                                    // Reserve the space so a pending mark never moves the next tap.
+                                    if (wanted != null || pending) Text(if (pending) "…" else "",
+                                        color = if (first) Palette.OnBlue else Palette.Ink,
+                                        modifier = Modifier.width(16.dp).clearAndSetSemantics {})
+                                    Text(optionLabel(label,
                                         if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
                                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
                                         color = if (first) Palette.OnBlue else Palette.Ink,
@@ -2996,8 +3013,11 @@ internal fun PromptCard(
                     }
                     val pad = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     val rowModifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).adviceMark(advice, c.label).then(
-                        if (selectedBox == null) Modifier
-                        else Modifier.semantics { stateDescription = if (selectedBox) "Checked" else "Unchecked" }
+                        if (selectedBox == null && !pending) Modifier
+                        else Modifier.semantics {
+                            val checked = selectedBox?.let { if (it) "Checked" else "Unchecked" }
+                            stateDescription = listOfNotNull(checked, "sending".takeIf { pending }).joinToString(", ")
+                        }
                     )
                     // Switching composables when the highlight moves cancels a press already on this choice.
                     Button(
