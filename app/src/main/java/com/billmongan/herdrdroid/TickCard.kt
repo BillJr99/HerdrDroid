@@ -123,7 +123,9 @@ internal class TickCard(
         if (!current()) { changed = true; return null }
         val live = read() ?: return null
         if (!matches(live) || !current()) { changed = true; return null }
-        if (live.tickState() != queue.read || !cardAnswerStillFits(verified, live)) {
+        val same = if (verified.hasNativeClaudeChatAnswer()) claudeChatAnswerFits(verified, live)
+            else cardAnswerStillFits(verified, live)
+        if (!same || live.tickState() != queue.read) {
             changed = true
             return null
         }
@@ -136,8 +138,8 @@ internal class TickCard(
         }
         val a = HeldAnswer(first.server, first.pane, live, act, tapped.label, tapped.fromQuestions,
             tapped.feedback, tapped.delivered).also { it.call = call }
-        val result = vm.attempt(a, target) {
-            current() && write().also { if (it) publish() }
+        val result = vm.attempt(a, target, stillQueued = { current() && queue.pending.firstOrNull() === edit }) {
+            write().also { if (it) publish() }
         }
         if (!result.committed && !result.delivered) return null
         if (result.said?.let { !it.startsWith("Sent ") } == true) return null

@@ -112,6 +112,7 @@ internal class HeldAnswer(
  */
 internal class AnswerAttempt {
     var beforeAnswer: (() -> Boolean)? = null
+    var stillQueued: (() -> Boolean)? = null
     var job: Job? = null
     /** Text may be in the answer field. Arrows alone do not count: they answer nothing, and each try reads the highlight. */
     var wrote = false
@@ -133,7 +134,7 @@ internal class AnswerAttempt {
 
     /** Right before [input] is typed; null for input of another kind, which counts as an answer. */
     fun writing(input: CardInput? = null) {
-        if (toProve != null) throw AskIsNew()
+        if (toProve != null || stillQueued?.invoke() == false) throw AskIsNew()
         if (changedRequest) {
             val a = of ?: throw AskIsNew()
             if (a.crossedLock || a.mayHaveGone || committed || !a.withinTapWindow()) throw AskIsNew()
@@ -145,7 +146,9 @@ internal class AnswerAttempt {
             if (keys.all { it in MOVES } && of?.prompt?.claudeModelControl != true) return
             if (keys.all { it in EDITS } || keys == listOf("z") && of?.prompt?.grokAsk == true && of?.act is AnswerAct.Typed) { wrote = true; return }
         }
-        if (beforeAnswer?.invoke() == false) throw AskIsNew()
+        // The typed value and its verified Enter are one answer. Never spend another Enter.
+        val finishingText = text && !committed && keys == listOf("enter")
+        if (!finishingText && beforeAnswer?.invoke() == false) throw AskIsNew()
         wrote = true
         // Text for a tapped row, such as the number of a listed option, is the answer too.
         if (input is CardInput.Text && !input.enter && of?.act is AnswerAct.Typed) text = true else committed = true
@@ -546,9 +549,10 @@ internal const val HELD_LOOK_MS = 500L
 private const val HELD_RETRY_MS = 2_000L
 
 internal suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.CardTarget,
-    beforeAnswer: (() -> Boolean)? = null): AnswerAttempt {
+    stillQueued: (() -> Boolean)? = null, beforeAnswer: (() -> Boolean)? = null): AnswerAttempt {
     val t = AnswerAttempt()
     t.of = a
+    t.stillQueued = stillQueued
     t.beforeAnswer = beforeAnswer
     if (a.strict) t.toProve = a
     answerAttempt.set(t)

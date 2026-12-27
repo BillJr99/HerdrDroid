@@ -109,21 +109,16 @@ class LoneCheckbox236Test {
 
     @Test fun typedTextAndItsVerifiedEnterSpendOneQueuedAnswer() {
         val p = card(0)
-        val f = SuccessiveCardAnswerTest.Fixture("claude", raw(0))
-        try {
-            val pane = checkNotNull(f.vm.pane("p1"))
-            val a = AnswerAttempt()
-            a.of = HeldAnswer("s", pane, p, AnswerAct.Typed(p.choices.last(), "Peas"), "Peas")
-            var writes = 0
-            a.beforeAnswer = { ++writes == 1 }
-            a.writing(CardInput.Text("Peas", enter = false))
-            a.writing(CardInput.Keys(listOf("enter")))
-            assertTrue(a.committed)
-            assertEquals(1, writes)
-            assertThrows(AskIsNew::class.java) { a.writing(CardInput.Keys(listOf("enter"))) }
-        } finally {
-            f.vm.clearForTest()
-        }
+        val pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "", "/work")
+        val a = AnswerAttempt()
+        a.of = HeldAnswer("s", pane, p, AnswerAct.Typed(p.choices.last(), "Peas"), "Peas")
+        var writes = 0
+        a.beforeAnswer = { ++writes == 1 }
+        a.writing(CardInput.Text("Peas", enter = false))
+        a.writing(CardInput.Keys(listOf("enter")))
+        assertTrue(a.committed)
+        assertEquals(1, writes)
+        assertThrows(AskIsNew::class.java) { a.writing(CardInput.Keys(listOf("enter"))) }
     }
 
     @Test fun commandApprovalsNeverJoinTheQueue() {
