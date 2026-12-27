@@ -96,6 +96,19 @@ internal sealed interface Waiting {
 internal fun waitingOrder(rows: List<Waiting>, gatewayServer: String? = null): List<Waiting> =
     distinctWaitingRows(rows, gatewayServer).sortedWith(compareBy({ !it.blocks }, { it.since }, { it.key }))
 
+/**
+ * 2.3.7 (the user: "if a pane has a q-xxx approval queue question ... show it as waiting for user in the left agent menu"): the
+ * line of [pane]'s row for its oldest open request in [open], or null. [panes] are the server's panes: a tab or a name that
+ * fits several of its agents marks none of them.
+ */
+internal fun askLine(open: List<AskRow>, pane: Pane, panes: List<Pane>, now: Long): String? {
+    if (pane.agent == null) return null
+    val mine = open.filter { r -> !r.expired(now) && r.item.namesPane(pane) &&
+        (r.item.tab == pane.id || panes.count { it.agent != null && r.item.namesPane(it) } == 1) }
+    val first = mine.minByOrNull { it.since }?.item ?: return null
+    return "Waiting on you: " + inertLine(first.summary).ifBlank { first.id } + if (mine.size > 1) " (and ${mine.size - 1} more)" else ""
+}
+
 /** A card that stands on a pane's own screen. */
 internal data class ShownCard(val serverId: String, val pane: Pane, val prompt: Prompt)
 
@@ -428,6 +441,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.noteKey] == true
+
+    /** [askLine] for a pane of [serverId], from this connection's own read of the queue. */
+    fun lineOf(serverId: String, pane: Pane, panes: List<Pane>): String? = rows[serverId].orEmpty().let { all ->
+        if (vm.locked || all.isEmpty() || !fresh(serverId)) null else askLine(all.filterNot(::busy), pane, panes, System.currentTimeMillis())
+    }
     /** The requests that the queue took an answer of ours for, until the form has asked. */
     private val taken = HashSet<String>()
     fun took(row: AskRow): Boolean = taken.remove(row.noteKey)

@@ -25,6 +25,17 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.7",
+        listOf(
+            WhatsNewItem("An agent with a request in the approval queue, or a question in its message, stands under Needs you in the left menu."),
+            WhatsNewItem("A question keeps its card while its agent is asked for a recommendation.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A recommendation shows in Chat on the card it was made for, also when the command was first shown shortened.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The left menu counts the plugins with an update, and the Update button names both versions.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("The rows that open more lines stand out in Chat."),
+            WhatsNewItem("A question an agent wrote for someone else makes no card for you."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.6",
         listOf(
             WhatsNewItem("Tap an answer and it says Sending, then Sent, while the app checks it in the background.", WhatsNewTarget.QUESTIONS),
@@ -56,17 +67,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Use “Find a setting” to open a setting that moved.", WhatsNewTarget.SETTINGS),
             WhatsNewItem("You can send a masked crash report to the coordinator on a server you choose."),
             WhatsNewItem("Long sessions use less memory, and Android can give the app more memory when needed."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.4",
-        listOf(
-            WhatsNewItem("The coordinator recommends answers while it works too, and one button sends them all.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Choose when the coordinator is asked: always, only when it isn't busy, or never.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("Your answer follows a question that was only drawn again.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("What you send no longer fails because the computer runs too many commands."),
-            WhatsNewItem("Install can add what a plugin needs, such as Python, after one question.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Copy an approval code to another server, or use another server's code on a new one.", WhatsNewTarget.APPROVAL_CODE),
         ),
     ),
 )

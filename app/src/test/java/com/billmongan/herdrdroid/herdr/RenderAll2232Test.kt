@@ -30,7 +30,8 @@ class RenderAll2232Test {
     /** The options the agent drew: the app's own "Submit all answers" and "Cancel the questions" rows are left out. */
     private fun labels(p: Prompt?) = p?.choices.orEmpty().filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }
         // Hermes's "Other (type your answer)" is "Other" on the card its own parser makes.
-        .map { letters(ticks(it.label).removeSuffix(" (type your answer)")) }
+        // Claude's "Type something else" is "Type something" on the card of a whole checkbox question.
+        .map { letters(ticks(it.label).removeSuffix(" (type your answer)").replace("Type something else", "Type something")) }
 
     private suspend fun card(raw: String, agent: String, blocked: Boolean, history: String?) =
         runCatching { QuestionCaptures.pipelineCard(raw, agent, blocked, null, null) { history } }.getOrNull()
@@ -254,7 +255,8 @@ class RenderAll2232Test {
         /** Screens that are no open question: messages queued under a turn, background agents, old menus the model list, and Codex's page about hooks. */
         val NOT_ASKED = Regex("""neg-|queued|send-?now|background-agent|stale-under-output|model-picker|derived-hooks-0.172.0/browser""")
         // 2.3.0: pi 15 counts two new long confirms cut at the bottom while herdr does not say pi waits.
-        val MOST = mapOf("agy" to 0, "claude" to 395, "codex" to 10, "copilot" to 0, "freehand" to 11, "grok" to 9, "hermes" to 0,
+        // 2.3.6: claude 395 + 8, all from the new capture lone236/multi-6-on-submit, cut off while the agent works.
+        val MOST = mapOf("agy" to 0, "claude" to 403, "codex" to 10, "copilot" to 0, "freehand" to 11, "grok" to 9, "hermes" to 0,
             "junie" to 11, "kiro" to 9, "muse" to 3, "omp" to 0, "opencode" to 9, "pi" to 15, "vibe" to 40)
     }
 }

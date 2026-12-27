@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -145,6 +146,29 @@ class TextQuestionChat2219UiTest {
             }
             cards(0)
             rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
+        }
+
+    /** 2.3.7: the request for a recommendation, the agent's turn and its repeated question all leave the one card, at every frame. */
+    @Test fun theCardStaysWhileTheAgentIsAskedForItsRecommendation() =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
+            rule.onNodeWithTag("text-question-text").performTextInput("after the re")
+            rule.mainClock.autoAdvance = false
+            val log = listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("n", "[FROM:herdrdroid] Give your recommendation for this question."))
+            fun step(name: String, change: () -> Unit) {
+                rule.runOnUiThread(change)
+                repeat(8) { frame ->
+                    rule.mainClock.advanceTimeByFrame()
+                    val cards = rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size
+                    assertEquals("$name, frame $frame", 1, cards)
+                }
+                rule.onNodeWithTag("text-question-text").assert(androidx.compose.ui.test.hasText("after the re", substring = true))
+            }
+            step("the request, still idle") { f.vm.set("transcriptItems", log) }
+            step("at work") { f.status(Status.WORKING) }
+            step("a word of its own") { f.vm.set("transcriptItems", log + TextItem("t2", "I am writing it down.")) }
+            step("its question again") { f.vm.set("transcriptItems", log + TextItem("t3", ask)) }
+            step("done") { f.status(Status.DONE) }
+            rule.mainClock.autoAdvance = true
         }
 
     @Test fun anAnsweredQuestionHasNoReplyCard() =

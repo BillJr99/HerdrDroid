@@ -186,8 +186,8 @@ captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fo
 captures/omp-19.3-other/10-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/omp-19.3-other/SOURCE	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/live/live-20261128-175503-ec0d402d55	CARD	Bash command · from the general-purpose agent Rework forced	Yes | No	
-claudecorpus/neg-invalid-tool/t1-134	CARD	⎿  · Which color should the status badge use? (Blue (Recomme	Read q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exac | every field including preview). No other text or tools.	
-claudecorpus/neg-invalid-tool/t1-60	CARD	(Recommended) / Green / Orange)	Read q1-nodesc-2opt.json in this folder, then call the | AskUserQuestion tool once with exactly that JSON as its | input (verbatim, every field including preview). No | other text or tools.	
+claudecorpus/neg-invalid-tool/t1-134	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
+claudecorpus/neg-invalid-tool/t1-60	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
 claudecorpus/neg-invalid-tool/t1-60x21	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/perm-bash/t1-134	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
 claudecorpus/perm-bash/t1-60	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
@@ -730,3 +730,12 @@ captures/hd230-pi/wide-20	REVIEW	pi asks for an answer; part of its prompt is of
 captures/hd230-pi/wide-3	CARD	Run this shell command? (needs the user:	Yes | No
 captures/hd230-pi/wide-80	REVIEW	pi asks for an answer; part of its prompt is off screen
 captures/hd230-claude-draft/empty-box-ansi	NONE			not a question: a running turn with an empty input box
+captures/hd236-claude-dupes/ask-last	CARD	Cema 669: gece t nazupas bodahod ranaz ranetucap va t muguma	Cak, 4.4 co cegeca (Recommended) | Ze, rem tefac mef zat | Type something else	
+captures/lone236/multi-0	CARD	Row 12: the seed list names four beds, but only two have bee	[ ] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-1-space	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-2-digit3	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-3-down-enter	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-4-on-typerow	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-5-typed	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [✔] Type something	
+captures/lone236/multi-6-on-submit	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [✔] Type something	
+captures/lone236/multi-7-after	NONE			the question was answered and the box is gone

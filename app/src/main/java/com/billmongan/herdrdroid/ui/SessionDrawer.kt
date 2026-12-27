@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.sendRemotePromptUntil
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.Screen
@@ -66,6 +65,7 @@ import com.billmongan.herdrdroid.herdr.arrangePanes
 import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.openNewTask
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.plugins.pluginChecks
 
 /**
  * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
@@ -177,8 +177,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                     lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                     warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
                     chatDraft = s.pending,
-                    // 2.3.0: an agent at work again keeps its status, over the line with its question.
-                    commandPending = s.commandPending || s.asks != null && s.pane.copy(status = s.status).atPrompt,
+                    // 2.3.7: whatever waits for the user shows as waiting, also when the agent works on.
+                    commandPending = s.commandPending || s.asks != null,
                     onOpen = { vm.drawerOpen = false; vm.switchTo(s.server.id, s.pane.id) },
                     onRelay = if (!s.current) ({ relaying = s }) else null,
                     onRename = if (vm.canRename(s.server.id)) ({ renaming = s }) else null, onPin = {

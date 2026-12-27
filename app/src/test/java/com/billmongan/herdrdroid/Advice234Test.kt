@@ -42,6 +42,8 @@ import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.adviceLead
+import com.billmongan.herdrdroid.questions.adviceQuestions
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
@@ -68,6 +70,7 @@ import org.robolectric.annotation.Config
 /** A made-up server with a queue, a worker whose screen can hold a question, and a coordinator that takes messages. */
 internal class AdviceSide(id: String) : AskSide(id) {
     class Row(val id: String, val tab: String, val label: String, var status: String, var frame: String, var title: String = "")
+    var workerAgent = "claude"
     val worker = Row("p1", "tab", "worker", "idle", "Done.\n❯ ")
     val lead = Row("p9", "t9", "lead", "working", "✳ Working… (12s)\n❯ ", "◑ A long turn")
     var coordinator = lead
@@ -93,7 +96,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
         noPlace--; askedForAPlace++; afterNoPlace?.invoke()
         ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
     }
-    private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"w1","tab_id":"${r.tab}","agent":"claude","agent_status":"${r.status}","terminal_title":"${r.title}","cwd":"/work","terminal_id":"t-${r.id}-${server.id}","scroll":{"offset_from_bottom":0}}"""
+    private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"w1","tab_id":"${r.tab}","agent":"${if (r === worker) workerAgent else "claude"}","agent_status":"${r.status}","terminal_title":"${r.title}","cwd":"/work","terminal_id":"t-${r.id}-${server.id}","scroll":{"offset_from_bottom":0}}"""
     private fun ok(out: String) = ExecResult(0, out, "")
     fun panes(): List<Pane> = runBlocking { client.panes() }
 
@@ -129,7 +132,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
             return last.copy(out = out)
         }
         return when {
-            "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'"); ok("") }
+            "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'").replace("'\"'\"'", "'"); ok("") }
             "'pane' 'get'" in command -> { onGet?.invoke(); ok("""{"result":{"pane":${json(r)}}}""") }
             "'pane' 'read'" in command -> ok(r.frame).also { onRead?.invoke() }
             "'pane' 'send-keys'" in command -> {
@@ -226,6 +229,25 @@ class Advice234Test {
         assertEquals("a second tap sends nothing", 1, sent.size)
     }
 
+    /** 2.3.7: a request in the approval queue and a question in words put their agent under "Needs you", also while it works on. */
+    @Test fun theMenuShowsWhoWaitsForYouInTheQueueOrInWords() = adviceRig {
+        fun row(side: AdviceSide) = vm.sessions().single { it.server.id == side.server.id && it.pane.id == "p1" }
+        a.worker.status = "working"; b.worker.status = "working"; look()
+        assertEquals(listOf(null, null), listOf(row(a).asks, row(b).asks))
+        a.ask("Q-1"); look()
+        assertEquals(listOf("Waiting on you: Makes Q-1.", null), listOf(row(a).asks, row(b).asks))
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?"))
+        vm.prose.note(b.server.id, b.panes().single { it.id == "p1" }, beans, null)
+        assertEquals("Waiting on you: Shall I plant the beans now?", row(b).asks)
+        rule.setContent { com.billmongan.herdrdroid.ui.SessionDrawer(vm) }
+        rule.onNodeWithText("NEEDS YOU").assertExists()
+        rule.onNodeWithText("Waiting on you: Shall I plant the beans now?").assertExists()
+        rule.onNodeWithText("Waiting on you: Makes Q-1.").assertExists()
+        vm.prose.dismiss(b.server.id, "p1", beans, null)
+        a.items.clear(); look()
+        assertEquals("both marks go", listOf(null, null), listOf(row(a).asks, row(b).asks))
+    }
+
     /** 2.3.5: the log may say that a question waits, but Answer all types nothing unless the screen shows that question. */
     @Test fun answerAllLeavesAQuestionInWordsThatItsScreenDoesNotShow() = adviceRig {
         val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
@@ -269,6 +291,51 @@ class Advice234Test {
             assertNull(vm.questionAdvice(side.server.id, "p1", p.copy(question = "Something else?")))
             assertEquals("once for each question", 1, side.prompts.size)
         }
+    }
+
+    @Test fun adviceStaysOnTheOpenCardInBothModes() = adviceRig {
+        for ((side, mode) in listOf(a to AdviceMode.ALWAYS, b to AdviceMode.IDLE)) {
+            vm.changeCoordinatorAdvice(side.server.id, mode)
+            side.lead.status = "idle"
+            side.lead.title = ""
+            side.lead.frame = "❯ "
+            question(side, menu)
+        }
+        look(); later()
+        for (side in listOf(a, b)) assertEquals(1, side.leadAnswers("Which cleanup", "Keep everything"))
+        repeat(2) {
+            later()
+            for (side in listOf(a, b)) {
+                val p = checkNotNull(entry(side).prompt)
+                assertEquals("Keep everything", vm.waiting.batch.questionHints.lookup(side.server.id) {
+                    it.matches(side.server.id, "p1", p)
+                }?.answer)
+            }
+        }
+    }
+
+    @Test fun aReopenedShortCommandGetsItsOwnAnswerFile() = adviceRig {
+        val boxes = com.billmongan.herdrdroid.questions.AdviceChatMatch237Test()
+        a.workerAgent = "omp"
+        question(a, boxes.shortenedBox("2m"))
+        look(); later()
+        assertEquals(1, a.leadAnswers("garden", "Approve"))
+        later()
+        fun advice() = vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))
+        assertEquals("Approve", advice()?.answer)
+        a.worker.status = "idle"
+        a.worker.frame = "Done.\n❯ "
+        look(); later()
+        // "Answered" stands for a moment by the real clock, which later() does not move.
+        val end = System.nanoTime() + 8_000_000_000L
+        while (vm.questionsFeed.entries.any { it.source.serverId == a.server.id && it.source.pane.id == "p1" } && System.nanoTime() < end) { Thread.sleep(100); look() }
+        question(a, boxes.shortenedBox("9m"))
+        look(); later(); later()
+        assertNull(advice())
+        val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
+        val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
+        assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
+            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {

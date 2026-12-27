@@ -726,12 +726,12 @@ settings|bench mode|411dp|False|1.2999999523162842
 settings|bench mode|411dp|False|2
 settings|bench mode|412dp|True|1
 settings|bench mode|wide|False|1
-settings|crash reports|320dp|False|1
-settings|crash reports|411dp|False|1
-settings|crash reports|411dp|False|1.2999999523162842
-settings|crash reports|411dp|False|2
-settings|crash reports|412dp|True|1
-settings|crash reports|wide|False|1
+settings|reports|320dp|False|1
+settings|reports|411dp|False|1
+settings|reports|411dp|False|1.2999999523162842
+settings|reports|411dp|False|2
+settings|reports|412dp|True|1
+settings|reports|wide|False|1
 settings|dark|320dp|False|1
 settings|dark|411dp|False|1
 settings|dark|411dp|False|1.2999999523162842
