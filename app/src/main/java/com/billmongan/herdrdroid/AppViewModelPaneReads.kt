@@ -822,7 +822,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     val key = listOf(paneId, plain, Occupant.of(o.pane), o.visit, o.connection, now.status)
     // 2.3.6 C: when this exact draft was first seen unchanged, so one that sits [STUCK_DRAFT_QUIET_MS] can be
     // sent by the app itself. Any change (new text, another occupant, a new visit) starts it over.
-    if (stuckDraftSince[key]?.first != plain) stuckDraftSince[key] = plain to System.currentTimeMillis()
+    if (stuckDraftSince[key]?.first != plain || stuckDraftSince[key] == null)
+        stuckDraftSince[key] = plain to System.currentTimeMillis()
     // 2.2.20: a "typed as plain text" verdict is never reused: the same words can be a real paste now (its styles are not in the key).
     if (key == draftReadFor && paneDraft?.literalLabel != true) {
         // Same plain line, occupant and status: the last verdict stands (a draft keeps its card).
@@ -878,8 +879,10 @@ internal suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraf
     if (System.currentTimeMillis() - seen.second < com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS) return
     if (paneDraftBusy(paneId) != null || draftActions.containsKey(shown.target.server to paneId)) return
     val target = draftTargetNow(shown.target) ?: return
-    val live = quietly { c -> if (c === target.client) c.readStyledViewport(paneId, target.connection, timeoutSeconds = 2) } ?: return
-    val pane = quietly { c -> if (c === target.client) c.cardPane(paneId, target.connection) } ?: return
+    val h = herdr ?: return
+    if (!watchAllowed(h)) return
+    val live = quietly { if (it === h) it.readStyledViewport(paneId, target.connection, timeoutSeconds = 2) else null } ?: return
+    val pane = quietly { if (it === h) it.cardPane(paneId, target.connection) else null } ?: return
     if ((pane.scrollOffset ?: 0) != 0 || !sameKeyOccupant(target.pane, pane)) return
     val prompt = detectPrompt(forPhone(live), pane.status == Status.NEEDS_YOU, pane.agent, versionOf(paneId))
     if (prompt != null || hasRealDialogSignal(live, pane.agent) || dismissibleUsageFrame(pane.agent, live) != null) return

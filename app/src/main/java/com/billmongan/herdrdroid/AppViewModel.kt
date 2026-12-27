@@ -885,7 +885,7 @@ class AppViewModel internal constructor(
      * 2.3.6 C: when each exact draft was first seen unchanged, keyed as [readPaneDraft] keys its reads.
      * One that sits [com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS] is sent by the app itself.
      */
-    internal val stuckDraftSince = java.util.concurrent.ConcurrentHashMap<List<Any?>, Pair<String, Long>>()
+    internal val stuckDraftSince = java.util.concurrent.ConcurrentHashMap<List<Any?>, Pair<String?, Long>>()
 
     /** 2.3.6 C: the exact drafts already sent by the app itself, so one is never sent twice. */
     internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, Boolean>()
