@@ -56,7 +56,8 @@ class GoneElsewhere236Test {
     }
 
     @Test fun `a tap on a decided row names where it went`() {
-        assertTrue(alreadyTextForTap(AskDecided("approved", "shell")).contains("somewhere else"))
+        assertTrue(alreadyTextForTap(AskDecided("approved", "phone")).contains("somewhere else"))
+        assertTrue(alreadyTextForTap(AskDecided("approved", "shell")).contains("in a terminal"))
         assertTrue(alreadyTextForTap(AskDecided("denied", "telegram")).contains("Telegram"))
         assertTrue(alreadyTextForTap(null).contains("no longer waiting"))
     }
