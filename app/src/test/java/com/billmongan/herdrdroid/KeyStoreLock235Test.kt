@@ -216,10 +216,9 @@ class KeyStoreLock235Test {
         val v = AppViewModel(app).also { vm = it }
         until("open") { !v.locked && v.lockAsk?.isActive != true }
         KeyWorker.limitMs = 5_000
-        Vaults.away()
-        v.refreshAppLock()
+        // Work left from the start may look at the keys again right after away(). Its answer is new and good, so go away once more.
+        until("covered") { Vaults.away(); v.refreshAppLock(); v.lockUnknown }
         val prior = checkNotNull(v.lockAsk)
-        assertTrue(v.lockUnknown)
         waitForWorkerAnswer(false)
         silent()
         Vaults.away() // The screen-off receiver invalidates the answer without asking again.
