@@ -2545,6 +2545,7 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
@@ -4110,11 +4111,12 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
+internal val Prompt.movesThenConfirms: Boolean get() = loneCheckbox || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
-    live.selected == choice.keys && choice in live.choices &&
+    if (shown.loneCheckbox) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
+    else live.selected == choice.keys && choice in live.choices &&
         (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**
@@ -4553,8 +4555,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // 2.2.19 (Claude Code 2.1.352): with the input box empty ("❯" alone between its rules), the last marked row is
     // the transcript's echo of your sent message, wrapped onto a second row ("❯ Call the tool again ... Do nothing"
     // over "  else."). An unframed marked row above an input box is that echo, never a menu.
-    val emptyBox = Regex("""^\s*[❯›>]\s*$""")
-    if (!framed(at) && (at + 1 until raw.size).any { j -> emptyBox.matches(raw[j]) && inputBox(j) }) return null
+    // Claude also draws a suggested reply after a nonbreaking space in the input box.
+    val composer = Regex("""^\s*[❯›>](?:\s*|\u00a0.*)$""")
+    if (!framed(at) && (at + 1 until raw.size).any { j -> composer.matches(raw[j]) && inputBox(j) }) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
     fun row(l: String): String? {

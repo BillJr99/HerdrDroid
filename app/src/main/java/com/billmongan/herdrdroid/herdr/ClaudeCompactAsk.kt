@@ -298,7 +298,7 @@ internal object ClaudeCompactAsk {
  * answer, and the older menus with a Chat row under the typed one.
  */
 internal fun Prompt.typedAsk(choice: Choice?, text: String): CompactAsk? {
-    if (!claudeAsk || terminalReview || choice == null || choice != choices.lastOrNull() ||
+    if (loneCheckbox || !claudeAsk || terminalReview || choice == null || choice != choices.lastOrNull() ||
         !isTypedAnswerChoice(choice.label) || choice.keys != "${choices.size}" || isClaudeTypeSomethingLabel(text)) return null
     val earlier = claudeWriteIn
     if (earlier != null && maxOf(claudeWriteInUnits(text), claudeWriteInUnits(earlier)) <= claudeWriteInMax) return null
