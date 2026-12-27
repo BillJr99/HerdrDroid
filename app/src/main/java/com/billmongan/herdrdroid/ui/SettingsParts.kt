@@ -33,17 +33,21 @@ internal fun AppViewModel.leavePage() {
 /** Whether Back leads from here to [page], or this is that page. */
 internal fun Screen.leadsBackTo(page: Screen): Boolean = this == page || when (this) {
     is Screen.Plugins -> back.leadsBackTo(page)
+    is Screen.Plugin -> back.leadsBackTo(page)
     is Screen.Settings -> back.leadsBackTo(page)
     is Screen.Part -> back.leadsBackTo(page)
     else -> false
 }
 
-/** The Plugins screen with [plugin] unfolded and at the top. */
-internal fun AppViewModel.showPlugin(plugin: AppPlugin) {
-    pluginChecks.fold(plugin, open = true)
-    seek = plugin.key
-    screen = Screen.Plugins(screen)
+/** 2.3.6: the plugin's own page, back to where the user came from. [server]: the server a card came from. */
+internal fun AppViewModel.openPlugin(plugin: AppPlugin, server: String? = null) {
+    pagePlaces.remove("plugin-${plugin.key}")
+    seek = null
+    screen = Screen.Plugin(plugin.key, server, screen)
 }
+
+/** 2.3.6: the plugin's own page from the Plugins list, which stays behind Back. */
+internal fun AppViewModel.showPlugin(plugin: AppPlugin) = openPlugin(plugin)
 
 /** What is set in a section now, for its row in the list. */
 internal fun AppViewModel.settingsSummary(part: SettingsPart): String = when (part) {
@@ -51,7 +55,8 @@ internal fun AppViewModel.settingsSummary(part: SettingsPart): String = when (pa
     SettingsPart.LOCK -> if (appLock) "Asks for your fingerprint" else "Off"
     SettingsPart.CHATS -> listOf(savedMessages.all.size.let { if (it == 1) "1 saved message" else "$it saved messages" },
         // Commas, not " · ": the note is one line at 13 sp, and at 320 dp " · " broke a part word by word ("checkpoints / on").
-        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off").joinToString(", ")
+        if (turnProofs.on) "proof on" else "proof off", if (undoHere.on) "checkpoints on" else "checkpoints off",
+        if (stuckDrafts.on) "stuck drafts sent" else "stuck drafts kept").joinToString(", ")
     SettingsPart.UPDATES -> "HerdrDroid ${BuildConfig.VERSION_NAME}" + if (updates.newer != null || pluginChecks.updates.ready.isNotEmpty()) " · update available" else ""
     else -> ""
 }
@@ -70,17 +75,18 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     fun part(part: SettingsPart, vararg labels: Pair<String, String>) = labels.forEach { (label, words) -> add(SettingEntry(label, part.title, words, part = part)) }
     part(SettingsPart.APPEARANCE, "Theme" to "dark light colour color look", "Palette" to "dark light colour color", "Reading font" to "text letters")
     part(SettingsPart.LOCK, "Ask for my fingerprint when HerdrDroid opens" to "security unlock")
-    part(SettingsPart.CHATS, "Saved messages" to "snippets", "Show proof under a finished turn" to "tests commits", "Make a checkpoint before each message" to "undo git")
+    part(SettingsPart.CHATS, "Saved messages" to "snippets", "Show proof under a finished turn" to "tests commits", "Make a checkpoint before each message" to "undo git", "Send stuck drafts" to "typed unsent draft")
     part(SettingsPart.UPDATES, "Check for updates on launch" to "new version plugins", "What's new" to "changes version")
     part(SettingsPart.NOTIFICATIONS, "Tell me when an agent needs me" to "alerts sound watching battery", "Watch my other servers too" to "alerts",
         "Morning summary" to "daily", "Quiet hours" to "night sound silent days")
     part(SettingsPart.VOICE, "Voice Control" to "speak microphone hands-free", "Voice audio route" to "bluetooth speaker", "Voice commands" to "speak help")
-    part(SettingsPart.DIAGNOSTICS, "Reports" to "failure problem", "Crash reports" to "freeze", "Agent debug tools" to "bundle export pane screen reads", "Connection log" to "ssh copy save clear", "Bench mode" to "release checks")
+    part(SettingsPart.DIAGNOSTICS, "Reports" to "failure problem freeze crash report", "Agent debug tools" to "bundle export pane screen reads", "Connection log" to "ssh copy save clear", "Bench mode" to "release checks")
     part(SettingsPart.TIMED, "Pick a reversible recommended option after a wait" to "automatic answer minutes")
     add(SettingEntry("Tell me when a limit passes 80% or 95%, or resets", "Usage", "quota alerts notifications", seek = SEEK_USAGE))
     add(SettingEntry("Keep connected in the background", "Servers", "connection battery", seek = SEEK_CONNECTION))
     add(SettingEntry("Clear cache", "Servers", "cached chats storage", seek = SEEK_CONNECTION))
-    add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator", "advice always idle never", seek = SEEK_ADVICE))
+    add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator recommendations", "advice always idle never", plugin = AppPlugin.ADVICE))
+    add(SettingEntry("Private panes", "Coordinator recommendations", "privacy names", plugin = AppPlugin.ADVICE))
     add(SettingEntry("Pause messages", "Coordinator", "quiet hold 15 minutes automatic", seek = SEEK_PAUSE))
     add(SettingEntry("Agent cross-server messaging", "Plugins", "agents other servers", seek = SEEK_MESSAGING))
     add(SettingEntry("Ask before delivering agent messages", "Plugins", "agents other servers confirm", seek = SEEK_MESSAGING))
@@ -111,8 +117,9 @@ internal tailrec fun Screen.agentBehind(): String? = when (this) {
     is Screen.Agent -> paneId
     is Screen.Settings -> back.agentBehind()
     is Screen.Part -> back.agentBehind()
+    is Screen.Plugin -> back.agentBehind()
     else -> null
 }
 
-/** Where the coordinator's advice is set, from a card or a bar that says why there is none. */
-internal fun AppViewModel.openAdviceSettings(server: String? = null) { seek = SEEK_ADVICE + server?.let { " $it" }.orEmpty(); openFrom(Screen.Cogload) }
+/** 2.3.6: the recommendations are the ADVICE plugin's settings, so a card or a bar opens its page. */
+internal fun AppViewModel.openAdviceSettings(server: String? = null) = openPlugin(AppPlugin.ADVICE, server)

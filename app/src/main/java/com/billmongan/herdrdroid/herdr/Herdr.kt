@@ -1240,15 +1240,20 @@ class Herdr internal constructor(
         paneId: String, keys: List<String>, viewport: String, occupant: String, connection: Any, permit: WritePermit,
         requireBottom: Boolean = false,
         /** 2.2.15: the agent whose draft is checked; with it, only the draft's box is compared ([draftRegion]). */
-        agent: String? = null,
+        agent: String? = null, automaticTab: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
         val region = if (agent != null && !requireBottom) draftRegion(viewport, agent) else null
-        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom)
+        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom, requireIdle = automaticTab != null)
             else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(paneId)} " + draftRegionArgs(viewport, region).joinToString(" ") { shq(it) }
         val check = occupantCheckCommand(paneId, occupant) + " && " + screenCheck
         val send = cmd("pane", "send-keys", paneId, *keys.toTypedArray())
-        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, permit)
+        val checked = "$check && echo $OCCUPANT_PASSED_MARK && $send"
+        val command = if (automaticTab == null) checked else {
+            val label = automaticTab.ifBlank { paneId }
+            "$PY -c ${shq(DRAFT_SEND_LOCK)} ${shq(label)} ${shq(checked)}"
+        }
+        val result = runWriteResult(command, connection, permit)
         if (result.exit == 0) return true
         val lines = result.out.lineSequence().map(String::trim).toSet()
         if (result.exit == -2 || OCCUPANT_PASSED_MARK in lines) throw DeliveryUncertain("The key may have gone through.")
@@ -2308,6 +2313,8 @@ data class Prompt(
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
     internal val hermesExpandCommand: Boolean = false,
+    /** hd236: a four-option Dangerous Command box whose command stays cut; Allow once confirms first. */
+    internal val hermesCutApproval: Boolean = false,
     /**
      * 2.2.15: a prompt block of the herdr "Hermes Telegram" pane ([HermesTelegramPrompt]); each choice's keys are the
      * pane command typed for it ("/approve 3 once"), then Enter, never arrows or digits.
@@ -2394,7 +2401,7 @@ data class Prompt(
     /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
     internal val ompApproval: Boolean = false,
     /** hd235: this omp approval's whole command was recovered from the pane's log, so no "part is hidden" note. */
-    internal val ompRecovered: Boolean = false,
+    internal val ompCallId: String? = null,
     /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
     internal val ompForm: OmpAsk.FormState? = null,
     val claudeWriteIn: String? = null,
@@ -2543,6 +2550,7 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
@@ -4108,11 +4116,12 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true
+internal val Prompt.movesThenConfirms: Boolean get() = loneCheckbox || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
-    live.selected == choice.keys && choice in live.choices &&
+    if (shown.loneCheckbox) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
+    else live.selected == choice.keys && choice in live.choices &&
         (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**
@@ -4551,8 +4560,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // 2.2.19 (Claude Code 2.1.352): with the input box empty ("❯" alone between its rules), the last marked row is
     // the transcript's echo of your sent message, wrapped onto a second row ("❯ Call the tool again ... Do nothing"
     // over "  else."). An unframed marked row above an input box is that echo, never a menu.
-    val emptyBox = Regex("""^\s*[❯›>]\s*$""")
-    if (!framed(at) && (at + 1 until raw.size).any { j -> emptyBox.matches(raw[j]) && inputBox(j) }) return null
+    // Claude also draws a suggested reply after a nonbreaking space in the input box.
+    val composer = Regex("""^\s*[❯›>](?:\s*|\u00a0.*)$""")
+    if (!framed(at) && (at + 1 until raw.size).any { j -> composer.matches(raw[j]) && inputBox(j) }) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
     fun row(l: String): String? {
@@ -5862,7 +5872,7 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
     return Prompt(question, choices, numberKeys = true)
 }
 
-private val HERMES_APPROVAL_FOOTER =
+internal val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
 /**
  * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (the user, 2026-11-28: the
@@ -5870,11 +5880,11 @@ private val HERMES_APPROVAL_FOOTER =
  * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
  * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
  */
-private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
-private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
+internal val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
+internal val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
 /** The panel's "Show full command" row: the fifth of five, or (2.2.15) the third of Hermes's three-row form. */
-private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
-private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
+internal val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
+internal val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
 private val CODEX_COMMAND_HEADING = Regex("""^Would you like to run the following command\?$""", RegexOption.IGNORE_CASE)
 private val CODEX_OTHER_APPROVAL = Regex(
     """^(?:Would you like to (?:make the following edits|run the following tool|allow network access|grant these permissions)|Do you want to approve network access to .+|Approve app tool call)\?$""",
@@ -5911,7 +5921,7 @@ private fun codexCommandParts(rows: List<String>): QuestionParts? {
     return intro.copy(blocks = intro.blocks.take(1) + QBlock(QKind.COMMAND, command.joinToString("\n")) + intro.blocks.drop(1))
 }
 
-private fun terminalCommandReview(command: String?): Prompt = Prompt(
+internal fun terminalCommandReview(command: String?): Prompt = Prompt(
     question = "Review the full command",
     choices = emptyList(),
     parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, "Review the full command")) +
@@ -5920,61 +5930,7 @@ private fun terminalCommandReview(command: String?): Prompt = Prompt(
     terminalReview = true,
 )
 
-private fun detectHermesCommandPreview(text: String): Prompt? {
-    val lines = text.lines().takeLast(80)
-    val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) }
-    if (footer < 0 || lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
-            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
-        }) return null
-    val bottom = (footer - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
-    if (!lines[bottom].trimStart().startsWith("╰")) return null
-    val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
-    val rows = lines.subList(top + 1, bottom).map { it.trim() }
-    if (rows.any { !it.startsWith("│") || !it.endsWith("│") }) return null
-    val body = rows.map { it.removePrefix("│").removeSuffix("│").trimEnd().removePrefix(" ") }
-    if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
-    val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
-    if (hidden < 1 || body.drop(hidden + 1).none { HERMES_SHOW_COMMAND.matches(it.trim()) }) return null
-    val shownCommand = body.subList(1, hidden).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
-    val preview = terminalCommandReview(shownCommand.joinToString("\n"))
-    val optionRows = body.drop(hidden + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
-    val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
-    val labels = optionRows.map { it.groupValues[3].trim() }
-    if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
-    // 2.2.15 (the user, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
-    // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
-    // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
-    val reason = body.drop(body.indexOfLast { HERMES_APPROVAL_OPTION.matches(it) } + 1).map { it.trim() }.filter { it.isNotEmpty() }
-    val heading = body.first().trim()
-    // Final review round 2 (codex R1-8): the cut command's hidden part is in no screen row and Hermes's panel carries no
-    // request id, so two different commands with the same visible start would draw the same card, and a stale tap
-    // could approve the newer one. A cut command is therefore never approved from the card: Allow once, Allow for this
-    // session and Add to permanent allowlist are withheld; Deny and Show full command stay. Show full command expands
-    // the panel, and the whole command then gets the usual card with every option (docs/refusals.md, Withheld).
-    val approves = setOf("Allow once", "Allow for this session", "Add to permanent allowlist")
-    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[hidden].trim()).joinToString("\n"))) +
-        listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) }) +
-        QBlock(QKind.TEXT, HERMES_CUT_COMMAND_NOTE)
-    return Prompt(
-        question = (listOf(heading) + shownCommand.map { it.trim() } + body[hidden].trim()).joinToString(" "),
-        choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) }.filter { it.label !in approves },
-        selected = focus.groupValues[2],
-        parts = QuestionParts(emptyList(), blocks),
-        approvalIdentity = body.joinToString("\n"),
-    )
-}
-
-/** The card's note on a Hermes approval whose command is cut ([detectHermesCommandPreview]). */
-internal const val HERMES_CUT_COMMAND_NOTE =
-    "The command is cut. The app is showing the whole command; Allow once, Always and Deny come with it."
-
-/** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
-private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
-/** The option lists Hermes draws on its Dangerous Command panel: five rows (v0.23.6), or three (captures/hd2215/hermes/20-approval-try). */
-private val HERMES_APPROVAL_LABELS = setOf(
-    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
-    listOf("Allow once", "Deny", "Show full command"),
-)
+/** hd236: the Hermes command preview detector and the four-option cut box live in HermesCutCard.kt. */
 
 /** Hermes's slash-command confirm hint, under its panel as the approval hint is (2.2.7). */
 private val HERMES_CONFIRM_HINT =

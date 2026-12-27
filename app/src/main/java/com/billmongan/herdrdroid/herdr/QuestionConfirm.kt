@@ -327,6 +327,7 @@ internal data class Verdict(val shows: CardShows, val gaveUp: Boolean = false)
 internal class QuestionConfirm {
     private class State {
         var lastId: Any? = null
+        var lastOmp: Prompt? = null
         var run = 0
         var family: Any? = null
         var confirmedId: Any? = null
@@ -346,22 +347,26 @@ internal class QuestionConfirm {
         if (!needsConfirmation(p)) { forget(key); return Verdict(CardShows.CARD) }
         val s = states.getOrPut(key) { State() }
         if (!read.refused && read.topped) {
-            val id = identityOf(p)
-            val family = familyOf(p)
+            val display = p.keepOmpCommand(s.lastOmp)
+            val sameBox = s.lastOmp?.let { sameOmpBox(it, display) } == true
+            s.lastOmp = display.takeIf { it.ompApproval }
+            val id = identityOf(display)
+            val family = familyOf(display)
             fun shown(gaveUp: Boolean = false): Verdict {
                 s.family = family; s.confirmedId = id; s.differing = 0; s.waiting = 0
                 return Verdict(CardShows.CARD, gaveUp)
             }
             // A confirmed dialog stays up through its own changes: the highlight, ticks, steps, and a
             // step with no footer of its own (Claude's review step) whose top is proven.
-            if (family == s.family) { s.lastId = id; return shown() }
-            s.run = if (s.lastId == id) s.run + 1 else 1
+            if (s.family != null && (if (p.ompApproval) sameBox else family == s.family)) { s.lastId = id; return shown() }
+            val repeated = if (p.ompApproval) sameBox else s.lastId == id
+            s.run = if (repeated) s.run + 1 else 1
             s.lastId = id
             if (s.run >= (if (read.complete) 2 else if (p.openCodeQuestionFrame != null) CUT_FORM_READS else FALLBACK_READS)) return shown()
             if (read.complete && ++s.differing >= GIVE_UP_READS) return shown(gaveUp = true)
             if (!read.complete) s.differing = 0
         } else {
-            s.lastId = null; s.run = 0; s.differing = 0
+            s.lastOmp = null; s.lastId = null; s.run = 0; s.differing = 0
         }
         s.family = null; s.confirmedId = null
         return Verdict(if (++s.waiting >= UNREAD_AFTER) CardShows.UNREAD else CardShows.READING)
@@ -395,9 +400,9 @@ internal fun shownCard(parsed: Prompt?, decision: CardDecision?, agent: String):
     if (parsed == null || !needsConfirmation(parsed)) return parsed
     // 2.2.18: the confirmed read and this one may differ only in rows that move by themselves (a timer ticked).
     val d = decision?.takeIf { it.parsed == parsed || it.parsed != null && it.parsed.selected == parsed.selected &&
-        withoutVolatileRows(it.parsed) == withoutVolatileRows(parsed) } ?: return readingQuestionCard(agent)
+        (sameOmpBox(it.parsed, parsed) || withoutVolatileRows(it.parsed) == withoutVolatileRows(parsed)) } ?: return readingQuestionCard(agent)
     return when (d.verdict.shows) {
-        CardShows.CARD -> parsed
+        CardShows.CARD -> parsed.keepOmpCommand(d.parsed)
         CardShows.UNREAD -> unreadQuestionCard(agent).copy(
             region = parsed.region?.takeIf { r -> r.any { it.isNotBlank() } && r != listOf(UNREAD_SCREEN) }
                 ?: listOf(UNREAD_SCREEN),
@@ -856,8 +861,12 @@ internal fun claudeGutteredTabAsk(
         options.let { if (rule >= 0) it.take(rule) else it }.any {
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_ACTION.matches(it.value)
         }) {
-        // 2.2.20: a lone multi-select ("Ask · Title") has no tab bar for that parser; it is read, and answered in the terminal.
+        // A lone Ask ends at Submit. A partial form stays readable in the terminal.
         if (recovered || singleHeaderMatch == null) return null
+        if (!hasScrollIndicator && rule < 0 && extracted.rows == window && hasAskMargin) {
+            checkboxBody(window.drop(bar), styled, question, options, listOf(QTab(singleTitle!!, done = false, current = true)),
+                visibleWriteIn = true, lone = true)?.let { return it }
+        }
         val asked = claudeAskQuestionLines(question)
         return Prompt(asked.joinToString(" ") { it.text }.trim(), emptyList(), region = window.subList(bar, window.size), terminalReview = true,
             parts = questionParts(asked).copy(tabs = listOf(QTab(singleTitle!!, done = false, current = true))), claudeAsk = true)
@@ -1514,7 +1523,8 @@ internal fun claudePlainSubmitReview(text: String): Prompt? {
 
 /** Match the submitted review against Claude's native result after an explicit Submit tap. */
 internal fun claudeSubmitReceipt(review: Prompt, viewport: String): Boolean =
-    claudeReviewAnswers(review)?.let { claudeAnswersReceipt(it, viewport) } == true
+    if (review.loneCheckbox) claudeReportedAnswers(viewport)?.singleOrNull()?.let(review::matchesCheckboxReceipt) == true
+    else claudeReviewAnswers(review)?.let { claudeAnswersReceipt(it, viewport) } == true
 
 internal fun claudeReviewAnswers(review: Prompt): List<String>? {
     val expected = mutableListOf<String>()
@@ -1556,10 +1566,10 @@ internal fun claudeAnswerReceiptCount(viewport: String): Int =
 internal fun claudeWriteInReceipt(prompt: Prompt, value: String, viewport: String): Boolean =
     claudeAnswersReceipt(listOf("${prompt.question} → $value"), viewport)
 
-private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Boolean {
+private fun claudeReportedAnswers(viewport: String): List<String>? {
     val rows = stripUntrustedAnsi(viewport).lines()
     val header = rows.indexOfLast { it.trim() in setOf("● Answered Claude's questions:", "⏺ Answered Claude's questions:") }
-    if (header < 0) return false
+    if (header < 0) return null
     val reported = mutableListOf<String>()
     for (row in rows.drop(header + 1)) {
         if (!row.startsWith("  ") || row.isBlank()) break
@@ -1568,8 +1578,13 @@ private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Bool
         if (reported.isNotEmpty() && line.startsWith("⎿") && !text.startsWith("· ")) break
         if (text.startsWith("· ")) reported += text.removePrefix("· ")
         else if (reported.isNotEmpty()) reported[reported.lastIndex] += " " + text
-        else return false
+        else return null
     }
+    return reported.map(::claudeAnswerText)
+}
+
+private fun claudeAnswersReceipt(expected: List<String>, viewport: String): Boolean {
+    val reported = claudeReportedAnswers(viewport) ?: return false
     fun folded(text: String) = text.replace(Regex("""[\s\u00A0]+"""), " ").trim()
     if (expected.size != reported.size) return false
     return expected.zip(reported).all { (want, got) ->
@@ -1677,104 +1692,7 @@ internal fun claudeRecoveredCheckboxAsk(
     }
     if (question.isEmpty()) return null
     val options = body.drop(question.size)
-    val rule = options.indexOfLast { CLAUDE_DIALOG_TOP_RULE.matches(it.value) }
-    if (rule < 3 || rule != options.lastIndex - 1) return null
-    val actionRow = options[rule - 1]
-    val actionMatch = CLAUDE_CLIPPED_ACTION.matchEntire(actionRow.value) ?: return null
-    val chatRow = options.last()
-    val chatMatch = CLAUDE_TABBED_CHOICE.matchEntire(chatRow.value) ?: return null
-    if (chatMatch.groupValues[3].trimEnd() != "Chat about this") return null
-    val styledWindow = alignStyledWindow(styled, window)
-    val wrapWidth = claudeAskWrapWidth(window)
-    val hasAnsi = hasClaudeGreyAnsi(styledWindow)
-    val parsed = mutableListOf<ParsedAskOption>()
-    for (row in options.take(rule - 1)) {
-        val m = CLAUDE_CLIPPED_CHECKBOX.matchEntire(row.value)
-        if (m != null) {
-            val number = m.groupValues[2]
-            val focused = m.groupValues[1].isNotEmpty()
-            val afterNum = row.value.substringAfter("$number. ").trimEnd()
-            parsed += ParsedAskOption(
-                rowIndex = row.index,
-                key = number,
-                focused = focused,
-                label = afterNum,
-                lastLabelRowLen = row.value.trimEnd().length,
-            )
-            continue
-        }
-        val indent = row.value.indexOfFirst { !it.isWhitespace() }
-        if (indent >= 5) {
-            val current = parsed.lastOrNull() ?: return null
-            val styledRow = styledWindow?.getOrNull(1 + row.index)
-            if (isClaudeLabelContinuation(
-                    plainRow = row.value,
-                    styledRow = styledRow,
-                    hasAnsi = hasAnsi,
-                    currentLabel = current.label,
-                    inDescription = current.inDescription,
-                    prevRowLen = current.lastLabelRowLen,
-                    wrapWidth = wrapWidth,
-                )) {
-                current.label = current.label + " " + row.value.trim()
-                current.lastLabelRowLen = row.value.trimEnd().length
-            } else {
-                current.inDescription = true
-                current.descParts += row.value.trim()
-            }
-            continue
-        }
-        return null
-    }
-    if (parsed.size < 3 || parsed.count { isCheckbox(it.label) } < 2) return null
-    val numbers = parsed.mapNotNull { it.key.toIntOrNull() }
-    val chatNum = chatMatch.groupValues[2].toIntOrNull() ?: return null
-    if (numbers != (1..parsed.size).toList() || chatNum != parsed.size + 1) return null
-    val actionFocused = actionMatch.groupValues[1].isNotEmpty()
-    val chatFocused = chatMatch.groupValues[1] != "  "
-    val focusedCount = parsed.count { it.focused } + (if (actionFocused) 1 else 0) + (if (chatFocused) 1 else 0)
-    if (focusedCount != 1) return null
-    val selectedKey = when {
-        actionFocused -> CLAUDE_CHECKBOX_ACTION
-        chatFocused -> chatNum.toString()
-        else -> parsed.single { it.focused }.key
-    }
-    val lines = claudeAskQuestionLines(question)
-    val title = lines.joinToString(" ") { it.text }.trim()
-    if (title.isBlank()) return null
-    val parts = questionParts(lines).copy(tabs = tabs)
-    val region = window.take(window.size)
-    val other = parsed.last()
-    val footerText = window.drop(footer).joinToString(" ")
-    val focusedWriteIn = other.focused && "ctrl+g to edit" in footerText
-    val label = other.label.drop(3).trimStart()
-    val placeholder = isClaudeTypeSomethingLabel(label)
-    if (visibleWriteIn && (other.descParts.isNotEmpty() ||
-            (!placeholder && !focusedWriteIn) || !isCheckbox(other.label))) return null
-    val writeIn = label.takeIf { visibleWriteIn && !placeholder }
-    val checkboxChoices = parsed.map { opt ->
-        val desc = if (isTypedAnswerChoice(opt.label) || (visibleWriteIn && opt === other)) null
-        else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
-        val option = if (visibleWriteIn && opt === other) opt.label.take(3) + " Type something" else opt.label
-        Choice(option, opt.key, false, description = desc)
-    }
-    val chatChoice = Choice("Chat about this", chatNum.toString(), false)
-    return Prompt(
-        title,
-        checkboxChoices + chatChoice,
-        selected = selectedKey,
-        parts = parts,
-        multi = true,
-        claudeCheckboxAction = Choice(actionMatch.groupValues[2], CLAUDE_CHECKBOX_ACTION, false),
-        claudeAsk = true,
-        recoveredClaudeAsk = !visibleWriteIn,
-        approvalIdentity = if (visibleWriteIn) null else stripAnsi(text),
-        claudeWriteIn = writeIn,
-        claudeWriteInFocused = visibleWriteIn && focusedWriteIn,
-        claudeWriteInMax = if (visibleWriteIn) (wrapWidth - 13).coerceAtLeast(1) else 0,
-    ).also {
-        it.dialogRows = DialogRows(region.map(::cardRegionRow), parsed.map { opt -> opt.rowIndex + 1 } + (chatRow.index + 1))
-    }
+    return checkboxBody(window, styled, question, options, tabs, visibleWriteIn, recoveredText = text)
 }
 
 /** A viewport can start partway through the option list, after its question and tab have scrolled off. */

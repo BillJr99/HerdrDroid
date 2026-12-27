@@ -226,7 +226,7 @@ internal val SCENES: List<Scene> = listOf(
         part("bench mode") { fromDrawer("Diagnostics"); go("Bench mode"); settle(1_500); pages("bench", 3) }
         // "Reports" without a number means that the store is not read yet; after a minute it must have one.
         part("more tools") { fromDrawer("Diagnostics"); go("More tools"); settle(60_000); pages("tools", 3); reveal("Reports ("); see("Reports (") }
-        part("crash reports") { fromDrawer("Diagnostics"); goTag("crash-reports"); settle(800); picture("list"); dismiss() }
+        part("reports") { fromDrawer("Diagnostics"); goTag("reports"); settle(800); picture("list"); dismiss() }
         part("dark") { fromDrawer("Settings"); picture("light"); go("Appearance"); go("Dark"); settle(1_000); pages("appearance", 4); for (name in listOf("Settings", "Plugins", "Voice Control", "Notifications", "Diagnostics", "Coordinator")) { fromDrawer(name); settle(1_500); pages(name, 6) }; openPane("w1:p1"); picture("chat"); openPane("w1:p4"); picture("card"); drawer(); picture("drawer") }
     },
     Scene("agent-menu", mapOf(HARBOR to scene(*AGENTS, run = REPO + "cd ~/demo && echo 'new line' >> notes.txt && echo 'more' > new.txt"))) {

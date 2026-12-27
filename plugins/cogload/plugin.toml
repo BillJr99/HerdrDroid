@@ -28,12 +28,6 @@ path = "README.md"
 sha256 = "f52dedfbcc1a15ac8c5dcdd1b2d28654406fda6be354f203d8f33bdc3bc0fbc5"
 
 [[settings]]
-key = "coordinator-advice"
-label = "Ask the coordinator for a recommendation"
-text = "The coordinator can suggest answers to approval requests and open questions. You decide what to send."
-scope = "per-server"
-
-[[settings]]
 key = "message-pause"
 label = "Pause messages"
 text = "Holds automatic messages for 15 minutes."

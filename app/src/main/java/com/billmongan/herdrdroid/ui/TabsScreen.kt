@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.sendShareTo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -167,7 +168,7 @@ fun TabsScreen(vm: AppViewModel) {
                 }
                 Box {
                     var menu by remember { mutableStateOf(false) }
-                    ChatMoreButton(vm.summaryUnread()) { menu = true }
+                    ChatMoreButton { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Files") }, onClick = { menu = false; vm.openFiles("~") })
                         DropdownMenuItem(text = { Text("Past conversations") }, onClick = { menu = false; vm.screen = Screen.Search })

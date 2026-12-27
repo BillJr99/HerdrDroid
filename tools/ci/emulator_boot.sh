@@ -115,3 +115,13 @@ if ! wait_for_device; then
 fi
 
 "$@"
+result=$?
+# Include the plugin state pictures in the existing emulator report.
+if [[ "$*" == *connectedDebugAndroidTest* ]]; then
+  output=app/build/outputs/connected_android_test_additional_output
+  reports=app/build/reports/androidTests
+  if [[ -d "$output" && -d "$reports" ]]; then
+    find "$output" -name 'plugin-power-*.png' -type f -exec cp {} "$reports/" \;
+  fi
+fi
+exit "$result"

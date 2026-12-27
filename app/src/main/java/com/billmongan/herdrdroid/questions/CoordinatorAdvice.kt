@@ -88,6 +88,9 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
 
 private const val NOTICE_MOST = 8192
 
+/** How long a notice may call itself "on its way": Bill's "brief moment", not the five minutes 2.3.4 used. */
+internal const val ON_THE_WAY_MS = 60_000L
+
 /** Match the queue's pane id, tab id or tab label. */
 private fun AskItem.asksAs(target: Pane): Boolean =
     namesPane(target) || pane == target.id || pane.equals(target.coordinatorTab, true) || tab.equals(target.coordinatorTab, true)
@@ -110,6 +113,8 @@ internal fun adviceBatch(reply: JSONObject, open: List<AskRow>, panes: List<Pane
 
 /** One attempt per server at a time. The next queue refresh retries a hold, never an uncertain write. */
 internal class CoordinatorAdvice(private val vm: AppViewModel) {
+    /** Test hook: shifts the minute's zero, so a UI test can cross it without idling the looper for a real minute. */
+    @Volatile internal var clockShiftForTest: Long = 0L
     @Volatile internal var beforeWriteForTest: (() -> Unit)? = null
     private val jobs = mutableMapOf<String, Job>()
     private val clocks = mutableMapOf<String, AdviceClock>()
@@ -121,21 +126,34 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
 
     private val late = mutableStateMapOf<String, Set<String>>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
+    /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
+    /** Per server, so one server's pass cannot restart another's minute. */
+    private val seen = mutableStateMapOf<String, Map<String, Long>>()
 
-    /** The one line for a request with no advice of the coordinator: why there is none yet. */
-    fun note(row: AskRow): String? {
+    /**
+     * 2.3.6, the user: "It shouldn't say on the way except for that brief moment when it is considering."
+     * "On its way" is for a notice that really went out and is younger than [ON_THE_WAY_MS]; after that the card
+     * says the plain state instead of leaving a stale promise on screen.
+     */
+    internal fun note(row: AskRow, now: Long = SystemClock.elapsedRealtime()): String? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
         val service = vm.pluginChecks.recommendations
         if (service.active(row.serverId) && vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS)
             return service.progress(row.serverId, row.sourceKey)
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
+        val asked = row.key in askedKeys[row.serverId].orEmpty()
+        // The clock starts where the open item is first noticed (tend), never here: opening a card late must not
+        // buy another minute of "on its way". No entry means not yet noticed, which counts as now and stores nothing.
+        val noticed = seen[row.serverId]?.get(row.key)?.minus(clockShiftForTest)
+        val sent = noticed == null || now - noticed < ON_THE_WAY_MS
         return when {
             row.item.command.isBlank() -> ADVICE_LEFT_OUT
-            row.key !in askedKeys[row.serverId].orEmpty() && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
+            // Never asked because the coordinator works: still the old words, not a promise and not a plain state.
+            !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
-            row.key in askedKeys[row.serverId].orEmpty() -> ADVICE_WAITING
-            else -> ADVICE_SOON
+            asked -> if (sent) ADVICE_WAITING else noRecommendation(row.serverId, lead, vm.adviceHold(row.serverId))
+            else -> if (sent) ADVICE_SOON else noRecommendation(row.serverId, lead, vm.adviceHold(row.serverId))
         }
     }
 
@@ -148,6 +166,11 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val sent = prefs.getStringSet(server, null).orEmpty()
         asked(server, sent)
         val unadvised = open().filter { vm.waiting.hintOf(it)?.coordinator != true }
+        // Notice the open keys once: putIfAbsent, so a second ask does not restart their minute.
+        val at = SystemClock.elapsedRealtime()
+        val open = unadvised.associateBy { it.key }
+        seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
+            .apply { open.forEach { (key, _) -> putIfAbsent(key, at + clockShiftForTest) } }
         val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(unadvised, sent, SystemClock.elapsedRealtime()) { it.key }
         late[server] = overdue
         val again = sent.toAskAgain(overdue)

@@ -4,7 +4,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
-import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.paneIsPrivateForReport
 import com.billmongan.herdrdroid.ui.sessionName
 import java.time.Instant
 import java.time.ZoneId
@@ -112,7 +112,7 @@ internal fun AppViewModel.summary(now: Long, clock: (Long) -> String = { "" }): 
     /** The pane's words, only when the server says it is not private and the same agent is still in it. */
     fun words(e: AwayEvent): AwayEvent {
         val pane = paneOn(e.serverId, e.paneId)
-        return if (pane != null && e.isBy(pane.who) && paneIsPrivate(e.serverId, pane) == false) e else e.copy(text = "")
+        return if (pane != null && e.isBy(pane.who) && paneIsPrivateForReport(e.serverId, pane) == false) e else e.copy(text = "")
     }
     fun event(e: AwayEvent): SummaryLine {
         val pane = sessions.firstOrNull { it.server.id == e.serverId && it.pane.id == e.paneId }?.pane

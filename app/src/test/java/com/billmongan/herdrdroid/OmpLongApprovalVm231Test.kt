@@ -165,4 +165,35 @@ class OmpLongApprovalVm231Test {
         repeat(3) { readSelectedPane() }
         assertEquals(emptyList<Any>(), vm.cardParse("p1", vm.paneText)?.choices.orEmpty())
     }
+
+    @Test fun waitingKeepsTheWholeCommandButATapStillNeedsTheLiveLog() = on(chatLog = false) {
+        openWaiting()
+        val full = vm.questionsFeed.entries.single()
+        logRead = { noLog }
+        openWaiting()
+        val again = vm.questionsFeed.entries.single()
+        assertEquals(full.generation, again.generation)
+        assertEquals(COMMAND, again.prompt!!.parts!!.command)
+        tap(again.prompt!!, "Approve", again.target as AppViewModel.CardTarget)
+        assertTrue(sent.isEmpty())
+        logRead = { log(COMMAND) }
+        openWaiting()
+        assertEquals(EntryState.READY, vm.questionsFeed.entries.single().state)
+    }
+
+    @Test fun aRecentAnswerDoesNotReopenWhenTheLogIsLate() = on {
+        val whole = chatCard()
+        tap(whole, "Approve", vm.cardTarget("p1"))
+        assertEquals(listOf("enter"), sent)
+        frame = OmpLongApproval.screen(93)
+        logRead = { noLog }
+        openWaiting()
+        assertFalse(vm.questionsFeed.entries.any { it.state == EntryState.READY })
+    }
+
+    @Test fun aRepeatedCommandWithAnotherCallIdDoesNotTakeTheOldTap() = on {
+        logRead = { log(COMMAND).replace("c1", "c2") }
+        tap(chatCard(), "Approve", vm.cardTarget("p1"))
+        assertTrue(sent.isEmpty())
+    }
 }

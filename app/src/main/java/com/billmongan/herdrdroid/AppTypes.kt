@@ -23,8 +23,14 @@ sealed interface Screen {
     data class Settings(val back: Screen) : Screen
     /** 2.3.5: one page of settings: a section of Settings, or a page that the left menu opens. */
     data class Part(val part: com.billmongan.herdrdroid.ui.SettingsPart, val back: Screen) : Screen
-    /** 2.2.33: the plugins of each server with their settings, and agent messaging. */
+    /** 2.2.33: the plugins of each server with their settings, and agent messaging. 2.3.6: the short list. */
     data class Plugins(val back: Screen) : Screen
+    /**
+     * 2.3.6: one plugin's own page. [plugin] is the plugin's key (the enum is internal, so the screen names it by
+     * key). [server] is the server a card or a bar came from, when the page was opened for one of them; null is
+     * every server. [back] is where Back returns.
+     */
+    data class Plugin(val plugin: String, val server: String?, val back: Screen) : Screen
     data class Files(val path: String, val back: Screen) : Screen
     /** 2.3.2: the Summary page, which was "While you were away" (2.3.1). */
     data class Away(val back: Screen) : Screen
@@ -132,6 +138,8 @@ internal const val CODEX_ANSWER_UNCONFIRMED = "Answer unconfirmed. Check the liv
 internal const val ANSWER_ALREADY_SENDING = "Already sending this answer."
 /** 2.2.20: after the arrows, the screen did not show the chosen row focused, so Enter was not pressed. */
 internal const val ROW_NOT_FOCUSED_NOTE = "Not sent. The screen did not show your choice highlighted after moving to it, so Enter was not pressed. Send it again, or use the agent's keys in the chat."
+/** hd236 B: a cut approval's highlight never drew within the wait, so Enter was not pressed. */
+internal const val HERMES_CUT_NO_FOCUS_NOTE = "Not sent. Hermes did not show your choice highlighted, so Enter was not pressed. Open the terminal to answer it there."
 
 /** The question's own answer field was not read yet. */
 internal const val FIELD_UNVERIFIED_NOTE = "The current answer field could not be verified. Wait for the card to refresh and try again."

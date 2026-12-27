@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -21,6 +22,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_kiro_reader import load  # noqa: E402
+
+
+def time_limit():
+    """Six seconds of processor time (the longest test needs 2.4), more on a slower processor: this work takes about 0.22 s on
+    the reference one. Text handling that is not linear takes minutes here."""
+    start = time.process_time()
+    for _ in range(12):
+        re.sub(r"\b(\w+)=(\w+)", lambda m: m[1], "token abc=def " * 20000)
+    return 6.0 * max(1.0, (time.process_time() - start) / 0.25)
+
 
 FIX = Path(__file__).resolve().parents[2] / "app" / "src" / "test" / "resources" / "bg-tasks-2215"
 SID = "5f0c1e2a-0000-4000-8000-00000000beef"
@@ -182,10 +193,10 @@ class BgTaskViewer(unittest.TestCase):
         import random, time
         rnd = random.Random(1)
         blob = "".join(rnd.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") for _ in range(262144))
-        t0 = time.time()
+        t0 = time.process_time()
         self.r.redact_text(blob)
         self.r.redact_text("a.b-" * 65536)
-        self.assertLess(time.time() - t0, 3.0)
+        self.assertLess(time.process_time() - t0, time_limit())
 
     def test_quoted_json_keys_are_masked(self):
         out = self.r.redact_text('{"password": "hunter2", "api_key":"abc123x"}')
@@ -200,11 +211,11 @@ class BgTaskViewer(unittest.TestCase):
             self.assertNotIn(secret, self.r.redact_text(line), line)
         self.assertEqual('{"password": •••, "x": 1}\n', self.r.redact_text('{"password": "hunter2", "x": 1}\n'))
         import time
-        t0 = time.time()
+        t0 = time.process_time()
         self.r.redact_text(('password="' + "a" * 1000) * 256)
         self.r.redact_text('token="' * 40000)
         self.r.redact_text("'" * 262144)
-        self.assertLess(time.time() - t0, 3.0)
+        self.assertLess(time.process_time() - t0, time_limit())
 
     def no_part(self, secret, *texts):
         """No three characters of [secret] in a row show in any of [texts]."""
@@ -423,13 +434,13 @@ class BgTaskViewer(unittest.TestCase):
         self.assertNotIn("fakeSP4", self.r.mask_shell("sshpass -p fakeSP4 scp f host:"))
         self.assertNotIn("fakeMY4", self.r.mask_shell("mysql -u root -pfakeMY4 -e 'select 1'"))
         import time
-        t0 = time.time()
+        t0 = time.process_time()
         self.r.redact_text("mysql " * 43690)
         self.r.redact_text("sshpass -a" * 26214)
         self.r.redact_text("sshpass" + " -a" * 87000 + " -p fakeSP9")
         self.r.redact_text("password=a&" * 23831)
         self.r.secret_spans("mysql " * 43690)
-        self.assertLess(time.time() - t0, 3.0)
+        self.assertLess(time.process_time() - t0, time_limit())
 
     def test_review3_quoted_passwords_and_tool_names(self):
         # mask_shell: a quoted -p or KEY= value is never split when another word is masked (review 3 B2, B3).
@@ -454,15 +465,15 @@ class BgTaskViewer(unittest.TestCase):
                      "mysqld --pid-file=/run/m.pid"):
             self.assertEqual(line, self.r.redact_text(line), line)
         import time
-        t0 = time.time()
+        t0 = time.process_time()
         self.r.redact_text("mariadb-" * 32768)
         self.r.secret_spans("mariadb-" * 32768)
         self.r.redact_text("mysql '" * 37449)
-        self.assertLess(time.time() - t0, 3.0)
+        self.assertLess(time.process_time() - t0, time_limit())
 
     def test_cookie_masking_is_linear(self):
         import time
-        t0 = time.time()
+        t0 = time.process_time()
         # Long chains of pairs that are not secrets: no recursion, and the secret at the end is still found.
         out = self.r.redact_text("bypass=" + "a&bypass=" * 30000 + "a&token=fakeTOK5")
         self.assertNotIn("fakeTOK5", out)
@@ -470,7 +481,7 @@ class BgTaskViewer(unittest.TestCase):
         self.r.redact_text("cookie: x " * 26214)
         self.r.redact_text("Cookie: abc " * 21845)
         self.r.secret_spans("cookie: x " * 26214)
-        self.assertLess(time.time() - t0, 3.0)
+        self.assertLess(time.process_time() - t0, time_limit())
 
     def test_a_shells_process_row_masks_its_wrapper_command_too(self):
         cmd = "mysql -u root --password fakepw12 && PGPASSWORD=fakepw13 psql"

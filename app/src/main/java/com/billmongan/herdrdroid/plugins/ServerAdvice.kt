@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.questions.AdviceMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,11 +43,25 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private val jobs = mutableStateMapOf<String, Job>()
     private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
+    /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
+    private val pulled = mutableMapOf<String, Long>()
+    /** The plugin's own open list, by server, for at most thirty seconds. */
+    private val waiting = mutableMapOf<String, Pair<Long, Map<String, Map<String, String>>>>()
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
+    fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
+        it.opt("running") != true
+    }?.let { info ->
+        info.optString("last_error").takeIf { it.isNotBlank() } ?: when (info.optString("stopped_by")) {
+            "command" -> "A command stopped the worker."
+            "switch" -> "The plugin switch stopped the worker."
+            "remove" -> "Removing the plugin stopped the worker."
+            else -> null
+        }
+    }
     fun active(server: String) = status(server)?.info?.let { adviceActive(it, System.currentTimeMillis() / 1000) } == true
     fun handles(server: String) = active(server) || status(server) == null && busy(server)
     fun line(server: String): String = errors[server] ?: when {
@@ -57,6 +72,64 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
 
     private fun key(info: JSONObject, source: String) = info.optJSONObject("keys")?.optString(adviceHash(source)).orEmpty()
+
+    /**
+     * hd236 "he is looking at it": a card with no recommendation yet tells the running plugin to ask
+     * at once. Once per card a minute, in the background; an older plugin has no `now` and its refusal
+     * is ignored. The plugin knows a question by its own id, so its `waiting` list supplies it.
+     */
+    fun pull(server: String, paneId: String, question: String) {
+        val now = SystemClock.elapsedRealtime()
+        pulled.entries.removeAll { now - it.value >= 60_000 }
+        if (vm.locked || !vm.serverLive(server)) return
+        val wanted = question.norm()
+        val key = "$server|$paneId|$wanted"
+        if (now - (pulled[key] ?: -60_000L) < 60_000L) return
+        pulled[key] = now
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
+        vm.viewModelScope.launch {
+            runCatching {
+                val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root
+                    ?: return@runCatching
+                val id = waitingIds(server, client, connection, root)[paneId]?.get(wanted) ?: return@runCatching
+                client.adviceCall(root, "now", connection, JSONObject().put("id", id))
+                // The answer lands in the suggestion folder; read it again soon, without a touch.
+                delay(1_500)
+                vm.waiting.batch.tend()
+            }
+        }
+    }
+
+    private suspend fun waitingIds(server: String, client: Herdr, connection: Any, root: String): Map<String, Map<String, String>> {
+        val now = SystemClock.elapsedRealtime()
+        waiting[server]?.let { (at, ids) -> if (now - at < 30_000L) return ids }
+        val shell = client.pluginCommand(root, "advice.py", "waiting")
+        val out = runCatching {
+            client.commands?.input(shell, JSONObject().toString().toByteArray(Charsets.UTF_8), connection)?.out
+                ?: client.ssh.execNow(shell, 10L, connection).out
+        }.getOrNull().orEmpty()
+        val ids = mutableMapOf<String, MutableMap<String, String>>()
+        var fence = false
+        for (line in out.lines()) {
+            val t = line.trim()
+            when {
+                t.startsWith("```") -> if (fence) break else fence = true
+                fence && t.startsWith("{") -> {
+                    val o = runCatching { JSONObject(t) }.getOrNull() ?: continue
+                    val id = o.optString("id").takeIf { it.startsWith("P-") } ?: continue
+                    val q = o.optString("question").takeIf { it.isNotBlank() } ?: continue
+                    val pane = o.optString("pane")
+                    ids.getOrPut(pane) { mutableMapOf() }[q.norm()] = id
+                }
+            }
+        }
+        val done = ids.mapValues { (_, v) -> v.toMap() }
+        waiting[server] = now to done
+        return done
+    }
+
+    private fun String.norm() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 
     fun progress(server: String, source: String): String? {
         val info = status(server)?.info ?: return null
@@ -70,6 +143,34 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return (0 until names.length()).any { names.optString(it) == adviceHash(author) }
     }
 
+    data class PrivatePanes(val names: List<String>, val panes: List<String>, val unreadable: String?)
+
+    private val privateReads = mutableMapOf<String, Any>()
+
+    fun readOnThisConnection(server: String) = privateReads[server]?.let {
+        it === vm.clientFor(server)?.connectionIdentity
+    } == true
+
+    suspend fun privatePanes(server: String, change: JSONObject? = null): PrivatePanes? {
+        val client = vm.clientFor(server) ?: return null
+        val connection = client.connectionIdentity ?: return null
+        return try {
+            val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root ?: return null
+            val command = if (change == null) "private-get" else "private-set"
+            val out = client.adviceCall(root, command, connection, change ?: JSONObject())
+            if (client.connectionIdentity !== connection || out.optString("error").isNotBlank()) return null
+            fun strings(key: String): List<String> {
+                val values = out.getJSONArray(key)
+                return List(values.length()) { requireNotNull((values.opt(it) as? String)?.takeIf(String::isNotBlank)) }
+            }
+            PrivatePanes(strings("names"), strings("panes"), null).also { privateReads[server] = connection }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun config(server: String, probe: TmpProbeResult?, panes: List<Pane>): JSONObject {
         val names = (probe as? TmpProbeResult.Supported)?.probe?.privateAgents
         val agents = panes.filter {
@@ -81,6 +182,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     fun refresh(server: String, force: Boolean = false, command: String = "info") {
         if (vm.locked || !vm.serverLive(server)) return
+        if (!force && vm.pluginChecks.work(server, AppPlugin.ADVICE)?.running == true) return
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
         val old = status(server)
@@ -94,10 +196,22 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         jobs[server] = vm.viewModelScope.launch {
             var info: JSONObject? = null
             var saved: String? = null
+            var starting = false
             try {
                 errors.remove(server)
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
-                val root = plugin?.takeIf { it.installed && it.enabled }?.root ?: return@launch
+                // The switch stopped it here or on another phone. There is no worker to check and nothing to
+                // refresh, so never leave a "Can't check" beside the Off switch.
+                if (plugin != null && plugin.installed && !plugin.enabled) {
+                    errors.remove(server)
+                    return@launch
+                }
+                if (plugin == null || !plugin.installed || plugin.root == null) {
+                    if (vm.pluginChecks.state(server, AppPlugin.ADVICE) is PluginState.Installed &&
+                        !vm.pluginChecks.off(server, AppPlugin.ADVICE)) errors[server] = "Can't check. Refresh the plugin list."
+                    return@launch
+                }
+                val root = plugin.root
                 info = client.adviceCall(root, "info", connection)
                 logAdvice(old?.info, info, server)
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
@@ -110,14 +224,27 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                     saved = body.toString()
                     configured[server] = SystemClock.elapsedRealtime()
                 } else saved = old?.config
-                if (command != "info") {
-                    info = client.adviceCall(root, command, connection)
-                    check(info.opt("running") == (command == "start"))
+                val action = if (command == "info" && info.opt("running") == false) "start" else command
+                if (action != "info") {
+                    // A second phone can turn it off while configuration is in flight.
+                    if (action == "start" && client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf {
+                            it.installed && it.enabled && it.root == root
+                        } == null) {
+                        errors[server] = "Can't check. Refresh the plugin list."
+                        return@launch
+                    }
+                    starting = action == "start"
+                    info = client.adviceCall(root, action, connection)
+                    if (action == "start" && info.opt("running") != true)
+                        errors[server] = info.optString("last_error").ifBlank { "The worker did not start." }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                errors[server] = "Could not check or change recommendations. Check the connection and try again."
+                // A switch that arrived mid-check outranks the failure: the plugin is off now.
+                if (!vm.pluginChecks.off(server, AppPlugin.ADVICE))
+                    errors[server] = if (starting) "The start command failed."
+                    else "Can't check. Check the connection and try again."
             } finally {
                 if (vm.clientFor(server)?.connectionIdentity === connection)
                     checks[server] = Check(connection, SystemClock.elapsedRealtime(), info, saved)

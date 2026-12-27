@@ -66,7 +66,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.Turn
 import com.billmongan.herdrdroid.herdr.ChallengeVerdict
 import com.billmongan.herdrdroid.keepDoneWhen
-import com.billmongan.herdrdroid.paneIsPrivate
+import com.billmongan.herdrdroid.paneIsPrivateForReport
 import com.billmongan.herdrdroid.readChallenge
 import com.billmongan.herdrdroid.readWork
 import com.billmongan.herdrdroid.sendChallenge
@@ -121,7 +121,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         HorizontalDivider(color = Palette.Line)
         ScreenToast()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val private = if (server == null) null else vm.paneIsPrivate(server, pane)
+            val private = if (server == null) null else vm.paneIsPrivateForReport(server, pane)
             if (pane == null || server == null) { Quiet("That pane is gone, or its server is not connected."); return@Column }
             if (private == true) { Quiet(CHALLENGE_PRIVATE, "challenge-private"); return@Column }
             if (private == null) Quiet(CHALLENGE_PRIVATE_UNKNOWN)
@@ -183,7 +183,7 @@ fun ChallengeScreen(vm: AppViewModel, s: Screen.Challenge) {
         else "One on each line. These are marked as written after the work began.",
         onClose = { writing = false },
     ) { texts -> writing = false; skipped = false; keep(texts) }
-    if (asking && pane != null && server != null && vm.paneIsPrivate(server, pane) != true) DoneWhenDialog(
+    if (asking && pane != null && server != null && vm.paneIsPrivateForReport(server, pane) != true) DoneWhenDialog(
         work?.live.orEmpty().map { it.text }, "Next",
         "One on each line. Skip to have the work checked against your message itself.",
         onClose = { asking = false; vm.screen = Screen.Agent(s.paneId) },
@@ -355,7 +355,7 @@ internal fun UnderTurn(vm: AppViewModel, paneId: String, turn: Turn, newest: Boo
     if (vm.turnProofs.on) TurnProofLine(vm, paneId, turn)
     val server = vm.current?.id
     val pane = vm.pane(paneId)
-    if (!newest || server == null || pane == null || vm.paneIsPrivate(server, pane) == true) return@Column
+    if (!newest || server == null || pane == null || vm.paneIsPrivateForReport(server, pane) == true) return@Column
     val work = vm.doneWhenOf(paneId).lastOrNull {
         it.isFor(pane) && it.challenge?.let { check -> check.id !in vm.readOpinions } == true
     } ?: return@Column

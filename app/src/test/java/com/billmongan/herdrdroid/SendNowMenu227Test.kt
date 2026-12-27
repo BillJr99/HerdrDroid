@@ -130,7 +130,7 @@ class SendNowMenu227Test {
     @Test fun aQueuedMessageOffersSendNowWhichAsksForceSendForAWorkingClaude() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "a queued hello") }) { vm, commands, link ->
             link(Link.CONNECTED)
-            rule.onNodeWithText("Queued").assertExists()
+            rule.onNodeWithText("Waiting").assertExists()
             rule.onNodeWithText("Send immediately").assertDoesNotExist()
             rule.onNodeWithText("Send now").assertDoesNotExist()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
@@ -162,7 +162,7 @@ class SendNowMenu227Test {
             setup = { vm, _ -> vm.enqueue("p1", "omp queued hello") },
             agent = "omp",
         ) { vm, commands, _ ->
-                rule.onNodeWithText("Queued").assertExists()
+                rule.onNodeWithText("Waiting").assertExists()
                 rule.onNodeWithText("Send immediately").assertDoesNotExist()
                 rule.onNodeWithText("omp queued hello").performTouchInput { longClick() }
                 rule.onNodeWithText("Copy").assertExists()
@@ -262,8 +262,9 @@ class SendNowMenu227Test {
         }) { vm, commands, link ->
             rule.onNodeWithText("Delivery not confirmed").assertExists()
             rule.onNodeWithText("Sending").assertExists()
-            rule.onNodeWithText("Resend").assertExists()
+            rule.onNodeWithText("Resend").assertDoesNotExist()
             link(Link.CONNECTED)
+            forceSendIsEnabledAndExplains("message to check", "Resend")
             rule.onNodeWithText("Resend").performClick()
             rule.onNodeWithText("Send it again?").assertExists()
             rule.onNodeWithText("Send again").assertExists()
@@ -281,6 +282,7 @@ class SendNowMenu227Test {
 
             commands.screen = "❯ \n"
             link(Link.CONNECTED)
+            forceSendIsEnabledAndExplains("message to check", "Resend")
             rule.onNodeWithText("Resend").performClick()
             link(Link.CONNECTED)
             rule.onNodeWithText("Send again").performClick()
@@ -315,7 +317,7 @@ class SendNowMenu227Test {
     @Test fun anUnsentMessagesMenuHasNoSendNow() {
         rule.setContent {
             PendingMessageRow(title = "Waiting for the input line", text = "A pending message", onRemove = {},
-                sendLabel = null, onSend = {}, forceSendMenu = true)
+                onSend = {})
         }
         rule.onNodeWithText("A pending message").performTouchInput { longClick() }
         rule.onNodeWithText("Force send immediately").assertExists()
@@ -362,18 +364,18 @@ class SendNowMenu227Test {
 
     @Test fun forceSendIsEnabledWhenThePaneNeedsYou() =
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held at a prompt") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, _ ->
-            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+            rule.onNodeWithText("Force send immediately").assertDoesNotExist()
             forceSendIsEnabledAndExplains("held at a prompt")
         }
 
     @Test fun forceSendIsEnabledWhenTheStateIsUnknown() =
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held unknown") }, status = Status.UNKNOWN, jsonStatus = "unknown") { _, _, _ ->
-            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+            forceSendIsEnabledAndExplains("held unknown")
         }
 
     @Test fun forceSendIsEnabledForAWorkingAgentThatTakesNoInputAndSaysWhy() =
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held omp") }, agent = "omp") { vm, commands, link ->
-            rule.onNodeWithText("Force send immediately").assertIsEnabled()
+            forceSendIsEnabledAndExplains("held omp")
             link(Link.CONNECTED)
             rule.onNodeWithText("Force send immediately").performClick()
             rule.runOnIdle {
@@ -390,6 +392,7 @@ class SendNowMenu227Test {
         withClaudeScreen(setup = { vm, claude -> held(claude, vm, "held stale blocked") }, status = Status.NEEDS_YOU, jsonStatus = "blocked") { vm, commands, link ->
             commands.screen = idle
             link(Link.CONNECTED)
+            forceSendIsEnabledAndExplains("held stale blocked")
             rule.onNodeWithText("Force send immediately").performClick()
             rule.waitUntil(5000) { commands.writes.isNotEmpty() }
             rule.runOnIdle { assertTrue(commands.writes.toString(), commands.writes.any { "held stale blocked" in it }) }

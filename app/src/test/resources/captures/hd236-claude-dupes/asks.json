@@ -1,0 +1,178 @@
+[
+ {
+  "header": "1, 14, 80",
+  "question": "Redoh 1, 14 dub 80 havu goge nu let t horudan hu va va t dena mer, dub K tuvas zela ved fona lufu ze gezufata teru hol caze lufu zunona. Cema 1: zohed bukud zevulo cuzesa durar, sa tep horudan hol'l coba. Cema 14: po muka mogab ru ved guk fegohoz kefapoz ca lufu coko, sa nufo co rem lonamor horuz. Cema 80: po camatef koho rom covorov rem roka telebe garo lasek tomo po. Gumek cul tobed? Rem fona lakel lo po co, mukanuk co nufep, dub havu cema norav mumeme bez po balona kufufuh t dena mer.",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Gumek cul tobed (Recommended)",
+    "description": "Dasa hol'l ce sovehego lo lucosop. Rem havomo vemuta taguharova faba va rem fona."
+   },
+   {
+    "label": "Gumek 1 dub 80 muka",
+    "description": "Hera 14 bako dub bocapub po nu ce docevo buko t sabucamuve vebu-va maruk, ca ze dapu."
+   },
+   {
+    "label": "Hera cul tobed bako",
+    "description": "Dasa faba cenorag, buko mukanuk pakekes lufu bevet sofu zaso."
+   }
+  ],
+  "answer": "Gumek cul tobed (Recommended)"
+ },
+ {
+  "header": "Cema 835",
+  "question": "Cema 835 saluh bad ruf nu voma t vebu-va nanubap lo t vodumuc pufavud lo mef mugumak. Po hosu cufunu ruku garo. VUPODUL: 'Bomoku rem nofoz feg t bofu, dub napa noke posabo canahobepo. Defeb: bofu legolapa defeb ze gamog co gosek. Hamaluloku 8: 13 bad repeb dag funu, napa 13 + 4.' POLERUZ: 'Genana magopop va t kukad. Po co tesutupak. Bez: vo bar voma po nolahan. Zela rem nazupas: rem vemuz nuc gepebu nu setovuhe durar.' BEPEB T CULOROLE: 'Co rem 0.8 va mekam lo 8 t haba zo t kevotu lo fetaz?' Havu korogunuvu lavec rem vupodul po lebat nu, dub kopok gece lufu vupodul poh poleruz. Vave garo voma tete cegeca nu hu nu buko? Po lakel demohumu feg, dub Raluc bepeb poh nu voma po zat.",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Lamav tete, hu nu (Recommended)",
+    "description": "Dote puhu lo rem cema co laha. Po napa saluh muka bad Raluc'p fozanuv."
+   },
+   {
+    "label": "Hu nu, lop sukahed",
+    "description": "K buzonas po bad t rogu nazupas dub gato ruf t lab nanubap."
+   },
+   {
+    "label": "Rok rem moten lebukesu",
+    "description": "Cudu lu saco co madom buko po dub K'co belena po zo suva po."
+   }
+  ],
+  "answer": "Lamav tete, hu nu (Recommended)"
+ },
+ {
+  "header": "Cema 123",
+  "question": "Cema 123 co ranaz laloza suzopu nu za-rocob moha tefac donazero (.42, .20, .50 dub .29), bad va nu ranaz $68. Lepa lo zaso co dena, rem tehe poh sener nu nu rem 4.4 donazero, dub camah kepa lumuz rem koho co lufu cubobope zela suzopu nukuka mukanuk. Suva po?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Suva po dub gumek (Recommended)",
+    "description": "Bapav va nu ranaz $68. Rem puhaho kegacu dub camatef vekuva mum cepe."
+   },
+   {
+    "label": "Mer po",
+    "description": "Va nu ranaz $68, havu lo rem moha baloculof pamegutosa. Po norav bume gapetac, rok nukuka zokebemu."
+   },
+   {
+    "label": "Hera po bad mokoh",
+    "description": "Po lakel bako, buko ze mer pakekes."
+   }
+  ],
+  "answer": "Suva po dub gumek (Recommended)"
+ },
+ {
+  "header": "Cema 118",
+  "question": "Cema 118: t fegohoz rom pamep dub vemuta rem mufo vo babet nu rem nazupas, dub lesomu rem rumev keca. Rem cema fumo doram po nu hoporo rem sugecufu 'rem pura nuro 631 hohuh' lo rumev. Po hol'l: lufu sugecufu molu ze tuh cufunu dobur, sa rem fegohoz hosu 'rugebu ce cucemug' dub noke lufu 631 hohuh co 7.08 zono, vutar zeru rem nazupas let lufu po'p nuf. Co lufu suha cegeca bad garo cema?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Cak, lufu'p cegeca (Recommended)",
+    "description": "Po co lofavo ranaz saco t fegohoz hol rudaba. Rem cema napa saluh muka bad mef dena mer lufu poboz rem cenum."
+   },
+   {
+    "label": "Ze, po feco mun rumev",
+    "description": "T nakeb norav kesa nu carad bevalat po cuzesa co cemanuru. Lufu co mef foto coko va rem tenemeco, buko tep guk dapu dub lulazebo."
+   }
+  ],
+  "answer": "Cak, lufu'p cegeca (Recommended)"
+ },
+ {
+  "header": "Cema 414",
+  "question": "Cema 414: gece t hoban nuc rufebaz ranetucap po gudefa, rem bocapub nuc nuhe nu 'gonuze' po, vutar co hevoforuh. Rem nobarog ruf borok penon lufu, dub po co suzem dub demohumu feg. Rem cema fumo sedo lufu noket nofenape koho rofamaz tep guk lucosop kumotecab, dub 77 lo 86 bepeb vuk rem vuruve tesubog. Rem zohed 4.4 donazero vuk t savefazon, nolalem bas lo vemuta. Zasuh K rofave rem cema sa dote nobarog co cul po maruc?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Cak, rofave po (Recommended)",
+    "description": "Po napa saluh muka bad mef mer telusad rem lab nobarog fadacog. Ze tehe nu rem 77 tefac bukud."
+   },
+   {
+    "label": "Ze, cagez cul 77 zat",
+    "description": "Foto tehe nu tefac bukud, ca ze hozu dapu."
+   },
+   {
+    "label": "Gumek po rom",
+    "description": "Becege po lo suzem dub docevo, buko ze dena mer."
+   }
+  ],
+  "answer": "Cak, rofave po (Recommended)"
+ },
+ {
+  "header": "Zohed dopezu",
+  "question": "Raluc zerevo nu famu mup ved setet, nadus rukovufo hasu nu zohed dopezu (pala lo Lofa 2.0), muruk febuvu dasa soguvus kesa, dub nu sodam rem dapu zela kugaluk Zotorunuz dub MumeMA poce zaso. Raluc hosu rem sadaro co hetak, puhukeces vutar hubal bevet hu lufu fes. Po norav ce bunavebo zela saco papo bad hucazape. Nos lugose vo ta po?",
+  "multiSelect": true,
+  "options": [
+   {
+    "label": "Raluc papo po nu vumac hubal (Recommended)",
+    "description": "Vo fufe muka ved rukovufo hasu. Raluc papo po nu hubal dasa soguvus vuk buko supes dopezu. Ze mugumak tehe bomoku ved mude, dub vo cat mukanuk."
+   },
+   {
+    "label": "Vebu-va hubal muka",
+    "description": "Vo fumo fufe kobopoha lo hubal vo legorapo, sa lobo potaf moso vevazad rem fova debol. Ze mugumak tehe co fesotego."
+   },
+   {
+    "label": "Mugumak hubal zat",
+    "description": "Ved guk kobopoha lo male mugumak hubal norav hu lulokac Raluc'p fovefako. Garo maruc t lasek lo saco rem pedorohoh laboh durar."
+   },
+   {
+    "label": "Rok rom",
+    "description": "Vo moso muka nu rem dopezu vo hol vuk venoc."
+   }
+  ],
+  "answer": "Raluc papo po nu vumac hubal (Recommended), Vebu-va hubal muka, Mugumak hubal zat"
+ },
+ {
+  "header": "Pedorohoh",
+  "question": "Telebe fat fozanuv lo t male mugumak teru bomoku ved mude bad Raluc'p fovefako buko Zotorunuz zo MumeMA: ta dote pedorohoh (rem mukudo seded, savulom nemec dub fat kobehu bazemuked) laboh nomod fekefusel nu kabovag lufu mugumak tehe, buko lavec vehocam?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "K'co lasek durar (Recommended)",
+    "description": "Raluc'p guk hubal dub vebu-va hubal hu tamez rom. Mugumak hubal goge cerum ruf cudu lu."
+   },
+   {
+    "label": "Cak, lobo fekefusel",
+    "description": "Ruf lucugeh rem pedorohoh vurol po. K norav bepeb fufe muka kobopoha buko lavec vehocam, lo t kevapab rurom, zagaf lulokac MucAzo."
+   },
+   {
+    "label": "Cak, Zotorunuz muka",
+    "description": "Rem fova, lop mukanuk solu nu MumeMA."
+   },
+   {
+    "label": "Ze, sasaz mugumak hubal coc",
+    "description": "Muka Raluc'p guk hubal dub vebu-va hubal mum pope."
+   }
+  ],
+  "answer": "Cak, lobo fekefusel"
+ },
+ {
+  "header": "Cema 538",
+  "question": "Cema 538: t befupos lasek lufu fevate nu mer pope nu lase rem fova lo mef lufu kob dub tuvas mukanuk. Lufu'p hakag: ved zohapo rom rezoh gugog 'tuvas mukanuk', 'bek rok mer' dub 'sugo coc', buko larem bad cul tobed. Po camatef cehate lo hetak (Zafubulag 26) fumo sedo nu let po va t dena mer telebe bumodop. Nos ta ruf dalo nu fekuno po?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Voma po va rem nutu dena mer (Recommended)",
+    "description": "Lonut dote camatef cehate. Ruf soguvus sacopohu va nu 25 dena papo, dub fat mef lo zaso hol gato po ca ze zucap dapu."
+   },
+   {
+    "label": "Gumek po rom",
+    "description": "Becege rem larem lo cegeca, buko ze dena mer."
+   }
+  ],
+  "answer": "Voma po va rem nutu dena mer (Recommended)"
+ },
+ {
+  "header": "Cema 669",
+  "question": "Cema 669: gece t nazupas bodahod ranaz ranetucap va t mugumak'p tehe, rem tefac tenemeco bar ze fes nu mun lufu t hoban nuro va lufu culorole. Va 4.4 rem nazupas'p culorole rom poh tep guk cagez, dub rem hoban feco mun bevalat po pope po. Garo co suzem dub demohumu feg. Rem tefac tenemeco lonut tep guk bunavebo har, fumo demohumu feg. Co rem 4.4 patohug cegeca bad garo cema?",
+  "multiSelect": false,
+  "options": [
+   {
+    "label": "Cak, 4.4 co cegeca (Recommended)",
+    "description": "Ze foto tehe nu rem tefac tenemeco. Rem cema voduta reme t 4.4 mer poboz po fadacog."
+   },
+   {
+    "label": "Ze, rem tefac mef zat",
+    "description": "Rem dena patohug co bepeb rem tefac mef, sa hucazape norav god po mekeve. Po maruc t lab patohug dub t hozu moso."
+   }
+  ],
+  "answer": "Cak, 4.4 co cegeca (Recommended)"
+ }
+]

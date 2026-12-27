@@ -1,8 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -41,10 +38,14 @@ class ApprovalCodePlugins231UiTest {
         val rig = AskRig()
         for (side in listOf(rig.a, rig.b)) { side.plugins.listWorks = true; side.hasTool = false; side.codeTool.there = false }
         rig.setup()
-        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { PluginsSettings(rig.vm) } }
+        // 2.3.6: the approval-code settings are on the plugin's own page, so these tests open it, which is
+        // what the Plugins row does for a person.
+        rule.runOnUiThread { rig.vm.openPlugin(AppPlugin.APPROVAL_CODE) }
+        // PluginScreen scrolls itself, so it is set directly (2.3.6).
+        rule.setContent { PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { s ->
-                rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } } }
+                rig.vm.pluginChecks.state(s.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking && rig.vm.waiting.code.answered(s.server.id) } } }
             rule.waitForIdle()
             rig.test()
         } finally { rule.runOnUiThread { rig.close() } }
@@ -54,7 +55,8 @@ class ApprovalCodePlugins231UiTest {
         a.plugins.herdr[AppPlugin.APPROVAL_CODE.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/.local/share/herdrdroid/plugins/approval-code")
         a.plugins.links += "user-totp"
     }
-    private fun lines(id: String) = rule.onNode(hasTestTag("approval-code-$id") and hasAnyAncestor(hasTestTag("plugin-approval-code")))
+    // 2.3.6: the settings are on the plugin's own page, whose settings block carries this tag.
+    private fun lines(id: String) = rule.onNode(hasTestTag("approval-code-$id") and hasAnyAncestor(hasTestTag("plugin-settings-approval-code")))
     private fun own(tag: String) = rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("approval-code-fixture-a")))
 
     @Test fun onlyAServerWithThePluginHasLines() = screen({ plugin() }) {

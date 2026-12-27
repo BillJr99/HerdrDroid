@@ -417,6 +417,11 @@ internal fun AppScreens(vm: AppViewModel) {
                 BackHandler { vm.screen = s.back }
                 com.billmongan.herdrdroid.ui.PluginsScreen(vm, s.back)
             }
+            is Screen.Plugin -> {
+                BackHandler { vm.screen = s.back }
+                val plugin = com.billmongan.herdrdroid.plugins.AppPlugin.entries.firstOrNull { it.key == s.plugin }
+                if (plugin != null) com.billmongan.herdrdroid.ui.PluginScreen(vm, plugin, s.server, s.back) else vm.screen = s.back
+            }
             Screen.Search -> {
                 BackHandler { vm.goHome() }
                 com.billmongan.herdrdroid.ui.SearchScreen(vm)

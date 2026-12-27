@@ -35,9 +35,8 @@ android {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
-        // 2.3.6: this lane's release. WhatsNew231Test requires the running version to have an entry.
-        versionCode = 159
-        versionName = "2.3.6"
+        versionCode = 158
+        versionName = "2.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -55,6 +54,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.logging", "stdout")
+                // hd236: a red test's message is the work product, so Gradle prints it in full (failed events only).
+                it.testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
                 // hd235: the bang census writes its before/after list where -PdumpBangs names.
                 val dumpBangs = findProperty("dumpBangs") as String?
                 if (dumpBangs != null) it.systemProperty("dumpBangs", dumpBangs)
@@ -62,6 +63,11 @@ android {
                 // repository named by -Probolectric.repo.url (tools/docker-test passes a mirror).
                 val robolectricRepo = (findProperty("robolectric.repo.url") as String?)?.takeIf { it.isNotBlank() }
                 it.systemProperty("robolectric.dependency.repo.url", robolectricRepo ?: "https://repo.maven.apache.org/maven2")
+                // hd236: a failing assertion's values on the GitHub log, not only in the test report.
+                it.testLogging {
+                    events = setOf(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }

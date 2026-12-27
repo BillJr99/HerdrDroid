@@ -43,7 +43,7 @@ internal fun AppViewModel.askTwoUnsure(): Boolean = askTwoStates().any { it.priv
 /** Null when the app cannot tell. A server without a pane setup file has declared nothing private. */
 private fun AppViewModel.askTwoPrivate(serverId: String, pane: Pane?): Boolean? {
     val said = askTwoPrivacy[serverId]
-    return paneIsPrivate(serverId, pane, said ?: tmpProbeFor(serverId)) ?: false.takeIf { pane != null && said is TmpProbeResult.Unsupported }
+    return paneIsPrivateForReport(serverId, pane, said ?: tmpProbeFor(serverId)) ?: false.takeIf { pane != null && said is TmpProbeResult.Unsupported }
 }
 
 /** Asks every connected server what it keeps private. A server that gives no clear answer offers no agent. */

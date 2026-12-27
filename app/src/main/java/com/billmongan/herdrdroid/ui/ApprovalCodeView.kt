@@ -57,6 +57,7 @@ import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.OLDER_BESIDE
+import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.CodeSetup
@@ -153,6 +154,15 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
     val usable = on || !missing
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
         Text(s.label, color = Palette.Ink, fontSize = 15.sp)
+        // 2.3.6 fix round 3 (M2): a switched-off plugin is not a missing one. Say so and give the
+        // way back from this card.
+        val codeOff = (vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_CODE) as? PluginState.Installed)?.enabled == false
+        if (codeOff) {
+            Text("The Approval code plugin is turned off.", color = Palette.OrangeInk, fontSize = 14.sp,
+                modifier = Modifier.testTag("approval-code-off"))
+            Button(onClick = { vm.pluginChecks.run(s.id, AppPlugin.APPROVAL_CODE, PluginAct.ENABLE) },
+                modifier = Modifier.testTag("approval-code-turn-on")) { Text("Turn on") }
+        }
         Text(if (missing) "A code here needs the Approval code plugin." else state.words,
             color = if (state == CodeState.SET) Palette.Ink else Palette.Muted, fontSize = 14.sp, modifier = Modifier.polite())
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, enabled = usable, role = Role.Switch) { vm.changeRunAsMe(s.id, it) }.testTag("run-as-me-switch"),

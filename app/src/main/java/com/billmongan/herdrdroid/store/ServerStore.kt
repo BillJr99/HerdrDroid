@@ -305,6 +305,17 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
 
+    /**
+     * 2.3.6: [server]'s private names and panes, as the app last read them. The server's file is the source; this copy
+     * keeps a later failed read from looking like an empty list.
+     */
+    fun privatePanesFor(server: String): String = prefs.getString("privatePanes:$server", "{}") ?: "{}"
+
+    /** 2.3.6: keeps [server]'s copy of its list. */
+    fun savePrivatePanes(server: String, json: String) {
+        prefs.edit().putString("privatePanes:$server", json).apply()
+    }
+
     /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
     var approvalNoticeServers: Set<String>
         get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()

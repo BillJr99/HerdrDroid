@@ -3,13 +3,9 @@ package com.billmongan.herdrdroid.ui
 import android.os.Looper
 import android.view.ViewTreeObserver
 import android.view.inspector.WindowInspector
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
@@ -76,7 +72,9 @@ class ApprovalCodeRest235Test {
         rig.a.codeTool.beside = "key: present\nlocked out: no\n"
         val code = rig.vm.waiting.code
         fun asked() = listOf(rig.a, rig.b).map { it.codeTool.commands.size + it.codeTool.finders.size + it.codeTool.besideRan.size + it.others.size }
-        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { PluginsSettings(rig.vm) } }
+        // 2.3.6: the Approval code plugin's settings are on its own page.
+        rule.runOnUiThread { rig.vm.openPlugin(AppPlugin.APPROVAL_CODE) }
+        rule.setContent { PluginScreen(rig.vm, AppPlugin.APPROVAL_CODE, null, com.billmongan.herdrdroid.Screen.Tabs) }
         try {
             rule.waitUntil(10_000) { rule.runOnIdle { listOf(rig.a, rig.b).all { rig.vm.pluginChecks.state(it.server.id, AppPlugin.APPROVAL_CODE) != PluginState.Checking } && code.status[rig.a.server.id]?.waits == true } }
             rule.mainClock.autoAdvance = false

@@ -45,8 +45,8 @@ class StableMenus2220Test {
 
     private fun openRowMenu() {
         rule.setContent {
-            PendingMessageRow(title = "Queued", text = "a queued hello", onRemove = { fired += "remove" }, sendLabel = "Send immediately",
-                onSend = {}, forceSendMenu = true, menuSendLabel = sendLabel, onMenuSend = if (sends) ({ fired += "send" }) else null,
+            PendingMessageRow(title = "Queued", text = "a queued hello", onRemove = { fired += "remove" }, sendLabel = sendLabel,
+                onSend = if (sends) ({ fired += "send" }) else null,
                 onEdit = if (edits) ({ fired += "edit" }) else null)
         }
         rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
