@@ -114,7 +114,7 @@ class AdviceInPlace237Test {
         val prefs = vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
         prefs.edit().putStringSet(a.server.id, setOf("${asked.id}:${asked.digest}")).putString("${a.server.id}:${asked.id}:${asked.digest}", "lead").apply()
         assertTrue("prefs hold the key", "${asked.id}:${asked.digest}" in prefs.getStringSet(a.server.id, null).orEmpty())
-        val direct = vm.adviceForPrompt(a.server.id, a.panes().single { it.id == "p9" }, before.prompt)
+        val direct = adviceForPrompt(a.server.id, a.panes().single { it.id == "p9" }, before.prompt)
         assertTrue("adviceForPrompt is not empty: $direct", direct.isNotEmpty())
         assertEquals("${asked.id}:${asked.digest}", "${direct.single().id}:${direct.single().digest}")
         assertNull("a kept reply already? ${vm.questionAdvice(a.server.id, "p9", before.prompt)}",
