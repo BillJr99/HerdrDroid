@@ -64,7 +64,10 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w320dp-h1400dp")
 class ChangesScreen231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-    @get:Rule val rule = createComposeRule()
+    // Effects resume on the test's own thread, as they resume on the main thread in the app. By default they go on where the
+    // reply was read, and a state written there while the first frame is still drawn can be missed: the list never appeared.
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @get:Rule val rule = createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher())
     @get:Rule val tmp = TemporaryFolder()
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
