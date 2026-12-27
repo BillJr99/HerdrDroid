@@ -93,6 +93,19 @@ class OpenCodeDialog(unittest.TestCase):
                 "- Close a card only with a `verified:` note\n❯")
         self.assertIsNone(self.a.question(self.pane("done"), text))
 
+    def test_tips_heading_with_one_bullet_is_not_a_question(self):
+        """hd238: an agent's log text 'Tips for this brief (NAME):' with one bullet is prose,
+        and the real permission prompt under it still opens its card."""
+        tips = ("  ┃  Tips for this brief (sample-tips):\n"
+                "  ┃  - Close a card only with a `verified:` note that names the evidence.\n"
+                "  ┃\n")
+        self.assertIsNone(self.a.question(self.pane("done"), tips))
+        self.assertIsNone(self.a.question(self.pane("blocked"), tips))
+        found = self.a.question(self.pane(), tips + DIALOG)
+        self.assertIsNotNone(found)
+        self.assertIn("Permission required", found["question"])
+        self.assertEqual(["Allow once", "Always allow", "Reject"], found["options"])
+
     def test_one_screen_keeps_one_id_across_a_spinner(self):
         """Four ids appeared within three minutes for one OpenCode dialog; only
         the spinner changed. The id must not move when nothing meaningful does."""
