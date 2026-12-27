@@ -6,6 +6,9 @@ import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -143,6 +146,7 @@ class LoopSettings237UiTest {
 
     private fun rig(test: AskRig.() -> Unit) {
         val rig = AskRig()
+        rig.state("panes", listOf(rig.a.pane().copy(terminalId = "t1", sessionId = "s1")))
         rig.a.plugins.listWorks = true
         rig.a.plugins.links += AppPlugin.LOOP.links.map { it.name }
         val root = File(dir, "root").apply { mkdirs() }
@@ -173,6 +177,7 @@ fi
             when {
                 command.contains("loop.py") -> {
                     val body = runCatching { JSONObject(String(input)) }.getOrNull()
+                    if (body?.has("token") == true) assertFalse("token in command", command.contains(body.getString("token")))
                     if (body != null) requests += command.substringAfterLast(' ') to body
                     val (code, out) = startRealProgram(root, fakeHerdr, command, input)
                     com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
@@ -218,6 +223,8 @@ fi
     }
 
     @Test fun startingALoopSendsThePromptAndTheVerifier() = rig {
+        val other = File(dir, "unrelated").apply { writeText("untouched") }
+        Files.createSymbolicLink(File(state, ".token.tmp").toPath(), other.toPath())
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
         val loopState = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
@@ -237,13 +244,73 @@ fi
         assertEquals("Status?", start.optString("prompt"))
         assertEquals("p1", start.optString("pane"))
         assertEquals(3, start.optInt("rounds"))
+        assertEquals(listOf("claude", "t1", "s1"), List(3) { start.getJSONArray("occupant").getString(it) })
+        assertEquals("untouched", other.readText())
         val verifier = File(state, "token").readText()
         assertEquals("the file holds only the SHA-256 of the token",
             MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII))
                 .joinToString("") { "%02x".format(it) }, verifier)
-        assertFalse("the token never travels in an argument", requests.first { it.first == "start" }.first.contains(token))
         val perms = Files.getPosixFilePermissions(File(state, "token").toPath())
         assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
+    }
+
+    @Test fun stopAllNamesOnlyTheLoopsOnThisServerAtDoubleFont() = rig {
+        writeRow()
+        rule.showPluginPages(this, font = 2f, plugin = AppPlugin.LOOP)
+        settled()
+        rule.onNodeWithText("Loops on ${a.server.label}").assertExists()
+        rule.onNodeWithTag("loop-stop-all-${a.server.id}").performClick()
+        rule.waitUntil(10_000) { !rowFile().exists() }
+        assertEquals("row-1", requests.last { it.first == "stop-all" }.second.getJSONObject("ids").getString("p1"))
+    }
+
+    @Test fun badNumbersAndAChangedSessionInvalidateConfirmation() = rig {
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-prompt-$id").performTextInput("Status?")
+        val rounds = rule.onNodeWithTag("loop-rounds-$id")
+        rounds.performTextInput("-3")
+        rule.onNodeWithTag("loop-summary-go-$id").assertIsNotEnabled()
+        rounds.performTextClearance()
+        rounds.performTextInput("3")
+        rule.onNodeWithTag("loop-phrase-$id").performTextInput("FINISHED")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-summary-$id").assertTextContains("FINISHED", substring = true)
+        rule.runOnIdle { state("panes", listOf(a.pane().copy(terminalId = "t1", sessionId = "new"))) }
+        rule.onNodeWithTag("loop-start-go-$id").assertDoesNotExist()
+        assertFalse(rowFile().exists())
+    }
+
+    @Test fun aFailedListDoesNotKeepAnActiveRow() = rig {
+        writeRow()
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        rule.onNodeWithTag("loop-stop-${a.server.id}-p1").assertExists()
+        a.plugins.listWorks = false
+        rule.runOnIdle { vm.loop.refresh(a.server.id, true) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("loop-stop-${a.server.id}-p1").assertDoesNotExist()
+    }
+
+    @Test fun leavingTheServerDuringProvisioningCancelsStart() = rig {
+        val real = a.plugins.real!!
+        a.plugins.real = { command, bytes ->
+            real(command, bytes).also { if (command.startsWith("install -d")) state("current", b.server) }
+        }
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-prompt-$id").performTextInput("Status?")
+        rule.onNodeWithTag("loop-rounds-$id").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-start-go-$id").performClick()
+        rule.waitForIdle()
+        assertFalse(requests.any { it.first == "start" })
     }
 
     @Test fun aRefusalShowsThePluginsOwnWords() = rig {

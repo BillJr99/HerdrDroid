@@ -75,7 +75,11 @@ class Rig(unittest.TestCase):
         return [line.split("\t", 1)[1].rstrip("\n") for line in path.read_text().splitlines() if "\t" in line]
 
     def start(self, **over):
-        data = dict(token=TEST_TOKEN, pane="w1:p1", prompt="Status?", rounds=3)
+        data = dict(token=TEST_TOKEN, pane="w1:p1", prompt="Status?", rounds=3, occupant=["claude", "t1", "s1"])
+        if over.pop("replace", False):
+            old = loop.read_loop(over.get("pane", data["pane"]))
+            if old:
+                data.update(replace=True, id=old["id"])
         data.update(over)
         return loop.execute("start", data)
 
@@ -88,6 +92,47 @@ class Rig(unittest.TestCase):
 
 class ProgramCommands(Rig):
     """Point 1: the program user-loop answers start, list, stop, info, once."""
+
+    def test_start_binds_the_confirmed_session(self):
+        self.screen()
+        for target in (None, ["claude", "t1", "old"], ["claude", "old", "s1"], ["pi", "t1", "s1"]):
+            with self.subTest(target=target), self.assertRaises(loop.Failure):
+                self.start(occupant=target)
+        self.assertEqual([], self.loops())
+
+    def test_replace_and_stop_all_do_not_accept_an_old_list(self):
+        self.screen()
+        first = self.start()["loop"]
+        next_loop = self.start(replace=True)["loop"]
+        with self.assertRaises(loop.Failure):
+            self.start(replace=True, id=first["id"])
+        with self.assertRaises(loop.Failure):
+            loop.execute("stop-all", {"ids": {first["pane"]: first["id"]}})
+        self.assertEqual([next_loop], self.loops())
+        loop.execute("stop-all", {"ids": {first["pane"]: next_loop["id"]}})
+        self.assertEqual([], self.loops())
+        self.start()
+
+    def test_option_is_literal_prompt_text(self):
+        self.screen()
+        self.start(prompt="--help")
+        self.once()
+        self.assertEqual(["--help"], self.typed())
+
+    def test_list_reports_worker_and_only_public_supported_targets(self):
+        self.screen()
+        def targets():
+            result = loop.execute("list", {})
+            self.assertFalse(result["running"])
+            self.assertEqual(loop.VERSION, result["version"])
+            return result["targets"]
+        self.assertEqual({"w1:p1": ["claude", "t1", "s1"]}, targets())
+        for agent in ("hermes", "", "unknown"):
+            self.pane(agent=agent)
+            self.assertEqual({}, targets())
+        self.pane()
+        self.config({"never_open": ["claude"]})
+        self.assertEqual({}, targets())
 
     def test_start_requires_token(self):
         with self.assertRaises(loop.Failure) as bad:
@@ -391,7 +436,7 @@ class Runner(Rig):
             agent_session={"kind": "id", "value": "s2", "agent": "claude"}))
         snap["result"]["snapshot"]["panes"].append({"pane_id": "w1:p2", "label": "claude"})
         (self.fake / "snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
-        self.start(pane="w1:p2")
+        self.start(pane="w1:p2", occupant=["claude", "t2", "s2"])
         self.reset()
         result = self.once()
         self.assertEqual(1, result["rounds"])
@@ -673,7 +718,7 @@ class ComposerCorpus(Rig):
                 self.pane(agent=agent)
                 raw = (self.root / agent / path).read_text()
                 self.screen(raw)
-                self.start(phrase="FINISHED", replace=True)
+                self.start(phrase="FINISHED", replace=True, occupant=[agent, "t1", "s1"])
                 self.screen(self.reply(raw, agent))
                 self.assertEqual(1, self.once()["stopped"])
                 self.assertFalse(self.typed())

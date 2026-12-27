@@ -43,7 +43,7 @@ class FullInstall231Test {
         private fun sh(command: String, input: ByteArray): ExecResult {
             before?.let { (mark, act) -> if (mark in command) { before = null; act() } }
             val err = File(home, ".err")
-            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; it["PATH"] = "$bin:" + it["PATH"] } }.start()
+            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; it["HERDR_PLUGIN_STATE_DIR"] = File(home, "loop-state").path; it["PATH"] = "$bin:" + it["PATH"] } }.start()
             p.outputStream.use { runCatching { it.write(input) } }
             val out = p.inputStream.bufferedReader().readText()
             check(p.waitFor(60, TimeUnit.SECONDS))
@@ -96,7 +96,8 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             assertNull(p.key, switchPlugin(p, PluginAct.REMOVE, herdr, connection))
             val kept = setOf(key.relativeTo(home).path)
             val expected = if (p == AppPlugin.ADVICE) kept + ".local/state/herdr-advice/lock" else kept
-            assertEquals("${p.key}: only data is left", expected, tree().keys)
+            val remaining = if (p == AppPlugin.LOOP) expected + setOf("loop-state/lock", "loop-state/state.lock", "loop-state/shutdown.json") else expected
+            assertEquals("${p.key}: only data is left", remaining, tree().keys)
             assertTrue(key.exists() && !at(p, "").exists())
             if (p == AppPlugin.HERMES_TELEGRAM) assertEquals("its tab is closed", 0, state().getJSONArray("panes").length())
             assertTrue(p.key, state(p) is PluginState.Absent || !(state(p) as PluginState.Installed).enabled)
@@ -121,13 +122,44 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             if (p == AppPlugin.ADVICE) {
                 assertEquals(PLUGIN_CHANGED, removal)
                 assertTrue(state(p).let { it is PluginState.Installed && it.enabled })
-            } else if (p == AppPlugin.LOOP) {
-                // The app will not run a changed program to stop its worker, so a changed copy is left alone.
-                assertTrue("a changed loop program stops the removal: $removal", removal != null && removal.startsWith("The plugin's file on this computer"))
-                assertTrue(at(p, name).exists())
             } else assertNull(removal)
             assertTrue("${p.key}: a remove leaves an edited file and the backup", at(p, name).exists() && File(kept, name).exists())
         }
+    }
+
+    @Test fun cancellingAnUpdateLeavesTheLoopRunning() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        at(p, "herdr-plugin.toml").appendText("
+# mine
+")
+        val row = File(home, "loop-state/loops/p1.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+        assertTrue(install(p, had = PluginState.Installed("1.0.0", true)) is PluginInstallResult.Asks)
+        assertTrue(row.exists())
+    }
+
+    @Test fun anEditedProgramIsKeptAndNeverRunsDuringShutdown() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        val script = at(p, "loop.py").apply { writeText("raise RuntimeError('edited')") }
+        val row = File(home, "loop-state/loops/p1.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+        assertNull(switchPlugin(p, PluginAct.DISABLE, herdr, connection))
+        assertTrue(!row.exists())
+        assertNull(switchPlugin(p, PluginAct.REMOVE, herdr, connection))
+        assertEquals("raise RuntimeError('edited')", script.readText())
+    }
+
+    @Test fun failedShutdownKeepsTheLinkAndFiles() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        at(p, "loop.py").appendText("
+# edited
+")
+        File(home, "loop-state").writeText("not a folder")
+        val before = tree()
+        val error = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
+        assertTrue(error.orEmpty(), "may still" in error.orEmpty())
+        assertEquals(before, tree())
     }
 
     @Test fun aLoopUpdateStopsItsWorkerFirst() = on {

@@ -52,7 +52,9 @@ elif args[:2] == ["pane", "read"]:
 elif args[:2] == ["agent", "prompt"]:
     if (home / "fail_prompt").exists():
         sys.exit(1)
-    pid, text = args[2], args[3]
+    if args[3].startswith("-") and args[3] != "--":
+        sys.exit(2)
+    pid, text = args[2], args[4] if args[3] == "--" else args[3]
     with open(home / "typed.txt", "a", encoding="utf-8") as f:
         f.write(pid + "\t" + text + "\n")
 else:
