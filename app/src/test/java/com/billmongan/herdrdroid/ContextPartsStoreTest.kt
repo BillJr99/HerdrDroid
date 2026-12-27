@@ -121,20 +121,23 @@ class ContextPartsStoreTest {
     }
 
     @Test fun aSecondKeyReadsWhileTheFirstIsStillLoading() {
-        val gate = kotlinx.coroutines.channels.Channel<Unit>(1)
-        val a = object : com.billmongan.herdrdroid.herdr.Herdr.Commands {
-            override var connection: Any? = Any()
-            override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-                gate.receive()
-                return ExecResult(0, """{"ok":true,"agent":"claude","total":1,"parts":[]}""", "")
+        fun gated(gate: kotlinx.coroutines.channels.Channel<Unit>, seen: MutableList<String>, total: Long) =
+            object : com.billmongan.herdrdroid.herdr.Herdr.Commands {
+                override var connection: Any? = Any()
+                override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+                    seen += String(input)
+                    gate.receive()
+                    return ExecResult(0, """{"ok":true,"agent":"claude","total":$total,"parts":[]}""", "")
+                }
+                override suspend fun bulk(command: String) = ExecResult(0, "", "")
+                override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+                override suspend fun terminal(command: String, expectedConnection: Any, typed: ReceiveChannel<String>, onText: (String) -> Unit) = 0
             }
-            override suspend fun bulk(command: String) = ExecResult(0, "", "")
-            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
-            override suspend fun terminal(command: String, expectedConnection: Any, typed: ReceiveChannel<String>, onText: (String) -> Unit) = 0
-        }
-        val b = Side("b", { """{"ok":true,"agent":"claude","total":2,"parts":[]}""" }, mutableListOf())
+        val gateA = kotlinx.coroutines.channels.Channel<Unit>(1)
+        val gateB = kotlinx.coroutines.channels.Channel<Unit>(1)
+        val seenA = mutableListOf<String>(); val seenB = mutableListOf<String>()
         val sa = server("a"); val sb = server("b")
-        val ca = client(a, sa); val cb = client(b, sb)
+        val ca = client(gated(gateA, seenA, 1L), sa); val cb = client(gated(gateB, seenB, 2L), sb)
         val v = vm()
         try {
             field(v, "herdr").set(v, ca)
@@ -144,19 +147,20 @@ class ContextPartsStoreTest {
             field(v, "fleet").set(v, fleet)
             fleet.seedForTest(sb, cb.ssh, cb, FleetState(sb, listOf(Pane("p9", "t9", "w", "claude", Status.IDLE, "", "/work")), null, System.currentTimeMillis()))
             v.openContextParts(sa.id, "claude", "/work", "sess")
-            assertTrue("the first key is loading", (sa.id + "|claude|/work") in v.contextParts.loading)
             v.openContextParts(sb.id, "claude", "/work", "sess")
             val end = System.nanoTime() + 5_000_000_000L
-            while (b.seen.isEmpty() && System.nanoTime() < end) {
+            while ((seenA.isEmpty() || seenB.isEmpty()) && System.nanoTime() < end) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(10)
             }
-            assertTrue("the second key read while the first was loading", b.seen.isNotEmpty())
+            assertTrue("both keys read", seenA.isNotEmpty() && seenB.isNotEmpty())
+            assertTrue("the first key is loading", (sa.id + "|claude|/work") in v.contextParts.loading)
             assertTrue("the second key is loading too", (sb.id + "|claude|/work") in v.contextParts.loading)
-            gate.trySend(Unit)
+            gateA.trySend(Unit)
+            gateB.trySend(Unit)
             waitDone(v)
-            assertEquals(2L, v.contextPartsAt(sb.id, "claude", "/work")?.total)
             assertEquals(1L, v.contextPartsAt(sa.id, "claude", "/work")?.total)
+            assertEquals(2L, v.contextPartsAt(sb.id, "claude", "/work")?.total)
         } finally {
         }
     }
