@@ -368,9 +368,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return@repeat
                 }
                 // IDLE on purpose: this asks only what Enter would pick. Whether the agent may be sent to is checked next.
-                if (draftSendBlock(draft, Status.IDLE, name) != null) {
-                    return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
-                }
+                // security-1bba3a100b: the block's own reason goes out; a paste label is not a command list.
+                draftSendBlock(draft, Status.IDLE, name)?.let { return stop(Outcome.NOT_SENDABLE, it) }
                 if (status != Status.IDLE && status != Status.DONE) {
                     halt(Outcome.NOT_SENDABLE, "$name is busy", soft = true)
                     return@repeat
