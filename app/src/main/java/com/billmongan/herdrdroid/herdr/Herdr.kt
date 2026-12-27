@@ -6744,8 +6744,11 @@ private fun detectPlainPrompt(
                     // pressed the same frame shows "› Add notes" (or the typed note) after the options.
                     val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
                         noteRowIdx != null
-                    val drawnNote = noteRowIdx?.let { at ->
-                        rows[at].trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    val drawnNote = noteRowIdx?.takeIf {
+                        rows.drop(it + 1).joinToString(" ") { row -> row.trim() }.contains("tab or esc to clear notes")
+                    }?.let { at ->
+                        val value = rows[at].trim().drop(1).trim()
+                        if (value == "Add notes") "" else value
                     }
                     val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(

@@ -131,7 +131,7 @@ internal fun readQuestionHints(
             if (containsKey(q)) continue
             fun reject(why: String) = failed(q, id, why)
             val author = if (coordinator != null && by == coordinator.name) coordinator.authorAt(written) else by
-            if (author == null || o.opt("by") != author) {
+            if (author == null || o.opt("by") != author || (!q.isProse && author == q.pane.coordinatorTab)) {
                 reject("The recommendation is from a different tab.")
                 continue
             }
@@ -437,7 +437,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val authors = listOf(lead.coordinatorTab) + order?.order.orEmpty().filterNot { it in order?.publicOnly.orEmpty() }
                         if (r.exit == 0) for (author in authors.distinct()) {
                             val rows = questions.filter { q ->
-                                q !in found && (author == lead.coordinatorTab || author == alternate?.coordinatorTab && q.dialogOfLead() ||
+                                q !in found && !(q.dialogOfLead() && author == lead.coordinatorTab) &&
+                                    (author == lead.coordinatorTab || author == alternate?.coordinatorTab && q.dialogOfLead() ||
                                     priority && service.asked(server, q.sourceKey, author))
                             }
                             if (rows.isEmpty()) continue

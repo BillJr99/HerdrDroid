@@ -199,7 +199,7 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             f.afterKeys = { keys -> when (keys) {
                 "down" -> musePretzels
-                "tab" -> musePretzels
+                "tab" -> museTyped("")
                 "enter" -> "❯ "
                 else -> null
             } }
@@ -218,7 +218,7 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             f.afterKeys = { keys -> when (keys) {
                 "down" -> claudeFocused()
-                "n" -> claudeFocused()
+                "n" -> claudeNotes("")
                 "enter" -> "● Answered Claude's questions:\n  ⎿  · ${c.question} → Tall\n\n❯ "
                 else -> null
             } }
@@ -303,7 +303,7 @@ class AnswerNote238Test {
             val c = card("claude", f.frame)
             f.afterKeys = { keys -> when (keys) {
                 "down" -> claudeFocused()
-                "n" -> claudeFocused()
+                "n" -> claudeNotes("")
                 else -> null
             } }
             f.afterTextFn = { claudeOther() }
@@ -338,7 +338,7 @@ class AnswerNote238Test {
             val c = card("muse", f.frame)
             f.afterKeys = { keys -> when (keys) {
                 "down" -> musePretzels
-                "tab" -> musePretzels
+                "tab" -> museTyped("")
                 else -> null
             } }
             f.afterTextFn = { museOther }

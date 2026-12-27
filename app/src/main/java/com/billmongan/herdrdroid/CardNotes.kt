@@ -10,7 +10,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 internal fun sameNoteQuestion(card: Prompt, live: Prompt): Boolean {
     if (live.codexQuestion != card.codexQuestion || live.claudeAsk != card.claudeAsk || live.museAsk != card.museAsk) return false
     if (live.question.trim() != card.question.trim()) return false
-    if (live.choices.isEmpty()) return true // an open Muse note keeps the highlight, no buttons
+    if (live.choices.isEmpty()) return live.museAsk && live.noteText != null
     return live.choices.map { it.keys to it.label } == card.choices.map { it.keys to it.label }
 }
 

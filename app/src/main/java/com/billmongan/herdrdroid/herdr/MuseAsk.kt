@@ -80,7 +80,7 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
             over == null -> return null
             MUSE_ASK_NOTE.matchEntire(rows[i]) != null -> {
                 typing = true
-                drawnNote = MUSE_ASK_NOTE.matchEntire(rows[i])!!.groupValues[1].trim().ifEmpty { null }
+                drawnNote = MUSE_ASK_NOTE.matchEntire(rows[i])!!.groupValues[1].trim()
             }
             // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
             // had no room left. Not told by colour: the read before an answer has none, and must give the same card.

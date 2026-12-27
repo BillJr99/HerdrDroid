@@ -10117,10 +10117,10 @@ class AppViewModel internal constructor(
             val noteKey = dialogNoteKey(live)
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
-            // The note editor redraws the frame; take a fresh guarded read before typing, or the
-            // stale digest would refuse the very next key.
-            val opened = t.freshAnswerGuarded(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) })
-                ?: run { refusal = "Nothing sent. The note editor never came up."; return@answerCardInput false }
+            // A delayed redraw can leave the numbered menu active. Never type into it or an existing draft.
+            val opened = t.readUntil(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) }) { r ->
+                r.first.selected == choice.keys && r.first.noteText == ""
+            } ?: run { refusal = "The empty note editor did not appear for this option. No text sent."; return@answerCardInput false }
             live = opened.first
             proof = opened.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             send(CardInput.Text(text, enter = false))
