@@ -8,10 +8,15 @@ import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -54,6 +59,14 @@ class QuestionCardRender2215UiTest {
         return first.take(20).trim()
     }
 
+    private fun openCutBodies() {
+        for (tag in listOf("card-body-more", "card-code-more")) {
+            val shut = rule.onAllNodes(hasTestTag(tag) and !hasAnyDescendant(hasText("Show less")), useUnmergedTree = true)
+            repeat(shut.fetchSemanticsNodes().size) { shut[0].performSemanticsAction(SemanticsActions.OnClick) }
+            assertTrue("$tag stays shut", shut.fetchSemanticsNodes().isEmpty())
+        }
+    }
+
     @Test fun everyCaptureCardDrawsItsQuestionAndEveryOption() {
         val cards = runBlocking {
             QuestionCaptures.all().mapNotNull { c -> QuestionCaptures.card(c)?.let { c.id to it } }
@@ -88,7 +101,10 @@ class QuestionCardRender2215UiTest {
                     if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
                     problems += "$id: $what \"$needle\" not drawn"; continue
                 }
-                runCatching { nodes[0].performScrollTo() }
+                // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
+                // performScrollTo never ends. Open it first, as a reader does.
+                openCutBodies()
+                runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
             drawn++
         }
