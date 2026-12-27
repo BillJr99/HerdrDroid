@@ -3031,6 +3031,29 @@ class SuccessiveCardAnswerTest {
         assertTrue(sent.isEmpty())
     }
 
+    @Test fun aQuestionArrivingDuringTheAutomaticCheckGetsNoEnter() = fixture("hermes", hermesBox("❯ run it")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        seenAgo("run it", STUCK_DRAFT_QUIET_MS + 1)
+        beforeDraftCheck = { frame = "Allow this command?\n❯ 1. Yes\n  2. No\nEnter to select" }
+        readSelectedPane()
+        waitForDraftAction()
+        assertNull(beforeDraftCheck)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun anUnreadableBaselineCannotTurnAnOldMessageIntoConfirmation() = fixture("hermes", hermesBox("❯ again")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        logRead(null)
+        vm.sendPaneDraft(checkNotNull(vm.paneDraft))
+        waitForDraftAction()
+        logRead("again")
+        waitForDraftWatch()
+        assertEquals(UNCONFIRMED_DRAFT, watchLine())
+        assertEquals(listOf("enter"), sent)
+    }
+
     /** Off in Settings: nothing is sent, however long it sits. */
     @Test fun offInSettingsLeavesTheDraftAlone() = fixture("hermes", hermesBox("❯ run the build")) {
         vm.stuckDrafts.change(false)
@@ -3157,6 +3180,7 @@ class SuccessiveCardAnswerTest {
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
         refuseDraftChecks = 2
+        logRead("")
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         drainWithTime { sent.count { it == "enter" } >= 2 }
@@ -4723,6 +4747,11 @@ class SuccessiveCardAnswerTest {
         var noChannelFor: String? = null
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if ("fcntl.flock" in command && "hashlib.sha256(screen)" in command) {
+                // The fake host runs the locked command against the live fake pane.
+                val inner = command.substringAfter(" 'p1' '").dropLast(1).replace("'\"'\"'", "'")
+                return immediate(inner, timeoutSeconds, expectedConnection)
+            }
             // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
             if (" ask-queue " in command) return ExecResult(127, "", "")
             if (expectedConnection != null) assertSame(connection, expectedConnection)

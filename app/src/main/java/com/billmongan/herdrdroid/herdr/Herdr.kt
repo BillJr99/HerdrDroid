@@ -1240,15 +1240,20 @@ class Herdr internal constructor(
         paneId: String, keys: List<String>, viewport: String, occupant: String, connection: Any, permit: WritePermit,
         requireBottom: Boolean = false,
         /** 2.2.15: the agent whose draft is checked; with it, only the draft's box is compared ([draftRegion]). */
-        agent: String? = null,
+        agent: String? = null, automaticTab: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
         val region = if (agent != null && !requireBottom) draftRegion(viewport, agent) else null
-        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom)
+        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom, requireIdle = automaticTab != null)
             else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(paneId)} " + draftRegionArgs(viewport, region).joinToString(" ") { shq(it) }
         val check = occupantCheckCommand(paneId, occupant) + " && " + screenCheck
         val send = cmd("pane", "send-keys", paneId, *keys.toTypedArray())
-        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, permit)
+        val checked = "$check && echo $OCCUPANT_PASSED_MARK && $send"
+        val command = if (automaticTab == null) checked else {
+            val label = automaticTab.ifBlank { paneId }
+            "$PY -c ${shq(DRAFT_SEND_LOCK)} ${shq(label)} ${shq(checked)}"
+        }
+        val result = runWriteResult(command, connection, permit)
         if (result.exit == 0) return true
         val lines = result.out.lineSequence().map(String::trim).toSet()
         if (result.exit == -2 || OCCUPANT_PASSED_MARK in lines) throw DeliveryUncertain("The key may have gone through.")
