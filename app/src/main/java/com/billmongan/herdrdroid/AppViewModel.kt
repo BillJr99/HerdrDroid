@@ -11311,11 +11311,11 @@ class AppViewModel internal constructor(
                     delay(1_000); continue
                 }
                 val r = try {
-                    statusPush.round(h, list, NeedsYouCadence.PUSH_WAIT_MS, openPaneIds()) {
+                    statusPush.round(h, list, NeedsYouCadence.PUSH_WAIT_MS) {
                         if (foreground && herdr === h) { refreshPanes(); panes } else null
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
-                // The wait itself says how long until the most watched pane is due again (2.3.6, point 12).
+                // The wait itself says how long to pause: 2 s after a wake, 4 s after empty wakes (2.3.6, point 12).
                 delay(if (r == null) NeedsYouCadence.WAIT_RETRY_MS else r.delayMs)
             }
         }
@@ -11356,13 +11356,6 @@ class AppViewModel internal constructor(
     /** The user is looking at [paneId] of [serverId] now, in the chat or the terminal view. */
     internal fun paneOnScreen(serverId: String, paneId: String): Boolean =
         foreground && !locked && serverId == current?.id && serverId == screenServer && (screen as? Screen.Agent)?.paneId == paneId
-
-    /** The agent pane the user is looking at now, which the watch waits twice as often (2.3.6, point 12). */
-    private fun openPaneIds(): Set<String> {
-        val server = current?.id ?: return emptySet()
-        val pane = (screen as? Screen.Agent)?.paneId ?: return emptySet()
-        return if (paneOnScreen(server, pane)) setOf(pane) else emptySet()
-    }
 
     /** The pane on screen. [hermesAsks]: its Hermes chat shows a prompt, which herdr's status doesn't tell. */
     private data class ShownPane(val key: Pair<String, String>, val hermesAsks: Boolean)
