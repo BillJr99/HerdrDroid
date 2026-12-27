@@ -88,6 +88,8 @@ class GoneElsewhere236Test {
             rig.read()
             assertEquals(EntryState.READY, rig.entry(rig.a)?.state)
             rig.a.frame = resource("/screens/claude/live-2026-11-30-empty/empty.ansi")
+            rig.b.frame = resource("/screens/claude/live-2026-11-30-empty/empty.ansi")
+            rig.seed(error = null)
             runBlocking { rig.vm.refreshPanes() }
             assertEquals(Status.IDLE, rig.vm.sessions().single { it.server.id == rig.a.id }.status)
             rig.read()
