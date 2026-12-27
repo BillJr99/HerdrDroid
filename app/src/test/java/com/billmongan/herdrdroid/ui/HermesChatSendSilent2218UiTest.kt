@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -162,7 +165,8 @@ class HermesChatSendSilent2218UiTest {
             rule.waitForIdle()
             rule.onNodeWithText("Try again").assertIsDisplayed()
 
-            rule.onNodeWithText("Quote").performClick()
+            rule.onNodeWithText("Last message").performTouchInput { longClick() }
+            rule.onNodeWithText("Quote in reply").performScrollTo().performClick()
             rule.waitForIdle()
             rule.onNodeWithText("Try again").assertDoesNotExist()
         } finally {

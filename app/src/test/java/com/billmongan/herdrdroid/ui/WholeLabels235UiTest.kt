@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -76,15 +78,15 @@ class WholeLabels235UiTest {
         } finally { rule.runOnUiThread { rig.close() } }
     }
 
-    /** "Quote" was broken in two in the largest letters, and "Read" was not on the screen at all. */
-    @Test fun theButtonsUnderAReplyAreWhole() {
+    @Test fun theReplyMenuKeepsItsLabelsReadable() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, letters)) {
                 TranscriptChat(listOf(OneRow(TextItem("r1", "The build is running."))), working = false, workingLabel = "", agentName = "Claude", pending = emptyList(),
                     more = false, size = 15f, family = FontFamily.Default, actions = ChatActions(onQuote = {}, onOpen = {}), state = rememberLazyListState())
             }
         }
-        each("Expand", "Copy", "Share", "Quote", "Read")
+        rule.onNodeWithText("The build is running.").performTouchInput { longClick() }
+        each("Copy", "Share", "Quote in reply", "Read aloud", "Select text")
     }
 
     /** In the largest letters what stands above the checks filled the screen: "Share report" was broken in four, and no check could be reached. */

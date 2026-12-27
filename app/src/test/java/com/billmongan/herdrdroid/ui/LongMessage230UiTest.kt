@@ -2,6 +2,9 @@ package com.billmongan.herdrdroid.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performScrollTo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
@@ -142,5 +145,79 @@ class LongMessage230UiTest {
         rule.mainClock.advanceTimeBy(3_000)
         rule.onNodeWithText("entry 150 of the message").assertIsDisplayed()
         rule.onNodeWithText("entry 1 of the message").assertIsNotDisplayed()
+    }
+    @Test @Config(qualifiers = "w320dp-h900dp-xhdpi")
+    fun replyActionsUseTheMenuAtDoubleFontSize() {
+        var quoted = ""
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f)
+            ) {
+                TranscriptChat(listOf(OneRow(TextItem("a", "Quick reply"))), working = false, workingLabel = "",
+                    agentName = "Assistant", pending = emptyList(), more = false, size = 15f,
+                    family = FontFamily.Default, actions = ChatActions(onQuote = { quoted = it }, onOpen = {}),
+                    state = rememberLazyListState())
+            }
+        }
+        for (label in listOf("Expand", "Copy", "Share", "Quote", "Read")) rule.onNodeWithText(label).assertDoesNotExist()
+        rule.onNodeWithTag("message-more").assertDoesNotExist()
+        fun menu() = rule.onNodeWithText("Quick reply").performTouchInput { longClick() }
+        menu()
+        rule.onNodeWithTag("message-expand").assertDoesNotExist()
+        for (label in listOf("Share", "Read aloud", "Select text")) rule.onNodeWithText(label).assertExists()
+        rule.onNodeWithText("Copy").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("Quick reply", copied()) }
+        menu()
+        rule.onNodeWithText("Quote in reply").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("Quick reply", quoted) }
+        menu()
+        rule.onNodeWithText("Share").performScrollTo().performClick()
+        val chooser = rule.runOnIdle { org.robolectric.Shadows.shadowOf(rule.activity.application).nextStartedActivity }
+        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals("Quick reply", send.getStringExtra(Intent.EXTRA_TEXT))
+        menu()
+        rule.onNodeWithText("Select text").performScrollTo().performClick()
+        rule.onNodeWithText("Done selecting").assertExists()
+    }
+
+    @Test fun olderReplyHasOnlyTheHiddenLineCountAndTalkBackUsesTheWholeText() {
+        var quoted = ""
+        rule.setContent {
+            TranscriptChat(listOf(OneRow(TextItem("a", long)), OneRow(TextItem("b", "Done."))),
+                working = false, workingLabel = "", agentName = "Assistant", pending = emptyList(), more = false,
+                size = 8f, family = FontFamily.Default, actions = ChatActions(onQuote = { quoted = it }, onOpen = {}),
+                state = rememberLazyListState())
+        }
+        rule.onNodeWithText("Expand").assertDoesNotExist()
+        rule.onNodeWithText("About 52 more lines").assertExists()
+        fun action(label: String) {
+            val key = androidx.compose.ui.semantics.SemanticsActions.CustomActions
+            val node = rule.onNode(androidx.compose.ui.test.SemanticsMatcher("has $label") {
+                it.config.getOrNull(key)?.any { action -> action.label == label } == true
+            }).fetchSemanticsNode()
+            rule.runOnIdle { assertTrue(node.config[key].single { it.label == label }.action()) }
+        }
+        action("Expand message")
+        rule.onNodeWithTag("message-more").assertDoesNotExist()
+        action("Collapse message")
+        rule.onNodeWithTag("message-more").assertExists()
+        rule.onNodeWithText("entry 1 of", substring = true).performTouchInput { longClick() }
+        rule.onNodeWithText("Quote in reply").performClick()
+        rule.runOnIdle { assertEquals(long, quoted) }
+    }
+
+    @Test fun userMessageRetainsQueueAndReadingActions() {
+        rule.setContent { UserBubble("Pending", 15f, sending = true, onQuote = {}, onSendNow = {}, onRemove = {}) }
+        val bubble = rule.onNodeWithText("Pending")
+        val labels = bubble.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].map { it.label }
+        assertTrue(labels.toString(), labels.containsAll(listOf("Send immediately", "Remove from queue", "Copy", "Share", "Quote in reply", "Read aloud")))
+        bubble.performTouchInput { longClick() }
+        rule.onNodeWithText("Read aloud").performScrollTo().performClick()
+        try {
+            rule.runOnIdle { assertEquals("Pending".hashCode().toString(), Speaker.speakingKey) }
+        } finally {
+            rule.runOnIdle { Speaker.stop() }
+        }
     }
 }

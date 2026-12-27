@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -140,8 +141,7 @@ internal fun CopyMenu(
     open: Boolean, whole: String, boxes: List<String>, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null,
     /** 2.2.20: the message's commands, each with its own "Run command"; not [certain] when they were read off a screen. */
     commands: List<com.billmongan.herdrdroid.herdr.BangRequest> = emptyList(), certain: Boolean = true,
-    /** 2.3.0: whether a long message is shown whole; null when it is not long. */
-    expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
+    options: List<CustomAccessibilityAction>? = null,
 ) {
     val copy = rememberCopier()
     val offer = LocalRunOffer.current
@@ -149,12 +149,12 @@ internal fun CopyMenu(
     val fixed = remember(open) { commands }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.testTag("copy-menu")) {
         if (offer != null) fixed.forEach { RunCommandItem(it, certain, offer, onDismiss) }
-        if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)
-        DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(whole, "Copied"); onDismiss() })
+        if (options != null) ChatOptionItems(options, onDismiss)
+        else DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(whole, "Copied"); onDismiss() })
         boxes.forEach { b ->
             DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() })
         }
         if (onSelect != null) DropdownMenuItem(text = { Text("Select text") }, onClick = { onSelect(); onDismiss() })
-        if (onSelect != null) SaveMessageItem(whole, onDismiss)
+        if (onSelect != null || options != null) SaveMessageItem(whole, onDismiss)
     }
 }

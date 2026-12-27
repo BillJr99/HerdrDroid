@@ -28,8 +28,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -573,7 +571,6 @@ private fun ItemView(item: Item, rows: List<ChatRow>, index: Int, size: Float, f
             undo = if (item.sending) null else actions.undo?.invoke(item.key))
         is TextItem -> {
             val next = rows.nextMessageAfter(index)
-            val endsTurn = next == null || next is UserItem
             val files = remember(item.text) { mentionedFiles(item.text) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // 2.2.0: long-press for Copy, Copy for each box, and Select text (which selects as before).
@@ -584,19 +581,20 @@ private fun ItemView(item: Item, rows: List<ChatRow>, index: Int, size: Float, f
                 var expanded by rememberSaveable(item.key) { mutableStateOf<Boolean?>(null) }
                 val cut = remember(item.text) { longMessage(item.text) }
                 val whole = selecting || cut == null || actions.focusKey == item.key || (expanded ?: newest)
+                val options = chatOptions(item.text, actions.onQuote, whole.takeIf { cut != null && actions.focusKey != item.key },
+                    onExpand = { expanded = it }, onSelect = { selecting = true }, onOpen = actions.onOpen)
                 val boxes = remember(item.text) { BoxCopy.markdownBoxes(item.text) }
                 val commands = remember(item.text, menu) { if (menu) com.billmongan.herdrdroid.herdr.BangCommands.offered(item.text) else emptyList() }
                 Box {
                     if (selecting) SelectionContainer { MarkdownText(item.text, size * 1.12f, family) }
-                    else MarkdownText(if (whole) item.text else cut!!.text, size * 1.12f, family, Modifier.onLongPress("Copy options") { menu = true })
-                    CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, onSelect = { selecting = true },
-                        commands = commands, expanded = if (cut == null) null else whole, onExpand = { expanded = it; selecting = false })
+                    else MarkdownText(if (whole) item.text else cut!!.text, size * 1.12f, family, Modifier
+                        .semantics { customActions = options }
+                        .onLongPress("Message options") { menu = true })
+                    CopyMenu(menu, item.text, boxes, onDismiss = { menu = false }, commands = commands, options = options)
                 }
                 if (!whole) MoreLines(cut!!.more) { expanded = true }
                 if (selecting) Pill("Done selecting") { selecting = false }
                 MentionedFiles(files)
-                if (endsTurn) ReplyActions(item.text, actions.onQuote, actions.onOpen)
-                else if (item.text.length > 700 && actions.onOpen != null) Pill("Expand") { actions.onOpen.invoke(item.text) }
             }
         }
         is ThinkItem -> ThinkView(item, size)
@@ -740,8 +738,10 @@ fun UserBubble(
     val expanded = found || opened
     val shown = original ?: text
     val cut = remember(shown) { if (file == null) longMessage(shown) else null }
-    val actions = if (sending) Modifier.messageActions("Send immediately", onSendNow, null,
-        onRemove.takeIf { removeOff == null }, "Remove from queue") else Modifier
+    val options = chatOptions(shown, onQuote, expanded.takeIf { !found && (cut != null || file != null) },
+        onExpand = { opened = it })
+    val actions = Modifier.messageActions("Send immediately", onSendNow.takeIf { sending }, null,
+        onRemove.takeIf { sending && removeOff == null }, "Remove from queue", options)
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
         Box {
             if (file != null) androidx.compose.foundation.layout.Column(
@@ -782,7 +782,7 @@ fun UserBubble(
                 if (!expanded && cut != null) MoreLines(cut.more) { opened = true }
             }
             MessageMenu(menu, shown, onDismiss = { menu = false }, onQuote = onQuote,
-                expanded = if (cut == null && file == null) null else expanded, onExpand = { opened = it },
+                options = options,
                 sendNow = if (sending) onSendNow else null, sendNowOff = sendNowOff,
                 sendNowNote = sendNowNote, questionOpen = questionOpen,
                 remove = if (sending && onRemove != null) onRemove else null, removeOff = removeOff, undo = undo)
@@ -792,11 +792,13 @@ fun UserBubble(
 
 internal fun Modifier.messageActions(
     sendLabel: String?, send: (() -> Unit)?, edit: (() -> Unit)?, remove: (() -> Unit)?, removeLabel: String = "Remove",
+    options: List<CustomAccessibilityAction> = emptyList(),
 ) = semantics {
     customActions = buildList {
         if (sendLabel != null && send != null) add(CustomAccessibilityAction(sendLabel) { send(); true })
         if (edit != null) add(CustomAccessibilityAction("Edit") { edit(); true })
         if (remove != null) add(CustomAccessibilityAction(removeLabel) { remove(); true })
+        addAll(options)
     }
 }
 
@@ -804,13 +806,14 @@ internal fun Modifier.messageActions(
 internal fun MessageMenu(
     open: Boolean, text: String, onDismiss: () -> Unit, onQuote: ((String) -> Unit)?,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
-    remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
+    remove: (() -> Unit)? = null, removeOff: String? = null,
+    options: List<CustomAccessibilityAction>? = null,
     undo: UndoOffer? = null,
     questionOpen: Boolean = false,
     sendLabel: String? = if (sendNow != null) "Send immediately" else null,
     showEdit: Boolean = false, edit: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val items = options ?: chatOptions(text, onQuote)
     val copy = rememberCopier()
     val boxes = remember(text) { BoxCopy.markdownBoxes(text) }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
@@ -827,15 +830,10 @@ internal fun MessageMenu(
         )
         if (showEdit) DropdownMenuItem(text = { Text("Edit") }, enabled = edit != null,
             onClick = { edit?.invoke(); onDismiss() })
-        if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)
-        DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
+        ChatOptionItems(items, onDismiss)
         // 2.2.0: each box in the message too, by its first line.
         boxes.forEach { b -> DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() }) }
-        DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
-        if (onQuote != null) {
-            DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
-            SaveMessageItem(text, onDismiss)
-        }
+        if (onQuote != null) SaveMessageItem(text, onDismiss)
         if (undo != null) UndoItems(undo, onDismiss)
         if (remove != null) DropdownMenuItem(
             text = {
@@ -858,21 +856,29 @@ private fun share(context: android.content.Context, text: String) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-/** Copy, Share and Quote under a finished reply. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The menu and TalkBack both act on the complete message, even when only the first lines are visible. */
 @Composable
-private fun ReplyActions(text: String, onQuote: (String) -> Unit, onOpen: ((String) -> Unit)? = null) {
-    val clipboard = LocalClipboardManager.current
+private fun chatOptions(
+    text: String, quote: ((String) -> Unit)?, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
+    onSelect: (() -> Unit)? = null, onOpen: ((String) -> Unit)? = null,
+): List<CustomAccessibilityAction> {
+    val copy = rememberCopier()
     val context = LocalContext.current
-    var copied by remember { mutableStateOf(false) }
-    if (copied) LaunchedEffect(Unit) { delay(1500); copied = false }
-    // Short labels in one row that fits a phone's width, with no sideways scrolling. In large letters the rest go below (2.3.5).
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (onOpen != null) Pill("Expand") { onOpen(text) }
-        Pill(if (copied) "Copied" else "Copy") { clipboard.setText(AnnotatedString(text)); copied = true }
-        Pill("Share") { share(context, text) }
-        Pill("Quote") { onQuote(text) }
-        Pill(if (Speaker.speakingKey == text.hashCode().toString()) "Stop" else "Read") { Speaker.speak(context, text.hashCode().toString(), text) }
+    return buildList {
+        if (expanded != null) add(CustomAccessibilityAction(if (expanded) COLLAPSE_MESSAGE else EXPAND_MESSAGE) {
+            onExpand(!expanded); true
+        })
+        add(CustomAccessibilityAction("Copy") { copy(text, "Copied"); true })
+        add(CustomAccessibilityAction("Share") { share(context, text); true })
+        if (quote != null) {
+            add(CustomAccessibilityAction("Quote in reply") { quote(text); true })
+            val key = text.hashCode().toString()
+            add(CustomAccessibilityAction(if (Speaker.speakingKey == key) "Stop" else "Read aloud") {
+                Speaker.speak(context, key, text); true
+            })
+        }
+        if (onSelect != null) add(CustomAccessibilityAction("Select text") { onSelect(); true })
+        if (onOpen != null) add(CustomAccessibilityAction("Open full screen") { onOpen(text); true })
     }
 }
 
