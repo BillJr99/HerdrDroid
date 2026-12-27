@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -151,7 +153,9 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
         assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
-        rule.onNodeWithText("Show less").performClick()
+        // The expanded text puts the button below the viewport. Invoke its action without
+        // scrolling the list, so the position check measures only the change in card height.
+        rule.onNodeWithText("Show less").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
         rule.onNodeWithText("Show the whole question").assertIsDisplayed()

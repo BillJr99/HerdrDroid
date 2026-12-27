@@ -29,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
@@ -108,6 +109,7 @@ class TallQuestion2213UiTest {
         rule.onNodeWithText("Show terminal").performScrollTo().assertIsDisplayed()
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Measure wrapped text so the preview reaches its height limit.
     @Test fun veryTallAnswerableQuestionShowsEveryLineScrollsAndKeepsAnswersClickable() {
         val text = (1..120).joinToString("\n") { "Line $it of a very long question" }
         val prompt = Prompt(text, listOf(Choice("Yes", "1", false), Choice("No", "2", false)), selected = "1")
