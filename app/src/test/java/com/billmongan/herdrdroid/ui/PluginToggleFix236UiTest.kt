@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
@@ -19,6 +20,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import kotlinx.coroutines.Deferred
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
