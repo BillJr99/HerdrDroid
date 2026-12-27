@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Print fixture tokens fixture-a-001…
+options: Always allow: printf | Yes, proceed | No, reject (type to add feedback) | Never allow: printf
+source: Grok clipped approval capture, read from the screen.
