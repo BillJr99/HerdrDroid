@@ -377,7 +377,7 @@ internal fun ReportsSetting(vm: AppViewModel) {
     }
     if (listed) ReportsList(vm, entries, onClose = { listed = false }, onView = { viewed = it.name }, onDeleted = { reads++ })
     entries.firstOrNull { it.name == viewed }?.let { entry ->
-        val done = { viewed = null; reads++ }
+        val done: () -> Unit = { viewed = null; reads++ }
         if (entry.reviewId == null) ReviewCrashReport(vm, entry, done) else ReportReview(vm, entry.name, done)
     }
 }
