@@ -1,3 +1,5 @@
 card: options
 blocked: true
-source: Claude AskUserQuestion dialog from the 2.x captures, read from the screen.
+heading: Question 1: choose the options for the sample case. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares?
+options: Option 1.1 | Option 1.2 | Option 1.3 | Type something. | Chat about this
+source: Claude AskUserQuestion dialog from the captured multi-question flow, read from the screen.

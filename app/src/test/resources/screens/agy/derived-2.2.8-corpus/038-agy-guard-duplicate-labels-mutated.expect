@@ -1,3 +1,5 @@
 card: options
 blocked: true
+heading: Run this command?
+options: Yes, run command | Yes, and always allow in this conversation for commands that start with 'go test' | Yes, and always allow for commands that start with 'go test' (Persist to settings.json) | No, and tell Antigravity what to do differently
 source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)
