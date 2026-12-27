@@ -25,12 +25,39 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NewTaskSheet232Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule(order = OUTERMOST_RULE + 1) val probe = org.junit.rules.TestRule { base, _ -> object : org.junit.runners.model.Statement() { override fun evaluate() = watch(base) } }
     @get:Rule val rule = createComposeRule()
+    @Volatile private var at = "body"
+    private fun watch(base: org.junit.runners.model.Statement) {
+        val main = Thread.currentThread()
+        val stacks = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val writes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val from = System.nanoTime()
+        fun late() = System.nanoTime() - from > 25_000_000_000L
+        val handle = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver { o ->
+            if (late()) {
+                val where = Throwable().stackTrace.filter { "herdrdroid" in it.className && "Probe" !in it.className }.take(3).joinToString("<") { "${it.fileName}:${it.lineNumber}" }
+                writes.merge("${o.toString().take(80)} $where", 1, Int::plus)
+            }
+        }
+        val sampler = Thread {
+            try { while (true) {
+                Thread.sleep(20)
+                if (late()) main.stackTrace.filter { "herdrdroid" in it.className || "androidx.compose" in it.className }.take(7)
+                    .joinToString("<") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }.let { stacks.merge(it, 1, Int::plus) }
+            } } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+        try { base.evaluate() } catch (e: Throwable) {
+            fun top(m: Map<String, Int>, n: Int) = m.entries.sortedByDescending { it.value }.take(n).joinToString("\n") { "${it.value} ${it.key}" }
+            throw AssertionError("AT $at ${e.javaClass.simpleName}\nWRITES\n${top(writes, 8)}\nSTACKS\n${top(stacks, 14)}", e)
+        } finally { sampler.interrupt(); handle.dispose() }
+    }
+
 
     private val rig = NewTaskRig()
     private var shown by mutableStateOf(true)
 
-    @After fun clean() = rig.vm.clearForTest()
+    @After fun clean() { at = "clean"; rig.vm.clearForTest(); at = "cleaned" }
 
     private fun settle() {
         repeat(5) {
