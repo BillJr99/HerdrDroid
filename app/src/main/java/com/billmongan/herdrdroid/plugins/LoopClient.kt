@@ -138,16 +138,6 @@ internal class LoopClient(private val vm: AppViewModel) {
         }
     }
 
-    /** Asks the program to stop its worker before the plugin is disabled, replaced or removed. */
-    suspend fun shutdown(server: String): Boolean {
-        if (vm.locked || !vm.serverLive(server)) return false
-        val client = vm.clientFor(server) ?: return false
-        val connection = client.connectionIdentity ?: return false
-        val root = root(client, connection) ?: return false
-        val out = runCatching { raw(client, connection, root, "shutdown", JSONObject()) }.getOrNull()
-        return out?.opt("ok") == true && out.opt("running") == false
-    }
-
     fun refresh(server: String, force: Boolean = false) {
         if (vm.locked || !vm.serverLive(server)) return
         if (!force && busy(server)) return

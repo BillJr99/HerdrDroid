@@ -121,6 +121,10 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             if (p == AppPlugin.ADVICE) {
                 assertEquals(PLUGIN_CHANGED, removal)
                 assertTrue(state(p).let { it is PluginState.Installed && it.enabled })
+            } else if (p == AppPlugin.LOOP) {
+                // The app will not run a changed program to stop its worker, so a changed copy is left alone.
+                assertTrue("a changed loop program stops the removal: $removal", removal != null && removal.startsWith("The plugin's file on this computer"))
+                assertTrue(at(p, name).exists())
             } else assertNull(removal)
             assertTrue("${p.key}: a remove leaves an edited file and the backup", at(p, name).exists() && File(kept, name).exists())
         }
