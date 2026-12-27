@@ -17,7 +17,11 @@ internal object FileTransfer {
 
     // The server holds one chunk. link publishes atomically without replacing a concurrent upload.
     private val script = """
-import sys, os, stat, tempfile, shutil, hashlib, struct, errno
+import sys, os, stat, tempfile, shutil, hashlib, struct, errno, signal
+def disconnected(*args):
+    raise SystemExit(1)
+signal.signal(signal.SIGHUP, disconnected)
+signal.signal(signal.SIGTERM, disconnected)
 mode, path, size = sys.argv[1:]
 size = int(size)
 src, dst = sys.stdin.buffer, sys.stdout.buffer
@@ -30,7 +34,6 @@ def receive(folder):
         return status('full')
     with tempfile.NamedTemporaryFile(dir=folder) as f:
         status('ready')
-        digest = hashlib.sha256()
         while True:
             raw = src.read(4)
             if len(raw) != 4:
@@ -44,11 +47,17 @@ def receive(folder):
             if len(data) != n:
                 return
             f.write(data)
-            digest.update(data)
         f.flush()
         os.fsync(f.fileno())
         length = os.fstat(f.fileno()).st_size
-        if (size >= 0 and length != size) or src.read(40) != struct.pack('>Q', length) + digest.digest():
+        trailer = src.read(40)
+        if len(trailer) != 40:
+            return
+        digest = hashlib.sha256()
+        f.seek(0)
+        for block in iter(lambda: f.read(65536), b''):
+            digest.update(block)
+        if (size >= 0 and length != size) or trailer != struct.pack('>Q', length) + digest.digest():
             return status('changed')
         os.link(f.name, path)
     status('ok')
@@ -87,7 +96,7 @@ except OSError as e:
 """.trimIndent()
 
     fun command(python: String, mode: String, path: String, size: Long): String {
-        val file = if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.drop(2)) else shq(path)
+        val file = programPath(path)
         return "$python -I -c ${shq(script)} $mode $file $size"
     }
 

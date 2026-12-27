@@ -5122,7 +5122,7 @@ class AppViewModel internal constructor(
             when {
                 item.logFile != null -> h.logImage(item.logFile, item.logOffset, item.logIndex ?: "[]", transcriptScript)
                 item.blobDb != null && item.blobHash != null -> h.blob(item.blobDb, item.blobHash, transcriptScript)
-                item.path != null -> h.fetchFile(item.path)
+                item.path != null -> h.fetchPreview(item.path)
                 else -> throw IllegalStateException("Nothing to fetch.")
             }
         }.onSuccess { attachmentCache.put(cacheKey, it) }

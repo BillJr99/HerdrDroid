@@ -155,7 +155,7 @@ private fun decode(bytes: ByteArray, maxSide: Int): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
-private fun sizeText(bytes: Int): String = when {
+private fun sizeText(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1048576.0)
     bytes >= 1024 -> "${bytes / 1024} KB"
     else -> "$bytes bytes"
@@ -238,13 +238,13 @@ fun FileCard(item: ImageItem) {
     val scope = rememberCoroutineScope()
     var busy by remember(item.key) { mutableStateOf(false) }
     var problem by remember(item.key) { mutableStateOf<String?>(null) }
-    var size by remember(item.key) { mutableStateOf(if (item.kb > 0) item.kb * 1024 else 0) }
+    var size by remember(item.key) { mutableStateOf(if (item.kb > 0) item.kb * 1024L else 0L) }
     fun run(action: (ByteArray) -> Unit) {
         if (busy) return
         busy = true
         problem = null
         scope.launch {
-            host.load(item).onSuccess { b -> size = b.size; action(b) }.onFailure { problem = it.message }
+            host.load(item).onSuccess { b -> size = b.size.toLong(); action(b) }.onFailure { problem = it.message }
             busy = false
         }
     }
