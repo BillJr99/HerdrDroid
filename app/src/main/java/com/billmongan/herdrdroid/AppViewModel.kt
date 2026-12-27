@@ -3587,6 +3587,10 @@ class AppViewModel internal constructor(
         transcriptMisses = 0
         resetTranscript(paneId)
         screen = Screen.Agent(paneId)
+        // A past-session search result opened this pane: keep it on the read-only earlier session.
+        chatSearch.target?.session?.takeIf { chatSearch.target?.paneId == paneId && chatSearch.target?.serverId == current?.id }?.let {
+            screen = Screen.History(paneId, it)
+        }
         if (logKnown) transcriptAnsweredVisit = paneVisit
         // 2.2.0: the new visit's view waits for settled reads; the pane's last good view shows meanwhile.
         settleGate.reset(settleKey(current?.id, paneId, paneVisit))

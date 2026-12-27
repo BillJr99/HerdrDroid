@@ -24,7 +24,7 @@ internal const val FOUND_NOT_HERE = "That message is not in this chat now."
  */
 @Composable
 internal fun GoToFound(vm: AppViewModel, paneId: String, matches: List<Pair<Int, String>>, structured: Boolean, find: (String) -> Unit, found: (String) -> Unit) {
-    val target = vm.chatSearch.target?.takeIf { it.paneId == paneId && it.serverId == vm.current?.id } ?: return
+    val target = vm.chatSearch.target?.takeIf { it.session == null && it.paneId == paneId && it.serverId == vm.current?.id } ?: return
     // Leaving the chat before the message is found gives it up.
     DisposableEffect(target) { onDispose { if (vm.chatSearch.target === target) vm.chatSearch.target = null } }
     if (SystemClock.elapsedRealtime() - target.madeAt > TARGET_LIFE_MS) {

@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ import com.billmongan.herdrdroid.transcript.rowsOf
 import java.text.DateFormat
 import java.util.Date
 
+internal const val HISTORY_FOUND_AT_TOP = "Couldn't scroll to that message; opened at the top of the earlier session."
+
 /**
  * The agent's past sessions in this folder, read from its own logs. Opening one shows it
  * read-only, with Export; the live session in the pane is not touched.
@@ -54,6 +57,8 @@ import java.util.Date
 fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
     val pane = vm.pane(paneId)
     val context = LocalContext.current
+    val target = vm.chatSearch.target?.takeIf { it.session == session && it.paneId == paneId && it.serverId == vm.current?.id }
+    DisposableEffect(target) { onDispose { if (vm.chatSearch.target === target) vm.chatSearch.target = null } }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         var items by remember(session) { mutableStateOf<List<Item>?>(null) }
         var more by remember(session) { mutableStateOf(false) }
@@ -87,13 +92,29 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
             }.onFailure { problem = it.message }
         }
         val list = items
+        val rows = remember(list) { list?.let(::rowsOf) }
+        val listState = rememberLazyListState()
+        var jumpHandled by remember(session) { mutableStateOf(false) }
+        LaunchedEffect(rows, target) {
+            if (rows != null && target != null && !jumpHandled && rows.none { it.key == target.key }) {
+                jumpHandled = true
+                listState.scrollToItem(0)
+                vm.flashNote(HISTORY_FOUND_AT_TOP)
+                if (vm.chatSearch.target === target) vm.chatSearch.target = null
+            }
+        }
+        fun jumped(shown: Boolean) {
+            jumpHandled = true
+            if (!shown) vm.flashNote(HISTORY_FOUND_AT_TOP)
+            if (vm.chatSearch.target === target) vm.chatSearch.target = null
+        }
         when {
             problem != null -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))
             list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Blue) }
             list.isEmpty() -> Text("Nothing to show in this session.", color = Palette.Muted, modifier = Modifier.padding(16.dp))
             else -> ProvideAttachments(vm::attachmentBytes) {
                 TranscriptChat(
-                    rows = remember(list) { rowsOf(list) },
+                    rows = rows!!,
                     itemTimes = times,
                     working = false,
                     workingLabel = "",
@@ -102,11 +123,13 @@ fun HistoryScreen(vm: AppViewModel, paneId: String, session: PastSession?) {
                     more = more,
                     size = vm.current?.textSize ?: 12.5f,
                     family = vm.readingFont.family,
-                    actions = ChatActions(onQuote = {}, onForward = null),
+                    actions = ChatActions(onQuote = {}, onForward = null, focusKey = target?.key, focusText = target?.query ?: ""),
                     header = {},
                     footer = {},
-                    state = rememberLazyListState(),
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    jumpKey = target?.key,
+                    onJump = ::jumped,
                 )
             }
         }

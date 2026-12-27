@@ -229,6 +229,9 @@ fun TranscriptChat(
     under: (@Composable (String) -> Unit)? = null,
     /** Given by the live chats: they open at the first message not read yet. */
     mark: ReadMark? = null,
+    /** 2.3.8: a past-session search result's row to scroll to once; [onJump] says if it came into view. */
+    jumpKey: String? = null,
+    onJump: ((Boolean) -> Unit)? = null,
 ) {
     val opening = remember(state, mark?.chat) { ChatOpening(mark?.last) }
     val scope = rememberCoroutineScope()
@@ -302,6 +305,8 @@ fun TranscriptChat(
     // pull it down again on every update (1.2.8).
     var lastPending by remember(state) { mutableStateOf(pending.size) }
     var previousQueuedId by remember(state) { mutableStateOf(lastQueuedId) }
+    var jumped by remember(jumpKey) { mutableStateOf(jumpKey == null) }
+    val jumpedTo by rememberUpdatedState(onJump)
     LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId, mark?.chat, mark?.settled) {
         val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
         previousQueuedId = lastQueuedId
@@ -314,6 +319,12 @@ fun TranscriptChat(
             first = false
             stick = false
             if (mark.settled) opening.done = true
+            lastCount = rows.size
+            return@LaunchedEffect
+        }
+        if (jumpKey != null && !jumped) {
+            first = false
+            stick = false
             lastCount = rows.size
             return@LaunchedEffect
         }
@@ -349,6 +360,24 @@ fun TranscriptChat(
         // The question is over and the chat went on: Back has had its time.
         if (footerKey == null && rows.size > lastCount || rows.none { it.key == backKey }) backKey = null
         lastCount = rows.size
+    }
+    // 2.3.8: a past-session search result opens at its message; if that row cannot be brought into view,
+    // HistoryScreen opens at the top and says so.
+    LaunchedEffect(jumpKey, rows) {
+        if (jumpKey == null || jumped || rows.isEmpty()) return@LaunchedEffect
+        val idx = rows.indexOfFirst { it.key == jumpKey }
+        if (idx < 0) return@LaunchedEffect
+        first = false
+        stick = false
+        state.scrollToItem(idx + 1)
+        androidx.compose.runtime.withFrameNanos { }
+        val shown = state.layoutInfo.visibleItemsInfo.any { it.key == idx + 1 }
+        if (!shown) {
+            state.scrollToItem(0)
+            androidx.compose.runtime.withFrameNanos { }
+        }
+        jumped = true
+        jumpedTo?.invoke(shown)
     }
     // 2.2.19: the question card is drawn in the
     // last item, so in a long chat you have scrolled up it sat below the fold with nothing to say it was there. A new
