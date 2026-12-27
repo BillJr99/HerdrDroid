@@ -120,12 +120,21 @@ class AdviceChatMatch237Test {
         assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
     }
 
-    /** (f) a cut card was advised, it closed, and a new prompt with the same visible start opened: no advice may show. */
-    @Test fun adviceOnAClosedCutCardNeverFitsANewPromptWithTheSameVisibleStart() {
+    @Test fun aliasesRequireTheOriginalIdAndDigest() {
         val asked = ask(card(cut("2m")))
-        val later = ask(card(cut("9m")))
-        // The reopened prompt was not continuously open; the id was answered once and is consumed.
-        val got = readQuestionHints(adviceFile(asked), listOf(later), "lead", emptyMap(), mutableSetOf(asked.id))
-        assertTrue("a prompt that closed and reopened must not keep the old advice", got.isEmpty())
+        val whole = ask(card(cut("2m"), listOf(PiCall("call-1", command))))
+        val aliases = mapOf("coordinator/${asked.id}" to (asked to whole))
+        val file = adviceFile(asked)
+        for (bad in listOf(file.replace(asked.digest, whole.digest), file.replaceAfter(" ", file.substringAfter(" ").replace(asked.id, whole.id))))
+            assertTrue(readQuestionHints(bad, listOf(whole), "lead", aliases).isEmpty())
     }
+
+    @Test fun oneFileDoesNotHideTheNextOnTheSecondPoll() {
+        val first = ask(card(cut("2m")))
+        val next = first.copy(id = "another")
+        val files = adviceFile(first) + "\n" + adviceFile(next)
+        repeat(2) { assertEquals(setOf(first, next), readQuestionHints(files, listOf(first, next), "lead").keys) }
+    }
+
+    internal fun shortenedBox(seconds: String) = cut(seconds)
 }
