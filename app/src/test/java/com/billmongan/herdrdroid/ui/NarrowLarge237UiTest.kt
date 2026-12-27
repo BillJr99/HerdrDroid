@@ -263,7 +263,7 @@ class NarrowLarge237UiTest {
             rule.runOnUiThread { index = i }
             rule.waitForIdle()
             val got = faults(cases[i].label)
-            rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200))
+            rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200)).joinToString("\t")
         }
         write("narrow-large-237-cards.tsv", rows)
         assertTrue("every case drawn", rows.size - 1 == cases.size)
@@ -322,7 +322,7 @@ class NarrowLarge237UiTest {
                 } catch (t: Throwable) {
                     listOf(NarrowLargeFit237.Fault(cases[i].label, "render", t.javaClass.simpleName + ": " + t.message))
                 }
-                rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200))
+                rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200)).joinToString("\t")
             }
             write("narrow-large-237-screens.tsv", rows)
             assertTrue("every case drawn", rows.size - 1 == cases.size)
