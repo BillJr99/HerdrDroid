@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.ssh.ExecResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -485,6 +486,31 @@ class PluginChecks2233Test {
 
     private fun AskRig.seedLeftovers(vararg paths: String) {
         a.plugins.leftoverPresent += paths.map { "\$HOME/$it" }.toSet()
+    }
+
+    @Test fun loopLeftoversWaitForConfirmedShutdown() = rig {
+        seedLeftovers(".local/share/herdrdroid/plugins/loop", ".local/state/herdr/plugins/herdrdroid.loop")
+        val before = a.plugins.leftoverPresent.toSet()
+        var running = true
+        var refused = true
+        a.plugins.real = { command, _ ->
+            if (command.endsWith(" - shutdown")) {
+                if (refused) ExecResult(1, """{"ok":false,"running":true}""", "")
+                else {
+                    running = false
+                    ExecResult(0, """{"ok":true,"running":false}""", "")
+                }
+            } else null
+        }
+        val failed = leftovers(AppPlugin.LOOP)
+        assertTrue(failed.text, failed.failed && "Loops may still run" in failed.text)
+        assertEquals(before, a.plugins.leftoverPresent)
+        assertTrue(a.plugins.ran.none { "# leftover " in it })
+        refused = false
+        val done = leftovers(AppPlugin.LOOP)
+        assertFalse(done.text, done.failed)
+        assertFalse(running)
+        assertTrue(a.plugins.leftoverPresent.isEmpty())
     }
 
     @Test fun leftoversRemoveListedPathsAndSaySo() = rig {
