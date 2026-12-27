@@ -630,7 +630,9 @@ internal suspend fun scanTallClaudeAsk(
                 ?: return aborted("aborted", "up-failed")
             if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) {
                 if (attempt == 1) {
-                    return finished(null, restoredOk = true, outcome = "no-scroll")
+                    // races-e928feb96a: the first Up changed nothing, so this stale frame was never
+                    // scrolled or restored; reporting it as a completed restoration is a lie.
+                    return finished(null, restoredOk = false, outcome = "no-scroll")
                 }
                 break
             }
@@ -675,7 +677,8 @@ internal suspend fun scanTallClaudeAsk(
         )?.let { return it }
 
         if (!anyScrolled && !hasTabRow(currentRaw)) {
-            return finished(null, restoredOk = true, outcome = "no-scroll")
+            // races-e928feb96a: no key moved the view, so there is no proof it was restored.
+            return finished(null, restoredOk = false, outcome = "no-scroll")
         }
         val ordered = dedupeAdjacentFrames(upperFrames.dropLast(1) + downFrames + listOf(initialRaw))
         val stitched = stitchClaudeAskFramesStyled(ordered, initialFocus, currentRaw)
