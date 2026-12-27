@@ -34,7 +34,7 @@ class ScreenLibraryTest {
 
     @Test fun everyCapturedScreenParses() {
         val r = root ?: error("no screens folder on the test classpath")
-        val screens = r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") }.sortedBy { it.path }.toList()
+        val screens = r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") && it.name != "SOURCE.txt" }.sortedBy { it.path }.toList()
         assertTrue("the library is empty", screens.isNotEmpty())
         val broken = mutableListOf<String>()
         for (f in screens) {
