@@ -11423,7 +11423,7 @@ class AppViewModel internal constructor(
         if (asks) askedAt[key] = android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - readAt) else askedAt -= key
         if (waiting) {
             // Only what shows that nothing is asked counts: a dialog the app can't read is no prompt either.
-            if (!asks && (pane.openCodeStaleBlock || text.isNotBlank() &&
+            if (!asks && (pane.openCodeStaleBlock || pane.goneOn != null || text.isNotBlank() &&
                     (com.billmongan.herdrdroid.herdr.agentErrorNotice(text, pane.agent, pane.agentName) != null ||
                         com.billmongan.herdrdroid.herdr.composerFooterSaysWorking(text, pane.agent) ||
                         staleNeedsYouScreen(pane.agent, text, pane.id)))) notAsking += key
@@ -14312,7 +14312,7 @@ class AppViewModel internal constructor(
         }
         terminalAnswerStatus(p, serverId)?.let { return it }
         // 2.2.0: herdr's stale "blocked" on an OpenCode pane whose screen shows no dialog is shown as idle.
-        if (p.openCodeStaleBlock && p.status == Status.NEEDS_YOU) return Status.IDLE
+        if (p.status == Status.NEEDS_YOU) (if (p.openCodeStaleBlock) Status.IDLE else p.goneOn)?.let { return it }
         val here = serverId == current?.id
         if (here && requiresLivePiQuestion(p) && currentPiQuestion(p) != null) return Status.NEEDS_YOU
         if (here && p.status == Status.NEEDS_YOU && hermesState != Status.NEEDS_YOU) {

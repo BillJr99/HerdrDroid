@@ -89,7 +89,7 @@ internal class StatusPush(private val now: () -> Long) {
 
     private fun seen(list: List<Pane>): Map<String, Seen> = list.associate {
         it.id to Seen(it.status, Occupant.of(it),
-            it.updatePrompt || it.openCodeStaleBlock || it.stale)
+            it.updatePrompt || it.openCodeStaleBlock || it.goneOn != null || it.stale)
     }
 
     /** The panes whose screens the next wait watches. */
