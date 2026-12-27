@@ -329,6 +329,26 @@ class SearchAll231UiTest {
         assertTrue("the found message is in the read-only session", read.items.any { it.optString("k") == target.key })
     }
 
+    @Test fun aSecondPassThatFailsKeepsTodaysResults() {
+        val asks = object : ArrayList<JSONObject>() {
+            override fun add(element: JSONObject): Boolean {
+                if (element.optBoolean("past")) throw java.io.IOException("the line was cut")
+                return super.add(element)
+            }
+        }
+        val v = vm(asks = asks)
+        rule.setContent { SearchAllScreen(v) }
+        rule.onNodeWithTag("search-all-box").performTextInput("lantern")
+        rule.onNodeWithTag("search-all-box").performImeAction()
+        rule.waitUntil(10_000) { v.chatSearch.found[here.id]?.done == true }
+        rule.runOnIdle {
+            val r = v.chatSearch.found[here.id]!!
+            assertNull("not a failed server", r.problem)
+            assertEquals("today's result stays", 1, r.rows.size)
+            assertNull(r.past)
+        }
+    }
+
     @Test fun searchingEarlierSessionsIsSaidWhileTheSecondPassRuns() {
         val v = vm()
         rule.runOnIdle {

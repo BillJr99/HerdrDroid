@@ -3581,11 +3581,7 @@ class AppViewModel internal constructor(
         val logKnown = transcriptPane == paneId && transcriptState != TranscriptMode.UNKNOWN && !transcriptSaved
         transcriptMisses = 0
         resetTranscript(paneId)
-        screen = Screen.Agent(paneId)
-        // A past-session search result opened this pane: keep it on the read-only earlier session.
-        chatSearch.target?.session?.takeIf { chatSearch.target?.paneId == paneId && chatSearch.target?.serverId == current?.id }?.let {
-            screen = Screen.History(paneId, it)
-        }
+        screen = foundSession(paneId)?.let { Screen.History(paneId, it) } ?: Screen.Agent(paneId)
         if (logKnown) transcriptAnsweredVisit = paneVisit
         // 2.2.0: the new visit's view waits for settled reads; the pane's last good view shows meanwhile.
         settleGate.reset(settleKey(current?.id, paneId, paneVisit))
@@ -8852,10 +8848,6 @@ class AppViewModel internal constructor(
     internal fun setCardNoteDraft(key: String, text: String) {
         if (text.isBlank()) cardNoteDrafts.remove(key) else cardNoteDrafts[key] = text
     }
-
-    /** The draft key for [choice] on this question; the question text tells two same-labelled dialogs apart. */
-    internal fun cardNoteKey(server: String?, paneId: String, prompt: Prompt, choice: Choice): String =
-        "$server|$paneId|${prompt.question}|${choice.keys}"
 
     internal fun chatAnswerDraft(server: String?, paneId: String) = chatAnswerDrafts[server to paneId]
 

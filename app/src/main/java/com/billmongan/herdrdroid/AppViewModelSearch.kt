@@ -154,8 +154,15 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String) {
             if (today != null) {
                 // Today's results show at once; only then does the phone ask for earlier sessions by itself.
                 chatSearch.found = chatSearch.found + (s.id to foundFrom(s, listed, today, pastRunning = true))
-                val past = withTimeoutOrNull(PAST_WAIT_MS) {
-                    if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript, past = true)
+                // Today's results stay whatever becomes of the second pass.
+                val past = try {
+                    withTimeoutOrNull(PAST_WAIT_MS) {
+                        if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript, past = true)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
                 }
                 val first = foundFrom(s, listed, today)
                 // An old server script ignores "past" and answers without the new fields: keep today's results only.
@@ -211,6 +218,10 @@ private suspend fun AppViewModel.searchKept(s: Server, q: String, problem: Strin
             older = older, unread = unread, capped = rows.size > ChatSearch.MOST)
     }
 }
+
+/** 2.3.8: the earlier session a search result opened [paneId] for; null when it opens as usual. */
+internal fun AppViewModel.foundSession(paneId: String): PastSession? =
+    chatSearch.target?.takeIf { it.paneId == paneId && it.serverId == current?.id }?.session
 
 /** Opens a result's chat, on its server; the chat then goes to the message ([ChatTarget]). */
 internal fun AppViewModel.openFound(row: SearchRow) {

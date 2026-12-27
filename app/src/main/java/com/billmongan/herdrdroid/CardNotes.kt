@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 
 /**
@@ -19,3 +20,7 @@ internal fun dialogNoteKey(live: Prompt): String? = when {
     live.claudeAsk -> "n"
     else -> null
 }
+
+/** The draft key for [choice] on this question; the question text tells two same-labelled dialogs apart. */
+internal fun cardNoteKey(server: String?, paneId: String, prompt: Prompt, choice: Choice): String =
+    "$server|$paneId|${prompt.question}|${choice.keys}"

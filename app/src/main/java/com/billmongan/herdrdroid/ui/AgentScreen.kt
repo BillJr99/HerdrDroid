@@ -2371,7 +2371,7 @@ private fun QuestionCardBlock(
         vm.readPane(paneId, forceLive = true)
     }
     val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull()
-    val noteKeyOf = { c: Choice -> vm.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, c) }
+    val noteKeyOf = { c: Choice -> com.billmongan.herdrdroid.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, c) }
     androidx.compose.runtime.key(paneId) { PromptCard(
         p,
         agent = pane?.agentName ?: "The agent",

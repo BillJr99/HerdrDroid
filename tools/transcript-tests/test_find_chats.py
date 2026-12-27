@@ -419,6 +419,14 @@ class FindPastChats(unittest.TestCase):
             import shutil
             shutil.rmtree(outside)
 
+    def test_a_linked_agent_folder_is_still_listed_and_searched(self):
+        fake_store(self.t, "claude", "/w/a", "good beacon", "good", when=2_000)
+        fake_store(self.t, "claude", "/w/a", "nothing here", "live", when=5_000)
+        os.rename(os.path.join(self.home, ".claude"), os.path.join(self.home, "dotfiles-claude"))
+        os.symlink(os.path.join(self.home, "dotfiles-claude"), os.path.join(self.home, ".claude"))
+        self.assertEqual(2, len(self.t.list_sessions("claude", "/w/a")))
+        self.assertEqual(1, len(self.past("beacon")["hits"]))
+
     def test_secrets_are_masked_in_past_hits_and_nothing_is_written(self):
         secret = "sk-" + "A1b2C3d4E5f6G7h8I9j0" * 3
         fake_store(self.t, "claude", "/w/a", "the harbour key " + secret + " end", "secret", when=1_000)

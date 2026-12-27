@@ -275,13 +275,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         },
         onType = { e, p, c -> typing = TypedAnswer(e, p, c) },
         noteChoice = { e, p -> p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull() },
-        noteDraft = { e, p, c -> vm.cardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)) },
-        onNoteDraft = { e, p, c, v -> vm.setCardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), v) },
+        noteDraft = { e, p, c -> vm.cardNoteDraft(com.billmongan.herdrdroid.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)) },
+        onNoteDraft = { e, p, c, v -> vm.setCardNoteDraft(com.billmongan.herdrdroid.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), v) },
         onSendNote = { e, p, c ->
             val t = e.target as? AppViewModel.CardTarget
-            vm.answerNote(t, p, c, vm.cardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)),
+            vm.answerNote(t, p, c, vm.cardNoteDraft(com.billmongan.herdrdroid.cardNoteKey(e.source.serverId, e.source.pane.id, p, c)),
                 { feed.note(e.key, vm.questionsRefusal(t, it)) }) {
-                vm.setCardNoteDraft(vm.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), "")
+                vm.setCardNoteDraft(com.billmongan.herdrdroid.cardNoteKey(e.source.serverId, e.source.pane.id, p, c), "")
                 feed.poke()
             }
         },
