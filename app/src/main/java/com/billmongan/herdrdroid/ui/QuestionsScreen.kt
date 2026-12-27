@@ -358,6 +358,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         expired = vm.waiting.expiredRows(),
         onDismissExpired = vm.waiting::dismissRanOut,
         alsoChat = { s, p -> own?.pane(s, p) == true },
+        queueRetry = { vm.waiting.poke() },
+        freshServer = { vm.waiting.fresh(it) },
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
     if (vm.waiting.batch.pendingAt(place).isNotEmpty()) {
@@ -502,6 +504,10 @@ internal fun QuestionsList(
     expired: List<com.billmongan.herdrdroid.questions.AskRow> = emptyList(),
     onDismissExpired: (String) -> Unit = {},
     alsoChat: (String, String) -> Boolean = { _, _ -> false },
+    /** hd238-waiting-has-queue: Try again on an unread server's line. */
+    queueRetry: () -> Unit = {},
+    /** Whether a request's server was read on this connection; a stale row is greyed. */
+    freshServer: (String) -> Boolean = { true },
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
     remind: @Composable (Waiting) -> Unit = {},
     ticks: (QuestionEntry, Prompt) -> TickDisplay? = { _, _ -> null },
@@ -537,7 +543,7 @@ internal fun QuestionsList(
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
         if (top != null && topFirst) add(Slot("recommended") { top() })
         // hd238-waiting-has-queue: what the page holds before anything is listed, and why a server is not counted.
-        statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s) { vm.waiting.poke() } }) }
+        statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s, queueRetry) }) } }
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -591,7 +597,7 @@ internal fun QuestionsList(
                         onSend = { onProseSend(w.wait, it) }, onPick = { onProsePick(w.wait, it) }, failed = proseFailed(w.wait))
                 }
                 is Waiting.Approval -> Box(Modifier.fillMaxWidth().then(
-                    if (vm.waiting.fresh(w.row.serverId)) Modifier else Modifier.alpha(0.6f))) {
+                    if (freshServer(w.row.serverId)) Modifier else Modifier.alpha(0.6f))) {
                     Column {
                         askCard(w.row)
                         if (alsoChat(w.row.serverId, w.row.item.pane))
