@@ -74,8 +74,10 @@ class ChangesScreen231UiTest {
     @Before fun plainSeal() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("change-comments", 0).edit().clear().commit() }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
+    private val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+
     /** Runs the app's command for the changes in a real shell. */
-    private class Shell : Herdr.Commands {
+    private inner class Shell : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
@@ -84,7 +86,7 @@ class ChangesScreen231UiTest {
             val p = ProcessBuilder("sh", "-c", command).start()
             p.outputStream.use { it.write(input) }
             val out = p.inputStream.readBytes().decodeToString()
-            return ExecResult(p.waitFor(), out, p.errorStream.readBytes().decodeToString())
+            return ExecResult(p.waitFor(), out, p.errorStream.readBytes().decodeToString()).also { asked += "exit ${it.exit}, ${it.out.length} characters, ${it.err.takeLast(300)}" }
         }
     }
 
@@ -121,11 +123,21 @@ class ChangesScreen231UiTest {
 
     private fun show(v: AppViewModel) = rule.setContent { (v.screen as? Screen.Changes)?.let { ChangesScreen(v, it) } }
     // A server read resumes on Android's main looper after IO, outside the Compose test clock.
-    private fun awaitReply(ready: () -> Boolean) = rule.waitUntil(20_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        Snapshot.sendApplyNotifications()
-        rule.waitForIdle()
-        ready()
+    private fun awaitReply(ready: () -> Boolean) = try {
+        rule.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Snapshot.sendApplyNotifications()
+            rule.waitForIdle()
+            ready()
+        }
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+        // Seen on a busy machine: say what the screen shows, and which threads wait for what.
+        val v = made.last()
+        val texts = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() } }.map { it.text }
+        val waiting = Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "key-store" in it.name || it === Looper.getMainLooper().thread }
+        throw AssertionError("The page did not change. It shows $texts; screen ${v.screen}; panes ${v.panes.map { it.id }}; connected ${v.herdr != null}; " +
+            "asks $asked.\n" + waiting.entries.joinToString("\n\n") { (t, at) -> t.name + " " + t.state + "\n" + at.take(25).joinToString("\n") }, e)
     }
     private fun waitFor(tag: String) = awaitReply { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitForText(text: String) = awaitReply { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
@@ -143,13 +155,7 @@ class ChangesScreen231UiTest {
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             show(v)
-            try {
-                waitForText("a b.txt")
-            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-                // Seen once on a busy machine: say which threads wait, and for what.
-                val waiting = Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "key-store" in it.name || it === Looper.getMainLooper().thread }
-                throw AssertionError("The files did not appear.\n" + waiting.entries.joinToString("\n\n") { (t, at) -> t.name + " " + t.state + "\n" + at.take(25).joinToString("\n") }, e)
-            }
+            waitForText("a b.txt")
             rule.onNodeWithText("a b.txt").assertIsDisplayed()
             assertEquals(false, held.isCompleted)
         } finally {
