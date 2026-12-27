@@ -96,7 +96,7 @@ class AdviceInPlace237Test {
     @Test fun theCoordinatorsOwnDialogSurvivesTheRequestTypedIntoThatPane() = adviceRig {
         a.settings = JSONObject("""{"order":["lead"]}""")
         a.lead.status = "blocked"
-        a.lead.frame = menu
+        a.lead.frame = cleanupMenu
         look()
         val before = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals(EntryState.READY, before.state)
@@ -109,7 +109,7 @@ class AdviceInPlace237Test {
         assertEquals(EntryState.READY, after.single().state)
         // Its reply repeats the question word for word and it is blocked again: the same card.
         a.lead.status = "blocked"
-        a.lead.frame = menu
+        a.lead.frame = cleanupMenu
         look()
         val again = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals("same card", before.generation, again.generation)
