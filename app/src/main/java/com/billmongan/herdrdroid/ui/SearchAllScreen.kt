@@ -87,12 +87,12 @@ internal fun SearchAllScreen(vm: AppViewModel) {
             if (asked != null) {
                 if (hereRows.isNotEmpty()) {
                     item(key = "here") { SearchHeading("This chat") }
-                    items(hereRows, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                    items(hereRows, key = { "${it.serverId}|${it.paneId}|${it.hit.session?.ref ?: ""}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
                 }
                 if (state.openPane != null) item(key = "others") { SearchHeading("Other chats") }
                 items(servers.size, key = { "server$it" }) { ServerLines(servers[it]) }
                 if (servers.all { it.done } && rows.isEmpty()) item(key = "none") { Text("Nothing found.", color = Palette.Ink) }
-                items(others, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                items(others, key = { "${it.serverId}|${it.paneId}|${it.hit.session?.ref ?: ""}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
             }
             val here = vm.current?.label
             if (here != null) item(key = "past") {
