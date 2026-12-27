@@ -93,4 +93,36 @@ class TickQueue237Test {
         assertEquals("other", queue.read.text)
         assertEquals(2, queue.failure?.size)
     }
+
+    @Test fun editWhileSubmitIsBeingCheckedGoesFirst() = runBlocking {
+        val writes = mutableListOf<String>()
+        lateinit var q: TickQueue<String>
+        q = TickQueue(empty, { 0L }) { edit, expected, write ->
+            if (edit.submit && writes.isEmpty()) q.add(tap("3"))
+            if (write()) {
+                writes += edit.key
+                assertFalse(write())
+                expected
+            } else null
+        }
+        q.add(submit)
+        q.drain()
+        assertEquals(listOf("3", "submit"), writes)
+        assertNull(q.failure)
+    }
+
+    @Test fun differentQuestionAfterFirstTickCannotReceiveTheSecondOrSubmit() = runBlocking {
+        val writes = mutableListOf<String>()
+        val q = TickQueue<String>(empty, { 0L }) { edit, expected, write ->
+            if (writes.isNotEmpty()) null else {
+                if (write()) writes += edit.key
+                expected
+            }
+        }
+        q.add(tap("1")); q.add(tap("2")); q.add(submit)
+        q.drain()
+        assertEquals(listOf("1"), writes)
+        assertEquals(listOf("2", "submit"), q.failure?.map { it.key })
+        assertEquals(true, q.wanted.ticks["1"])
+    }
 }

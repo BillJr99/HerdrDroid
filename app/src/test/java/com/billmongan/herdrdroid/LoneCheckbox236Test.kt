@@ -107,6 +107,32 @@ class LoneCheckbox236Test {
         assertEquals(listOf("space"), sent)
     }
 
+    @Test fun typedTextAndItsVerifiedEnterSpendOneQueuedAnswer() {
+        val p = card(0)
+        val f = SuccessiveCardAnswerTest.Fixture("claude", raw(0))
+        try {
+            val pane = checkNotNull(f.vm.pane("p1"))
+            val a = AnswerAttempt()
+            a.of = HeldAnswer("s", pane, p, AnswerAct.Typed(p.choices.last(), "Peas"), "Peas")
+            var writes = 0
+            a.beforeAnswer = { ++writes == 1 }
+            a.writing(CardInput.Text("Peas", enter = false))
+            a.writing(CardInput.Keys(listOf("enter")))
+            assertTrue(a.committed)
+            assertEquals(1, writes)
+            assertThrows(AskIsNew::class.java) { a.writing(CardInput.Keys(listOf("enter"))) }
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    @Test fun commandApprovalsNeverJoinTheQueue() {
+        val p = Prompt("Allow this command?", listOf(Choice("Allow", "1", false)), approvalIdentity = "command")
+        assertFalse(p.queuesTicks())
+        val box = checkNotNull(javaClass.getResource("/captures/hd2215/omp/30-narrow-question.txt")).readText()
+        assertTrue(checkNotNull(detectPrompt(box, false, "omp")).queuesTicks())
+    }
+
     @Test fun toggleBothWays() {
         for (i in 0..1) fixture(i) {
             afterKeys = { raw(1 - i) }
