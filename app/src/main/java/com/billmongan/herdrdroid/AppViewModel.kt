@@ -8877,6 +8877,19 @@ class AppViewModel internal constructor(
 
     internal val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
 
+    /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */
+    internal val cardNoteDrafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    internal fun cardNoteDraft(key: String): String = cardNoteDrafts[key].orEmpty()
+
+    internal fun setCardNoteDraft(key: String, text: String) {
+        if (text.isBlank()) cardNoteDrafts.remove(key) else cardNoteDrafts[key] = text
+    }
+
+    /** The draft key for [choice] on this question; the question text tells two same-labelled dialogs apart. */
+    internal fun cardNoteKey(server: String?, paneId: String, prompt: Prompt, choice: Choice): String =
+        "$server|$paneId|${prompt.question}|${choice.keys}"
+
     internal fun chatAnswerDraft(server: String?, paneId: String) = chatAnswerDrafts[server to paneId]
 
     internal fun setChatAnswerDraft(server: String?, paneId: String, draft: ChatAnswerDraft?) {
@@ -10093,6 +10106,73 @@ class AppViewModel internal constructor(
                 return@answerCardInput false
             }
             sendSpendingEnter(h, t.server, id, live, guard, t.connection, spent, CardInput.Text(freeText ?: text, enter = true))
+            true
+        }
+    }
+
+    /**
+     * 2.3.8: send [rawText] as the note beside [choice], through the dialog's own note affordance
+     * (claude `n`, codex `Tab`, muse `Tab`). The option is highlighted first, the note key opens the
+     * field, the text goes in without Enter, a fresh read must show the note standing with that same
+     * option, and only then does Enter submit. Line breaks become spaces, as these editors keep one line.
+     */
+    internal fun answerNote(target: CardTarget?, prompt: Prompt, choice: Choice, rawText: String,
+        feedback: ((String) -> Unit)? = null, delivered: () -> Unit = {}) {
+        val oneLine = rawText.replace('\n', ' ').replace('\r', ' ')
+        val text = oneLine.trim()
+        if (!prompt.noteWithChoice || choice !in prompt.choices) return
+        if (text.isEmpty() || text.any(Char::isISOControl)) {
+            val why = "Not sent. The note is empty."; flash(why); feedback?.invoke(why); return
+        }
+        if (prompt.noteMax > 0 && text.length > prompt.noteMax) {
+            val why = "That note is too long for this dialog. Shorten it and try again."; flash(why); feedback?.invoke(why); return
+        }
+        var guard: CardGuard? = null
+        var refusal: String? = null
+        val spent = spendOnce(delivered)
+        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
+            var live = fresh
+            var proof = guard ?: return@answerCardInput false
+            val id = t.pane.id
+            fun current() = foreground && !locked && t.isCurrent(h)
+            suspend fun send(input: CardInput, permit: WritePermit = WritePermit { current() }) {
+                sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection, permit, remembered = false)
+            }
+            // 1. The highlight goes to the chosen option, checked.
+            val moveAll = moveKeys(live, choice) ?: run {
+                refusal = "Nothing sent. The option has no keys on this card."; return@answerCardInput false
+            }
+            // codex's move already ends in Tab, which opens its notes; the others open theirs below.
+            val nav = if (live.codexQuestion && moveAll.lastOrNull() == "tab") moveAll.dropLast(1) else moveAll
+            if (nav.isNotEmpty()) {
+                send(CardInput.Keys(nav))
+                val moved = t.readUntil(h, prompt) { it.first.selected == choice.keys }
+                    ?: run { refusal = "Nothing sent. The option never took the highlight."; return@answerCardInput false }
+                live = moved.first
+                proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            }
+            // 2. The dialog's own note affordance, then the words without Enter.
+            val noteKey = when {
+                live.codexQuestion -> "tab"
+                live.museAsk != null -> "tab"
+                live.claudeAsk -> "n"
+                else -> null
+            }
+            if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
+            send(CardInput.Keys(listOf(noteKey)))
+            send(CardInput.Text(text, enter = false))
+            // 3. Read back that the note stands with that very option before anything is submitted.
+            val seen = t.readUntil(h, prompt, fits = { _, _ -> true }) { p ->
+                p.selected == choice.keys && p.noteText?.trim() == text
+            }
+            if (seen == null) {
+                refusal = "Nothing sent. The note did not stand with \"${choice.label}\". Check the pane."
+                return@answerCardInput false
+            }
+            live = seen.first
+            proof = seen.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
+            // 4. Submit the option; the note stays as read.
+            sendSpendingEnter(h, t.server, id, live, proof, t.connection, spent, permit = WritePermit { current() })
             true
         }
     }

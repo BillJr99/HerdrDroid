@@ -2367,6 +2367,8 @@ private fun QuestionCardBlock(
     val autoReads = rememberQuestionAutoReads(p, paneId, enabled = pane != null && !preview) {
         vm.readPane(paneId, forceLive = true)
     }
+    val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull()
+    val noteKey = noteChoice?.let { vm.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, it) }.orEmpty()
     androidx.compose.runtime.key(paneId) { PromptCard(
         p,
         agent = pane?.agentName ?: "The agent",
@@ -2403,6 +2405,15 @@ private fun QuestionCardBlock(
         onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
             typed ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                 p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
+        noteText = noteChoice?.let { vm.cardNoteDraft(noteKey) }.orEmpty(),
+        onNoteText = { value -> noteKey.takeIf { it.isNotEmpty() }?.let { vm.setCardNoteDraft(it, value) } },
+        onSendNote = noteChoice?.takeIf { noteKey.isNotEmpty() }?.let { nc ->
+            {
+                vm.answerNote(shownTarget, p, nc, vm.cardNoteDraft(noteKey), { vm.flash(it) }) {
+                    vm.setCardNoteDraft(noteKey, "")
+                }
+            }
+        },
         onStep = stepHandler,
         onBack = if (shownTarget != null && !preview &&
             pane?.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) ({
@@ -2677,6 +2688,11 @@ internal fun PromptCard(
     onTypeAnswer: () -> Unit,
     /** A choice that means "I'll type it" ("Type something.", "Other"): move there, then type (1.4.0). */
     onTypedChoice: (Choice) -> Unit = { onTypeAnswer() },
+    /** 2.3.8: the note typed for the focused option; empty when none. */
+    noteText: String = "",
+    onNoteText: (String) -> Unit = {},
+    /** Sends the note beside the focused option through the dialog's own note field. */
+    onSendNote: (() -> Unit)? = null,
     /** Switches to the terminal view (1.4.2): always offered, so the screen itself is never out of reach. */
     onShowTerminal: (() -> Unit)? = null,
     /** 2.3.0: "Show it", on Grok's card for a question in another of its sessions. */
@@ -3045,6 +3061,32 @@ internal fun PromptCard(
                         contentPadding = pad,
                         modifier = rowModifier,
                     ) { body() }
+                }
+            }
+            // 2.3.8: only a dialog that draws its own note affordance on this screen gets the field.
+            if (p.noteWithChoice && p.choices.isNotEmpty()) {
+                val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.first()
+                var noteOpen by remember(noteChoice.keys) { mutableStateOf(false) }
+                if (!noteOpen) {
+                    TextButton(onClick = { noteOpen = true }, enabled = !sending,
+                        modifier = Modifier.fillMaxWidth().testTag("question-add-note")) {
+                        Text("Add a note to \"${noteChoice.label}\"", fontSize = 13.sp)
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Note for \"${noteChoice.label}\"", color = Palette.Muted, fontSize = 13.sp)
+                        OutlinedTextField(noteText, onNoteText, modifier = Modifier.fillMaxWidth().testTag("question-note"),
+                            minLines = 1, singleLine = false, enabled = !sending)
+                        Text("One line; line breaks become spaces.", color = Palette.Muted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                enabled = !sending && noteText.isNotBlank(),
+                                onClick = { onSendNote?.invoke() },
+                                modifier = Modifier.testTag("question-note-send"),
+                            ) { Text("Send note") }
+                            TextButton(onClick = { noteOpen = false }, enabled = !sending) { Text("Cancel") }
+                        }
+                    }
                 }
             }
             // 2.1.2: OpenCode's question takes your own words too, on its last row: the card offers that row as well.

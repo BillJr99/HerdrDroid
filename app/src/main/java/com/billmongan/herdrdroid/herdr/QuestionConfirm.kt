@@ -791,6 +791,11 @@ internal fun buildClaudeAskPrompt(
         else opt.descParts.joinToString(" ").trim().takeIf { it.isNotEmpty() }
         Choice(opt.label, opt.key, false, description = desc)
     }
+    // 2.3.8: Claude's own note affordance is the "n to add notes" hint; its text comes back in
+    // the right-hand preview ("Notes: ...").
+    val noteDrawn = preview?.lines().orEmpty()
+        .firstOrNull { it.trimStart().startsWith("Notes:") }
+        ?.substringAfter("Notes:").trim()?.takeIf { it.isNotEmpty() && !it.startsWith("press n") }
     return Prompt(
         title,
         choices,
@@ -801,6 +806,9 @@ internal fun buildClaudeAskPrompt(
         claudeWriteIn = writeIn,
         claudeWriteInFocused = writeInFocused,
         claudeWriteInMax = writeInMax,
+        noteWithChoice = "n to add notes" in footerText,
+        noteText = noteDrawn,
+        noteMax = writeInMax,
     ).also {
         it.dialogRows = DialogRows(region.map(::cardRegionRow), combined.map { opt -> opt.rowIndex + optionRowOffset })
     }
