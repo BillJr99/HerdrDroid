@@ -99,6 +99,10 @@ class NeedsYouLatency214Test {
         assertEquals(listOf("c1", "o1", "x1"), screens.map { it.id }.sorted())
         val script = checkNotNull(f.client.waitScript(shown, 25_000, screens))
         assertEquals(3, Regex("agent wait").findAll(script).count())
+        assertEquals(1, Regex("while :; do").findAll(script).count())
+        assertEquals(1, Regex("sleep 2;").findAll(script).count())
+        for (id in listOf("c1", "o1", "x1")) assertTrue(script, "'pane' 'read' '$id' '--source' 'visible'" in script)
+        // The old waits are available only on servers without a compatible matcher.
         assertEquals(3, Regex("'wait-output'").findAll(script).count())
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'c1'" in script)
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'o1'" in script)

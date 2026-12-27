@@ -9,60 +9,885 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
-/**
- * 2.3.6 (point 12, M2): the watch helper's own script, run against a fake herdr on a real shell.
- * It starts one state wait and one screen wait per pane, and nothing outlives a closed stdin: the
- * watchdog reads fd 3 and stops every child within two seconds.
- */
+/** Exercise the command sent over SSH, including the watchdog on the phone's stdin. */
 class WatchScriptProcessTest {
-    @Test fun theWaitScriptStartsEachPaneOnceAndDiesWithinTwoSecondsOfStdinClosing() {
-        val dir = Files.createTempDirectory("hd-watch-script").toFile()
-        val log = File(dir, "starts.log")
-        File(dir, "herdr").apply {
-            writeText("#!/bin/bash\necho \"\$\$ \$*\" >> ${shq(log.absolutePath)}\nsleep 30\n")
-            setExecutable(true)
-        }
+    @get:org.junit.Rule val dir = org.junit.rules.TemporaryFolder()
+    private val log get() = File(dir.root, "starts")
+    private fun starts() = if (log.exists()) log.readLines().filter { it.isNotBlank() } else emptyList()
+    private fun fake(name: String, body: String) = File(dir.root, name).apply {
+        writeText("#!/bin/bash\n$body\n")
+        check(setExecutable(true))
+    }
+
+    private fun watch(mode: String, timeout: Boolean = false, test: (Process) -> Unit) {
+        val agent = if (timeout) "sleep 0.7; exit 1" else "exec sleep 30"
+        fake("herdr", """
+            echo "${'§ §*" >> starts
+            if [[ §1 == agent ]]; then $agent; fi
+            if [[ §2 == wait-output ]]; then [[ $mode == legacy && §* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
         val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
         val client = Herdr(ssh, "herdr", Backend.TUI, null)
-        val panes = listOf(pane("p1", "claude"), pane("p2", "claude"))
-        val script = checkNotNull(client.waitScript(panes, 25_000, panes))
-        val pb = ProcessBuilder("bash", "-c", script)
-        pb.environment().put("PATH", dir.absolutePath + ":" + pb.environment().getOrDefault("PATH", "/usr/bin:/bin"))
-        pb.redirectErrorStream(true)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
         val proc = pb.start()
         try {
-            val lines = awaitStarts(log, 4, 10_000)
-            // Each pane gets one agent wait and one screen wait.
-            assertEquals(4, lines.size)
-            // The phone is gone: stdin closes, so every wait must be stopped at once.
-            proc.outputStream.close()
-            assertTrue("the script ends within 2 s of stdin closing", proc.waitFor(2, TimeUnit.SECONDS))
-            val pids = lines.map { it.substringBefore(' ').toLong() }
-            val deadline = System.currentTimeMillis() + 2_000
-            while (pids.any { alive(it) } && System.currentTimeMillis() < deadline) Thread.sleep(50)
-            assertTrue("every herdr child is gone: ${pids.filter { alive(it) }}", pids.none { alive(it) })
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
         } finally {
-            proc.destroy()
-            dir.deleteRecursively()
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
         }
     }
 
-    /** The fake herdr's start lines, waited for up to [timeoutMs]. */
-    private fun awaitStarts(log: File, want: Int, timeoutMs: Long): List<String> {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (log.exists()) {
-                val lines = log.readLines().filter { it.isNotBlank() }
-                if (lines.size >= want) return lines
-            }
-            Thread.sleep(50)
-        }
-        return log.readLines().filter { it.isNotBlank() }
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
     }
 
-    private fun alive(pid: Long): Boolean =
-        ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
 
-    private fun pane(id: String, agent: String) =
-        Pane(id, "t", "w", agent, Status.WORKING, "", "/fixture")
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}${' §*" >> starts
+            if [[ §1 == agent ]]; then $agent; fi
+            if [[ §2 == wait-output ]]; then [[ $mode == legacy && §* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+} ${'*" >> starts
+            if [[ §1 == agent ]]; then $agent; fi
+            if [[ §2 == wait-output ]]; then [[ $mode == legacy && §* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}*" >> starts
+            if [[ ${'1 == agent ]]; then $agent; fi
+            if [[ §2 == wait-output ]]; then [[ $mode == legacy && §* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}1 == agent ]]; then $agent; fi
+            if [[ ${'2 == wait-output ]]; then [[ $mode == legacy && §* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}2 == wait-output ]]; then [[ $mode == legacy && ${'* == *p2 ]]; exit; fi
+            [[ §2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}* == *p2 ]]; exit; fi
+            [[ ${'2 == read && §4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}2 == read && ${'4 == --source && §5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}4 == --source && ${'5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ §3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}5 == visible ]] || exit 2
+            case $mode in
+                blocked) exec sleep 30 ;;
+                failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
+                later) if [[ ${'3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ §3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
+                quiet) exit 0 ;;
+            esac
+            if [[ ${'3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
+}
+}3 == p2 ]]; then echo 'Enter to confirm · Esc to cancel'; fi
+        """.trimIndent())
+        val ssh = HerdrSsh("127.0.0.1", 1, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "herdr", Backend.TUI, null)
+        val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
+        val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
+        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
+        val proc = pb.start()
+        try {
+            test(proc)
+            val pids = starts().map { it.substringBefore(' ').toLong() }
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (pids.any(::alive) && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("remaining children: " + pids.filter(::alive), pids.none(::alive))
+        } finally {
+            proc.outputStream.close()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+    }
+
+    private fun alive(pid: Long) = ProcessBuilder("kill", "-0", pid.toString()).start().waitFor() == 0
+
+    private fun wake(mode: String, passes: Int) = watch(mode) { proc ->
+        val start = System.nanoTime()
+        assertTrue(proc.waitFor(if (passes == 1) 1L else 3L, TimeUnit.SECONDS))
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (passes == 2) assertTrue("second pass at $elapsed ms", elapsed >= 1900)
+        assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+        assertEquals(List(passes) { listOf("p1", "p2") }.flatten(),
+            starts().filter { " pane read " in it }.map { it.split(' ')[3] })
+        assertTrue(starts().none { "wait-output" in it })
+    }
+
+    @Test fun firstPassIsImmediate() = wake("first", 1)
+    @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
+
+    @Test fun neitherAnEmptyScreenNorAFailedReadEndsTheWait() {
+        for (mode in listOf("quiet", "failed")) watch(mode, timeout = true) { proc ->
+            assertTrue(!proc.waitFor(350, TimeUnit.MILLISECONDS))
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertTrue(proc.exitValue() != 0)
+            assertEquals("", proc.inputStream.bufferedReader().readText())
+        }
+    }
+
+    @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 3 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " agent wait " in it })
+        assertEquals(1, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
+        fake("grep", "exit 2")
+        fake("perl", "exit 2")
+        watch("legacy") { proc ->
+            assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
+            assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
+            assertTrue(starts().none { " pane read " in it })
+        }
+    }
 }
