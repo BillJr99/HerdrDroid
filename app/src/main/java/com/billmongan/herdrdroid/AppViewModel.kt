@@ -885,11 +885,8 @@ class AppViewModel internal constructor(
         internal set
     /** 2.3.6 A: the send watch still running per (server, pane), so a second tap does not start another. */
     internal val draftWatchJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
-    /**
-     * 2.3.6 C: when each exact draft was first seen unchanged, keyed as [readPaneDraft] keys its reads.
-     * One that sits [com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS] is sent by the app itself.
-     */
-    internal val stuckDraftSince = java.util.concurrent.ConcurrentHashMap<List<Any?>, Pair<String?, Long>>()
+    /** Start of this uninterrupted observation of the selected composer's contents. */
+    internal var stuckDraftSince = 0L
 
     /** 2.3.6 C: the exact drafts already sent by the app itself, so one is never sent twice. */
     internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Pair<Pair<String, String>, String>, Boolean>()
@@ -3567,6 +3564,7 @@ class AppViewModel internal constructor(
         current?.id?.let { prefs.lastAgent = "$it|$paneId" }
         val from = (screen as? Screen.Agent)?.paneId
         if (from == paneId) chatVisit.reopen()
+        draftWatches = draftWatches.filterKeys { draftWatchJobs[it]?.isActive == true }
         paneOpenedAt = android.os.SystemClock.elapsedRealtime()
         if (from != null && from != paneId) DiagLog.log("nav", "agent view $from -> $paneId ($why)")
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()

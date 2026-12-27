@@ -14,7 +14,6 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QBlock
 import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.DRAFT_CHECKING_MS
 import com.billmongan.herdrdroid.herdr.codexUnansweredConfirmation
 import com.billmongan.herdrdroid.herdr.codexWrappedQuestion
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -2878,28 +2877,14 @@ class SuccessiveCardAnswerTest {
         fail("The draft watch never ended")
     }
 
-    /**
-     * Waits for the draft send watch's own card line. Its budget is [DRAFT_CHECKING_MS] of
-     * `SystemClock.elapsedRealtime`, which Robolectric advances only while the looper idles, so the wall clock has to
-     * run well past that budget: `drainWithTime`'s ten seconds fail the watch while it is still looking.
-     */
-    private fun Fixture.waitForDraftWatchLine() {
-        val deadline = System.nanoTime() + (DRAFT_CHECKING_MS + 10_000L) * 1_000_000L
-        do {
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
-            if (watchLine() != null) return
-            Thread.sleep(1)
-        } while (System.nanoTime() < deadline)
-        fail("The draft watch never wrote its card line")
-    }
-
     // ---- 2.3.6 (A): after Enter, look in the log; press again only while the box still holds it ----
 
     /**
      * The log reader's answer: a user item per row of [text], as the agent's chat logs a sent message.
-     * Wrapped in [body] so a test can return a failed read too.
+     * A delayed entry becomes visible only after Enter and the requested simulated time.
      */
-    private fun Fixture.logRead(text: String?) {
+    private fun Fixture.logRead(text: String?, afterEnterMs: Long? = null) {
+        val start = android.os.SystemClock.elapsedRealtime()
         logRead = if (text == null) {
             { """{"ok":false,"why":"no log here","items":[]}""" }
         } else {
@@ -2907,7 +2892,11 @@ class SuccessiveCardAnswerTest {
                 """{"k":"u$i","t":"user","text":${org.json.JSONObject.quote(r)}}"""
             }.joinToString(",")
             val body = """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}"""
-            { body }
+            {
+                if (afterEnterMs != null && ("enter" !in sent || android.os.SystemClock.elapsedRealtime() - start < afterEnterMs))
+                    """{"ok":true,"items":[]}"""
+                else body
+            }
         }
     }
 
@@ -2925,16 +2914,16 @@ class SuccessiveCardAnswerTest {
         val draft = checkNotNull(vm.paneDraft)
         // The agent took it: the box reads empty, and the log has the words.
         afterSend = hermesBox("❯ ")
-        logRead("run the build")
+        logRead("run the build", afterEnterMs = 0)
         vm.sendPaneDraft(draft)
         waitForDraftAction()
-        waitForDraftWatchLine()
+        drainWithTime { watchLine()?.startsWith("Sent.") == true }
         assertTrue(watchLine().orEmpty(), watchLine().orEmpty().startsWith("Sent."))
         assertEquals("one Enter only: the log already has it", 1, sent.count { it == "enter" })
     }
 
-    /** 2.3.6 A: a log that cannot be read leaves the screen in charge, and nothing more is pressed. */
-    @Test fun anUnreadableLogLeavesTheScreenInChargeAndPressesNothingMore() = fixture("hermes", hermesBox("❯ run the build")) {
+    /** An unchanged log and the same draft permit another guarded Enter. */
+    @Test fun anUnchangedLogAndTheSameBoxAllowAnotherEnter() = fixture("hermes", hermesBox("❯ run the build")) {
         status(Status.IDLE)
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
@@ -2942,7 +2931,7 @@ class SuccessiveCardAnswerTest {
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         // The screen keeps the box full, so the watch presses again while it runs.
-        waitForDraftWatchLine()
+        drainWithTime { sent.count { it == "enter" } >= 2 }
         assertTrue("the watch presses while the box holds the same words", sent.count { it == "enter" } >= 2)
     }
 
@@ -2951,7 +2940,7 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         afterSend = hermesBox("❯ ")
-        logRead("first draft")
+        logRead("first draft", afterEnterMs = 0)
         vm.sendPaneDraft(checkNotNull(vm.paneDraft))
         waitForDraftAction()
         waitForDraftWatch()
@@ -2959,7 +2948,8 @@ class SuccessiveCardAnswerTest {
 
         frame = hermesBox("❯ second draft")
         readSelectedPane()
-        logRead("second draft")
+        sent.clear()
+        logRead("second draft", afterEnterMs = 0)
         vm.sendPaneDraft(checkNotNull(vm.paneDraft))
         waitForDraftAction()
         drainWithTime { watchLine() != null }
@@ -2974,6 +2964,8 @@ class SuccessiveCardAnswerTest {
         logRead("run it")
         vm.sendPaneDraft(checkNotNull(vm.paneDraft))
         waitForDraftAction()
+        drainWithTime { sent.count { it == "enter" } >= 2 }
+        assertFalse(watchLine().orEmpty().startsWith("Sent."))
         assertTrue("no second Enter: the log had them before the tap",
             watchLine()?.startsWith("Sent.") != true || sent.count { it == "enter" } >= 2)
         assertEquals("the count did not grow, so Enter went again", 2, sent.count { it == "enter" })
@@ -2984,11 +2976,11 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         afterSend = hermesBox("❯ ")
-        logRead("someone else's words")
+        logRead("run the build", afterEnterMs = 12_000)
         vm.sendPaneDraft(checkNotNull(vm.paneDraft))
         waitForDraftAction()
         // The box reads empty at once, the log only later: keep looking, then say Sent.
-        waitForDraftWatchLine()
+        drainWithTime { watchLine()?.startsWith("Sent.") == true }
         assertTrue(watchLine().orEmpty(), watchLine().orEmpty().startsWith("Sent."))
         assertEquals(1, sent.count { it == "enter" })
     }
@@ -3001,20 +2993,18 @@ class SuccessiveCardAnswerTest {
         logRead(null)
         vm.sendPaneDraft(checkNotNull(vm.paneDraft))
         waitForDraftAction()
-        waitForDraftWatchLine()
+        drainWithTime { watchLine()?.startsWith("Sent:") == true }
         assertTrue(watchLine().orEmpty(), watchLine().orEmpty().contains("input box is empty"))
     }
 
     // ---- 2.3.6 (C): a draft left sitting is sent by the app itself, once, and never where it must not ----
 
     /**
-     * Backs the map's one entry for "p1" by [ago], as an earlier round would have recorded it. The reader
-     * records every key it reads, so the last entry is this pane's draft.
+     * Backdates the current observation without changing the draft or waiting in real time.
      */
     private fun Fixture.seenAgo(text: String, ago: Long) {
-        val key = vm.stuckDraftSince.keys.lastOrNull { (it as? List<*>)?.firstOrNull() == "p1" }
-            ?: listOf<Any?>("p1", text)
-        vm.stuckDraftSince[key] = text to (System.currentTimeMillis() - ago)
+        assertEquals(text, vm.paneDraft?.text)
+        vm.stuckDraftSince = android.os.SystemClock.elapsedRealtime() - ago
     }
 
     /** A draft that has sat 20 seconds unchanged goes by itself, through the same guarded Enter. */
@@ -3026,8 +3016,19 @@ class SuccessiveCardAnswerTest {
         seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS + 5_000)
         frame = hermesBox("❯ run the build")
         readSelectedPane()
-        waitForDraftWatchLine()
+        drainWithTime { "enter" in sent }
         assertEquals("the app pressed Enter once for the stuck draft", 1, sent.count { it == "enter" })
+    }
+
+    @Test fun returningToTheSameTextStartsANewQuietPeriod() = fixture("hermes", hermesBox("❯ run it")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        seenAgo("run it", STUCK_DRAFT_QUIET_MS + 1)
+        frame = hermesBox("❯ editing")
+        readSelectedPane()
+        frame = hermesBox("❯ run it")
+        readSelectedPane()
+        assertTrue(sent.isEmpty())
     }
 
     /** Off in Settings: nothing is sent, however long it sits. */
@@ -3064,7 +3065,7 @@ class SuccessiveCardAnswerTest {
         seenAgo(draft.text, com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS + 5_000)
         frame = hermesBox("❯ run the build")
         readSelectedPane()
-        waitForDraftWatchLine()
+        drainWithTime { "enter" in sent }
         val first = sent.count { it == "enter" }
         frame = hermesBox("❯ run the build")
         readSelectedPane()
@@ -3083,7 +3084,9 @@ class SuccessiveCardAnswerTest {
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertEquals(listOf("enter"), sent)
-        assertEquals("Draft sent to Hermes.", vm.notice)
+        assertNull(vm.notice)
+        drainWithTime { watchLine() == "Sent: Hermes's input box is empty." }
+        assertEquals("Sent: Hermes's input box is empty.", watchLine())
     }
 
     @Test fun clearDraftPressesOnlyBackspace() = fixture("hermes", hermesBox("❯ two lines", "of draft")) {
@@ -3156,8 +3159,9 @@ class SuccessiveCardAnswerTest {
         refuseDraftChecks = 2
         vm.sendPaneDraft(draft)
         waitForDraftAction()
+        drainWithTime { sent.count { it == "enter" } >= 2 }
         assertEquals(vm.notice.orEmpty(), 0, refuseDraftChecks.coerceAtLeast(0))
-        // This computer never empties the box, so Enter goes once more and no further (2.2.32).
+        // The first five-second check sees the same draft and sends one more Enter.
         assertEquals(vm.notice.orEmpty(), 2, sent.count { it == "enter" })
         assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
         // Turned down on every read: it waits with no dialog and no Enter, and Cancel ends it (2.2.32).

@@ -297,7 +297,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
      * sending would be wrong (another agent, a question, an empty box, other text), and then [stopNote] holds the one
      * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
      */
-    suspend fun sendOnTap(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
+    suspend fun sendOnTap(
+        server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port,
+        watchInBackground: Boolean = false,
+    ): Outcome {
         val key = server to shown.id
         val name = shown.agentName
         fun stop(outcome: Outcome, why: String): Outcome {
@@ -390,7 +393,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     passes = false
                     return@repeat
                 }
-                return confirmSent(key, shown, shownText, allowed, port)
+                // The chat checks the log before any further Enter. Other callers verify the box here.
+                return if (watchInBackground) Outcome.SENT else confirmSent(key, shown, shownText, allowed, port)
             }
             return if (passes) pass(why) else stop(outcome, why)
         } finally {
@@ -674,7 +678,7 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
         else "Not sent: Enter could pick a highlighted command or suggestion instead, or $agent isn't idle. Nothing was typed."
     PaneDraftAction.Outcome.UNCERTAIN ->
         if (clear) "Backspace was pressed, but the app couldn't confirm that $agent's input box is empty. Enter was not pressed. Check Terminal."
-        else "The app pressed Enter but couldn't confirm the draft went. Check the chat before trying again."
+        else "The app pressed Enter. Check the chat before trying again."
 }
 
 /**

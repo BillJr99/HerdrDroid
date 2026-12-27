@@ -820,14 +820,13 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
     val plain = com.billmongan.herdrdroid.herdr.paneDraftOf(text, agent)?.text
         ?: com.billmongan.herdrdroid.herdr.inputLineOf(text, agent)
     val key = listOf(paneId, plain, Occupant.of(o.pane), o.visit, o.connection, now.status)
-    // 2.3.6 C: when this exact draft was first seen unchanged, so one that sits [STUCK_DRAFT_QUIET_MS] can be
-    // sent by the app itself. Any change (new text, another occupant, a new visit) starts it over.
-    if (stuckDraftSince[key]?.first != plain || stuckDraftSince[key] == null)
-        stuckDraftSince[key] = plain to System.currentTimeMillis()
+    if (key != draftReadFor || composerDraft(paneId).isNotBlank() || !stuckDrafts.on)
+        stuckDraftSince = android.os.SystemClock.elapsedRealtime()
     // 2.2.20: a "typed as plain text" verdict is never reused: the same words can be a real paste now (its styles are not in the key).
     if (key == draftReadFor && paneDraft?.literalLabel != true) {
         // Same plain line, occupant and status: the last verdict stands (a draft keeps its card).
         if (paneDraftShown?.target?.pane?.id != paneId && paneDraftShown != null) paneDraft = null
+        paneDraft?.takeIf { it.target.pane.id == paneId }?.let { sendStuckDraft(paneId, it) }
         return
     }
     val live = quietly { h -> if (h === o.client) h.readStyledViewport(paneId, o.connection, timeoutSeconds = 2) else null }
@@ -857,8 +856,7 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
             statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
             com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName),
             literalLabel = it.literalLabel, automaticNotice = it.automaticNotice)
-        // 2.3.6 C: this draft has now been seen unchanged once; sendStuckDraft sends it once its quiet time is up.
-        sendStuckDraft(paneId, shown, key)
+        sendStuckDraft(paneId, shown)
         paneDraft?.takeIf { d -> d == shown } ?: shown
     }
 }
@@ -872,12 +870,10 @@ internal fun AppViewModel.sendPaneDraftImpl(shown: PaneDraftShown) = paneDraftAc
  * ([draftSendBlock]); never on placeholder text (there is no draft to send); and only once per exact text, so a
  * second round does not send it again. It goes through the same guarded Enter as a tap.
  */
-internal suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraftShown, key: List<Any?>) {
-    if (!stuckDrafts.on) return
-    val seen = stuckDraftSince[key] ?: return
-    if (seen.first != shown.text) return
-    if (System.currentTimeMillis() - seen.second < com.billmongan.herdrdroid.STUCK_DRAFT_QUIET_MS) return
-    if (paneDraftBusy(paneId) != null || draftActions.containsKey(shown.target.server to paneId)) return
+private suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraftShown) {
+    val lane = shown.target.server to paneId
+    if (!stuckDrafts.on || composerDraft(paneId).isNotBlank() || lane in draftActions || draftWatchJobs[lane]?.isActive == true) return
+    if (android.os.SystemClock.elapsedRealtime() - stuckDraftSince < STUCK_DRAFT_QUIET_MS) return
     val target = draftTargetNow(shown.target) ?: return
     val h = herdr ?: return
     if (!watchAllowed(h)) return
@@ -889,7 +885,7 @@ internal suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraf
     val draft = paneDraftOf(live, pane.agent) ?: return
     if (!draft.bounded || !sameShownDraft(shown.text, draft.text)) return
     if (draftSendBlock(draft, effectiveStuckStatus(pane, live), pane.agentName) != null) return
-    if (pane.status == Status.WORKING) return
+    if (pane.status == Status.WORKING || !stuckDrafts.on || composerDraft(paneId).isNotBlank() || !target.isCurrent(h)) return
     // Sent once: the marker is taken before the send, so a round that races it never sends twice.
     if (stuckDraftSent.putIfAbsent((shown.target.server to paneId) to shown.text, true) != null) return
     DiagLog.log("draft", "$paneId: sent a stuck draft of ${shown.text.length} chars", shown.target.server)
@@ -926,82 +922,69 @@ private enum class WatchEnd { LOGGED, EMPTY_BOX, UNKNOWN }
  * Enter goes again every [DRAFT_RECHECK_MS]. It never presses on an empty box, and an open dialog or a moved
  * box only stops the pressing, not the looking.
  */
-internal fun AppViewModel.watchDraftSend(target: CardTarget, text: String) {
+private suspend fun AppViewModel.draftLogCount(target: CardTarget, text: String): Int? {
+    val log = quietly { h ->
+        if (h === target.client) h.transcript(paneForLogRead(target.pane), "", transcriptScript) else null
+    }?.takeIf { it.ok } ?: return null
+    return com.billmongan.herdrdroid.herdr.logSends(
+        com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), log.items, true), text)
+}
+
+private fun AppViewModel.watchDraftSend(target: CardTarget, text: String, baseline: Int?) {
     val lane = target.server to target.pane.id
     if (probePane(target.server, lane.second)) return
-    if (draftWatchJobs[lane]?.isActive == true) return
     draftWatches = draftWatches + (lane to DraftWatch("Sending. Looking for it in ${target.pane.agentName}'s chat.", 0))
     val job = viewModelScope.launch {
-        try {
-            val began = android.os.SystemClock.elapsedRealtime()
-            var end = WatchEnd.UNKNOWN
-            var sends = -1
-            var pressed = 0
-            // The baseline: what the log already says before any look, so an old message never counts.
-            var baseline = -1
-            while (android.os.SystemClock.elapsedRealtime() - began < DRAFT_CHECKING_MS) {
-                delay(DRAFT_RECHECK_MS)
-                val h = herdr ?: continue
-                if (!foreground || locked || link != Link.CONNECTED) continue
-                val current = draftTargetNow(target) ?: break
-                val port = lostEnterPort(current.server, current.pane, h, current.connection) { watchAllowed(h) }
-                // The screen and the new end of the log, both in this one look.
-                val screenDeferred = async { quietly { c -> if (c === h) c.readStyledViewport(lane.second, current.connection, timeoutSeconds = 3) else null } }
-                val logDeferred = async { quietly { c -> if (c === h) c.transcript(paneForLogRead(current.pane), "", transcriptScript) else null } }
-                val screen = screenDeferred.await()
-                val log = logDeferred.await()
-                val okLog = log != null && log.ok
-                val count = if (okLog) com.billmongan.herdrdroid.herdr.logSends(
-                    com.billmongan.herdrdroid.transcript.Transcript.merge(emptyList(), log!!.items, true), text
-                ) else -1
-                if (baseline < 0 && count >= 0) baseline = count
-                val newSends = if (count >= 0 && baseline >= 0) count - baseline else 0
-                sends = count
-                // An empty box is proof enough only when the log cannot say otherwise.
-                val emptyBox = !okLog && screen != null && paneBoxEmpty(screen, current.pane.agent, display = true)
-                if (newSends > 0) end = WatchEnd.LOGGED
-                else if (emptyBox) end = WatchEnd.EMPTY_BOX
-                draftWatches = draftWatches + (lane to DraftWatch(
-                    when {
-                        end == WatchEnd.LOGGED -> "Sent. ${current.pane.agentName} has it."
-                        end == WatchEnd.EMPTY_BOX -> "Sent: ${current.pane.agentName}'s input box is empty."
-                        else -> "Sending. Looking for it in ${current.pane.agentName}'s chat."
-                    }, newSends))
-                if (end != WatchEnd.UNKNOWN) break
-                // Nothing further is pressed without a readable log; the screen alone is not proof either way.
-                if (!okLog) continue
-                // Never press on an empty box, another text, or a question, approval, menu or picker.
-                if (screen == null || paneBoxEmpty(screen, current.pane.agent) ||
-                    detectPrompt(forPhone(screen), false, current.pane.agent) != null ||
-                    hasRealDialogSignal(screen, current.pane.agent) || dismissibleUsageFrame(current.pane.agent, screen) != null
-                ) continue
-                val draft = paneDraftOf(screen, current.pane.agent)
-                if (draft == null || !draft.bounded || !sameShownDraft(text, draft.text)) continue
-                val st = if (com.billmongan.herdrdroid.herdr.isStaleBlockedStatus(
-                        current.pane.agent, current.pane.status, screen)
-                    ) Status.IDLE else current.pane.status
-                if (st != Status.IDLE && st != Status.DONE) continue
-                // [sendOnTap] does the occupant check, the re-read and the guarded Enter.
-                if (paneDraftAction.sendOnTap(current.server, current.pane, text, { watchAllowed(h) }, port) ==
-                    PaneDraftAction.Outcome.SENT
-                ) pressed++
+        val began = android.os.SystemClock.elapsedRealtime()
+        var end = WatchEnd.UNKNOWN
+        var added = 0
+        while (android.os.SystemClock.elapsedRealtime() - began < DRAFT_CHECKING_MS) {
+            delay(DRAFT_RECHECK_MS)
+            val h = herdr ?: continue
+            if (!watchAllowed(h)) continue
+            val current = draftTargetNow(target) ?: break
+            val screenRead = async { quietly { c ->
+                if (c === h) c.readStyledViewport(lane.second, current.connection, timeoutSeconds = 3) else null
+            } }
+            val count = baseline?.let { draftLogCount(current, text) }
+            val screen = screenRead.await()
+            if (!current.isCurrent(h)) break
+            if (baseline != null && count != null && count > baseline) {
+                added = count - baseline
+                end = WatchEnd.LOGGED
+                break
             }
-            if (end == WatchEnd.UNKNOWN && baseline < 0) end = WatchEnd.UNKNOWN
-            draftWatches = draftWatches + (lane to DraftWatch(
-                when (end) {
-                    WatchEnd.LOGGED -> "Sent. ${target.pane.agentName} has it."
-                    WatchEnd.EMPTY_BOX -> "Sent: ${target.pane.agentName}'s input box is empty."
-                    WatchEnd.UNKNOWN -> UNCONFIRMED_DRAFT
-                }, if (baseline >= 0) (sends - baseline).coerceAtLeast(0) else -1))
-            DiagLog.log("draft", "${lane.second}: watched ${end.name.lowercase()} (enters=$pressed)", lane.first)
-        } finally {
-            delay(if (draftWatches[lane]?.text?.startsWith("Sent.") == true) 5_000 else 0)
+            if (screen == null) continue
+            if (paneBoxEmpty(screen, current.pane.agent, display = true)) {
+                if (baseline != null) continue
+                end = WatchEnd.EMPTY_BOX
+                break
+            }
+            if (count == null || android.os.SystemClock.elapsedRealtime() - began >= DRAFT_CHECKING_MS) continue
+            val agent = current.pane.agent
+            if (detectPrompt(forPhone(screen), false, agent) != null || hasRealDialogSignal(screen, agent) ||
+                dismissibleUsageFrame(agent, screen) != null) continue
+            val draft = paneDraftOf(screen, agent) ?: continue
+            if (!draft.bounded || draft.menu || !sameShownDraft(text, draft.text)) continue
+            if (effectiveStuckStatus(current.pane, screen) !in listOf(Status.IDLE, Status.DONE)) continue
+            fun allowed() = watchAllowed(h) && current.isCurrent(h) && lane !in draftActions &&
+                android.os.SystemClock.elapsedRealtime() - began < DRAFT_CHECKING_MS
+            val port = lostEnterPort(current.server, current.pane, h, current.connection, ::allowed)
+            paneDraftAction.sendOnTap(current.server, current.pane, text, ::allowed, port, watchInBackground = true)
+        }
+        val line = when (end) {
+            WatchEnd.LOGGED -> "Sent. ${target.pane.agentName} has it."
+            WatchEnd.EMPTY_BOX -> "Sent: ${target.pane.agentName}'s input box is empty."
+            WatchEnd.UNKNOWN -> UNCONFIRMED_DRAFT
+        }
+        draftWatches = draftWatches + (lane to DraftWatch(line, added))
+        if (end != WatchEnd.UNKNOWN) {
+            delay(5_000)
             draftWatches = draftWatches - lane
-            draftWatchJobs.remove(lane)
         }
     }
     draftWatchJobs[lane] = job
-    job.invokeOnCompletion { draftWatchJobs.remove(lane) }
+    job.invokeOnCompletion { draftWatchJobs.remove(lane, job) }
 }
 
 /** 2.3.6 A: the app is here, unlocked and on the connection the watch read through. */
@@ -1020,6 +1003,8 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
     if (lane in draftActions) return
     // Send checks the pane itself at the tap; only Clear depends on what the card's last read could tell.
     if (clear && (!shown.actionable || !shown.clearable)) return flash(DRAFT_NOT_OFFERED)
+    draftWatchJobs.remove(lane)?.cancel()
+    draftWatches = draftWatches - lane
     val agentName = target.pane.agentName
     val began = android.os.SystemClock.elapsedRealtime()
     draftActions = draftActions + (lane to if (clear) "clear" else "send")
@@ -1028,6 +1013,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         val target = target
         val h = target.client
         fun allowed() = !locked && foreground && link == Link.CONNECTED && herdr === h && target.isCurrent(h)
+        var baseline: Int? = null
         // Through [quietly], so a dropped link reconnects; a failed read is null, a failed write throws.
         val port = object : com.billmongan.herdrdroid.herdr.PaneDraftAction.Port {
             override suspend fun pane(id: String) = quietly { if (it === h) it.cardPane(id, target.connection) else null }
@@ -1035,6 +1021,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
                 quietly { if (it === h) it.readStyledViewport(id, target.connection, timeoutSeconds = 3) else null }
             override suspend fun checkedKeys(id: String, keys: List<String>, viewport: String, permit: WritePermit): Boolean {
                 if (!allowed()) return false
+                if (!clear && keys == listOf("enter")) baseline = draftLogCount(target, shown.text)
                 val bound = quietly { client ->
                     if (client === h) client.boundOccupant(id, target.connection) else null
                 }?.takeIf { sameKeyOccupant(target.pane, it.first) && it.first.scrollOffset == 0 } ?: return false
@@ -1052,7 +1039,7 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
         fun soft(o: com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome) = o == refused ||
             o == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CHANGED && paneDraftAction.lastChange[lane] == com.billmongan.herdrdroid.herdr.DRAFT_UNCHANGED
         val outcome = if (clear) paneDraftAction.clear(target.server, target.pane, shown.text, ::allowed, port)
-            else paneDraftAction.sendOnTap(target.server, target.pane, shown.text, ::allowed, port)
+            else paneDraftAction.sendOnTap(target.server, target.pane, shown.text, ::allowed, port, watchInBackground = true)
         com.billmongan.herdrdroid.diag.DiagLog.log("draft", "${target.pane.id}: ${if (clear) "clear" else "send"} ${outcome.name.lowercase()} (${shown.text.length} chars)", target.server)
         // Send says for itself why it stopped; every other result has the outcome's own words.
         // Taken out as it is read, so a closed pane leaves nothing behind.
@@ -1064,17 +1051,14 @@ private fun AppViewModel.paneDraftAct(shown: PaneDraftShown, clear: Boolean, onC
             return true
         }
         when (outcome) {
+            com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT ->
+                if (target.server == current?.id) watchDraftSend(target, shown.text, baseline)
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.CLEARED -> onCleared?.invoke() ?: flash(said)
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.UNCERTAIN,
             com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.PARTIAL -> error = said
             else -> flash(if (draftSessionGone(target)) "${if (clear) "Not cleared" else "Not sent"}: another agent or session is in this pane now, so open its chat instead." else said)
         }
         if (target.isCurrent(h)) readPane(target.pane.id)
-        // 2.3.6 A: an Enter that went is only the start; the log decides whether the draft arrived, and
-        // re-presses Enter while the box still holds it. [watchDraftSend] itself refuses a second watch in
-        // the same pane, so a later send there is watched again.
-        if (!clear && outcome == com.billmongan.herdrdroid.herdr.PaneDraftAction.Outcome.SENT && target.server == current?.id)
-            watchDraftSend(target, shown.text)
         return false
     }
     val job = viewModelScope.launch {
