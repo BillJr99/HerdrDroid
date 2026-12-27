@@ -18,7 +18,9 @@ internal fun vibeScrolledAsk(plain: String): Prompt? {
     if (framed.size < 3 || framed.any { !it.startsWith("│") || !it.endsWith("│") }) return null
     // The scroll bar column: "█" (thumb) or a blank track next to the right border.
     if (framed.none { it.dropLast(1).endsWith("█") }) return null
-    val body = framed.map { it.removePrefix("│").removeSuffix("│").trimEnd().removeSuffix("█").removeSuffix("▔").removeSuffix("▁").trimEnd().removePrefix(" ") }
+    // Keep the option's leading indent: [VIBE_OPTION] counts on it to tell an option row from prose,
+    // and a one-space row is real (a cut box at the pane's edge).
+    val body = framed.map { it.removePrefix("│").removeSuffix("│").trimEnd().removeSuffix("█").removeSuffix("▔").removeSuffix("▁").trimEnd() }
     // A hint row inside the box: the dialog is not scrolled; the ordinary parser reads it.
     if (body.any { VIBE_HINT.containsMatchIn(it) }) return null
     val firstOption = body.indexOfFirst { VIBE_OPTION.matches(it) }

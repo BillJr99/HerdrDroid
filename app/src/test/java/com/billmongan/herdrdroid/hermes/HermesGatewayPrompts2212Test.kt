@@ -311,4 +311,27 @@ class HermesGatewayPrompts2212Test {
         assertEquals(GatewayAnswer.REFUSED, answerGatewayPrompt(plain, p, "answer", answer = "Unit tests"))
         assertTrue(plain.requests.isEmpty())
     }
+
+    // 2.3.7 (LongCat sweep, races-ecd4806ef9): a cancelled poll must cancel, not look like an empty list.
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun aCancelledPollResumeIsNotAnEmptyList() = runBlocking {
+        val gw = Fake { method, _ ->
+            check(method == "session.resume")
+            throw kotlinx.coroutines.CancellationException("poll cancelled")
+        }
+        readGatewayPrompts(gw, HermesLiveState.fromResult(activeList))
+        Unit
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun aCancelledBridgeStatusIsNotARefusal() = runBlocking {
+        val p = shownApproval()
+        val gw = Fake { method, _ -> when (method) {
+            "session.resume" -> snapshot(approval())
+            BRIDGE_STATUS -> throw kotlinx.coroutines.CancellationException("status cancelled")
+            else -> error("unexpected \$method")
+        } }
+        answerGatewayPrompt(gw, p, "deny")
+        Unit
+    }
 }
