@@ -1,0 +1,5 @@
+# hd237 narrow-and-large-text fit checker: the faults the table tests are allowed to find.
+#
+# One line per fault: <screen or card case> <TAB> <rule a b c d> <TAB> <control>, with no pixel
+# numbers and no node id. A fault the run finds that is not here fails the test; a line here that
+# the run no longer finds also fails, so a fixed fault is removed from this file.
