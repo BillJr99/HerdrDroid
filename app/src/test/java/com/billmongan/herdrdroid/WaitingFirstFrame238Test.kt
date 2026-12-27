@@ -56,4 +56,77 @@ class WaitingFirstFrame238Test {
             assertEquals(0L, at)
         } finally { rig.close() }
     }
+
+    @get:org.junit.Rule val folder = org.junit.rules.TemporaryFolder()
+
+    @Test fun coldStartRestoresAllSealedDialogsWithoutTargetsAndLockForgetsThem() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val store = com.billmongan.herdrdroid.transcript.ChatStore(folder.root,
+                { bytes: ByteArray -> bytes.reversedArray() }, { bytes: ByteArray -> bytes.reversedArray() })
+            val panes = (1..3).map { rig.a.pane().copy(id = "p$it", terminalId = "t$it", status = Status.NEEDS_YOU) }
+            val rows = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single/screen.ansi")).readText().lines()
+            val now = SystemClock.elapsedRealtime()
+            val screens = panes.map { pane -> com.billmongan.herdrdroid.herdr.PaneScreen(
+                pane.id, pane.terminalId!!, "", "blocked", "digest", rows, rows, rows, now, "claude") }
+            assertTrue(store.saveScreens(rig.a.server.id, KeptScreens.encode(panes, screens, System.currentTimeMillis(), now)))
+            vm.chatStoreForTest = store
+            rig.state("panes", emptyList<Any>())
+            rig.state("current", null)
+            vm.waiting.preview.warm()
+            val until = System.nanoTime() + 8_000_000_000L
+            while (vm.visibleInboxQuestions().isEmpty() && System.nanoTime() < until) { rig.idle(); Thread.sleep(5) }
+            val first = vm.visibleInboxQuestions()
+            assertEquals(3, first.size)
+            assertTrue(first.all { it.state == EntryState.READING && it.prompt != null && it.target == null })
+            assertTrue(vm.questionsFeed.entries.isEmpty())
+            rig.state("current", rig.a.server)
+            rig.state("panes", listOf(panes.first().copy(terminalId = "new")))
+            assertTrue(vm.visibleInboxQuestions().isEmpty())
+            vm.refreshAppLock(true)
+            rig.state("current", null)
+            rig.state("locked", false)
+            assertTrue(vm.visibleInboxQuestions().isEmpty())
+        } finally { rig.close() }
+    }
+
+    @Test fun serverSwitchShowsEveryKnownPaneButNoOtherOccupantOrAnsweredCard() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val prompt = Prompt("Choose folder", listOf(Choice("Here", "1", false)))
+            val panes = (1..10).map { rig.a.pane().copy(id = "p$it", status = Status.NEEDS_YOU) }
+            for (p in panes) vm.cardCache.put(rig.a.server.id, CachedCard(p, prompt, "", SystemClock.elapsedRealtime()))
+            rig.state("panes", panes)
+            val before = vm.visibleInboxQuestions()
+            assertEquals(10, before.size)
+            assertTrue(before.all { it.prompt == prompt && it.target == null && it.state == EntryState.READING })
+            rig.state("serverPanes", mapOf(rig.a.server.id to panes))
+            rig.state("current", rig.b.server)
+            rig.state("panes", listOf(rig.b.pane().copy(status = Status.NEEDS_YOU)))
+            val switched = vm.visibleInboxQuestions()
+            assertEquals(10, switched.size)
+            assertTrue(switched.all { !it.source.current && it.source.serverId == rig.a.server.id && it.target == null })
+            rig.state("serverPanes", mapOf(rig.a.server.id to listOf(
+                panes[0].copy(status = Status.IDLE), panes[1].copy(terminalId = "other"))))
+            assertTrue(vm.visibleInboxQuestions().isEmpty())
+        } finally { rig.close() }
+    }
+
+    @Test fun aRequestFromAnEarlierConnectionCannotBeDecided() {
+        val rig = AskRig()
+        try {
+            rig.a.ask("Q-1")
+            val row = rig.read().single()
+            rig.a.connection = Any()
+            assertEquals(row, rig.vm.waiting.listed().single())
+            assertTrue(rig.vm.waiting.open().isEmpty())
+            rig.a.end("Q-1", "answered", "computer")
+            rig.decide(row)
+            assertTrue(rig.a.decided.isEmpty())
+            assertTrue(rig.read().isEmpty())
+            assertTrue(rig.vm.waiting.listed().isEmpty())
+        } finally { rig.close() }
+    }
 }
