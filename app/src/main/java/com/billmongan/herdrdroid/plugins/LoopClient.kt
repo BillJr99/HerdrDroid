@@ -6,14 +6,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Herdr
-import com.billmongan.herdrdroid.store.PasswordVault
-import kotlinx.coroutines.CancellationException
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.shq
-import org.json.JSONArray
-import kotlinx.coroutines.launch
-import org.json.JSONObject
+import com.billmongan.herdrdroid.store.PasswordVault
 import java.security.SecureRandom
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal val AppViewModel.loop: LoopClient get() = loopClient
 
@@ -159,7 +159,7 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
                     if (out.opt("ok") != true) refusal = out.optJSONObject("error")?.optString("message") ?: "Loop refused."
                 }
                 val out = call("list", JSONObject())
-                if (out.opt("ok") != true || out.optString("version") != "1.0.1") {
+                if (out.opt("ok") != true || out.optString("version") != PluginSpecs.spec("loop").version) {
                     pages.remove(server)
                     errors[server] = "Could not verify Loop. Update it on the Plugins screen."
                     return@launch
