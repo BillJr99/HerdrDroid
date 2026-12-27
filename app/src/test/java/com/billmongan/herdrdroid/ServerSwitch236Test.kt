@@ -206,7 +206,8 @@ class ServerSwitch236Test {
                             usableCmds = cmds()
                             openedPane = activePane
                         }
-                        if (usableMs >= 0 && !freshLaunched && openedPane != null) {
+                        // This read is the test's own: it goes after the app's check, or on a slow run it is counted as the app's first command.
+                        if (usableMs >= 0 && !freshLaunched && openedPane != null && switchCommands().isNotEmpty()) {
                             freshLaunched = true
                             val p = openedPane
                             vm.viewModelScope.launch { vm.readTranscript(p) }
