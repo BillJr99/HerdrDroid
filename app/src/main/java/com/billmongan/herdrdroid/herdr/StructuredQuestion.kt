@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.transcript.thisSession
 import org.json.JSONObject
 
@@ -103,7 +104,7 @@ internal fun Prompt.displayChoiceLabel(choice: Choice): String {
 internal fun Prompt.displayChoiceNote(choice: Choice): String? =
     logDisplay?.choices?.get(choice.keys)?.note ?: choice.description
 
-/** Extracts, matches, and applies [StructuredQuestion] records for Claude and Oh My Pi. */
+/** Matches session questions to live dialogs for display. */
 internal object StructuredQuestions {
     private val WS = Regex("""\s+""")
     private val NUMBER_PREFIX = Regex("""^(\d{1,2}\.\s+)""")
@@ -115,7 +116,7 @@ internal object StructuredQuestions {
 
     fun isStructuredAgent(agent: String?): Boolean {
         val a = agent?.lowercase() ?: return false
-        return a == "claude" || a == "omp" || a == "pi"
+        return a == "claude" || a == "omp" || a == "pi" || a == "codex" || isOpenCode(a)
     }
 
     /** Parses a Claude AskUserQuestion tool call input using [LoggedAsk.parse]. */
@@ -148,19 +149,23 @@ internal object StructuredQuestions {
                 return StructuredQuestion(callId, first.question, first.options, first.multi, open, steps, d.lead, d.notes)
             }
         }
+        return parseJson(callId, input, open, openCode = false)
+    }
+
+    private fun parseJson(callId: String, input: String?, open: Boolean, openCode: Boolean): StructuredQuestion? {
         val obj = runCatching { JSONObject(input ?: return null) }.getOrNull() ?: return null
         val qs = obj.optJSONArray("questions")
         val steps = if (qs != null) {
-            (0 until qs.length()).mapNotNull { i -> parseOmpJsonStep(qs.optJSONObject(i)) }
+            (0 until qs.length()).mapNotNull { i -> parseJsonStep(qs.optJSONObject(i)) }
         } else {
-            listOfNotNull(parseOmpJsonStep(obj))
+            listOfNotNull(parseJsonStep(obj))
         }
-        if (steps.isEmpty()) return null
+        if (steps.isEmpty() || openCode && steps.size != qs?.length()) return null
         val first = steps.first()
         return StructuredQuestion(callId, first.question, first.options, first.multi, open, steps)
     }
 
-    private fun parseOmpJsonStep(q: JSONObject?): StructuredStep? {
+    private fun parseJsonStep(q: JSONObject?): StructuredStep? {
         if (q == null) return null
         val text = q.optString("question").ifBlank { q.optString("prompt") }.takeIf(String::isNotBlank) ?: return null
         val optsArr = q.optJSONArray("options") ?: return null
@@ -176,8 +181,8 @@ internal object StructuredQuestions {
                 else -> null
             }
         }
-        if (opts.size < 2) return null
-        val multi = q.optBoolean("multi", q.optBoolean("multiSelect", false))
+        if (opts.size < 2 || opts.size != optsArr.length()) return null
+        val multi = q.optBoolean("multi", q.optBoolean("multiSelect", q.optBoolean("multiple")))
         val header = q.optString("header").ifBlank { q.optString("id") }.takeIf(String::isNotBlank)
         return StructuredStep(header, text, opts, multi)
     }
@@ -186,16 +191,28 @@ internal object StructuredQuestions {
     fun fromItems(agent: String?, items: List<Item>): LogQuestionState {
         val a = agent?.lowercase() ?: return LogQuestionState.Unavailable
         val session = items.thisSession()
-        val callName = when (a) {
-            "claude" -> "AskUserQuestion"
-            "omp", "pi" -> "ask"
-            else -> return LogQuestionState.Unavailable
+        if (!isStructuredAgent(a)) return LogQuestionState.Unavailable
+        val at = session.indexOfLast { item ->
+            item is ToolItem && when {
+                a == "claude" -> item.name == "AskUserQuestion"
+                a == "omp" || a == "pi" -> item.name == "ask"
+                isOpenCode(a) -> item.name == "question"
+                a == "codex" -> item.name == "request_user_input" || item.name == "request_user_input_async"
+                else -> false
+            }
         }
-        val call = session.lastOrNull { it is ToolItem && it.name == callName } as? ToolItem
-            ?: return LogQuestionState.Clear(null)
-        val open = call.state == ToolState.RUNNING
+        val call = session.getOrNull(at) as? ToolItem ?: return LogQuestionState.Clear(null)
+        // Codex acknowledges a queued call immediately. The following user message closes it.
+        val open = if (call.name == "request_user_input_async")
+            call.state != ToolState.ERROR && session.drop(at + 1).none { it is UserItem }
+        else call.state == ToolState.RUNNING
         val callId = call.id?.takeIf(String::isNotBlank) ?: call.key
-        val parsed = if (a == "claude") parseClaude(callId, call.input, open) else parseOmp(callId, call.input, open)
+        val parsed = when (a) {
+            "claude" -> parseClaude(callId, call.input, open)
+            "omp", "pi" -> parseOmp(callId, call.input, open)
+            "codex" -> loggedAskOf(call.input)?.let { fromClaudeAsk(callId, it, open) }
+            else -> parseJson(callId, call.input, open, openCode = true)
+        }
         return when {
             open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call)
             open -> LogQuestionState.Unavailable
@@ -205,17 +222,17 @@ internal object StructuredQuestions {
 
     /** True when [card] is an approval or agent control dialog that must remain untouched. */
     fun isApprovalOrControl(card: Prompt, agent: String?): Boolean {
-        if (card.ompApproval || card.piCall != null) return true
+        if (card.ompApproval || card.openCodePermission || card.piCall != null) return true
         if (card.updateAvailable || card.claudeModelControl || card.claudeExitControl ||
             card.claudeBackground || card.recoveredClippedApproval || card.limitNotice) return true
-        if (card.claudeAsk || card.ompAsk != null || card.ompForm != null) return false
+        if (card.claudeAsk || card.ompAsk != null || card.ompForm != null || card.codexQuestion || card.openCodeQuestionFrame != null) return false
         return card.approvalIdentity != null ||
             card.choices.any { isRefusalLabel(it.label) || grantsStandingPermission(it.label) }
     }
 
     /** True when [card] or [screen] shows a genuine agent dialog frame rather than plain chat text. */
     fun hasDialogFrame(card: Prompt, screen: String?, agent: String?): Boolean {
-        if (selfFramed(card) || card.claudeAsk || card.dialogRows != null) return true
+        if (card.openCodeForm || card.codexQuestion || selfFramed(card) || card.claudeAsk || card.dialogRows != null) return true
         if (isApprovalOrControl(card, agent)) return true
         if (screen != null && hasRealDialogSignal(screen, agent)) return true
         if (agent.equals("pi", true) && screen != null && activePiQuestion(screen, null) != null) return true
@@ -226,6 +243,7 @@ internal object StructuredQuestions {
         norm(label.replace(LOG_CHECKBOX_PREFIX, ""))
 
     private fun isSpecialChoice(c: Choice): Boolean {
+        if (c.keys == CodexQueuedQuestion.SKIP_KEYS || c.keys == CodexQueuedQuestion.OTHER_KEYS || c.keys == OPENCODE_FORM_CUSTOM) return true
         if (c.keys == CLAUDE_CHECKBOX_ACTION || c.keys == OmpAsk.SUBMIT || c.keys == "esc") return true
         val bare = bareChoiceLabel(c.label)
         if (isTypedAnswerChoice(bare)) return true
@@ -276,17 +294,21 @@ internal object StructuredQuestions {
         val a = agent?.lowercase() ?: return card
         if (card.terminalReview || card.claudeBackground || card.preview != null) return card
         val isTargetDialog = (a == "claude" && card.claudeAsk) ||
-            ((a == "omp" || a == "pi") && card.ompAsk != null)
+            ((a == "omp" || a == "pi") && card.ompAsk != null) ||
+            (a == "codex" && card.codexQuestion) ||
+            (isOpenCode(a) && card.openCodeQuestionFrame != null && card.shownParts().tabs.none { it.current && it.submit })
         if (!isTargetDialog) return card
-        val step = q.steps.singleOrNull { stepMatchesCard(it, card) }
-            ?: q.steps.singleOrNull()?.takeIf { stepMatchesCard(it, card) }
-            ?: return card
-
         val regular = card.choices.filterNot(::isSpecialChoice)
-        val choiceMap = mutableMapOf<String, LogDisplayChoice>()
-        if (regular.size == step.options.size &&
+        fun rowsMatch(step: StructuredStep) = regular.size == step.options.size &&
             regular.indices.all { i -> labelMatches(step.options[i].label, bareChoiceLabel(regular[i].label)) }
-        ) {
+        val step = q.steps.singleOrNull { candidate ->
+            if (a == "codex" || isOpenCode(a)) {
+                candidate.multi == card.multi && labelMatches(candidate.question, card.question) &&
+                    regular.isNotEmpty() && rowsMatch(candidate)
+            } else stepMatchesCard(candidate, card)
+        } ?: return card
+        val choiceMap = mutableMapOf<String, LogDisplayChoice>()
+        if (rowsMatch(step)) {
             regular.forEachIndexed { i, c ->
                 val opt = step.options[i]
                 choiceMap[c.keys] = LogDisplayChoice(opt.label, opt.note)
@@ -356,7 +378,7 @@ internal object StructuredQuestions {
         }
         is LogQuestionState.Clear -> when {
             card == null -> null
-            blocked -> card
+            blocked || isApprovalOrControl(card, agent) -> card
             state.lastAnswered != null && questionWordsEqual(card, state.lastAnswered) -> null
             hasDialogFrame(card, screen, agent) -> card
             else -> null

@@ -562,14 +562,14 @@ class StructuredQuestions237Test {
         )
     }
 
-    /** H4: Clear(null) keeps every real dialog (card: options) in screens/{claude,omp,pi} and keeps card: none as null. */
+    /** H4: Clear(null) keeps every real dialog (card: options) in the supported agents’ screens and keeps card: none as null. */
     @Test fun h4ClearNotBlockedKeepsEveryRealDialogInScreensCorpusAndDropsPlainText() {
         val root = File(checkNotNull(javaClass.classLoader?.getResource("screens")) { "missing screens dir" }.toURI())
         var checkedOptionsFalse = 0
         var checkedOptionsTrue = 0
         var checkedNone = 0
         val failures = mutableListOf<String>()
-        for (agent in listOf("claude", "omp", "pi")) {
+        for (agent in listOf("claude", "omp", "pi", "codex", "opencode")) {
             val dir = File(root, agent)
             assertTrue("missing screens/$agent", dir.isDirectory)
             dir.walkTopDown().filter { it.isFile && it.name.endsWith(".expect") }.sortedBy { it.path }.forEach { expectFile ->
