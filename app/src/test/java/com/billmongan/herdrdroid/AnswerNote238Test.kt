@@ -22,32 +22,32 @@ import org.robolectric.Shadows.shadowOf
 class AnswerNote238Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
-    private val codexOpen = """
-          Question 1/1 (1 unanswered)
-          Which color do you prefer?
-
-          › 1. Red
-            2. Green
-            3. Blue
-
-          tab to add notes | enter to submit answer | esc to interrupt
-    """.trimIndent()
+    private val codexOpen = listOf(
+        "Question 1/1 (1 unanswered)",
+        "Which color do you prefer?",
+        "",
+        "  › 1. Red",
+        "    2. Green",
+        "    3. Blue",
+        "",
+        "  tab to add notes | enter to submit answer | esc to interrupt",
+    ).joinToString("\n")
 
     private val codexGreen = codexOpen.replace("  › 1. Red\n    2. Green", "    1. Red\n  › 2. Green")
 
-    private val codexNotesOpen = """
-          Question 1/1 (1 unanswered)
-          Which color do you prefer?
-
-          › Add notes
-          tab or esc to clear notes
-
-          › 1. Red
-            2. Green
-            3. Blue
-
-          tab to add notes | enter to submit answer | esc to interrupt
-    """.trimIndent()
+    private val codexNotesOpen = listOf(
+        "Question 1/1 (1 unanswered)",
+        "Which color do you prefer?",
+        "",
+        "  › Add notes",
+        "  tab or esc to clear notes",
+        "",
+        "  › 1. Red",
+        "    2. Green",
+        "    3. Blue",
+        "",
+        "  tab to add notes | enter to submit answer | esc to interrupt",
+    ).joinToString("\n")
 
     private val museOpen = listOf(
         "  ◆ Request user input Sample - running (1s)",
@@ -131,7 +131,7 @@ class AnswerNote238Test {
             var said: String? = null
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger", { said = it }) { delivered = true }
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down", "tab", "text:a tiger", "enter"), f.sent)
+            assertEquals("sent=${f.sent} said=$said", listOf("down", "tab", "text:a tiger", "enter"), f.sent)
             assertTrue("delivered", delivered)
             assertNull("nothing refused", said)
         }
@@ -184,9 +184,10 @@ class AnswerNote238Test {
             } }
             f.afterTextFn = { claudeNotes(it) }
             var delivered = false
-            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") { delivered = true }
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger", { said = it }) { delivered = true }
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down", "n", "text:a tiger", "enter"), f.sent)
+            assertEquals("sent=${f.sent} said=$said", listOf("down", "n", "text:a tiger", "enter"), f.sent)
             assertTrue(delivered)
         }
     }
