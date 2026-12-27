@@ -59,8 +59,8 @@ internal fun longMessage(text: String): LongMessage? {
     return LongMessage(out.joinToString("\n").trimEnd(), maxOf(1, all - used))
 }
 
-/** The expander's look: the link color, semibold, like "Show all N lines". */
-internal val MoreLinesStyle = TextStyle(color = Palette.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+/** The expander's look: the link color, semibold, like "Show all N lines". Read each time, so a theme or palette switch is followed. */
+internal val MoreLinesStyle get() = TextStyle(color = Palette.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
 /** Under a cut message: how much more there is. A tap on it expands too. */
 @Composable
