@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.AskSide
@@ -123,6 +124,18 @@ class PluginUpdates232UiTest {
         rule.runOnUiThread { seed(error = null) }
         rule.waitUntil(10_000) { shown() }
         line(AppPlugin.COGLOAD, b).assertExists()
+    }
+
+    @Test fun theDrawerCountsTheOutdatedOnes() = rig {
+        a.old(AppPlugin.APPROVALS)
+        rule.setContent { SessionDrawer(vm) }
+        rule.runOnUiThread { vm.pluginChecks.check(a.server.id); vm.pluginChecks.check(b.server.id) }
+        looked()
+        val n = rule.runOnIdle { vm.pluginChecks.updates.ready.size }
+        assertTrue("the fixture has updates", n > 0)
+        rule.onNodeWithTag("session-drawer-list").performScrollToKey("link-Plugins")
+        rule.onNodeWithTag("drawer-plugins").assertExists()
+        rule.onNodeWithTag("drawer-plugins-badge").assertTextEquals(n.toString())
     }
 
     @Test fun onlyTheAppsOwnUnchangedCopiesAreOffered() {
