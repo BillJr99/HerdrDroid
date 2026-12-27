@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -78,7 +80,7 @@ class QuestionTop238UiTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
                     val state = rememberLazyListState()
-                    val follow = ChatFollow()
+                    val follow = remember { ChatFollow() }
                     TranscriptChat(
                         rows = sampleRows(),
                         working = false,
@@ -201,7 +203,7 @@ class QuestionTop238UiTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
                     val state = rememberLazyListState()
-                    val follow = ChatFollow()
+                    val follow = remember { ChatFollow() }
                     TranscriptChat(
                         rows = sampleRows(),
                         working = false,
@@ -232,6 +234,54 @@ class QuestionTop238UiTest {
         val viewport = rule.onNodeWithTag("chat-viewport").getUnclippedBoundsInRoot()
         val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("Q2 first line (${headline.top}) visible inside chat viewport (${viewport.top}..${viewport.bottom})",
+            headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom)
+    }
+
+    @Test fun partialReadReplacedByCompleteShowsFirstLine() {
+        val complete = detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!
+        val partial = complete.copy(
+            question = complete.question.substringAfter("Lo'rs itam "),
+            parts = complete.parts?.copy(
+                blocks = complete.parts!!.blocks.map { it.copy(text = it.text.substringAfter("Lo'rs itam ")) },
+            ),
+            topOffScreen = true,
+        )
+        var active by mutableStateOf(partial)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
+                    val state = rememberLazyListState()
+                    val follow = remember { ChatFollow() }
+                    TranscriptChat(
+                        rows = sampleRows(),
+                        working = false,
+                        workingLabel = "",
+                        agentName = "Claude",
+                        pending = emptyList(),
+                        more = false,
+                        size = 15f,
+                        family = FontFamily.Default,
+                        actions = ChatActions(onQuote = {}),
+                        footer = {
+                            Column {
+                                PromptQuestion(active, "Claude")
+                                PromptCard(active, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                            }
+                        },
+                        footerKey = chatFooterKey(active),
+                        state = state,
+                        follow = follow,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { active = complete }
+        rule.waitForIdle()
+        val viewport = rule.onNodeWithTag("chat-viewport").getUnclippedBoundsInRoot()
+        val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("Complete question first line (${headline.top}) visible inside chat viewport (${viewport.top}..${viewport.bottom})",
             headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom)
     }
 }
