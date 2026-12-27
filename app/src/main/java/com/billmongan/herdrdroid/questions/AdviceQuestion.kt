@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.loggedAskOf
+import com.billmongan.herdrdroid.herdr.ompFromLog
 import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sha256Hex
