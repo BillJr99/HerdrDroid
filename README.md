@@ -1650,7 +1650,7 @@ To keep a new test class safe:
 
 ### 2.3.7
 
-- **Large text on narrow phones.** The version number moves below the app name when it needs more room. In **Diagnostics**, the buttons wrap so you can still read each label.
+- **Large text on narrow phones.** The version number moves below the app name when it needs more room. On the home screen and in **Diagnostics**, the buttons wrap so you can still read each label. In the left menu, TalkBack names the new session and new task buttons and the session search field.
 - **One count everywhere.** **Waiting on you**, the menu, the home-screen widget, the quick-settings tile and the notification show the same number for all connected servers. Tap the agent's name on a request to open its chat.
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
