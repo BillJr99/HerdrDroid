@@ -213,10 +213,10 @@ class ReportThis2233UiTest {
         val vm = AppViewModel(app)
         try {
             rule.runOnIdle {
-                vm.servers = listOf(Server(id = "srv", name = "Srv", host = "srv", port = 1,
-                    user = "srv", herdrPath = "/srv/herdr"))
-                vm.current = vm.servers.single()
-                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/srv"))
+                state(vm, "servers", listOf(Server(id = "srv", name = "Srv", host = "srv", port = 1,
+                    user = "srv", herdrPath = "/srv/herdr")))
+                state(vm, "current", vm.servers.single())
+                state(vm, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/srv")))
             }
             vm.noteSendProblem("srv", "p1", "Not sent: the pane is busy.")
             // The store reads its files on its own thread, so the report is looked up once they are in.
@@ -274,6 +274,13 @@ class ReportThis2233UiTest {
     private fun clipBoard(): String =
         app.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
             ?.getItemAt(0)?.text?.toString().orEmpty()
+
+    /** Writes a view model's own state field, which a test needs to seed before the screen opens. */
+    private fun state(v: AppViewModel, name: String, value: Any?) {
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+            .get(v) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
 
     /** 2.3.6 slice 5: one Diagnostics list holds both kinds, and a row's Copy holds that report's own words. */
     @Test fun oneListHoldsACrashReportAndCopiesIt() {

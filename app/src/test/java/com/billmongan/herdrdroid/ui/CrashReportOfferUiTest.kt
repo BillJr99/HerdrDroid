@@ -49,6 +49,13 @@ class CrashReportOfferUiTest {
         app.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
             ?.getItemAt(0)?.text?.toString().orEmpty()
 
+    /** Writes a view model's own state field, which a test needs to seed before the screen opens. */
+    private fun state(v: AppViewModel, name: String, value: Any?) {
+        @Suppress("UNCHECKED_CAST")
+        (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+            .get(v) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
+
     @After fun clean() {
         CrashReport.dir(app).deleteRecursively()
         File(app.cacheDir, "shared").deleteRecursively()
@@ -195,10 +202,10 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             rule.runOnIdle {
-                vm.servers = listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
-                    user = "fixture", herdrPath = "/fixture/herdr"))
-                vm.current = vm.servers.single()
-                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "lead"))
+                state(vm, "servers", listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
+                    user = "fixture", herdrPath = "/fixture/herdr")))
+                state(vm, "current", vm.servers.single())
+                state(vm, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "lead")))
                 val file = CoordinatorFile("lead", "p1")
                 vm.coordinatorSync.files["fixture"] = file
                 // A target is only known once the pane list has been read against this connection.
@@ -221,10 +228,10 @@ class CrashReportOfferUiTest {
         try {
             one()
             rule.runOnIdle {
-                vm.servers = listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
-                    user = "fixture", herdrPath = "/fixture/herdr"))
-                vm.current = vm.servers.single()
-                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture"))
+                state(vm, "servers", listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
+                    user = "fixture", herdrPath = "/fixture/herdr")))
+                state(vm, "current", vm.servers.single())
+                state(vm, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture")))
             }
             vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
             val r = checkNotNull(vm.failureReports.find("fixture", "p1", "claude", "Not sent: the pane is busy."))
