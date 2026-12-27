@@ -411,6 +411,28 @@ class TextQuestionChat2219UiTest {
             assertEquals(setOf("fixture|p1"), f.vm.composerDrafts.keys.toSet())
         }
 
+    @Test fun aWorkingPaneCanStillAskTheSameQuestionUnderNewOutput() {
+        val original = TextItem("question", ask, ends = true)
+        chat("● $ask\n\n$box", Status.WORKING, listOf(original)) { f ->
+            f.recordPrompts = true
+            var reads = 0
+            val took = mutableListOf<Boolean>()
+            rule.runOnUiThread {
+                f.status(Status.WORKING, sessionId = "same-session")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), checkNotNull(TextQuestion.of(ask)),
+                    "after the review", log = true, refresh = {
+                        reads++
+                        f.vm.set("transcriptItems", listOf(original, TextItem("progress", "Checking the build.")))
+                        true
+                    }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            assertEquals(listOf(true), took)
+            assertEquals(2, reads)
+            assertEquals("", f.vm.composerDraft("p1"))
+        }
+    }
+
     @Test fun aQuestionAnsweredAtTheComputerTakesNoSecondReply() =
         staleReply { f -> f.vm.set("transcriptItems", listOf(TextItem("t", ask), UserItem("u", "no"))) }
 
