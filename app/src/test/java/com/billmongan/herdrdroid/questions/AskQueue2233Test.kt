@@ -190,6 +190,27 @@ class AskQueue2233Test {
             parts = command?.let { QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, it))) }))
     private fun row(id: String) = AskRow("s1", "One", item(id), 0)
 
+    /** 2.3.7: which agent's row in the menu a request marks as waiting. */
+    @Test fun aRequestMarksTheOneAgentItNames() {
+        fun pane(id: String, tab: String, label: String, agent: String? = "claude") = Pane(id, tab, "w1", agent, Status.WORKING, "", "/work", tabLabel = label, terminalId = "t-$id")
+        fun ask(id: String, tab: String = "", name: String = "", created: Long = 100, expires: Long = 0, summary: String = "Makes $id.") =
+            row("Q-tag").let { it.copy(item = it.item.copy(id = id, tab = tab, pane = name, created = created, expires = expires, summary = summary)) }
+        val north = pane("p1", "t1", "north"); val south = pane("p2", "t2", "south"); val shell = pane("p3", "t1", "north", agent = null)
+        val all = listOf(north, south, shell)
+        fun line(p: Pane, vararg open: AskRow, panes: List<Pane> = all) = askLine(open.toList(), p, panes, 200_000)
+        assertEquals("Waiting on you: Makes Q-1.", line(north, ask("Q-1", tab = "t1")))
+        assertEquals("by its own id", "Waiting on you: Makes Q-1.", line(north, ask("Q-1", tab = "p1")))
+        assertEquals("by its label", "Waiting on you: Makes Q-1.", line(south, ask("Q-1", name = "South")))
+        assertNull("another agent's", line(south, ask("Q-1", tab = "t1")))
+        assertNull("a shell asks nothing", line(shell, ask("Q-1", tab = "t1")))
+        assertNull("ran out", line(north, ask("Q-1", tab = "t1", expires = 150)))
+        assertEquals("Waiting on you: Q-1", line(north, ask("Q-1", tab = "t1", summary = "")))
+        assertEquals("the oldest first", "Waiting on you: Makes Q-2. (and 1 more)", line(north, ask("Q-1", tab = "t1"), ask("Q-2", tab = "t1", created = 50)))
+        val twin = pane("p4", "t4", "north")
+        assertNull("two agents have that name", line(north, ask("Q-1", name = "north"), panes = all + twin))
+        assertEquals("its own id is its alone", "Waiting on you: Makes Q-1.", line(north, ask("Q-1", tab = "p1"), panes = all + pane("p5", "p1", "x")))
+    }
+
     @Test fun theSameCommandInTheSamePaneIsOneRow() {
         assertTrue(row("Q-merge").shownAs(card("gh pr merge 12\n  --squash -R example/demo")))
         assertTrue("a masked part stands for any text", row("Q-publish").shownAs(card("./scripts/publish.sh --token=abc\necho done", pane("p2", "w1:t2"))))

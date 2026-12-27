@@ -226,6 +226,25 @@ class Advice234Test {
         assertEquals("a second tap sends nothing", 1, sent.size)
     }
 
+    /** 2.3.7: a request in the approval queue and a question in words put their agent under "Needs you", also while it works on. */
+    @Test fun theMenuShowsWhoWaitsForYouInTheQueueOrInWords() = adviceRig {
+        fun row(side: AdviceSide) = vm.sessions().single { it.server.id == side.server.id && it.pane.id == "p1" }
+        a.worker.status = "working"; b.worker.status = "working"; look()
+        assertEquals(listOf(null, null), listOf(row(a).asks, row(b).asks))
+        a.ask("Q-1"); look()
+        assertEquals(listOf("Waiting on you: Makes Q-1.", null), listOf(row(a).asks, row(b).asks))
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?"))
+        vm.prose.note(b.server.id, b.panes().single { it.id == "p1" }, beans, null)
+        assertEquals("Waiting on you: Shall I plant the beans now?", row(b).asks)
+        rule.setContent { com.billmongan.herdrdroid.ui.SessionDrawer(vm) }
+        rule.onNodeWithText("Needs you").assertExists()
+        rule.onNodeWithText("Waiting on you: Shall I plant the beans now?").assertExists()
+        rule.onNodeWithText("Waiting on you: Makes Q-1.").assertExists()
+        vm.prose.dismiss(b.server.id, "p1", beans, null)
+        a.items.clear(); look()
+        assertEquals("both marks go", listOf(null, null), listOf(row(a).asks, row(b).asks))
+    }
+
     /** 2.3.5: the log may say that a question waits, but Answer all types nothing unless the screen shows that question. */
     @Test fun answerAllLeavesAQuestionInWordsThatItsScreenDoesNotShow() = adviceRig {
         val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of("The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))

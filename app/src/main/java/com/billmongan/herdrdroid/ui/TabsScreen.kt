@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.agentUseSummary
-import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane
@@ -113,10 +112,9 @@ fun TabsScreen(vm: AppViewModel) {
     val blocked = serverId?.let(vm::paneBadgesBlocked) == true
     val panes0 = vm.panes.map { p -> vm.shownStatus(p).let { s -> (if (s != p.status) p.copy(status = s) else p).copy(stale = "${vm.current?.id}|${p.id}" in vm.stalePanes) } }
     // 2.2.33: done, but its message asks you something.
-    val asking = panes0.mapNotNull { p -> serverId?.let { vm.prose.of(it, p) }?.let { p.id to it.line() } }.toMap()
+    // 2.3.7: or it has a request in the approval queue. Either shows as waiting, also when the agent works on.
+    val asking = panes0.mapNotNull { p -> serverId?.let { vm.prose.of(it, p)?.line() ?: vm.waiting.lineOf(it, p, panes0) }?.let { p.id to it } }.toMap()
     val commandPending = commands + asking.keys
-    // 2.3.0: one at work again keeps its status, over the line with its question.
-    val needsYou = commands + panes0.filter { it.id in asking && it.atPrompt }.map { it.id }
     val panes = panes0.sortedWith(compareBy({ paneAttention(it.status, it.id in pending, blocked, it.id in commandPending, it.id in drafts) }, { it.id }))
     // 2.2.20: the agents "Stop everything…" listed when it was tapped, for this server; null while it is closed.
     var stopAll by remember(serverId) { mutableStateOf<List<Pane>?>(null) }
@@ -256,7 +254,7 @@ fun TabsScreen(vm: AppViewModel) {
                 }
             }
             // Agents on the other watched servers that are waiting on you.
-            val elsewhere = vm.fleetStates.values.flatMap { st -> st.panes.filter { it.status == Status.NEEDS_YOU || vm.prose.of(st.server.id, it) != null }.map { st.server to it } }
+            val elsewhere = vm.fleetStates.values.flatMap { st -> st.panes.filter { it.status == Status.NEEDS_YOU || vm.prose.of(st.server.id, it) != null || vm.waiting.lineOf(st.server.id, it, st.panes) != null }.map { st.server to it } }
             if (elsewhere.isNotEmpty() && filter != Filter.IDLE && filter != Filter.WORKING) {
                 item(key = "_elsewhere") {
                     Text("Needs you on other servers", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
@@ -267,8 +265,8 @@ fun TabsScreen(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth().clickable { vm.switchTo(server.id, p.id) },
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val asks = vm.prose.of(server.id, p)?.line()
-                            AgentTile(p.initial, p.status, size = 36, command = asks != null && p.atPrompt)
+                            val asks = vm.prose.of(server.id, p)?.line() ?: vm.waiting.lineOf(server.id, p, vm.fleetStates[server.id]?.panes.orEmpty())
+                            AgentTile(p.initial, p.status, size = 36, command = asks != null)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(sessionName(p), color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 asks?.let { ProseLine(it) }
@@ -304,7 +302,7 @@ fun TabsScreen(vm: AppViewModel) {
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,
-                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in needsYou, asks = asking[p.id],
+                        chatDraft = p.id in pending, blocked = blocked, commandPending = p.id in commandPending, asks = asking[p.id],
                         answer = vm.heldAnswers[here to p.id], pinned = pinned,
                         onLongClick = { menu = true },
                     ) { vm.openPane(p.id) }
@@ -328,7 +326,7 @@ fun TabsScreen(vm: AppViewModel) {
                         val urgent = list.first()
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                             Text("Workspace $ws  ", color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            StatusPill(urgent.status, draft = urgent.id in drafts, chatDraft = urgent.id in pending, blocked = blocked, command = urgent.id in needsYou)
+                            StatusPill(urgent.status, draft = urgent.id in drafts, chatDraft = urgent.id in pending, blocked = blocked, command = urgent.id in commandPending)
                         }
                     }
                 }

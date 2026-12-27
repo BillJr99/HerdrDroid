@@ -12282,11 +12282,12 @@ class AppViewModel internal constructor(
         val ids = out.map { it.server.id }.distinct()
         val pending = ids.associateWith { pendingMessagePaneIds(it) }
         val drafts = ids.associateWith { stuckPaneDraftIds(it) }
+        val panesOf = out.groupBy({ it.server.id }, { it.pane })
         return out.map { session ->
             val serverId = session.server.id
             session.copy(pending = session.pane.id in pending[serverId].orEmpty(), blocked = paneBadgesBlocked(serverId),
                 commandPending = waitingBangCard(serverId, session.pane), paneDraft = session.pane.id in drafts.getValue(serverId),
-                asks = prose.of(serverId, session.pane.copy(status = session.status))?.line())
+                asks = prose.of(serverId, session.pane.copy(status = session.status))?.line() ?: waiting.lineOf(serverId, session.pane, panesOf.getValue(serverId)))
         }.sortedWith(compareBy({ paneAttention(it.status, it.pending, it.blocked, it.commandPending || it.asks != null, it.paneDraft) }, { !it.pinned },
             { it.server.label.lowercase() }, { it.pane.tabLabel.lowercase() }))
     }
