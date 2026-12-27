@@ -87,6 +87,17 @@ class Gaps(unittest.TestCase):
                 self.assertFalse(a.allowed(p, {}, None))
                 self.assertFalse(a.public_request(a.request(row(tab=p["tab"])), {}, {}, None))
 
+    def test_telegram_aliases_and_masked_dialog_replies(self):
+        p = dict(agent="hermes", tab="worker", label="worker", pane_id="p1", agent_status="blocked")
+        with patch.object(a, "private_lists", return_value=(set(), set())):
+            for alias in ("Hermes Telegram", "hermes_telegram", "hermes-telegram-2"):
+                with self.subTest(alias=alias):
+                    self.assertFalse(a.allowed(dict(p, tab=alias), {}, None))
+        self.assertIsNone(a.question(p, hermes_text(), worker=True))
+        item = a.question(p, hermes_text().replace("touch demo-marker.txt", "demo --password SAMPLE"))
+        with patch.object(a, "read", return_value=dict(item, v=2, answer="Allow once")):
+            self.assertFalse(a.answered(item))
+
     def test_hermes_history_and_changed_occupant(self):
         p = dict(agent="hermes", tab="t", pane_id="p1", agent_status="blocked", terminal_id="t1", state_change_seq=1)
         text = hermes_text()

@@ -81,15 +81,15 @@ internal data class AdviceQuestion(
 }
 
 /** Telegram panes stay out even when hermes CLI panes share: direct messages are never coordinator input. */
-internal fun isHermesTelegramName(name: String): Boolean =
-    name.equals("hermes-telegram", true) || name.startsWith("hermes-telegram-", true)
+private val telegramName = Regex("^hermes[-_ ]telegram(?:[-_ ]|$)", RegexOption.IGNORE_CASE)
+internal fun isHermesTelegramName(name: String): Boolean = telegramName.containsMatchIn(name)
 
 internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn: Boolean = false): Boolean =
     privatePane == false && coordinatorLabel.matches(agent.orEmpty()) && coordinatorLabel.matches(coordinatorTab) &&
         !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe &&
         (includeOwn && sameOccupant(this, target) || id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
             !coordinatorTab.equals(target.coordinatorTab, true)) &&
-        listOfNotNull(agent, tabLabel, serverTabLabel).none(::isHermesTelegramName)
+        listOfNotNull(agent, tabLabel, serverTabLabel, title).none(::isHermesTelegramName)
 
 /** The command text a card shows, whole or cut: its command block, or the question when the box only shows rows. */
 internal fun visibleCommand(p: Prompt): String {
@@ -194,9 +194,10 @@ internal fun adviceForPrompt(
         val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
             (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
             !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
-        // A half-drawn command still asks, saying it is not complete; the coordinator recommends no on cut text.
+        // Keep a diagnostic description for cards that cannot receive advice.
         val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
-        return listOf(candidate(server, pane, "permission:" + hashFields(listOf(pane.agent.orEmpty(), occurrence, p.approvalIdentity.orEmpty().takeUnless { hidden }.orEmpty())), 0, "${p.question}\n$asked$incomplete",
+        val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence, if (hidden) "" else p.approvalIdentity.orEmpty()))
+        return listOf(candidate(server, pane, "permission:$identity", 0, "${p.question}\n$asked$incomplete",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound))
     }
     if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
@@ -255,7 +256,10 @@ internal fun AppViewModel.adviceQuestions(
             val open = if (server == current?.id) questionsFor(pane.id).lastOrNull()?.takeIf {
                 it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
             } else null
-            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), open?.key.orEmpty()))
+            // The feed preserves both values across redraws. Its counter alone restarts with the app.
+            val occurrence = if (asksPermission(prompt) && entry != null && entry.generation > 0)
+                "feed:${entry.since}:${entry.generation}" else open?.key.orEmpty()
+            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), occurrence))
         }
         for (wait in prose.open()) {
             if (wait.serverId == server && allowed(wait.pane)) addAll(adviceForProse(server, wait.pane, wait.question, wait.mark))

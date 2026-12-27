@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun supportsPermissions(info: JSONObject) = info.optString("version") == "1.4.0"
+
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&
         info.opt("running") == true && now - info.optLong("last_round", 0) in -15L..90L
@@ -53,7 +55,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     // Only 1.4 distinguishes a permission occurrence from a text-only question.
     fun permissions(server: String): Boolean {
         val check = status(server) ?: return false
-        return check.info == null && server !in errors || check.info?.optString("version") == "1.4.0"
+        return server !in errors && (check.info == null || supportsPermissions(check.info))
     }
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true

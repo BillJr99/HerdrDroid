@@ -135,8 +135,32 @@ class AdviceApprovalsGaps237Test {
     }
 
     @Test fun telegramAliasesNeverShare() {
-        for (name in listOf("hermes-telegram", "Hermes-Telegram-work", "hermes-telegram-2")) {
+        for (name in listOf("Hermes Telegram", "hermes_telegram", "hermes-telegram", "Hermes-Telegram-work", "hermes-telegram-2")) {
             assertTrue(!pane("hermes", "h", name).canShareAdvice(pane(), false))
         }
+    }
+
+    @Test fun queueSharingRequiresKnownPublicEndpoints() {
+        val source = pane("other", "p2", "t2")
+        val lead = pane()
+        val item = row("q1", "demo")
+        fun shares(panes: List<Pane>, sourcePrivate: Boolean?, targetPrivate: Boolean?) =
+            item.canShareWith(lead, panes) { if (it == lead) targetPrivate else sourcePrivate }
+        assertTrue(shares(listOf(source), false, false))
+        for (privacy in listOf(true, null)) {
+            assertTrue(!shares(listOf(source), privacy, false))
+            assertTrue(!shares(listOf(source), false, privacy))
+        }
+        assertTrue(!shares(emptyList(), false, false))
+        assertTrue(!shares(listOf(source, source.copy(id = "other")), false, false))
+        assertTrue(!shares(listOf(source.copy(agent = "other-agent")), false, false))
+    }
+
+    @Test fun checkedPluginVersionGatesPermissionsOnly() {
+        fun supports(version: String) = com.billmongan.herdrdroid.plugins.supportsPermissions(
+            org.json.JSONObject().put("version", version))
+        assertTrue(supports("1.4.0"))
+        assertTrue(!supports("1.3.0"))
+        assertTrue(!supports(""))
     }
 }

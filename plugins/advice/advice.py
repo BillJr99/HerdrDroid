@@ -150,7 +150,7 @@ def private_error():
 
 
 def telegram(names):
-    return any(re.match(r"^hermes-telegram(?:-|$)", name, re.I) for name in names)
+    return any(re.match(r"^hermes[-_ ]telegram(?:[-_ ]|$)", name, re.I) for name in names)
 
 
 def allowed(p, cfg, setup):
@@ -589,6 +589,7 @@ def question(p, text, *, worker=False):
     rows = ANSI.sub("", text).rstrip().splitlines()
     blocked = p["agent_status"] == "blocked"
     menu = dialog(p, rows)
+    restricted = False
     if menu:
         ask, picks, command, permission = menu
         if SENSITIVE.search("\n".join([ask] + picks)):
@@ -600,6 +601,7 @@ def question(p, text, *, worker=False):
             # Only the phone has the matching question log occurrence. Its v1 request owns this dialog.
             if worker:
                 return None
+            restricted = not command or command == "the command is masked" or bool(SENSITIVE.search(command) or CUT.search(command))
             if SENSITIVE.search(command):
                 context = "the command is masked"
             elif not command:
@@ -649,7 +651,10 @@ def question(p, text, *, worker=False):
             return None
         picks, context = [], ""
         key = digest(json.dumps([p["pane_id"], ask]))
-    return dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
+    item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
+    if restricted:
+        item["restricted"] = True
+    return item
 
 
 def request(row):
@@ -845,6 +850,8 @@ def advice_key(item):
 
 
 def answered(item, routes=None):
+    if item.get("restricted"):
+        return False
     obj = read(SUGGESTIONS / (item["id"] + ".json"))
     if not obj or obj.get("id") != item["id"] or obj.get("digest") != item["digest"]:
         return False

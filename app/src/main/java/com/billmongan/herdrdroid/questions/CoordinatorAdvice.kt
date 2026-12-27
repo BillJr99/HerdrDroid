@@ -214,9 +214,14 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     }
 }
 
-/** An unknown or ambiguous queue owner cannot consent to sharing. */
-internal fun AppViewModel.shareRequest(row: AskRow, lead: Pane): Boolean {
-    val source = sessions().filter { it.server.id == row.serverId }.map { it.pane }
-        .singleOrNull { row.item.namesPane(it) || row.item.pane == it.id } ?: return false
-    return source.canShareAdvice(lead, paneIsPrivate(row.serverId, source), includeOwn = true)
+internal fun AppViewModel.shareRequest(row: AskRow, lead: Pane): Boolean =
+    row.canShareWith(lead, sessions().filter { it.server.id == row.serverId }.map { it.pane }) {
+        paneIsPrivate(row.serverId, it)
+    }
+
+/** Both ends must still be public, and the request must have one live owner. */
+internal fun AskRow.canShareWith(lead: Pane, panes: List<Pane>, privatePane: (Pane) -> Boolean?): Boolean {
+    val source = panes.singleOrNull { item.namesPane(it) || item.pane == it.id } ?: return false
+    if (item.agent.isNotBlank() && !item.agent.equals(source.agent, true)) return false
+    return privatePane(lead) == false && source.canShareAdvice(lead, privatePane(source), includeOwn = true)
 }

@@ -7,8 +7,8 @@ phone is off. You decide whether to send an answer.
 Update the plugin to 1.4.0 on the Plugins page for permission recommendations.
 With 1.3.0 the app can still show advice on ordinary questions. For a permission
 dialog, keep the phone connected. The phone matches the command and choices to
-the current agent, terminal or session, and the open request in the question log
-or tool call. It skips permission advice if it cannot identify that occurrence,
+the current agent, terminal or session, and the open request in the question list,
+log or tool call. It skips permission advice if it cannot identify that occurrence,
 if the command is incomplete or if it may contain a secret. The server worker
 handles queue requests and ordinary questions while the phone is away.
 
