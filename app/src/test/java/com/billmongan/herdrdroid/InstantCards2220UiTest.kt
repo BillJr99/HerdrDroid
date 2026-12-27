@@ -203,6 +203,29 @@ class InstantCards2220UiTest {
         assertTrue("${vm.lastToast}", "no longer on the screen" in vm.lastToast.orEmpty())
     }
 
+    /** 2.3.6 (the user: "it sits with the button greyed out like it is thinking about sending"). */
+    @Test fun theTappedRowSaysSendingAndThenSentWhileTheAgentStillDrawsTheQuestion() = run {
+        show()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var waiting = false
+        vm.submitReceiptPause = { waiting = true; gate.await() }
+        var atTheCheck: String? = null
+        beforeCheck = { atTheCheck = vm.heldTitle(vm.heldAnswer("fixture", "p1")) }
+        option("Yes").performClick()
+        drainWithTime { waiting }
+        rule.waitForIdle()
+        assertEquals("not called sent before the computer took it", "Sending\u2026", atTheCheck)
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("Sent, waiting for Claude", substring = true)
+        option("Yes").assertTextContains("\u2713 Sent", substring = true)
+        rule.onNodeWithText("\u2713 Sending\u2026", substring = true).assertDoesNotExist()
+        assertEquals("one tap, one set of keys", listOf("enter"), sent)
+        frame = answered
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf("enter"), sent)
+        assertNull(vm.heldAnswer("fixture", "p1"))
+    }
+
     @Test fun aLinkLostAfterTheKeysIsNeverSentAgain() = run {
         show()
         dropLinkOnKeys = "enter"

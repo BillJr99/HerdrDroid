@@ -24,6 +24,26 @@ class VibeDraftRewrap2215Test {
     private val edited = b.replace("blocking findings", "blocking issues")
     private val footerMoved = a.replace(" 3% ", " 4% ")
 
+    @Test fun aSecondPhoneCannotEnterWhileTheFirstHoldsTheLock() {
+        val py = python()
+        assumeTrue("needs python3", py != null)
+        val dir = createTempDirectory("draft-lock").toFile()
+        val lock = DRAFT_SEND_LOCK.replace("/tmp/", "./")
+        fun run(command: String) = ProcessBuilder(py!!, "-c", lock, "fixture", command)
+            .directory(dir).redirectErrorStream(true).start()
+        val first = run("echo ready && read release")
+        try {
+            assertEquals("ready", first.inputStream.bufferedReader().readLine())
+            assertEquals(3, run("exit 1").waitFor())
+            first.outputStream.bufferedWriter().use { it.write("release\n") }
+            assertEquals(0, first.waitFor())
+            assertEquals(0, run("exit 0").waitFor())
+        } finally {
+            first.destroy()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun `the same Vibe draft wrapped two ways reads as two texts row by row, and as one by its words`() {
         val da = checkNotNull(paneDraftOf(a, "vibe")).text
         val db = checkNotNull(paneDraftOf(b, "vibe")).text

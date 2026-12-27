@@ -297,7 +297,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
      * sending would be wrong (another agent, a question, an empty box, other text), and then [stopNote] holds the one
      * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
      */
-    suspend fun sendOnTap(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
+    suspend fun sendOnTap(
+        server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port,
+        watchInBackground: Boolean = false,
+    ): Outcome {
         val key = server to shown.id
         val name = shown.agentName
         fun stop(outcome: Outcome, why: String): Outcome {
@@ -390,7 +393,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     passes = false
                     return@repeat
                 }
-                return confirmSent(key, shown, shownText, allowed, port)
+                // The chat checks the log before any further Enter. Other callers verify the box here.
+                return if (watchInBackground) Outcome.SENT else confirmSent(key, shown, shownText, allowed, port)
             }
             return if (passes) pass(why) else stop(outcome, why)
         } finally {
@@ -643,6 +647,18 @@ internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean {
     return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && GROK_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
 }
 
+/**
+ * How many user messages in an agent's log say [text] (2.3.6, hd236-drafts A). The log is what
+ * proves a draft went: a wrapped draft lands as one record whose rows break at other words, so the
+ * words are compared ([sameDraftText]) rather than the exact characters. Counted, not merely present,
+ * because the user may have sent the same words twice on purpose.
+ */
+internal fun logSends(items: List<com.billmongan.herdrdroid.transcript.Item>, text: String): Int {
+    val want = text.trim()
+    if (want.isEmpty()) return 0
+    return items.count { it is com.billmongan.herdrdroid.transcript.UserItem && !it.sending && sameDraftText(it.text, want) }
+}
+
 /** What the chat says after Send draft or Clear draft (2.1.0). */
 internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
     PaneDraftAction.Outcome.SENT -> "Draft sent to $agent."
@@ -662,15 +678,17 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
         else "Not sent: Enter could pick a highlighted command or suggestion instead, or $agent isn't idle. Nothing was typed."
     PaneDraftAction.Outcome.UNCERTAIN ->
         if (clear) "Backspace was pressed, but the app couldn't confirm that $agent's input box is empty. Enter was not pressed. Check Terminal."
-        else "The app pressed Enter but couldn't confirm the draft went. Check the chat before trying again."
+        else "The app pressed Enter. Check the chat before trying again."
 }
 
 /**
- * Why Send draft is off for [draft] now, or null (2.1.0). Enter in a box that shows a command or
- * suggestion list, or whose draft starts a command ("/", "!") or ends in a "/" or "@" word, may
- * pick the highlighted entry (a /clear, say) rather than send the text. And only an idle agent
- * gets it, as with a relayed prompt. 2.2.20: the lost-Enter watch gives the text the app [sent]; a box that
- * holds exactly that goes also when it ends in a path the app wrote ([LostEnter.typedPath]).
+ * Why a tap on Send draft waits rather than typing at once for [draft], or null (2.1.0; the wording since 2.3.6, when
+ * the card's Send stopped being greyed out for these). Enter in a box that shows a command or suggestion list, or whose
+ * draft starts a command ("/", "!") or ends in a "/" or "@" word, may pick the highlighted entry (a /clear, say)
+ * rather than send the text, and only an idle agent gets it, as with a relayed prompt. The action itself still stops
+ * for good on the first two, so nothing runs the wrong thing; a busy pane is waited out. 2.2.20: the lost-Enter watch
+ * gives the text the app [sent]; a box that holds exactly that goes also when it ends in a path the app wrote
+ * ([LostEnter.typedPath]).
  */
 internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, sent: String? = null): String? {
     val own = sent?.takeIf { LostEnter.typedPath(it) && LostEnter.same(it, draft.text) }
@@ -678,10 +696,12 @@ internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     val path = own != null && "/.herdrdroid/" in last
     return when {
-        draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."
+        // 2.3.6: these say why a tap waits, not why the button is grey; the card keeps Send tappable and the app takes
+        // the tap at once, then waits out what passes by itself.
+        draft.partial -> "Sending waits: the box holds more rows than the screen shows, so the app reads it again. You can also send it at the computer."
         draft.menu || !path && (text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@")) ->
-            "Send draft is off: Enter could pick a highlighted command or suggestion instead. Finish it or clear it at the computer."
-        status != Status.IDLE && status != Status.DONE -> "Send draft is available when $agent is idle."
+            "Sending waits: Enter could pick a highlighted command or suggestion instead. Finish it, or clear the draft."
+        status != Status.IDLE && status != Status.DONE -> "Sending waits until $agent is idle."
         else -> null
     }
 }

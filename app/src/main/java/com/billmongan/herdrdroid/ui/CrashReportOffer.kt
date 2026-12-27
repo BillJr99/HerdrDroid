@@ -2,19 +2,16 @@ package com.billmongan.herdrdroid.ui
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import com.billmongan.herdrdroid.AppViewModel
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import com.billmongan.herdrdroid.R
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,21 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
-import com.billmongan.herdrdroid.diag.issueNumber
 import java.io.File
 
 /** Puts a report on the open server, then says what happened. */
@@ -79,6 +71,11 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
                 )
                 result?.let { Said(it, "crash-result") }
                 if (vm != null) CoordinatorButton(vm, report, onDone)
+                // 2.3.6 slice 5: a copy of the report, before it is kept anywhere.
+                IconButton(
+                    onClick = { copyToClipboard(context, report.text); result = "Copied." },
+                    modifier = Modifier.testTag("crash-copy"),
+                ) { Icon(painterResource(R.drawable.ic_copy), contentDescription = "Copy report", tint = Palette.Muted) }
                 onSave?.let { save ->
                     TextButton(
                         enabled = !saving,
@@ -104,21 +101,26 @@ private fun CrashReportDialog(report: PendingCrashReport, onPost: ((PendingCrash
     )
 }
 
+/**
+ * 2.3.6 slice 5: the coordinator part of a report's actions, for a crash file and a problem report alike. [key] names
+ * its ticket; [done] runs after a tap, when the caller closes its own dialog. The button is there even with no
+ * coordinator: off, with the reason under it.
+ */
 @Composable
-private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, close: () -> Unit) {
+internal fun ReportCoordinatorActions(vm: AppViewModel, key: String, done: () -> Unit = {}) {
     val delivery = vm.crashDelivery
     val targets = delivery.targets()
-    var selected by rememberSaveable(report.name) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(key) { mutableStateOf<String?>(null) }
     val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
-    val status = delivery.status(report.name)
+    val status = delivery.status(key)
     Button(
-        onClick = { if (target != null) { delivery.request(report, target); close() } },
-        enabled = delivery.canRequest(report.name) && target != null && target.problem == null,
+        onClick = { if (target != null) { delivery.request(key, target); done() } },
+        enabled = delivery.canRequest(key) && target != null && target.problem == null,
         modifier = Modifier.fillMaxWidth().testTag("crash-coordinator"),
     ) { Text("Send to coordinator") }
     Said(status ?: target?.problem ?: if (target == null) "No coordinator is known."
         else "Goes to ${target.agent} on ${target.label}", "crash-destination")
-    if (delivery.canRequest(report.name)) targets.filter { it != target && it.problem == null }.forEach { other ->
+    if (delivery.canRequest(key)) targets.filter { it != target && it.problem == null }.forEach { other ->
         key(other.server) {
             TextButton(onClick = { selected = other.server }, modifier = Modifier.fillMaxWidth()) {
                 Text("Choose ${other.agent} on ${other.label}")
@@ -127,98 +129,14 @@ private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, clos
     }
 }
 
+/** The offer dialog's own button, so the start-of-run box reads as the list does. */
+@Composable
+private fun CoordinatorButton(vm: AppViewModel, report: PendingCrashReport, close: () -> Unit) =
+    ReportCoordinatorActions(vm, report.name, close)
+
 @Composable
 private fun Said(line: String, tag: String) =
     Text(line, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite })
-
-/** A report's time, from its name, which holds the phone's own time when it was written. */
-private fun written(report: PendingCrashReport): String =
-    Regex("""(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(report.name)?.destructured
-        ?.let { (year, month, day, hour, minute) -> "$year-$month-$day $hour:$minute" }.orEmpty()
-
-/** The app version a report was written by, and the first line of its stack. */
-private fun summary(text: String): Pair<String, String> {
-    val lines = text.lines()
-    val version = lines.firstOrNull { it.startsWith("app version: ") }?.removePrefix("app version: ") ?: "unknown version"
-    return version to lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() }.orEmpty().trim()
-}
-
-/** Diagnostics: every crash and freeze report on this phone. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun CrashReportsRow(onPost: ((PendingCrashReport) -> Unit)? = null, onSave: SaveCrash? = null, vm: AppViewModel? = null) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    var reports by remember { mutableStateOf(CrashReport.pending(context).asReversed()) }
-    var listed by rememberSaveable { mutableStateOf(false) }
-    var viewed by rememberSaveable { mutableStateOf<String?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<PendingCrashReport?>(null) }
-    val save = rememberTextSave({ note = it }) { name -> reports.firstOrNull { "herdrdroid-${it.name}" == name }?.text }
-    // A report written while this screen was up shows when the list is opened.
-    OutlinedButton(onClick = { reports = CrashReport.pending(context).asReversed(); note = null; listed = true }, modifier = Modifier.fillMaxWidth().testTag("crash-reports")) {
-        Text("Crash reports (${reports.size})")
-    }
-    if (reports.isEmpty()) Text("No crashes recorded", color = Palette.Muted, fontSize = 13.sp)
-    if (listed) AlertDialog(
-        onDismissRequest = { listed = false },
-        title = { Text("Crash reports") },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (reports.isEmpty()) "No crashes recorded" else "The newest ${CrashReport.MAX_FILES} are kept on this phone.",
-                    color = Palette.Muted, fontSize = 13.sp)
-                note?.let { Said(it, "crash-note") }
-                reports.forEach { r ->
-                    key(r.name) {
-                        val (version, first) = remember(r) { summary(r.text) }
-                        val issue = CrashReport.issue(r)?.let(::issueNumber)
-                        HorizontalDivider(color = Palette.Line)
-                        Text("${written(r)} · ${r.kind} · $version", color = Palette.Ink, fontSize = 14.sp)
-                        Text(first, color = Palette.Muted, fontFamily = Fonts.Mono, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (vm != null) CoordinatorButton(vm, r) { listed = false }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            @Composable
-                            fun act(label: String, onClick: () -> Unit) = TextButton(
-                                onClick = onClick, modifier = Modifier.semantics { contentDescription = "$label report of ${written(r)}" },
-                            ) { Text(label) }
-                            act("View") { viewed = r.name }
-                            act("Copy") { clipboard.setText(AnnotatedString(r.text)); note = "Copied." }
-                            act("Save…") { save("herdrdroid-${r.name}") }
-                            onSave?.let { put -> act("Save on server") { note = "Saving…"; put(r) { line, _ -> note = line } } }
-                            if (issue != null) act("Open issue #$issue") { openWeb(context, CrashReport.issue(r).orEmpty()) }
-                            else onPost?.let { post -> act("Post to GitHub") { post(r) } }
-                            act("Delete") { deleting = r }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { listed = false }) { Text("Close") } },
-    )
-    reports.firstOrNull { it.name == viewed }?.let { r ->
-        AlertDialog(
-            onDismissRequest = { viewed = null },
-            title = { Text("${r.kind} report, ${written(r)}") },
-            text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp, modifier = Modifier.testTag("crash-text"))
-                }
-            },
-            confirmButton = { TextButton(onClick = { viewed = null }) { Text("Done") } },
-        )
-    }
-    deleting?.let { r ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this report?") },
-            text = { Text("It goes from this phone. A copy saved or shared elsewhere stays there.") },
-            confirmButton = {
-                TextButton(onClick = { deleting = null; CrashReport.discard(r); vm?.crashDelivery?.forget(r.name); reports = CrashReport.pending(context).asReversed() }) { Text("Delete report") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-        )
-    }
-}
 
 internal fun shareCrashReport(context: Context, report: PendingCrashReport): Boolean {
     // The share sheet reads the attachment after this returns, so share a copy in the app's shared

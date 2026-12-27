@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
 import com.billmongan.herdrdroid.diag.Redact
+import com.billmongan.herdrdroid.diag.issueNumber
 import com.billmongan.herdrdroid.herdr.LongText
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
@@ -35,13 +36,40 @@ internal fun reportTarget(server: String, label: String, file: CoordinatorFile?,
 internal suspend fun reportMessage(kind: String, text: String, save: suspend (String) -> String): String {
     require(text.isNotBlank())
     val masked = Redact.text(text).replace(Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b"""), "[server redacted]")
-    val version = masked.lineSequence().firstOrNull { it.startsWith("app version: ") }
-        ?.substringAfter(": ")?.takeIf { it.matches(Regex("[A-Za-z0-9.+_-]{1,64}")) } ?: BuildConfig.VERSION_NAME
+    // A crash file says "app version: 2.3.5"; a problem report says "App: HerdrDroid 2.3.5".
+    val version = masked.lineSequence().mapNotNull { row ->
+        Regex("""(?:app version:|App: HerdrDroid )([A-Za-z0-9.+_-]{1,64})""").find(row)?.groupValues?.get(1)
+    }.firstOrNull() ?: BuildConfig.VERSION_NAME
     val intro = "HerdrDroid $version $kind report from the phone. Please look into it."
     val message = "$intro\n$masked"
     if (LongText.plan(message) is LongText.Plan.Single) return message
     val path = save(masked)
     return "$intro\nFull report: $path\n" + masked.lineSequence().take(10).joinToString("\n")
+}
+
+/**
+ * 2.3.6 slice 5: what one row of the Diagnostics list shows about either kind of report. [at] orders the list,
+ * newest first. [saved] is the server that holds a copy. What the coordinator ticket says is read live, by [name].
+ */
+internal data class ReportEntry(
+    val name: String, val kind: String, val at: Long, val headline: String, val text: String,
+    val saved: String? = null, val issue: String? = null, val reviewId: String? = null,
+)
+
+/** The reports of both kinds on this phone, newest first. */
+internal fun reportEntries(context: android.content.Context, vm: AppViewModel): List<ReportEntry> {
+    val crashes = CrashReport.pending(context).map { r ->
+        val lines = r.text.lines()
+        val version = lines.firstOrNull { it.startsWith("app version: ") }?.substringAfter(": ")?.trim().orEmpty()
+            .ifBlank { "unknown version" }
+        ReportEntry(r.name, r.kind, r.file.lastModified(), version, r.text,
+            issue = CrashReport.issue(r)?.let(::issueNumber))
+    }
+    val problems = vm.failureReports.kept().map { r ->
+        ReportEntry(r.id, "problem", r.lastAt, r.agent, r.text(),
+            r.path?.let { vm.servers.firstOrNull { s -> s.id == r.serverId }?.label ?: "its server" }, r.issue?.let(::issueNumber), reviewId = r.id)
+    }
+    return (crashes + problems).sortedByDescending { it.at }
 }
 
 /** The intent survives a locked start. The normal sealed queue owns the text and the write. */
@@ -60,9 +88,17 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             if (key.startsWith("target:")) {
                 val id = key.removePrefix("target:")
                 known[id] = ReportTarget(id, "", data.optString("agent"), data.opt("problem") as? String)
-            } else if (key in existing) tickets[key] = data
+            } else if (key in existing || vm.failureReports.get(key) != null) tickets[key] = data
             else prefs.edit().remove(key).apply()
         }
+    }
+
+    /** The kind and text a ticket sends, or null when its report is gone. */
+    internal fun body(name: String): Pair<String, String>? = when {
+        name.startsWith("crash-") || name.startsWith("freeze-") ->
+            CrashReport.pending(app).firstOrNull { it.name == name }?.let { it.kind to it.text }
+        // A kept report holds what the review showed: lines taken out stayed out, the sentence went along.
+        else -> vm.failureReports.get(name)?.let { "problem" to Redact.text(it.text()) }
     }
 
     fun forget(name: String) {
@@ -102,13 +138,20 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         prefs.edit().putString(name, data.toString()).apply()
     }
 
-    fun request(report: PendingCrashReport, target: ReportTarget) {
-        if (target.problem != null || !canRequest(report.name) || target !in targets()) return
-        record(report.name, JSONObject().put("server", target.server).put("label", target.label).put("agent", target.agent))
+    fun request(report: PendingCrashReport, target: ReportTarget) = request(report.name, target)
+
+    /** 2.3.6 slice 5: the same delivery for a kept problem report. Nothing is sent until [resume]. */
+    fun request(name: String, target: ReportTarget) {
+        if (body(name) == null) return
+        if (target.problem != null || !canRequest(name) || target !in targets()) return
+        record(name, JSONObject().put("server", target.server).put("label", target.label).put("agent", target.agent))
         if (vm.current?.id != target.server && !vm.locked && !vm.lockUnknown && vm.serverLive(target.server))
             vm.switchTo(target.server, null)
         resume()
     }
+
+    /** How many tickets are open, so a test can tell one tap from two. */
+    internal fun ticketsForTest(): Int = tickets.size
 
     fun status(name: String): String? {
         val data = tickets[name] ?: return null
@@ -178,8 +221,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             vm.viewModelScope.launch {
                 try {
                     val message = withContext(Dispatchers.IO) {
-                        val report = CrashReport.pending(app).first { it.name == name }
-                        reportMessage(report.kind, report.text) { client.uploadVerified(name, it.toByteArray()).path }
+                        val (kind, text) = checkNotNull(body(name)) { "the report is gone" }
+                        reportMessage(kind, text) { client.uploadVerified(name, it.toByteArray()).path }
                     }
                     if (!ready(id) || vm.herdr !== client || tickets[name] !== ticket) return@launch
                     val latest = currentFile(id)

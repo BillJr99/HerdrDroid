@@ -74,6 +74,8 @@ internal class HeldAnswer(
     val tappedAt = android.os.SystemClock.elapsedRealtime()
     var crossedLock = false
     var phase by mutableStateOf(AnswerPhase.SENDING)
+    /** 2.3.6: the computer made its check and took the answer's own keys or text, so the card may say that it was sent. */
+    var arrived by mutableStateOf(false)
     /** Why it was dropped. */
     var note by mutableStateOf<String?>(null)
     /** It has waited, so the box it was typed in is gone. */
@@ -88,7 +90,7 @@ internal class HeldAnswer(
     /** The app saw this question close, so a prompt with the same words is a later one. */
     var closed = false
     /** The keys went out, or may have, though nothing confirmed it: "not sent" would be wrong. */
-    var mayHaveGone = false
+    var mayHaveGone by mutableStateOf(false)
     /** When it was dropped. */
     var endedAt = 0L
     /** It waited long enough for another question to have come up, so [above] must still be there. */
@@ -147,6 +149,9 @@ internal class AnswerAttempt {
         if (input is CardInput.Text && !input.enter && of?.act is AnswerAct.Typed) text = true else committed = true
     }
 
+    /** The computer took the input. Arrows, and text with no Enter yet, are not the answer. */
+    fun arrived() { if (committed) of?.arrived = true }
+
     /** The state to go [back] to when the computer refused the input before typing any of it. */
     fun mark() = Triple(wrote, text, committed)
     fun back(to: Triple<Boolean, Boolean, Boolean>) { wrote = to.first; text = to.second; committed = to.third }
@@ -193,7 +198,9 @@ internal fun AppViewModel.heldAnswer(server: String?, paneId: String): HeldAnswe
 
 /** What the card's title says while [a] is on its way or after it was dropped; null with no answer. */
 internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
-    AnswerPhase.SENDING -> "Sending"
+    AnswerPhase.SENDING -> if (a.arrived) "Sent, waiting for ${a.pane.agentName.ifBlank { "the agent" }}" else
+        // Nothing can tell yet: the card says only that the app checks.
+        if (a.mayHaveGone) null else "Sending\u2026"
     AnswerPhase.HELD -> if (a.noPlace && serverLive(a.server)) ANSWER_NO_PLACE else if (serverLive(a.server)) QUEUED_SENDS_WHEN_READY else WILL_SEND_WHEN_CONNECTED
     // In the title, which is in view: the whole reason is under the options, and may be below the end of the chat.
     AnswerPhase.DROPPED -> when {

@@ -449,7 +449,6 @@ class ComposeUiTest {
                         title = "Waiting to reconnect",
                         text = pending.text,
                         onRemove = { vm.dismissPending(pending.id) },
-                        sendLabel = "Resend",
                         onSend = null,
                     )
                 }
@@ -459,8 +458,9 @@ class ComposeUiTest {
             vm.sendMessage(target, "First message")
             vm.sendMessage(target, "Second message")
         }
-        rule.onAllNodesWithText("Remove").assertCountEquals(2)
-        rule.onAllNodesWithText("Remove")[0].performClick()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        rule.onNodeWithText("First message").performTouchInput { longClick() }
+        rule.onNodeWithText("Remove").performClick()
         rule.onNodeWithText("First message").assertDoesNotExist()
         rule.onNodeWithText("Second message").assertIsDisplayed()
         rule.runOnIdle {
@@ -478,9 +478,7 @@ class ComposeUiTest {
                 title = "Waiting for the input line",
                 text = "A pending message",
                 onRemove = { removed++ },
-                sendLabel = null,
                 onSend = { forced++ },
-                forceSendMenu = true,
             )
         }
         val message = rule.onNodeWithText("A pending message")
@@ -488,7 +486,7 @@ class ComposeUiTest {
         rule.onNodeWithText("Force send immediately").performClick()
         rule.runOnIdle { assertEquals(1, forced) }
         message.performTouchInput { longClick() }
-        rule.onAllNodesWithText("Remove").assertCountEquals(2)[1].performClick()
+        rule.onNodeWithText("Remove").performClick()
         rule.runOnIdle { assertEquals(1, removed) }
     }
 
@@ -499,12 +497,13 @@ class ComposeUiTest {
                     title = "Waiting for the input line",
                     text = "A held message",
                     onRemove = {},
-                    sendLabel = "Force send immediately",
                     onSend = {},
-                    forceSendMenu = true,
                 )
             }
         }
+        rule.onNodeWithText("Force send immediately").assertDoesNotExist()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        rule.onNodeWithText("A held message").performTouchInput { longClick() }
         rule.onNodeWithText("Force send immediately").assertIsDisplayed()
         rule.onNodeWithText("Remove").assertIsDisplayed()
     }

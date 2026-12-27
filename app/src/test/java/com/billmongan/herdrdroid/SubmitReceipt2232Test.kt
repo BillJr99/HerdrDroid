@@ -142,6 +142,26 @@ class SubmitReceipt2232Test {
         assertStillHeld()
     }
 
+    /** 2.3.6 (the user: "Omp says the app can't tell if the answer went through"): omp drew the box on for many seconds. */
+    @Test fun ompDrawingTheAnsweredBoxForTwentySecondsIsNoReasonToAsk() {
+        val f = SuccessiveCardAnswerTest.Fixture("omp", res("/screens/omp/sim/question.ansi"))
+        try { f.apply {
+            val began = android.os.SystemClock.elapsedRealtime()
+            waitsPass { if (android.os.SystemClock.elapsedRealtime() - began > 20_000) { frame = "Done.\n\n> "; status(Status.WORKING) } }
+            readSelectedPane()
+            val card = displayed()
+            val choice = card.choices.first()
+            vm.giveCardAnswer("p1", vm.pane("p1"), card, AnswerAct.Pick(choice), choice.label)
+            drainUntil { !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING }
+            assertNull("${vm.heldAnswer("fixture", "p1")?.note}", vm.heldAnswer("fixture", "p1"))
+            assertTrue("it waited", android.os.SystemClock.elapsedRealtime() - began > 20_000)
+            assertEquals("one command, one Enter: $sent", 1, sent.sumOf { Regex("\\benter\\b").findAll(it).count() })
+        } } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     // ---- the note comes with the buttons ----
 
     @Test fun aTapLandsAsSoonAsTheCardShowsTheNote() = permission {

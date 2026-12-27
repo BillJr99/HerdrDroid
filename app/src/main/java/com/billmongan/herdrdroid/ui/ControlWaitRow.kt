@@ -27,7 +27,7 @@ internal fun controlBusyNote(pane: Pane, status: Status, control: PaneControl, c
         // A mode whose way can pass Claude's Bypass or Vibe's Auto approve waits for the turn instead.
         if (control == PaneControl.MODE && PaneControls.modes(pane.agent)?.let { s -> s.crossesApproveAll || s.cycle?.contains("bypass") == true } == true)
             " A mode it can only reach past one that approves everything waits until it is done." else ""
-    else -> "${pane.agentName} is working. What you pick waits until it is done, or use Send now on the waiting row."
+    else -> "${pane.agentName} is working. What you pick waits until it is done, or long-press the waiting row and choose Send now."
 }
 
 /** 2.2.33: a mode, thinking, model or session change that waits for its pane, with Send now while a turn is in its way. */
@@ -38,7 +38,6 @@ internal fun ControlWaitRow(vm: AppViewModel, paneId: String, row: PaneControlSt
         title = if (vm.linkDown) WAITING_TO_CONNECT else "Waiting", text = row.what, note = vm.controlRowNote(row),
         onRemove = { vm.cancelControlWait(row.key) },
         sendLabel = "Send now".takeIf { stops }, onSend = { vm.askControlNow(row, paneId) }.takeIf { stops },
-        forceSendMenu = true, menuSendLabel = "Send now",
     )
 }
 

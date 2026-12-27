@@ -860,7 +860,7 @@ class AppViewModel internal constructor(
      */
     internal data class PaneDraftShown(
         val target: CardTarget, val text: String, val actionable: Boolean, val clearable: Boolean,
-        /** Why Send draft is off now ([com.billmongan.herdrdroid.herdr.draftSendBlock]), or null. */
+        /** Why a tap on Send draft waits rather than typing now ([com.billmongan.herdrdroid.herdr.draftSendBlock]), or null. */
         val sendNote: String? = null,
         /** True only while a verified draft is retained display-only beneath an active question. */
         val heldByQuestion: Boolean = false,
@@ -877,6 +877,19 @@ class AppViewModel internal constructor(
         internal set(value) { paneDraftShown = value }
     /** "send" or "clear" while a draft action runs, per (server, pane). */
     internal var draftActions by mutableStateOf<Map<Pair<String, String>, String>>(emptyMap())
+    /**
+     * 2.3.6 (hd236-drafts A): what the card says while the app looks in the agent's log for a Send draft,
+     * per (server, pane). The log decides; a box read empty alone is not proof.
+     */
+    internal var draftWatches by mutableStateOf<Map<Pair<String, String>, com.billmongan.herdrdroid.DraftWatch>>(emptyMap())
+        internal set
+    /** 2.3.6 A: the send watch still running per (server, pane), so a second tap does not start another. */
+    internal val draftWatchJobs = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+    /** Start of this uninterrupted observation of the selected composer's contents. */
+    internal var stuckDraftSince = 0L
+
+    /** 2.3.6 C: the exact drafts already sent by the app itself, so one is never sent twice. */
+    internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Pair<Pair<String, String>, String>, Boolean>()
     fun paneDraftBusy(paneId: String): String? = current?.id?.let { draftActions[it to paneId] }
     /**
      * The last styled verdict and what it was read for (2.1.0): the pane, the input line on the plain
@@ -972,6 +985,8 @@ class AppViewModel internal constructor(
     /** hd232-ask-two: the last asked pairs on this phone, sealed as typed answers are. */
     internal val askTwoStore by lazy { openAskTwo(getApplication()) }
     internal val turnProofs = TurnProofs(getApplication<Application>().getSharedPreferences("turn-proof", android.content.Context.MODE_PRIVATE))
+    /** 2.3.6 (hd236-drafts C): send a draft that has sat unchanged, on by default, from Settings. */
+    internal val stuckDrafts = StuckDrafts(getApplication())
     internal val runAsMeProgram: ByteArray by lazy {
         getApplication<Application>().assets.open("run_as_me.py").use { it.readBytes() }
     }
@@ -3530,6 +3545,7 @@ class AppViewModel internal constructor(
         current?.id?.let { prefs.lastAgent = "$it|$paneId" }
         val from = (screen as? Screen.Agent)?.paneId
         if (from == paneId) chatVisit.reopen()
+        draftWatches = draftWatches.filterKeys { draftWatchJobs[it]?.isActive == true }
         paneOpenedAt = android.os.SystemClock.elapsedRealtime()
         if (from != null && from != paneId) DiagLog.log("nav", "agent view $from -> $paneId ($why)")
         seenInApp["${current?.id}|$paneId"] = System.currentTimeMillis()
@@ -6859,7 +6875,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    private fun lostEnterPort(server: String, shown: Pane, h: Herdr, connection: Any, allowed: () -> Boolean) =
+    internal fun lostEnterPort(server: String, shown: Pane, h: Herdr, connection: Any, allowed: () -> Boolean) =
         object : PaneDraftAction.Port {
             override suspend fun pane(id: String) = quietly { if (it === h) it.cardPane(id, connection) else null }
             override suspend fun viewport(id: String) =
@@ -8632,6 +8648,7 @@ class AppViewModel internal constructor(
                 h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                     onShellFallback = { shellCheckFallback(server) })
             }
+            attempt?.arrived()
             answeredElsewhere(server, paneId)
             (server to paneId).let { if (input is CardInput.Text && !input.enter) typedNoEnter.add(it) else typedNoEnter.remove(it) }
         } catch (e: Exception) {
