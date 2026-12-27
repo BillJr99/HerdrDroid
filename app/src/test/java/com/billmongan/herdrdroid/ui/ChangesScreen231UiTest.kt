@@ -62,7 +62,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h1400dp")
-class ChangesScreen231UiTest {
+open class ChangesScreen231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
