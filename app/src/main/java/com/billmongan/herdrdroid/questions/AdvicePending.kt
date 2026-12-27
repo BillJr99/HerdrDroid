@@ -18,7 +18,8 @@ import com.billmongan.herdrdroid.plugins.pluginChecks
 internal fun AppViewModel.adviceRequestOut(serverId: String, paneId: String, prompt: Prompt?): Boolean {
     if (locked || !coordinatorAdviceEnabled(serverId)) return false
     val pane = paneOn(serverId, paneId) ?: return false
-    val shown = prompt ?: cardCache.get(serverId, paneId, pane)?.prompt ?: return false
+    val shown = prompt ?: cardCache.get(serverId, paneId, pane)?.prompt ?: cardCache.peek(serverId, paneId)?.prompt
+        ?: return false
     if (questionAdvice(serverId, paneId, shown) != null) return false
     val asked = adviceForPrompt(serverId, pane, shown).singleOrNull() ?: return false
     val prefs = getApplication<Application>().getSharedPreferences("question-advice", Context.MODE_PRIVATE)

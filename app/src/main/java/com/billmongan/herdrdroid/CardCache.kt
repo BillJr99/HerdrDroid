@@ -50,6 +50,9 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     /** When the pane's card was last read, however old that is. */
     fun seenAt(server: String, pane: String): Long? = cards[key(server, pane)]?.at
 
+    /** hd237-advice-in-place: the last card whatever the pane's status now, for the pending-request hold only. */
+    fun peek(server: String, pane: String): CachedCard? = cards[key(server, pane)]
+
     private fun CachedCard.fits(now: Pane) = now.sameCardOccupant(pane) &&
         (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN)
 
