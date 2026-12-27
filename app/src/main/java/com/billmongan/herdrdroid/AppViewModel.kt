@@ -11284,7 +11284,8 @@ class AppViewModel internal constructor(
                         if (foreground && herdr === h) { refreshPanes(); panes } else null
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
-                delay(if (r == null) NeedsYouCadence.WAIT_RETRY_MS else NeedsYouCadence.pauseAfter(r.wake != null, r.elapsedMs, NeedsYouCadence.PUSH_WAIT_MS))
+                // The wait itself says how long to pause: 2 s after a wake, 4 s after empty wakes (2.3.6, point 12).
+                delay(if (r == null) NeedsYouCadence.WAIT_RETRY_MS else r.delayMs)
             }
         }
     }
