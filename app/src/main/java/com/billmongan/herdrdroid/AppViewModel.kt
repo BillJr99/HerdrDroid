@@ -10101,18 +10101,6 @@ class AppViewModel internal constructor(
             suspend fun send(input: CardInput, permit: WritePermit = WritePermit { current() }) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection, permit, remembered = false)
             }
-            // Every read between the keys must still be the card's own question.
-            // A new question with the same option keys would otherwise take the note and the Enter.
-            fun sameQuestion(live: Prompt): Boolean {
-                if (live.codexQuestion != prompt.codexQuestion || live.claudeAsk != prompt.claudeAsk ||
-                    live.museAsk != prompt.museAsk) return false
-                if (live.question.trim() != prompt.question.trim()) return false
-                if (live.choices.isEmpty()) return true // an open Muse note keeps the highlight, no buttons
-                if (live.choices.size != prompt.choices.size) return false
-                return live.choices.indices.all {
-                    live.choices[it].keys == prompt.choices[it].keys && live.choices[it].label == prompt.choices[it].label
-                }
-            }
             // 1. The highlight goes to the chosen option, checked.
             val moveAll = moveKeys(live, choice) ?: run {
                 refusal = "Nothing sent. The option has no keys on this card."; return@answerCardInput false
@@ -10121,29 +10109,24 @@ class AppViewModel internal constructor(
             val nav = if (live.codexQuestion && moveAll.lastOrNull() == "tab") moveAll.dropLast(1) else moveAll
             if (nav.isNotEmpty()) {
                 send(CardInput.Keys(nav))
-                val moved = t.readUntil(h, prompt, fits = { _, live -> sameQuestion(live) }) { it.first.selected == choice.keys }
+                val moved = t.readUntil(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) }) { it.first.selected == choice.keys }
                     ?: run { refusal = "Nothing sent. The option never took the highlight."; return@answerCardInput false }
                 live = moved.first
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             }
             // 2. The dialog's own note affordance, then the words without Enter.
-            val noteKey = when {
-                live.codexQuestion -> "tab"
-                live.museAsk -> "tab"
-                live.claudeAsk -> "n"
-                else -> null
-            }
+            val noteKey = dialogNoteKey(live)
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
             // The note editor redraws the frame; take a fresh guarded read before typing, or the
             // stale digest would refuse the very next key.
-            val opened = t.freshAnswerGuarded(h, prompt, fits = { _, live -> sameQuestion(live) })
+            val opened = t.freshAnswerGuarded(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) })
                 ?: run { refusal = "Nothing sent. The note editor never came up."; return@answerCardInput false }
             live = opened.first
             proof = opened.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             send(CardInput.Text(text, enter = false))
             // 3. Read back that the note stands with that very option before anything is submitted.
-            val seen = t.readUntil(h, prompt, fits = { _, live -> sameQuestion(live) }) { r ->
+            val seen = t.readUntil(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) }) { r ->
                 r.first.selected == choice.keys && r.first.noteText?.trim() == text
             }
             if (seen == null) {
