@@ -66,6 +66,7 @@ import com.billmongan.herdrdroid.herdr.arrangePanes
 import com.billmongan.herdrdroid.quota.QuotaReport
 import com.billmongan.herdrdroid.openNewTask
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.plugins.pluginChecks
 
 /**
  * The drawer: every agent (and, since 2.2.18, every plain shell tab) on every server in one list, grouped by status and tagged with its
