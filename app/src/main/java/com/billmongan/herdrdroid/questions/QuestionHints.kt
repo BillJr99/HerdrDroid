@@ -137,22 +137,38 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private val late = mutableStateMapOf<String, Set<String>>()
     private val probes = mutableStateMapOf<String, TmpProbeResult>()
     private val lateClocks = mutableMapOf<String, AdviceClock>()
+    /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
+    /** Per server, like [known]: one pass must never drop another server's minute. */
+    private val seen = mutableStateMapOf<String, Map<String, Long>>()
 
     /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(server) || lookup(server, matches) != null) return null
         vm.adviceHold(server)?.let { return it }
+        // hd236 "he is looking at it": a card with no recommendation yet asks the running plugin to
+        // pull it at once, once a minute, in the background and without a touch. An older plugin
+        // answers nothing and the pull says nothing about it.
+        if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
+            val pane = vm.paneOn(server, paneId)
+            val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
+            if (q != null) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
+        }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS && vm.pluginChecks.recommendations.active(server))
                 return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
+            // Same clock and window as an approval; the entry was written by tend, and a missing one counts as now.
+            val noticed = seen[server]?.get(q.key)
+            val sent = noticed == null || SystemClock.elapsedRealtime() - noticed < ON_THE_WAY_MS
+            val asked = awaited[server].orEmpty().any(matches)
+            val idle = vm.adviceWaitsForIdle(server, lead)
             return when {
-                awaited[server].orEmpty().none(matches) && vm.adviceWaitsForIdle(server, lead) -> ADVICE_BUSY
+                !asked && idle -> ADVICE_BUSY
                 q.key in late[server].orEmpty() -> ADVICE_LATE
-                awaited[server].orEmpty().any(matches) -> ADVICE_WAITING
-                else -> ADVICE_SOON
+                asked -> if (sent) ADVICE_WAITING else noRecommendation(server, lead, vm.adviceHold(server))
+                else -> if (sent) ADVICE_SOON else noRecommendation(server, lead, vm.adviceHold(server))
             }
         }
         val probe = probes[server] ?: return ADVICE_SOON
@@ -281,6 +297,11 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     vm.waiting.keptAdvice.questions(lead.coordinatorTab, questions, found)
                     if (!current()) return@launch
                     awaited[server] = asked.filter { it !in found }
+                    // The sixty seconds start where the open question is first noticed, never at a read.
+                    val noticedAt = SystemClock.elapsedRealtime()
+                    val open = questions.associateBy { it.key }
+                    seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
+                        .apply { open.forEach { (key, _) -> putIfAbsent(key, noticedAt) } }
                     known[server] = questions
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
@@ -361,6 +382,17 @@ internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE,
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
+
+/** The plain state once the sixty-second "on its way" window has passed: who holds it, and what it is doing.
+ *  "On hold" only where [AppViewModel.adviceHold] says so; a working coordinator is not on hold. */
+internal fun noRecommendation(server: String, lead: Pane, hold: String?): String {
+    val doing = when {
+        hold != null -> "on hold"
+        lead.adviceBusy -> "still working"
+        else -> "not answering"
+    }
+    return "No recommendation yet: ${lead.coordinatorTab} is $doing."
+}
 
 internal fun AppViewModel.adviceWaitsForIdle(server: String, lead: Pane) = coordinatorAdvice(server) == AdviceMode.IDLE && lead.adviceBusy
 
