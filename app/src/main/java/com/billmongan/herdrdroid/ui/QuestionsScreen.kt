@@ -203,11 +203,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
+    val listed = vm.waiting.listed().filter { (own == null || it.noteKey !in own.asks) &&
+        !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
+    val open = listed.filter { vm.waiting.fresh(it.serverId) }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
     val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && h.noteKey !in openKeys }
     // Also those that are gone, for as long as the page says what came of them.
-    val asks = (open + held).let { it + vm.waiting.batch.leftOver(place, it) }
+    val asks = (listed.filterNot { r -> held.any { it.noteKey == r.noteKey } } + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
     // What the chat shows itself is left to the chat.
     val leftOut: ((String, String, String?) -> Boolean)? = own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } }
@@ -539,7 +541,16 @@ internal fun QuestionsList(
                 })
             }
             add(Slot(w.key) { when (w) {
-                is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
+                is Waiting.Question -> if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
+                    // Plain text only. A saved command cannot offer actions, hints or reminders.
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(w.entry.source.pane.tabName, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                            Text(w.entry.prompt.reminderQuestion(), color = Palette.Ink)
+                            Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
+                        }
+                    }
+                } else KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), ticks = e.prompt?.let { ticks(e, it) },
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
@@ -566,7 +577,7 @@ internal fun QuestionsList(
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
             }
-                remind(w)
+                if (w !is Waiting.Question || w.entry.state != EntryState.READING) remind(w)
             })
         }
         if (top != null && !topFirst) add(Slot("recommended") { top() })

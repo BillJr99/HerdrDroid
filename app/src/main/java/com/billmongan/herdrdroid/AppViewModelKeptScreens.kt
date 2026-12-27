@@ -210,6 +210,7 @@ internal suspend fun AppViewModel.clearKept() {
     // The running stream believes the phone still holds them.
     paneReader.stop()
     cardCache.clear()
+    waiting.preview.clear()
     transcriptCache.clear()
     keptReads.clear()
     switchCache.clearAll()

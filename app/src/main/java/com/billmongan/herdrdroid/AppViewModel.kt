@@ -1970,7 +1970,7 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock == true) {
             writeGate.revokeAll()
             locked = true
-            waiting.code.locked()
+            val countAtLock = waiting.locked()
             forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }
             // Steps still queued never go by themselves after the unlock; the card lists them.
@@ -1990,7 +1990,7 @@ class AppViewModel internal constructor(
             // 2.3.2: the scroll places survive the lock, so unlocking stays where each chat was left.
             // The question cache and the pane reader above still go: the scroll index is not the question text.
             terminalHistoryState = null
-            refreshWaitingSummaryAndTile()
+            refreshWaitingSummaryAndTile(countAtLock)
         }
         return needsUnlock != null
     }
@@ -2695,14 +2695,13 @@ class AppViewModel internal constructor(
     }
 
     /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
-    internal fun refreshWaitingSummaryAndTile() {
+    internal fun refreshWaitingSummaryAndTile(total: Int = openQuestionCount()) {
         syncWidgetWaitingCounts()
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
-        val total = openQuestionCount()
         com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
@@ -7905,7 +7904,7 @@ class AppViewModel internal constructor(
      * and, as candidates, Oh My Pi and pi panes herdr calls working, whose approval or Ask dialog
      * waits while herdr says so (the pane's card shows them whatever herdr reports).
      */
-    private fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
+    internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.status == Status.NEEDS_YOU
             val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
@@ -8086,7 +8085,7 @@ class AppViewModel internal constructor(
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
-        read = { src -> forWaiting(src, readQuestionSource(src)) },
+        read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
@@ -8134,7 +8133,7 @@ class AppViewModel internal constructor(
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
-    internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
+    internal fun visibleInboxQuestions() = waiting.preview.entries()
 
     /** 2.3.0: what came of the last "Answer as recommended". */
     internal val recommendedRun by lazy { com.billmongan.herdrdroid.questions.RecommendedRun(viewModelScope) }

@@ -53,6 +53,8 @@ class QuestionsFeed(
     private val pressHolds = HashSet<String>()
     private val typingHolds = HashSet<String>()
     private var job: Job? = null
+    private val checking = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    internal fun checking(key: String) = checking[key] == true
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val reads = Semaphore(MAX_PARALLEL_READS)
 
@@ -76,13 +78,14 @@ class QuestionsFeed(
     }
 
     /** Stops reading and forgets the list: its entries, their targets and every hold, while preserving question identities for unchanged cards on return. */
-    fun hide() {
+    fun hide(forget: Boolean = false) {
         visible = false
         job?.cancel()
         job = null
+        checking.clear()
         pressHolds.clear()
         typingHolds.clear()
-        val saved = aggregator.snapshotForRestore()
+        val saved = if (forget) emptyMap() else aggregator.snapshotForRestore()
         aggregator = QuestionsAggregator(clock, { ++nextGeneration }, saved)
         entries = emptyList()
     }
@@ -152,7 +155,7 @@ class QuestionsFeed(
         val due = agg.due(REREAD_MS)
         // A kept card can be drawn immediately. Opening the list or regaining a link still needs a live check this round.
         if (visible) for (s in due) {
-            if (agg.entry(s.key)?.state == EntryState.READING) cached(s)?.let { agg.applyRead(s, it) }
+            if (agg.entry(s.key)?.state == EntryState.READING) cached(s)?.let { checking[s.key] = true; agg.applyRead(s, it) }
         }
         publish()
         if (due.isEmpty()) return
@@ -174,6 +177,7 @@ class QuestionsFeed(
                     // The list as it is now: a pane that stopped needing you during the read is settled, not re-filled.
                     agg.update(sources())
                     agg.applyRead(s, r, token)
+                    if (r != null) checking.remove(s.key)
                     if (agg.entry(s.key)?.state == EntryState.ANSWERED) dropCached(s.key)
                     publish()
                 }
