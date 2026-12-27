@@ -60,9 +60,9 @@ internal class HeldAnswer(
     var questionGeneration: Long? = null
     private var follows = 0
     /** Goes on with [live] when that is the same question in another layout, at most [MAX_FOLLOWS] times. */
-    fun follow(live: Prompt): Boolean {
+    fun follow(live: Prompt, queued: Boolean = false): Boolean {
         if (follows >= MAX_FOLLOWS) return false
-        act = followAnswer(prompt, live, act) ?: return false
+        act = (if (queued) followTick(prompt, live, act) else followAnswer(prompt, live, act)) ?: return false
         prompt = live
         follows++
         return true
@@ -188,7 +188,6 @@ internal const val ANSWER_NEEDS_LINK = "Not sent. This question needs the connec
 
 /** Reasons that mean the question is over for this answer. */
 private val OVER = setOf(CURRENT_CARD_NOTE, QUESTION_GONE_NOTE, OCCUPANT_REFUSAL, OMP_ANSWERED_NOTE, ANSWER_MARKED, ANSWER_NEEDS_LINK)
-private const val HOLD_MS = 10 * 60_000L
 private const val MAX_FOLLOWS = 2
 /** The same question is still up after so short a wait. */
 private const val BRIEF_MS = 10_000L
@@ -328,7 +327,7 @@ private fun AppViewModel.givenOnAnOldRead(a: HeldAnswer): Boolean =
     cardCache.seenAt(a.server, a.pane.id)?.let { android.os.SystemClock.elapsedRealtime() - it > BRIEF_MS } == true
 
 /** What tells [a]'s question from a later one with the same words, as the app saw it at the tap. */
-private fun AppViewModel.noteInstance(a: HeldAnswer) {
+internal fun AppViewModel.noteInstance(a: HeldAnswer) {
     if (a.above != null) return
     val open = paneText.takeIf { a.server == current?.id && paneTextPane == a.pane.id && it.isNotEmpty() }
     a.above = open?.let { rowsAboveAsk(it, a.prompt) } ?: cardCache.get(a.server, a.pane.id, null)?.let { rowsAboveAsk(it.screen, a.prompt) }
@@ -491,6 +490,19 @@ internal fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
 }
 
 private suspend fun AppViewModel.carry(a: HeldAnswer) {
+    val result = carryToWrite(a) ?: return
+    sent(a, result)
+}
+
+/** Both held and queued answers wait here until input goes out or a check rules it out. */
+internal suspend fun AppViewModel.carryToWrite(
+    a: HeldAnswer, stillQueued: (() -> Boolean)? = null, beforeAnswer: (() -> Boolean)? = null,
+    onRefused: () -> Unit = {},
+): AnswerAttempt? {
+    fun stopWith(why: String): AnswerAttempt? {
+        if (stillQueued == null) drop(a, why) else a.note = why
+        return null
+    }
     val began = android.os.SystemClock.elapsedRealtime()
     fun waited() = android.os.SystemClock.elapsedRealtime() - began
     val stops = AnswerStops()
@@ -498,7 +510,8 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
     var first = true
     var link: Any? = null
     while (true) {
-        if (waited() > HOLD_MS) return drop(a, ANSWER_WAITED_TOO_LONG)
+        if (stillQueued?.invoke() == false) return stopWith(CURRENT_CARD_NOTE)
+        if (waited() > HOLD_MS) return stopWith(ANSWER_WAITED_TOO_LONG)
         // The tap itself goes at once; later tries only with the app in front, where its checks can run.
         val target = if (first || foreground) heldTarget(a) else null
         if (first) link = target?.connection
@@ -509,26 +522,36 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
         var refused: String? = null
         if (target != null) {
             seen = waited()
-            if (!target.pane.sameCardOccupant(a.pane)) return drop(a, OCCUPANT_REFUSAL)
+            if (!target.pane.sameCardOccupant(a.pane)) return stopWith(OCCUPANT_REFUSAL)
             if (!answerInFlight(a.server, a.pane.id)) {
                 a.phase = AnswerPhase.SENDING
-                val t = attempt(a, target)
-                if (t.committed || t.delivered) return sent(a, t)
+                val t = attempt(a, target, stillQueued, beforeAnswer)
+                if (t.committed || t.delivered) return t
+                if (!t.wrote) onRefused()
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
                 if (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE && t.live?.let(::partlyRead) == true) {
                     // Only a part of it is on the screen: read it whole, as its card is read.
                     val live = t.live?.let { if (!t.wrote && partlyRead(it)) wholeCard(a.server, a.pane.id) ?: it else it }
-                    if (live != null && !t.wrote && a.follow(live)) {
+                    if (live != null && !t.wrote && a.follow(live, stillQueued != null)) {
                         com.billmongan.herdrdroid.diag.DiagLog.log("answer", "${a.pane.id}: the same question is drawn anew; going on with it", a.server)
                         clearCarry(a.server, a.pane.id)
                         continue
                     }
+                    if (stillQueued != null && live != null && !partlyRead(live) && live.question != a.prompt.question)
+                        return stopWith(CURRENT_CARD_NOTE)
                     a.changed = live?.let { whatChanged(a.prompt, it) }
                     a.stopped = stopReason(a.prompt, live, a.act)
                 }
                 val stop = stopOf(why, t, a, serverLive(a.server))
-                if (stops.spent(stop)) return if (t.said == null && carriesAnswer(a.server, a.pane.id)) { noteStop(a, "marked on the new card"); forget(a) } else drop(a, if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                if (stops.spent(stop)) {
+                    if (stillQueued == null && t.said == null && carriesAnswer(a.server, a.pane.id)) {
+                        noteStop(a, "marked on the new card")
+                        forget(a)
+                        return null
+                    }
+                    return stopWith(if (stop == AnswerStop.TYPED) typedNote(why, t) else why)
+                }
                 // The question was not there, or not whole: a later one with its words needs proof.
                 if (stop == AnswerStop.SETTLE) a.strict = true
                 if (stop == AnswerStop.WAIT) pause = HELD_RETRY_MS
@@ -536,10 +559,10 @@ private suspend fun AppViewModel.carry(a: HeldAnswer) {
                 refused = why
             }
         } else if (!serverLive(a.server) || locked || !foreground) seen = waited()
-        else if (waited() - seen > MISSING_MS) return drop(a, QUESTION_GONE_NOTE)
+        else if (waited() - seen > MISSING_MS) return stopWith(QUESTION_GONE_NOTE)
         a.waited = true
         // Nothing to prove it by later: say so now instead of promising to send it.
-        if (a.strict && !a.noPlace && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return drop(a, refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
+        if (a.strict && !a.noPlace && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return stopWith(refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
         a.phase = AnswerPhase.HELD
         heldAnswerPause(pause)
     }

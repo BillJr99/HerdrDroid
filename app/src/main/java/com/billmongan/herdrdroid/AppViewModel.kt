@@ -8678,7 +8678,8 @@ class AppViewModel internal constructor(
             if (interrupted || e is CardChanged || e is CardCheckFailed ||
                 e is OccupantChanged || e is WriteRevoked ||
                 e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) before?.let(attempt::back)
-            if (remembered && (interrupted || e is CardChanged || e is CardCheckFailed) &&
+            if (remembered && (interrupted || e is CardChanged || e is CardCheckFailed ||
+                    e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) &&
                 answeredCards[server to paneId]?.first == fresh) answeredCards.remove(server to paneId)
             throw e
         } finally {
