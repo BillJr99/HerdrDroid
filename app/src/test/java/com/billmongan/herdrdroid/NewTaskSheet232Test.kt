@@ -33,13 +33,7 @@ class NewTaskSheet232Test {
         val stacks = java.util.concurrent.ConcurrentHashMap<String, Int>()
         val writes = java.util.concurrent.ConcurrentHashMap<String, Int>()
         val from = System.nanoTime()
-        fun late() = System.nanoTime() - from > 25_000_000_000L
-        val handle = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver { o ->
-            if (late()) {
-                val where = Throwable().stackTrace.filter { "herdrdroid" in it.className && "Probe" !in it.className }.take(3).joinToString("<") { "${it.fileName}:${it.lineNumber}" }
-                writes.merge("${o.toString().take(80)} $where", 1, Int::plus)
-            }
-        }
+        fun late() = System.nanoTime() - from > 20_000_000_000L
         val sampler = Thread {
             try { while (true) {
                 Thread.sleep(20)
@@ -50,7 +44,7 @@ class NewTaskSheet232Test {
         try { base.evaluate() } catch (e: Throwable) {
             fun top(m: Map<String, Int>, n: Int) = m.entries.sortedByDescending { it.value }.take(n).joinToString("\n") { "${it.value} ${it.key}" }
             throw AssertionError("AT $at ${e.javaClass.simpleName}\nWRITES\n${top(writes, 8)}\nSTACKS\n${top(stacks, 14)}", e)
-        } finally { sampler.interrupt(); handle.dispose() }
+        } finally { sampler.interrupt() }
     }
 
 
@@ -102,4 +96,12 @@ class NewTaskSheet232Test {
         rule.onNode(isToggleable() and hasText("Separate working copy")).assertIsOff()
         rule.onNodeWithText("Off: That folder is not in a git repository.", useUnmergedTree = true).assertExists()
     }
+    @Test fun aFolder0() = aFolderOutsideGitGreysTheSwitchAndSaysWhy()
+    @Test fun fromDrawer0() = fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild()
+    @Test fun aFolder1() = aFolderOutsideGitGreysTheSwitchAndSaysWhy()
+    @Test fun fromDrawer1() = fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild()
+    @Test fun aFolder2() = aFolderOutsideGitGreysTheSwitchAndSaysWhy()
+    @Test fun fromDrawer2() = fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild()
+    @Test fun aFolder3() = aFolderOutsideGitGreysTheSwitchAndSaysWhy()
+    @Test fun fromDrawer3() = fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild()
 }
