@@ -276,8 +276,6 @@ internal fun ReportReviewDialog(
     report: FailureReport, leftOut: List<String>?, server: String, saving: Boolean, result: String?, copied: Boolean = false,
     onSave: (List<String>, String) -> Unit, onShare: (List<String>, String) -> Unit, onDone: () -> Unit,
     onPost: ((List<String>, String) -> Unit)? = null, onCopy: ((List<String>, String) -> Unit)? = null,
-    deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
-    otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
     onDelete: (() -> Unit)? = null,
     actions: (@Composable (List<String>, String) -> Unit)? = null,
 ) {
@@ -307,18 +305,6 @@ internal fun ReportReviewDialog(
                 else -> "Save puts it on $server. Until you save or share it, it stays on this phone."
             }, color = Palette.Muted, fontSize = 13.sp)
         actions?.invoke(left(), note)
-        // The button is always there while a target is known: off with its reason when none can take it.
-        if (deliveryLine != null) {
-            Button(onClick = { onSend?.invoke(left(), note) }, enabled = saving.not() && onSend != null,
-                modifier = Modifier.fillMaxWidth().testTag("report-coordinator")) { Text("Send to coordinator") }
-            Text(deliveryLine, color = Palette.Blue, fontSize = 13.sp,
-                modifier = Modifier.testTag("report-destination").semantics { liveRegion = LiveRegionMode.Polite })
-            otherTargets.forEach { (agent, label, server) -> key(server) {
-                TextButton(onClick = { onChooseTarget(server) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Choose $agent on $label")
-                }
-            } }
-        }
         if (onDelete != null) {
             TextButton(onClick = onDelete, enabled = saving.not(),
                 modifier = Modifier.fillMaxWidth().testTag("report-delete")) { Text("Delete", color = Palette.OrangeInk) }

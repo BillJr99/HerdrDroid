@@ -223,7 +223,9 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     fun permits(row: AppViewModel.QueuedPrompt, pane: Pane): Boolean {
         val name = row.report ?: return true
         val ticket = tickets[name] ?: return false
-        if (!allowed(ticket) || !ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
+        if (ticket.getString("server") != row.serverId || !allowed(ticket) || !ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
+        // A pre-upgrade problem report might carry unreviewed pane text inline.
+        if (!ticket.has("snapshot") && vm.failureReports.get(name) != null && !row.text.startsWith("[FROM:herdrdroid] ")) return false
         val file = currentFile(row.serverId) ?: return false
         val target = reportTarget(row.serverId, "", file, vm.panes)
         val current = file.target(vm.panes) ?: return false
@@ -255,6 +257,12 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             if (!allowed(ticket) || !preparing.add(name)) continue
             vm.viewModelScope.launch {
                 try {
+                    // Old tickets have no reviewed copy. Apply the same privacy rule before uploading them.
+                    val legacy = if (ticket.has("snapshot")) null else vm.failureReports.get(name)?.let { r ->
+                        require(r.serverId == id)
+                        PhoneReport("problem", r.text(), id, r.paneId, fromPane = true, publicAtCapture = r.open == true)
+                            .preview(vm, "")
+                    }
                     val message = withContext(Dispatchers.IO) {
                         if (ticket.has("snapshot")) {
                             val bytes = DraftSeal.open(snapshot(ticket.getString("snapshot")).readBytes())
@@ -264,7 +272,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
                             }.path
                             reportLine(kind, path)
                         } else {
-                            val (kind, text) = checkNotNull(body(name)) { "the report is gone" }
+                            val (kind, text) = legacy?.let { it.kind to it.text } ?: checkNotNull(body(name)) { "the report is gone" }
                             reportMessage(kind, text) { client.uploadVerified(name, it.toByteArray()).path }
                         }
                     }

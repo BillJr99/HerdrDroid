@@ -204,6 +204,8 @@ class CrashReportOfferUiTest {
     }
 
     /** F4: two taps make one ticket; the second finds the button off. */
+    // Robolectric #8460 spins layout for a dialog text field at 420dp.
+    @Config(qualifiers = "w320dp-h1000dp")
     @Test fun everyExportOpensThePhonePickerAndReviewsBeforeQueueing() {
         val vm = AppViewModel(app)
         try {
@@ -248,6 +250,8 @@ class CrashReportOfferUiTest {
         } finally { vm.clearForTest() }
     }
 
+    // Robolectric #8460 spins layout for a dialog text field at 420dp.
+    @Config(qualifiers = "w320dp-h1000dp")
     @Test fun twoTapsMakeOneTicketAndTheSecondIsOff() {
         one()
         val vm = AppViewModel(app)

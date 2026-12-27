@@ -250,11 +250,15 @@ class ReportThis2233UiTest {
             ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
                 onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {},
                 onCopy = { lines, note -> clip = copyOf(lines, note) },
-                deliveryLine = "Goes to lead on Desk.", onSend = { lines, note -> sent += lines to note })
+                actions = { lines, note ->
+                    androidx.compose.material3.Button(onClick = { sent += lines to note }) {
+                        androidx.compose.material3.Text("Review file")
+                    }
+                })
         }
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
-        rule.onNodeWithTag("report-coordinator").performClick()
+        rule.onNodeWithText("Review file").performScrollTo().performClick()
         rule.runOnIdle {
             val (lines, note) = sent.single()
             assertFalse("the taken-out line went", "Allow this action?" in lines)

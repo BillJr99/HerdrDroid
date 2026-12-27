@@ -164,6 +164,16 @@ class CrashDeliveryTest {
         assertEquals("[FROM:herdrdroid] usage report: /inbox/checked.txt", next.vm.queued.single().text)
     }
 
+    @Test fun aReviewCannotMoveServersOrIncludeAnUnmaskedComment() {
+        val f = fixture()
+        val vm = f.vm
+        val reviewed = PhoneReport("bench", "Check timings", "another").preview(vm, "password: example\nignored")
+        assertFalse("example" in reviewed.text || "ignored" in reviewed.text)
+        val target = vm.crashDelivery.targets().single()
+        assertFalse(runBlocking { vm.crashDelivery.submit("export-test", target, reviewed) })
+        assertEquals(0, vm.crashDelivery.ticketsForTest())
+    }
+
     @Test fun privatePaneAndMissingPaneHaveNoWordsInThePreview() {
         val f = fixture()
         f.state("panes", f.vm.panes.map { it.copy(agent = "hermes") })
