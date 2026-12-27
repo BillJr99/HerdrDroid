@@ -63,6 +63,9 @@ class IdleMainLooperRule : ExternalResource() {
         KeyWorker.inline = true
         repairComposeDispatcher()
         resetComposeFrameTime()
+        // A test's own fields can write Compose state before any screen exists. In a fresh JVM nothing hands those writes
+        // on, and the Compose rule then waits for idle until it gives up, before the test's first line.
+        Snapshot.sendApplyNotifications()
     }
 
     override fun after() {

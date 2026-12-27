@@ -19,6 +19,7 @@ internal fun visiblyWorking(agent: String?, screen: String): Boolean =
 /** The card for a blocked pane whose [screen] (null when unread) gave no question; null when none is due. */
 internal fun unreadWaitingCard(agent: String, agentId: String?, screen: String?): Prompt? = when {
     screen != null && isStaleBlockedStatus(agentId, Status.NEEDS_YOU, screen) -> null
+    screen != null && agentId.equals("omp", true) && ompWentOn(screen) != null -> null
     agentId.equals("grok", true) && !screen.isNullOrBlank() && !GrokDashboard.asks(stripAnsi(screen)) ->
         Prompt(GROK_ELSEWHERE, emptyList(), terminalReview = true, unreadQuestion = true, grokElsewhere = true,
             region = listOf(GROK_ELSEWHERE))

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.sameOmpBox
 import com.billmongan.herdrdroid.herdr.keepOmpCommand
+import com.billmongan.herdrdroid.questions.GoneConfirm
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.herdr.CardShows
@@ -27,6 +28,8 @@ internal data class CachedCard(val pane: Pane, val prompt: Prompt, val screen: S
  */
 internal class CardCache(private val clock: () -> Long = android.os.SystemClock::elapsedRealtime) {
     private val cards = mutableStateMapOf<String, CachedCard>()
+    /** Consecutive no-question reads per `server|pane`, so one redraw never blinks an open card away. */
+    internal val goneConfirm = GoneConfirm(clock)
     private fun key(server: String, pane: String) = "$server|$pane"
 
     fun put(server: String, card: CachedCard) {
@@ -89,7 +92,15 @@ private fun Prompt.coversTail(tail: Prompt): Boolean {
 /** A confirmed read of [pane] showed [prompt] (null for none). */
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
-    if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
+    val key = "$server|${pane.id}"
+    if (prompt == null || !prompt.worthKeeping()) {
+        // A redraw can hide a question for a moment: the first read without one keeps the open
+        // card, the next consecutive one drops it.
+        if (pane.status == Status.NEEDS_YOU && cardCache.get(server, pane.id, pane) != null && !cardCache.goneConfirm.confirm(key)) return
+        cardCache.drop(server, pane.id)
+        return
+    }
+    cardCache.goneConfirm.reset(key)
     // The agent may not have redrawn yet: the card just answered is not a question to come back to.
     if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
     val full = if (prompt.topOffScreen) cardCache.get(server, pane.id, pane)?.takeIf { it.prompt.coversTail(prompt) } else null
@@ -106,6 +117,7 @@ internal fun AppViewModel.rememberOpenCard(server: String?, paneId: String, prom
         }
         // Another question is being drawn: the old one is over, whatever the next read says.
         CardShows.READING -> cardCache.get(server, paneId, pane)?.let { old ->
+            cardCache.goneConfirm.reset("$server|$paneId")
             if (prompt != null && prompt.worthKeeping()) {
                 if (!sameAsk(old.prompt, prompt) && !old.prompt.coversTail(prompt)) cardCache.drop(server, paneId)
                 // 2.2.32: the same question, still open while rows around it move: seen now.

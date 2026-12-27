@@ -211,6 +211,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
     /** Requests with a decision on its way, by [AskRow.noteKey]. */
     private val deciding = mutableStateMapOf<String, Boolean>()
+    /**
+     * 2.3.6: rows the queue says ended elsewhere, by `server|id`, so a tap
+     * on their card says where the answer went instead of that nothing was decided.
+     */
+    private val elsewhereDecided = HashMap<Pair<String, String>, AskDecided>()
     /** Why nothing was decided, on the row itself: by server and request, so that it is there on the changed row too. */
     private val notes = mutableStateMapOf<String, String>()
     /** Each server's last read: on which connection, when, whether it turned out to have no such tool, and whether a list came. */
@@ -315,13 +320,32 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
         if (suggested != null) keptAdvice.requests(fresh.orEmpty(), hints)
+        for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }
             if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
-            else if (now == null) list?.decided?.get(old.item.id)?.let { chat.endedElsewhere(old, it) }
+            else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
+                elsewhereDecided[old.serverId to old.item.id] = d
+                chat.endedElsewhere(old, d)
+                dropPaneCardFor(old, fresh, d)
+            }
         }
         chat.release(serverId, list?.decided.orEmpty())
         chat.alert(serverId, label, open().filter { it.serverId == serverId })
+    }
+
+    /**
+     * 2.3.6: the queue confirms [row] ended elsewhere, so its chat card goes in the same round as its list row.
+     * Another question on the same pane keeps its card; its own reads manage it.
+     */
+    private fun dropPaneCardFor(row: AskRow, fresh: List<AskRow>?, decided: AskDecided) {
+        if (!shouldDropResolvedCard(fresh.orEmpty().map { it.item }, row.item.id, decided)) return
+        val pane = chat.paneFor(row) ?: return
+        val card = vm.cardCache.get(row.serverId, pane.id, pane) ?: return
+        // The agent may have gone on and ask something else by now: only this request's own card goes.
+        if (!row.shownAs(ShownCard(row.serverId, pane, card.prompt))) return
+        vm.cardCache.drop(row.serverId, pane.id)
+        vm.questionsFeed.poke()
     }
 
     /** The request [row] is about as it stands now, or null when it is gone. */
@@ -481,7 +505,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** The queue tool of [serverId] may have come or gone: it is asked anew. */
-    fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); poke() }
+    fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
     fun refusal(row: AskRow, approve: Boolean): String? {
@@ -490,7 +514,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             vm.locked -> ASK_LOCKED
             !vm.serverLive(row.serverId) -> ASK_OFFLINE
             !fresh(row.serverId) -> ASK_STALE
-            now == null || now.expired(System.currentTimeMillis()) -> ASK_GONE
+            now == null || now.expired(System.currentTimeMillis()) ->
+                alreadyTextForTap(elsewhereDecided[row.serverId to row.item.id])
             follow(row) == null -> changed(row)
             approve && (hidden(row) || now.item.masked) -> ASK_MASKED
             else -> null

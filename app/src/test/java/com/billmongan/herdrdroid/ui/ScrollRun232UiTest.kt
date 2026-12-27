@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -26,9 +29,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -71,23 +74,33 @@ class ScrollRun232UiTest {
     private fun saysChanged(tag: String) = assertTrue("It changed" in
         rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null }.orEmpty())
 
+    /** 2.3.6: the whole command is on the card, and Run sends it without any scrolling. */
     @Test fun aSixtyLineCommandRunsWholeWithoutBeingScrolled() {
         val ran = mutableListOf<String>()
         val long = card(script)
         rule.setContent { BangCommandCard(long, BangRun(BangState.READY), { ran += long.request.command }, {}, {}) }
         rule.onNodeWithTag("bang-command").assertTextEquals(script)
-        rule.onNodeWithTag("bang-more").assertDoesNotExist()
+        rule.onNodeWithTag("bang-more").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(listOf(script), ran) }
     }
 
-    @Test fun theCommandScrollsByFinger() {
-        rule.setContent { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) }
-        fun at() = rule.onNodeWithTag("bang-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-        assertEquals(0f, at())
-        rule.onNodeWithTag("bang-scroll").performTouchInput { swipeUp() }
+    /** 2.3.6: a command is cut with one line, shows its START beside Run, and the line opens all of it. */
+    @Test fun theCommandIsCutWithOneLineThatOpensIt() {
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) } }
+        // The command box has no vertical scroll range of its own any more.
+        val axis = rule.onNodeWithTag("bang-scroll").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the command box has no vertical scroll range: $axis", axis == null)
+        rule.onNodeWithTag("bang-more").assertIsDisplayed()
+        val preview = rule.onNodeWithTag("bang-scroll").getUnclippedBoundsInRoot()
+        val content = rule.onNodeWithTag("bang-scroll-content").getUnclippedBoundsInRoot()
+        assertEquals(preview.top, content.top)
+        assertTrue(content.bottom > preview.bottom)
+        rule.onNodeWithTag("bang-more").performClick()
         rule.waitForIdle()
-        assertTrue("${at()}", at() > 0f)
+        rule.onNodeWithText(script, substring = true).assertExists()
+        rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 

@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -66,17 +68,27 @@ class OneTapYes231UiTest {
 
     private fun answer(label: String): SemanticsNodeInteraction = rule.onNode(hasText(label, substring = true) and hasClickAction())
     private fun tap(label: String) { answer(label).performScrollTo().performClick(); rule.waitForIdle() }
-    private fun range() = rule.onNodeWithTag("card-body-scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
     private fun told() = rule.onAllNodesWithText("Read from the start", substring = true).fetchSemanticsNodes().size
     private fun sent(vararg keys: String) = rule.runOnIdle { assertEquals(keys.toList(), picked) }
 
     @Test fun oneYesSendsALongApprovalWhoseStartWasNeverSeen() {
         show(approval(long))
-        assertTrue("it is longer than its room", range().maxValue() > 0f)
-        assertEquals("it opens at its end", range().maxValue(), range().value())
+        // 2.3.6: the cut shows the question's END next to the answers, and the card has no scroll
+        // box of its own.
+        val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the card body has no vertical scroll range: $axis", axis == null)
+        fun checkFold() {
+            val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+            val content = rule.onNodeWithTag("card-body-content").getUnclippedBoundsInRoot()
+            assertTrue("the question is longer than its preview", content.top < preview.top)
+            assertEquals("the end stays beside the answers", preview.bottom, content.bottom)
+            rule.onNodeWithTag("card-body-more").assertExists()
+        }
+        checkFold()
         tap("Yes")
         sent("1")
-        assertEquals("and stays where it was", range().maxValue(), range().value())
+        checkFold()
         assertEquals(0, told())
     }
 
@@ -108,8 +120,10 @@ class OneTapYes231UiTest {
         sent("1")
     }
 
-    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatScrollsInItsOwnBoxGoesWithOneTapUnread() {
+    @Test @Config(qualifiers = "w360dp-h1000dp") fun aScriptThatIsCutInItsBoxGoesWithOneTapUnread() {
         show(approval("It runs a script.", command = (1..40).joinToString("\n") { "echo step $it" }))
+        // 2.3.6: a long script is cut with one line, not scrolled in its own box.
+        rule.onNodeWithTag("card-code-more").assertExists()
         tap("Yes")
         sent("1")
         assertEquals(0, told())

@@ -21,6 +21,10 @@ internal object NeedsYouCadence {
     const val WAIT_RETRY_MS = 10_000L
     /** A screen that matched a dialog footer but showed nothing that needs you isn't watched again for this long. */
     const val SCREEN_QUIET_MS = 60_000L
+    /** The next round after a wake that brought nothing new (2.3.6, point 12). */
+    const val EMPTY_WAKE_GAP_MS = 2_000L
+    /** Two empty wakes in a row back off to this, and no further: the open server's list poll runs every 4 s anyway. */
+    const val EMPTY_WAKE_MAX_GAP_MS = 4_000L
     /** The other servers while the drawer is out in front, and otherwise (as before 2.1.4). */
     const val FLEET_DRAWER_GAP_MS = 3_000L
     const val FLEET_WATCHING_GAP_MS = 5_000L
@@ -53,21 +57,39 @@ internal object NeedsYouCadence {
  * the same read. A screen wake whose read shows nothing that needs you leaves that pane's screen
  * unwatched for [NeedsYouCadence.SCREEN_QUIET_MS], or until herdr's state for it changes, so a
  * footer-like line in old output can't wake the wait over and over.
+ *
+ * 2.3.6 (point 12): every round still waits on every pane, so a change anywhere is seen as fast as
+ * before. Only a wake that brought nothing new backs the next round off, 2 s then 4 s, and a pane
+ * whose screen wakes twice with nothing new loses just its screen wait for a minute.
  */
 internal class StatusPush(private val now: () -> Long) {
-    data class Round(val wake: Herdr.Wake?, val elapsedMs: Long)
+    data class Round(val wake: Herdr.Wake?, val elapsedMs: Long, val delayMs: Long)
 
     private data class Quiet(val occupant: Occupant, val state: Status?, val until: Long)
+    private data class EmptyWake(val occupant: Occupant, val state: Status?, val count: Int)
+
+    /** What a read showed for one pane, to tell a wake that changed something from one that did not. */
+    private data class Seen(val status: Status, val occupant: Occupant, val note: Boolean)
 
     private var owner: Herdr? = null
     private var connection: Any? = null
     private val quiet = mutableMapOf<String, Quiet>()
+    private val empty = mutableMapOf<String, EmptyWake>()
+    private var emptyStreak = 0
+    private var lastWakeLog = 0L
 
     private fun adopt(h: Herdr) {
         if (owner === h && connection === h.connectionIdentity) return
         quiet.clear()
+        empty.clear()
+        emptyStreak = 0
         owner = h
         connection = h.connectionIdentity
+    }
+
+    private fun seen(list: List<Pane>): Map<String, Seen> = list.associate {
+        it.id to Seen(it.status, Occupant.of(it),
+            it.updatePrompt || it.openCodeStaleBlock || it.goneOn != null || it.stale)
     }
 
     /** The panes whose screens the next wait watches. */
@@ -79,20 +101,32 @@ internal class StatusPush(private val now: () -> Long) {
         quiet.entries.removeAll { (id, q) ->
             t >= q.until || states[id] != q.state || panes[id]?.let(Occupant::of) != q.occupant
         }
+        empty.entries.removeAll { (id, e) ->
+            panes[id]?.let(Occupant::of) != e.occupant || states[id] != e.state
+        }
         return screenWatchPanes(list, states).filter { it.id !in quiet }
     }
 
     /**
      * Waits up to [waitMs] on [h] for [list]; on a wake, reads the list at once with [refresh], which
-     * gives the panes as now shown, or null when it didn't read.
+     * gives the panes as now shown, or null when it didn't read. [Round.delayMs] is the pause before
+     * the next round.
      */
     suspend fun round(h: Herdr, list: List<Pane>, waitMs: Long, refresh: suspend () -> List<Pane>?): Round {
         val start = now()
+        adopt(h)
+        val before = seen(list)
         val watched = screens(h, list)
         val pinned = connection
         val wake = h.waitForWake(list, waitMs, watched)
-        if (wake != null) {
+        var delay = if (wake != null) {
+            logWake(wake)
             val fresh = refresh()
+            if (fresh != null) {
+                val changed = seen(fresh) != before
+                emptyStreak = if (changed) 0 else emptyStreak + 1
+                list.firstOrNull { it.id == wake.paneId }?.takeIf { wake.screen || changed }?.let { noteEmptyWake(it, changed, h) }
+            }
             val watchedPane = watched.firstOrNull { it.id == wake.paneId }
             val currentPane = fresh?.firstOrNull { it.id == wake.paneId }
             if (wake.screen && owner === h && pinned === connection && pinned === h.connectionIdentity &&
@@ -102,7 +136,37 @@ internal class StatusPush(private val now: () -> Long) {
                     now() + NeedsYouCadence.SCREEN_QUIET_MS)
                 com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: its screen matched a dialog footer, but nothing needs you; not watching its screen for a minute")
             }
+            // A wake that brought nothing new backs off; any real change is back to 2 s at once.
+            val gap = if (emptyStreak >= 2) NeedsYouCadence.EMPTY_WAKE_MAX_GAP_MS else NeedsYouCadence.EMPTY_WAKE_GAP_MS
+            (gap - (now() - start)).coerceAtLeast(0L)
+        } else {
+            // A pass that ran its time rearms at once; one that couldn't run backs off.
+            if (now() - start >= waitMs / 2) 0L else NeedsYouCadence.WAIT_RETRY_MS
         }
-        return Round(wake, now() - start)
+        return Round(wake, now() - start, delay)
+    }
+
+    /**
+     * Counts a wake that brought nothing new for its pane. Two in a row leave only its screen wait out
+     * for [NeedsYouCadence.SCREEN_QUIET_MS]; its state wait stays. A state or occupant change resets it.
+     */
+    private fun noteEmptyWake(pane: Pane, changed: Boolean, h: Herdr) {
+        val id = pane.id
+        val occupant = Occupant.of(pane)
+        val state = h.herdrStates[id]
+        val e = empty[id]
+        val count = if (changed) 0 else if (e == null || e.occupant != occupant || e.state != state) 1 else e.count + 1
+        if (count == 0) empty.remove(id) else empty[id] = EmptyWake(occupant, state, count)
+        if (count >= 2) {
+            quiet[id] = Quiet(occupant, state, now() + NeedsYouCadence.SCREEN_QUIET_MS)
+            com.billmongan.herdrdroid.diag.DiagLog.log("watch", "$id: its screen woke twice with nothing new; not watching its screen for a minute")
+        }
+    }
+
+    /** Names what woke the wait, at most one line a minute (2.3.6, point 12). */
+    private fun logWake(wake: Herdr.Wake) {
+        if (now() - lastWakeLog < 60_000L) return
+        lastWakeLog = now()
+        com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: ${if (wake.screen) "@@scr" else "@@chg"}")
     }
 }

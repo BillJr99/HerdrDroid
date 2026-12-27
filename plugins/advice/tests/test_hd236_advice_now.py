@@ -67,7 +67,7 @@ class Dialog(unittest.TestCase):
     # --- A1/A2: the screen decides, and a changed screen is re-read ----------
 
     def test_a_dialog_on_screen_is_treated_as_blocked_even_when_done(self):
-        """Bill's report: herdr said done for 30 min while pi showed Working."""
+        """The user's report: herdr said done for 30 min while pi showed Working."""
         w = self.a.Worker.__new__(self.a.Worker)
         pane = dict(self.pane("done", "pi"), agent_status="done")
         text = "Approve the change?\n  Yes\n→ No\n↑↓ navigate  enter select"
