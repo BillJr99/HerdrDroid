@@ -85,7 +85,6 @@ internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn
             !coordinatorTab.equals(target.coordinatorTab, true)) &&
         listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
 
-// A message can join a prompt directly to the next sentence or to the digits it requests.
 /** The command text a card shows, whole or cut: its command block, or the question when the box only shows rows. */
 internal fun visibleCommand(p: Prompt): String {
     val shown = p.shownParts().blocks.filter { it.kind == QKind.COMMAND }.joinToString("\n") { it.text }
@@ -95,6 +94,7 @@ internal fun visibleCommand(p: Prompt): String {
 /** The box's decoration only: whitespace, horizontal rules and scroll marks. Signs and letters stay. */
 internal fun cardNorm(s: String) = s.filterNot { it.isWhitespace() || it in '\u2500'..'\u257F' || it in "█│" }.trim()
 
+// A message can join a prompt directly to the next sentence or to the digits it requests.
 private const val promptEnd = """(?:\b|(?=(?-i:[A-Z0-9])))"""
 private val sensitive = Regex(
     """(?i)\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)$promptEnd""" +
