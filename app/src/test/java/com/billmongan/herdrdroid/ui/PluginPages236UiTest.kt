@@ -102,6 +102,7 @@ class PluginPages236UiTest {
             AppPlugin.ADVICE to "coordinator-advice-always-${a.server.id}",
             AppPlugin.APPROVALS to "approval-notice-${a.server.id}",
             AppPlugin.APPROVAL_CODE to "approval-code-${a.server.id}",
+            AppPlugin.LOOP to "loop-start-${a.server.id}",
         )
         rule.showPluginPages(this); settled()
         for (p in AppPlugin.entries) {

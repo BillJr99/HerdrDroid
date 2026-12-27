@@ -74,6 +74,8 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
             CoordinatorAdviceSettings(vm, servers)
             if (having.isNotEmpty()) PrivatePanesSettings(vm, having)
         }
+        AppPlugin.LOOP -> if (having.isEmpty()) Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp)
+        else Column(tag) { LoopSettings(vm, having) }
         AppPlugin.APPROVALS -> Column(tag) {
             Column(Modifier.testTag("plugin-setting-APPROVAL_NOTICE"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ApprovalNoticeSettings(vm, having)

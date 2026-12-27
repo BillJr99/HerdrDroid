@@ -68,6 +68,7 @@ internal enum class AppPlugin(
     BOARD("board", "herdrdroid.board", "Board", PluginHost.HERDR, "herdr, Python 3.12 or newer and Git"),
     COGLOAD("cogload", "herdrdroid.cogload", "Coordinator", PluginHost.HERDR, "herdr and Python 3"),
     ADVICE("advice", "herdrdroid.advice", "Coordinator recommendations", PluginHost.HERDR, "herdr and Python 3", keeps = "The recommendation history"),
+    LOOP("loop", "herdrdroid.loop", "Loop", PluginHost.HERDR, "herdr and Python 3", keeps = "The loops and their start token"),
     HERMES_TELEGRAM("hermes-telegram", "herdrdroid.hermes-telegram", "Hermes Telegram", PluginHost.HERDR,
         "herdr, Python 3 and Hermes"),
     APPROVALS("approvals", "herdrdroid.approvals", "Approvals", PluginHost.HERDR, "herdr and Python 3"),

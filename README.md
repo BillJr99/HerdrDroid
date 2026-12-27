@@ -789,7 +789,7 @@ A plugin is a small program that runs on your server and adds something to the a
 | **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | Its own page links to **Open Board** when a board is available. No settings | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
 | **Coordinator** ([README](plugins/cogload/README.md)) | Gives the Coordinator screen the health of your agents, the message queue and recent decisions | herdr, Python 3 | Its own page links to **Coordinator** for the coordinator, fallback order, quota and [**Pause messages**](#coordinator-pause) | `install_plugin cogload` |
 | **Coordinator recommendations** ([README](plugins/advice/README.md)) | Asks for suggestions while the phone is off | herdr, Python 3, optional approval queue | Its own page shows the worker status, [when to ask](#ask-the-coordinator-for-a-recommendation) and [**Private panes**](#private-panes) for each server | `install_plugin advice` |
-| **Loop** ([README](plugins/loop/README.md)) | Types one prompt into an idle pane every few minutes, and stops after a number of rounds or a phrase | herdr, Python 3 | Its own page has no settings. Start, list and stop a loop from the app | `install_plugin loop` |
+| **Loop** ([README](plugins/loop/README.md)) | Types one prompt into an idle pane every few minutes, and stops after a number of rounds or a phrase | herdr, Python 3 | Its own page lists the loops and starts one: pane, prompt, minutes, rounds, [stop phrase](#loop) | `install_plugin loop` |
 | **Hermes Telegram** ([README](plugins/hermes-telegram/README.md)) | Adds a herdr tab where you read and answer Hermes's Telegram conversations | herdr, Python 3, Hermes | Its own page has no settings. Open the Hermes Telegram tab to read messages | `install_plugin hermes-telegram` |
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | Its own page has [**Tell agents how you answer**](#telling-agents-how-you-answer) for each server, the notice schedule and **Tell them now** | `install_plugin approvals` |
 | **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | Its own page has [Approval code and Run as me](#approval-code). Create, replace or copy a code there | `install_plugin approval-code`, then [the link](plugins/approval-code/README.md#by-hand) |
@@ -999,6 +999,25 @@ Always asks right away, including for requests already open when you connect. Th
 **When the coordinator asks you (2.3.5).** If the coordinator marks one choice **(Recommended)** and the usual selection checks pass, you see that recommendation immediately. A permission dialog cannot recommend its own answer. For a question in prose the coordinator gets the usual notice when it can take a message. For an open dialog without a trusted recommendation, the phone asks the next available eligible pane in the server’s coordinator order. The app skips tabs listed in `settings.public_only` and sends nothing to a backup if it cannot verify the settings. It skips quota holds, names the responding pane in the reason and checks its tab name against the reply. If nobody is available, the card says so. If the coordinator changes while a reply is pending, the original backup can still answer that question. The app forgets the backup when the question closes. The phone never types a notice into the dialog. You still choose whether to send the answer. Risky actions and lasting permissions stay out of **Answer all**.
 
 A filled choice with a border and the words **Coordinator recommends** marks the suggested choice, so colour is not the only sign. The lines under the card give the answer and a reason. Since 2.3.4 **Send recommended:** with the answer is under them, and one tap sends exactly that answer. It is not there for a form with several boxes to tick, or for an option that also allows what comes later. Until then the card says when it waits for the advice, or when the coordinator cannot be reached. If the agent recommends another answer, you see both. You can keep typing or ticking boxes while you wait. A change to the question or its choices invalidates the advice. Since 2.3.4 the coordinator is also asked about an agent's own permission dialog, with the whole command, so the advice fits that command only. A dialog that shows a part of it is not sent. **Answer all** never sends a yes to such a dialog. If the agent's message before the question may hold a password or a code, the coordinator gets the question without that message. Nothing goes to the asking agent until you send an answer. [Question cards](docs/question-cards.md#coordinator-recommendations) explains which answers you can send together.
+
+### Loop
+
+Install **Loop** on the Plugins screen. Open **Plugins**, tap **Loop**, and the page lists
+every loop on each server that has the plugin: its pane, the next round, how many rounds it has
+done of how many, its stop phrase and what the last round did. A **Stop** button on a row ends
+that loop. Below the list, **Start a loop** chooses a pane, a prompt, the minutes between rounds
+(five or more), the number of rounds and an optional stop phrase. The pane choice leaves out a
+private pane. The summary shows what will run before you tap **Start**.
+
+A loop types only when the pane is idle, its box is empty, no question or approval is open, and
+the agent and terminal are the ones it started for. It never answers a question or an approval.
+It stops after the number of rounds, or when the pane's last line holds the stop phrase. A loop
+with only a phrase stops after 50 rounds, so it cannot run forever. The page says the reason when
+a round is skipped, and shows the program's own words when it refuses.
+
+The app makes a 32-byte start token the first time you start a loop on a server, keeps it sealed
+like the other secrets on the phone, and writes it to the plugin's state folder with mode 0600.
+The token is never written to a log or a report. The plugin refuses a start without it.
 
 ### How an agent suggests an answer
 
@@ -1645,6 +1664,7 @@ To keep a new test class safe:
 
 ### 2.3.7
 
+- **Loop.** A new **Loop** plugin types one prompt into an idle pane every few minutes and stops after a number of rounds or a phrase. Its page lists the loops and starts one.
 - **Tick several boxes in a row.** Claude and Oh My Pi cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
