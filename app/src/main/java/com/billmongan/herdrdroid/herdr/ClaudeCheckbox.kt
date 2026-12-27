@@ -85,12 +85,13 @@ internal fun checkboxBody(
     val placeholder = isClaudeTypeSomethingLabel(label)
     // After typing, moving to Submit keeps the checked text but drops the editor hint.
     if (lone) {
+        // The hint names the editor set on that computer (Vim, nano, ...), or none.
         val hint = when {
             actionFocused -> "enter to confirm"
-            other.focused -> "enter to confirm · ctrl+g to edit in Vim"
+            other.focused -> """enter to confirm · ctrl\+g to edit(?: in [^·]{1,40})?"""
             else -> "space to toggle"
         }
-        if (footerText != "↑/↓ to navigate · $hint · esc to cancel" ||
+        if (!Regex("↑/↓ to navigate · $hint · esc to cancel").matches(footerText) ||
             other.label.startsWith("[ ]") != placeholder ||
             parsed.dropLast(1).any { isClaudeTypeSomethingLabel(it.label.drop(3).trimStart()) }) return null
     }

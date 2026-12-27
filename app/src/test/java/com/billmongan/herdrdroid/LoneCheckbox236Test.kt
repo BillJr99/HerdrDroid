@@ -92,6 +92,30 @@ class LoneCheckbox236Test {
         }
     }
 
+    @Test fun anotherEditorKeepsTheCard() {
+        for (name in listOf("", " in nano", " in Visual Studio Code")) for (i in 4..5) {
+            val p = checkNotNull(parse(stripAnsi(raw(i)).replace(" in Vim", name)))
+            assertEquals("editor '$name', frame $i", "Submit", p.claudeCheckboxAction?.label)
+        }
+        assertNull(parse(stripAnsi(raw(5)).replace(" in Vim", " · tab to switch"))?.claudeCheckboxAction)
+    }
+
+    @Test fun aRowBelowTheFocusIsTickedOnlyOnceItHasTheFocus() {
+        val moved = stripAnsi(raw(0)).replace("❯ 1.", "  1.").replace("  2. [ ] Beans", "❯ 2. [ ] Beans")
+        assertEquals("2", parse(moved)?.selected)
+        fixture(0) {
+            afterKeys = { if (it == "down") moved else moved.replace("[ ] Beans", "[✔] Beans") }
+            assertTrue(tap(card(0), card(0).choices[1]))
+            assertEquals(listOf("down", "space"), sent)
+        }
+        fixture(0) {
+            // The arrow was lost: nothing is ticked.
+            afterKeys = { raw(0) }
+            assertFalse(tap(card(0), card(0).choices[1]))
+            assertFalse("space" in sent)
+        }
+    }
+
     @Test fun typingChecksTheLastRowWithoutEnter() = fixture(4) {
         val p = card(4)
         afterText = raw(5)
