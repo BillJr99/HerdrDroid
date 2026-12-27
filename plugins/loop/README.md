@@ -65,8 +65,15 @@ status and loop count. Use `list` for pane ids, loop ids, stop rules, due times
 and the last result. Herdr launches `run` at startup. An operator can use
 `once` to check due loops when the worker is absent. Both use the same lock.
 
-The app sends one JSON object on standard input to `start` or `stop`. Start
-requires the token, pane id, prompt and stop rule. It refuses an existing loop
-unless the request includes `"replace": true`. Stop accepts the pane and loop
-id. For maintenance, proceed only after `shutdown` returns `ok=true` and
-`running=false`.
+The app sends JSON on standard input. The list includes the supported public
+panes and their agent, terminal and session identifiers. Start requires that
+same three-part occupant, the token, pane id, prompt and stop rule. A replacement
+also requires the current loop id and explicit replacement consent. Stop requires
+the pane and loop id. Stop all checks the entire map of pane ids to loop ids for
+that server. If the list changed, refresh and confirm again. A prompt beginning
+with a dash goes to Herdr as literal text.
+
+For maintenance, resolve conflicts first. Wait for shutdown to report success
+and a stopped worker before changing files. If the installed script has changed,
+the phone can send its bundled shutdown code over standard input. The edited
+file stays on the server.

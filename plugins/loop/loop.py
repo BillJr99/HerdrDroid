@@ -26,7 +26,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 PLUGIN_ID = "herdrdroid.loop"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = Path(os.environ.get("HERDR_PLUGIN_STATE_DIR") or (HOME / ".local/state/herdr/plugins" / PLUGIN_ID))
@@ -42,7 +42,7 @@ MIN_INTERVAL = 5
 MAX_PHRASE_ROUNDS = 50
 TICK = 60
 MAX_REQUEST = 64_000
-COMMANDS = ("start", "stop", "list", "info", "once", "run", "shutdown")
+COMMANDS = ("start", "stop", "stop-all", "list", "info", "once", "run", "shutdown")
 NO_STDIN = ("list", "info", "once", "run", "shutdown")
 
 
@@ -531,7 +531,7 @@ def do_round(loop, now):
         write_loop(loop)
         sent = False
         try:
-            call("agent", "prompt", pane, loop["prompt"])
+            call("agent", "prompt", pane, "--", loop["prompt"])
             sent = True
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
@@ -598,7 +598,11 @@ def start(data):
     with state_lock():
         if shutdown_requested():
             raise Failure("stopped", "The loop worker has stopped. Start the plugin again.")
-        if read_loop(pane) is not None and data.get("replace") is not True:
+        existing = read_loop(pane)
+        if data.get("replace") is True or "id" in data:
+            if not existing or not data.get("id") or data["id"] != existing.get("id") or data.get("replace") is not True:
+                raise Failure("changed", "The loop changed. Check the list before replacing it.")
+        elif existing is not None:
             raise Failure("exists", "That pane already has a loop.")
         try:
             snap = snapshot()
@@ -609,6 +613,8 @@ def start(data):
             raise Failure("pane", "There is no such pane.")
         if not all(occupant(p)):
             raise Failure("identity", "The pane needs a terminal and session id.")
+        if data.get("occupant") != occupant(p):
+            raise Failure("changed", "The session changed. Choose the pane again.")
         try:
             names, pane_ids = private_lists()
         except private_panes.Unreadable:
@@ -638,14 +644,37 @@ def stop(data):
         raise Failure("pane", "A valid pane id is required.")
     with state_lock():
         current = read_loop(pane)
-        if "id" in data and (current is None or current.get("id") != data["id"]):
+        if not data.get("id") or current is None or current.get("id") != data["id"]:
             raise Failure("changed", "That loop has ended or changed. Refresh the list.")
         remove_loop(pane)
     return {"stopped": pane}
 
 
+def stop_all(data):
+    """A changed list cancels the whole operation. The worker stays available."""
+    with state_lock():
+        ids = {row["pane"]: row.get("id") for row in read_loops()}
+        if not all(ids.values()) or ids != data.get("ids"):
+            raise Failure("changed", "The list changed. Check the loops before stopping them.")
+        for pane in ids:
+            remove_loop(pane)
+    return {"stopped": len(ids)}
+
+
 def list_command():
-    return {"loops": [public(loop) for loop in read_loops()]}
+    # A failed inventory or privacy read must not prevent stopping existing loops.
+    result = {"version": VERSION, "running": locked(), "loops": [public(row) for row in read_loops()]}
+    try:
+        panes = snapshot()
+        names, ids = private_lists()
+        result["targets"] = {
+            pid: occupant(p) for pid, p in panes.items()
+            if p["agent"] in ("claude", "agy", "muse", "vibe", "copilot", "codex", "pi", "omp", "opencode", "kiro")
+            and all(occupant(p)) and not private_panes.is_private(names, ids, p["agent"], p["tab"], p["label"], pid)
+        }
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, private_panes.Unreadable):
+        pass
+    return result
 
 
 def info():
@@ -694,14 +723,17 @@ def shutdown():
     """Serialize with delivery, discard pending loops and wait for the runner to release its lock."""
     with state_lock():
         write_json(STATE / "shutdown.json", {"stopped": True})
-        for path in LOOPS.glob("*.json"):
-            if PANE.fullmatch(path.stem):
-                remove_loop(path.stem)
     for _ in range(50):
         fd = take_lock()
         if fd is not None:
-            os.close(fd)
-            return {"running": False}
+            try:
+                with state_lock():
+                    for path in LOOPS.glob("*.json"):
+                        if PANE.fullmatch(path.stem):
+                            remove_loop(path.stem)
+                return {"running": False}
+            finally:
+                os.close(fd)
         time.sleep(0.1)
     raise Failure("busy", "The loop worker has not stopped yet.")
 
@@ -727,6 +759,8 @@ def execute(command, data):
         return shutdown()
     if command == "start":
         return start(data)
+    if command == "stop-all":
+        return stop_all(data)
     if command == "stop":
         return stop(data)
     if command == "list":

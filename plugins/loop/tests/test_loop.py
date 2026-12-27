@@ -154,7 +154,7 @@ class ProgramCommands(Rig):
         self.reset()
         self.assertEqual(1, self.once()["rounds"])
         self.assertEqual(["Status?"], self.typed())
-        loop.execute("stop", {"pane": "w1:p1"})
+        loop.execute("stop", {"pane": "w1:p1", "id": loop.read_loop("w1:p1")["id"]})
         self.assertEqual([], self.loops())
 
     def test_info_is_read_only(self):
@@ -186,7 +186,7 @@ class Readiness(Rig):
                 self.assertEqual(0, result["rounds"])
                 self.assertEqual(1, result["skipped"])
                 self.assertEqual([], self.typed())
-                loop.execute("stop", {"pane": "w1:p1"})
+                loop.execute("stop", {"pane": "w1:p1", "id": loop.read_loop("w1:p1")["id"]})
 
     def test_agent_or_session_changed_is_skipped(self):
         self.screen()
@@ -333,7 +333,7 @@ class State(Rig):
     def test_stop_is_not_undone_by_a_round(self):
         self.screen()
         self.start()
-        loop.execute("stop", {"pane": "w1:p1"})
+        loop.execute("stop", {"pane": "w1:p1", "id": loop.read_loop("w1:p1")["id"]})
         # A round that was already running when the stop landed sees the missing file and stops.
         self.assertEqual("stopped", loop.do_round({"pane": "w1:p1", "id": "old"}, loop.time.time()))
         self.assertEqual([], self.loops())
