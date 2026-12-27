@@ -42,6 +42,8 @@ import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
 import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.adviceLead
+import com.billmongan.herdrdroid.questions.adviceQuestions
 import com.billmongan.herdrdroid.questions.answerRecommended
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
@@ -324,11 +326,16 @@ class Advice234Test {
         a.worker.status = "idle"
         a.worker.frame = "Done.\n❯ "
         look(); later()
+        // "Answered" stands for a moment by the real clock, which later() does not move.
+        val end = System.nanoTime() + 8_000_000_000L
+        while (vm.questionsFeed.entries.any { it.source.serverId == a.server.id && it.source.pane.id == "p1" } && System.nanoTime() < end) { Thread.sleep(100); look() }
         question(a, boxes.shortenedBox("9m"))
         look(); later(); later()
         assertNull(advice())
         val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
-        assertEquals(2, requests.map { JSONObject(it).getString("id") }.distinct().size)
+        val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
+        assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
+            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {

@@ -1651,7 +1651,7 @@ To keep a new test class safe:
 - **Recommendations on the right card.** In Chat a recommendation shows on the card it was made for, also when the command was first shown shortened. A shortened command that is asked again gets a recommendation of its own.
 - **Plugin updates.** **Plugins** in the left menu shows how many plugins have an update, and the button names both versions, such as **Update from 1.0.0 to 1.2.1**.
 - **More lines stand out.** The rows that open more lines in Chat have the link color.
-- **Questions for someone else.** "The question for Sam: ..." in an agent's message makes no card for you.
+- **Questions and steps for someone else.** "The question for Sam: ..." in an agent's message makes no card for you. A command in a step that belongs to another agent ("Next step is codex's: ...") makes no command card.
 
 ### 2.3.6
 

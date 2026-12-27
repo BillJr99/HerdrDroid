@@ -9,8 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,6 +23,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuestionCaptures
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -67,22 +66,30 @@ class QuestionCardRender2215UiTest {
         rule.waitForIdle()
     }
 
-    /** All that [n] and what is in it says. hasAnyDescendant goes on finding a line that has already changed. */
-    private fun words(n: SemanticsNode): String =
-        n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text } + n.children.joinToString(" ") { words(it) }
-
+    /**
+     * Opens every body that its box cuts, with one tap each. The boxes tell which are cut: the words on the line can
+     * be read late here, and a second tap would shut the body again.
+     */
     private fun openCutBodies() {
-        for (tag in listOf("card-body-more", "card-code-more")) {
-            fun shut() = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().filterNot { "Show less" in words(it) }
-            // Opening one body can bring another line into the card, so look again until none is shut.
+        for ((tag, more) in listOf("card-body" to "card-body-more", "card-code-cut" to "card-code-more")) {
+            fun nodes(t: String) = rule.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
+            fun cut(): SemanticsNode? {
+                val whole = nodes("$tag-content")
+                return nodes(tag).zip(whole).firstOrNull { (box, all) -> box.size.height < all.size.height }?.first
+            }
+            if (nodes(more).isEmpty()) continue
+            assertEquals(nodes(tag).size, nodes("$tag-content").size)
+            // Opening one body can bring another line into the card, so look again until none is cut.
             for (round in 1..8) {
                 settle()
-                val node = shut().firstOrNull() ?: break
-                rule.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+                val box = cut() ?: break
+                val under = box.positionInRoot.y + box.size.height
+                val line = nodes(more).filter { it.positionInRoot.y >= under - 1 }.minByOrNull { it.positionInRoot.y }
+                assertTrue("$tag has no line to open it on ${shownNow?.question?.take(80)}", line != null)
+                rule.runOnIdle { line!!.config[SemanticsActions.OnClick].action!!() }
             }
             settle()
-            val left = shut()
-            assertTrue("$tag stays shut: ${left.size} on ${shownNow?.question?.take(80)}", left.isEmpty())
+            assertTrue("$tag stays cut on ${shownNow?.question?.take(80)}", cut() == null)
         }
     }
 
@@ -113,6 +120,10 @@ class QuestionCardRender2215UiTest {
                 // The agents' own typed-answer rows are drawn as the card's answer field, not as an option button.
                 card.choices.filterNot { isTypedAnswerChoice(it.label) || it.label.trim() in OWN_ROWS }.forEach { add("option" to probe(it.label)) }
             }
+            // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
+            // performScrollTo never ends. Open it first, as a reader does.
+            shownNow = card
+            openCutBodies()
             for ((what, needle) in needles) {
                 if (needle.isEmpty()) continue
                 val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
@@ -120,10 +131,6 @@ class QuestionCardRender2215UiTest {
                     if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
                     problems += "$id: $what \"$needle\" not drawn"; continue
                 }
-                // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
-                // performScrollTo never ends. Open it first, as a reader does.
-                shownNow = card
-                openCutBodies()
                 runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
             drawn++
