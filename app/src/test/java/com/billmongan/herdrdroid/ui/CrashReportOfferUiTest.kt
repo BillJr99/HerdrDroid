@@ -17,13 +17,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
-import com.billmongan.herdrdroid.reportEntries
 import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.diag.CrashReport
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.store.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,8 +44,10 @@ class CrashReportOfferUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** What the list's last Copy put down. */
-    private var copied = ""
+    /** What a Copy put on this phone's clipboard, as a share would read it. */
+    private fun clip(): String =
+        app.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+            ?.getItemAt(0)?.text?.toString().orEmpty()
 
     @After fun clean() {
         CrashReport.dir(app).deleteRecursively()
@@ -130,7 +133,6 @@ class CrashReportOfferUiTest {
 
     /** 2.3.6 slice 5: the one Diagnostics list holds a crash file too, and deletes it on your word. */
     @Test fun oneListHoldsACrashFileAndDeletesIt() {
-        copied = ""
         one()
         CrashReport.markOffered(CrashReport.pending(app).single())
         val text = CrashReport.pending(app).single().text
@@ -139,7 +141,7 @@ class CrashReportOfferUiTest {
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
-            rule.runOnIdle { assertEquals(text, copied) }
+            rule.runOnIdle { assertEquals(text, clip()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             // F1: a crash row's review carries every action a problem report's does.
             for (label in listOf("Send to coordinator", "Share", "Save…", "Delete")) {
@@ -173,6 +175,7 @@ class CrashReportOfferUiTest {
 
     /** F2: with no coordinator the button is still there, off, and says why. */
     @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
+        one()
         val vm = AppViewModel(app)
         try {
             rule.setContent { Column { ReportsSetting(vm) } }
@@ -186,19 +189,21 @@ class CrashReportOfferUiTest {
         }
     }
 
-    private fun onePending(): com.billmongan.herdrdroid.diag.PendingCrashReport {
-        one(); return CrashReport.pending(app).single()
-    }
-
-    /** A list row for one crash file, as [reportEntries] makes it. */
-    private fun entry(r: com.billmongan.herdrdroid.diag.PendingCrashReport) =
-        ReportEntry(r.name, r.kind, r.file.lastModified(), "2.3.5", r.text, null)
-
     /** F4: two taps make one ticket; the second finds the button off. */
     @Test fun twoTapsMakeOneTicketAndTheSecondIsOff() {
+        one()
         val vm = AppViewModel(app)
         try {
-            vm.coordinatorSync.files["fixture"] = CoordinatorFile("lead", "p1")
+            rule.runOnIdle {
+                vm.servers = listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
+                    user = "fixture", herdrPath = "/fixture/herdr"))
+                vm.current = vm.servers.single()
+                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "lead"))
+                val file = CoordinatorFile("lead", "p1")
+                vm.coordinatorSync.files["fixture"] = file
+                // A target is only known once the pane list has been read against this connection.
+                vm.crashDelivery.checked("fixture", vm.panes, file, Any())
+            }
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
@@ -215,10 +220,19 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             one()
+            rule.runOnIdle {
+                vm.servers = listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
+                    user = "fixture", herdrPath = "/fixture/herdr"))
+                vm.current = vm.servers.single()
+                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture"))
+            }
             vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
+            val r = checkNotNull(vm.failureReports.find("fixture", "p1", "claude", "Not sent: the pane is busy."))
+            vm.failureReports.keep(r.id, r.lines, "")
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
-            rule.onNodeWithText("problem · claude · on this phone", substring = true).assertExists()
+            rule.onNodeWithText("problem · ", substring = true).assertExists()
+            rule.onNodeWithText("claude · on this phone", substring = true).assertExists()
             rule.onNodeWithText("crash · ", substring = true).assertExists()
         } finally {
             vm.clearForTest()

@@ -28,9 +28,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
-import com.billmongan.herdrdroid.ReportEntry
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.diag.CrashReport
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.diag.FailureReport
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -205,15 +207,17 @@ class ReportThis2233UiTest {
         assertTrue("the sentence went", "Note: Idle." in clip)
     }
 
-    /** A list row for one crash file, as [reportEntries] makes it. */
-    private fun entry(crash: com.billmongan.herdrdroid.diag.PendingCrashReport) =
-        ReportEntry(crash.name, crash.kind, crash.file.lastModified(), "2.3.5", crash.text, null)
-
     /** F1: a problem report opened from the merged list opens its review, not just a crash file's. */
     @Test fun aProblemReportRowOpensItsOwnReview() {
         clip = ""
         val vm = AppViewModel(app)
         try {
+            rule.runOnIdle {
+                vm.servers = listOf(Server(id = "srv", name = "Srv", host = "srv", port = 1,
+                    user = "srv", herdrPath = "/srv/herdr"))
+                vm.current = vm.servers.single()
+                vm.panes = listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/srv"))
+            }
             vm.noteSendProblem("srv", "p1", "Not sent: the pane is busy.")
             // The store reads its files on its own thread, so the report is looked up once they are in.
             rule.waitUntil(10_000) { rule.runOnIdle { vm.failureReports.ready } }
@@ -221,6 +225,7 @@ class ReportThis2233UiTest {
             vm.failureReports.keep(r.id, r.lines, "")
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
+            // The row's description carries the problem report's own title, not a crash stack.
             rule.onNodeWithContentDescription("View report: ${r.title}").performScrollTo().performClick()
             // The problem review is the dialog's own line list and note box, not a crash file's raw text.
             rule.onNodeWithTag("report-line-0").assertExists()
@@ -265,23 +270,24 @@ class ReportThis2233UiTest {
     private fun copyOf(lines: List<String>, note: String) = lines.joinToString("\n") + if (note.isBlank()) "" else "\nNote: $note"
     private fun clipboardText(): String = clip
 
+    /** What a Copy put on this phone's clipboard, as a share would read it. */
+    private fun clipBoard(): String =
+        app.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+            ?.getItemAt(0)?.text?.toString().orEmpty()
+
     /** 2.3.6 slice 5: one Diagnostics list holds both kinds, and a row's Copy holds that report's own words. */
     @Test fun oneListHoldsACrashReportAndCopiesIt() {
-        clip = ""
         val vm = AppViewModel(app)
         try {
             CrashReport.write(app, "crash", "thread main: java.lang.IllegalStateException: boom\n\tat a.B.c(B.kt:1)", "agents")
             val crash = CrashReport.pending(app).single()
-            rule.setContent {
-                Column {
-                    ReportsList(vm, listOf(entry(crash)), onCopy = { _, body -> clip = body }, onView = {}, onClose = {})
-                }
-            }
-            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
-            rule.runOnIdle { assertEquals(crash.text, clip) }
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
+            rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
+            rule.runOnIdle { assertEquals(crash.text, clipBoard()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
+            // Every row opens the same review: a crash file's carries the actions a problem report's does.
+            rule.onNodeWithText("Send to coordinator").assertExists()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
