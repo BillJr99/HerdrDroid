@@ -201,4 +201,58 @@ class LoneCheckbox236Test {
         assertFalse(tap(p, p.claudeCheckboxAction!!))
         assertEquals(listOf("down"), sent)
     }
+
+    private fun SuccessiveCardAnswerTest.Fixture.queueFirst() {
+        val p = card(0)
+        vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(p.choices.first()), "Tomatoes")
+    }
+
+    @Test fun lateTickAfterStopUsesThePollAndKeepsTheNote() = fixture(0) {
+        queueFirst()
+        vm.tickCards.values.single().stop()
+        val late = checkNotNull(vm.tickDisplay(vm.current?.id, "p1", card(1)))
+        assertNotNull(late.note)
+        assertTrue(late.sending.isEmpty())
+        assertNull(late.submit)
+        assertEquals(true, late.wanted["1"])
+    }
+
+    @Test fun visibleStopOnlyShowsTheCardNote() = fixture(0) {
+        val previous = vm.notice
+        queueFirst()
+        vm.tickCards.values.single().stop()
+        assertNotNull(vm.tickCards.values.single().display.note)
+        assertEquals(previous, vm.notice)
+    }
+
+    @Test fun confirmedTickSurvivesASlowPollAndTheNextTap() = fixture(0) {
+        afterKeys = { raw(1) }
+        queueFirst()
+        val first = vm.tickCards.values.single()
+        drainWithTime { first.display.sending.isEmpty() }
+        assertEquals(true, vm.tickDisplay(vm.current?.id, "p1", card(0))?.wanted?.get("1"))
+        afterKeys = { raw(0) }
+        queueFirst()
+        assertSame(first, vm.tickCards.values.single())
+        drainWithTime { first.display.sending.isEmpty() }
+        assertNull(first.display.note)
+        assertEquals(listOf("space", "space"), sent)
+        drainWithTime { vm.tickCards.isEmpty() }
+    }
+
+    @Test fun movingFiveRowsToSubmitCostsOneFocusCheckLikeOneRow() {
+        val counts = mutableListOf<Int>()
+        for (distance in listOf(1, 5)) fixture(5) {
+            if (distance == 5) frame = stripAnsi(raw(5)).replace("❯ 5.", "  5.").replace("  1. [✔]", "❯ 1. [✔]")
+            val p = checkNotNull(parse(frame))
+            assertEquals((6 - distance).toString(), p.selected)
+            afterKeys = { if (it == "enter") raw(7) else raw(6) }
+            val before = guardedVisibleReads
+            vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(checkNotNull(p.claudeCheckboxAction)), "Submit")
+            drainWithTime { vm.tickCards.values.none { it.display.sending.isNotEmpty() } }
+            assertEquals(listOf(List(distance) { "down" }.joinToString(" "), "enter"), sent)
+            counts += guardedVisibleReads - before
+        }
+        assertEquals(counts.first(), counts.last())
+    }
 }

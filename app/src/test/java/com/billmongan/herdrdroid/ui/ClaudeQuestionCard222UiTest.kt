@@ -1,5 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.billmongan.herdrdroid.AnswerAct
+import com.billmongan.herdrdroid.HeldCard
+import com.billmongan.herdrdroid.HeldAnswer
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -154,5 +160,19 @@ class ClaudeQuestionCard222UiTest {
         rule.onNodeWithText("Run these first:").assertExists()
         rule.onNodeWithText("Then I go on.").assertExists()
         rule.onAllNodesWithText("Run these first: \$ cd", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun heldEscapeDisablesRowsEvenWithTicks() {
+        val screen = requireNotNull(javaClass.getResource(
+            "/screens/claude/captured-2.1.332-four-questions/q4-toggled.txt"
+        )).readText()
+        val p = requireNotNull(detectPrompt(screen, true, "claude"))
+        val pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "", "/work")
+        val held = HeldCard(HeldAnswer("s", pane, p, AnswerAct.Pick(Choice("Cancel", "esc", false)), "Cancel"), null, {})
+        rule.setContent {
+            PromptCard(p, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {},
+                ticks = TickDisplay(emptyMap(), emptySet(), null, null), held = held)
+        }
+        rule.onNodeWithText("Option 4.2").assertIsNotEnabled()
     }
 }

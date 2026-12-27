@@ -125,4 +125,19 @@ class TickQueue237Test {
         assertEquals(listOf("2", "submit"), q.failure?.map { it.key })
         assertEquals(true, q.wanted.ticks["1"])
     }
+
+    @Test fun stoppingDuringReceiptDoesNotReportASentChoiceOrSubmit() = runBlocking {
+        for (edit in listOf(submit, TickEdit("1", "One"))) {
+            lateinit var q: TickQueue<String>
+            q = TickQueue(empty, { 0L }) { _, expected, write ->
+                assertTrue(write())
+                q.stop()
+                expected
+            }
+            q.add(edit)
+            q.drain()
+            assertNull(q.failure)
+            assertTrue(q.pending.isEmpty())
+        }
+    }
 }
