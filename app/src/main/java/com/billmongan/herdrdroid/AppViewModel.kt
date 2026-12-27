@@ -8650,6 +8650,7 @@ class AppViewModel internal constructor(
                 h.sendCardInput(paneId, input, guard, connection, permit, shellOnly = server in noPython3,
                     onShellFallback = { shellCheckFallback(server) })
             }
+            attempt?.arrived()
             answeredElsewhere(server, paneId)
             (server to paneId).let { if (input is CardInput.Text && !input.enter) typedNoEnter.add(it) else typedNoEnter.remove(it) }
         } catch (e: Exception) {

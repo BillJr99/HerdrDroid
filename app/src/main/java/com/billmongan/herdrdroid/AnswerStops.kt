@@ -102,6 +102,13 @@ internal fun unsure(said: String): Boolean = said == CARD_MAY_HAVE_SENT || said 
 
 /** From here on a tap on the same card is taken again ([AppViewModel.recentAnswerAge]). */
 private const val TAP_TAKEN_MS = 8_000L
+/**
+ * 2.3.6 (the user: "Omp says the app can't tell if the answer went through"): Oh My Pi can draw an answered box for many
+ * seconds more on a busy computer, so its card goes on waiting quietly for this long.
+ */
+private const val OMP_REDRAW_MS = 30_000L
+/** The time between two reads once [TAP_TAKEN_MS] has passed. */
+private const val SLOW_LOOK_MS = 2_000L
 /** So long without one readable screen, on a live link, and the app says that it can't tell. */
 private const val UNREAD_MS = 30_000L
 private const val CONFIRM_MS = 10 * 60_000L
@@ -119,7 +126,7 @@ internal suspend fun AppViewModel.whetherStillAsked(a: HeldAnswer, said: String)
     while (true) {
         // The chat already shows another question.
         if (held && recentAnswerAge(a.server, a.pane.id) { true } != null && cardCache.get(a.server, a.pane.id, null) != null) return false
-        heldAnswerPause(HELD_LOOK_MS)
+        heldAnswerPause(if (android.os.SystemClock.elapsedRealtime() - began < TAP_TAKEN_MS) HELD_LOOK_MS else SLOW_LOOK_MS)
         if (heldAnswer(a.server, a.pane.id) !== a) return false
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - began > CONFIRM_MS) return null
@@ -130,7 +137,7 @@ internal suspend fun AppViewModel.whetherStillAsked(a: HeldAnswer, said: String)
         if (asked != null) read = now else if (now - read > UNREAD_MS) return null
         closed = if (asked == false) closed + 1 else 0
         if (closed == 2) return false
-        if (asked == true && now - began >= TAP_TAKEN_MS) return true
+        if (asked == true && now - began >= (if (a.pane.agent == "omp") OMP_REDRAW_MS else TAP_TAKEN_MS)) return true
     }
 }
 

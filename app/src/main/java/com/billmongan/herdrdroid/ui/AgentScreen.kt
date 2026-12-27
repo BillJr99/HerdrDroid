@@ -2732,7 +2732,7 @@ internal fun PromptCard(
                 if (!p.readingQuestion) Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 // One line only; the question itself is just above the card, in the chat (1.2.8).
                 // 2.2.13 (the user: show agents' update prompts as their own card type): an update prompt says so.
-                Text(if (readOnlyPreview) "Preview" else if (sending) sendingLabel else if (held?.title != null) held.title
+                Text(if (readOnlyPreview) "Preview" else if (sending) held?.title?.takeIf { held.answer.phase == AnswerPhase.SENDING } ?: sendingLabel else if (held?.title != null) held.title
                     else if (p.updateAvailable) "Update available"
                     else if (p.readingQuestion) "Reading the question"
                     else if (p.choices.isEmpty()) "$agent is waiting for you" else "Your answer",
@@ -2928,7 +2928,15 @@ internal fun PromptCard(
                     // 2.2.15 (PR #31 review 4): on a Copilot ask only its own Other row (structural), the same rule
                     // the answer's dispatch uses; a row the model wrote ("None of the above") is tapped.
                     val typed = !p.hermesClarify && com.billmongan.herdrdroid.herdr.isCardTypedRow(p, c)
+                    // 2.3.6: the row you tapped says at once that it is on its way, and stays blue while the others wait.
+                    val going = held?.answer?.takeIf { it.phase == AnswerPhase.SENDING }?.choice
+                    val onItsWay = going != null && going.keys == c.keys && going.label == c.label
                     val what = when {
+                        onItsWay -> when {
+                            held?.answer?.arrived == true -> "\u2713 Sent"
+                            held?.answer?.mayHaveGone == true -> "may have been sent"
+                            else -> "\u2713 Sending\u2026"
+                        }
                         held != null && held.answer.choice?.let { it.keys == c.keys && it.label == c.label } == true ->
                             when {
                                 held.answer.mayHaveGone -> "may have been sent"
@@ -2958,7 +2966,7 @@ internal fun PromptCard(
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
-                    val first = if (carriedHere) c.label == carried else c == primary
+                    val first = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
                     val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
                     val nativeBox = shownLabel.take(3).takeIf {
@@ -3006,7 +3014,9 @@ internal fun PromptCard(
                         enabled = !sending,
                         onClick = pick,
                         shape = RoundedCornerShape(14.dp),
-                        colors = if (first) ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue)
+                        colors = if (onItsWay) ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue,
+                                disabledContainerColor = Palette.Blue, disabledContentColor = Palette.OnBlue)
+                            else if (first) ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue)
                             else ButtonDefaults.outlinedButtonColors(),
                         border = if (first) null else ButtonDefaults.outlinedButtonBorder(enabled = !sending),
                         elevation = if (first) ButtonDefaults.buttonElevation() else null,
