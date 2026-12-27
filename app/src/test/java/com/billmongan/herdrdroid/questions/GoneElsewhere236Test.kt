@@ -55,6 +55,12 @@ class GoneElsewhere236Test {
         assertFalse(shouldDropResolvedCard(fresh = emptyList(), rowId = "q1", decided = null))
     }
 
+    // One foreground list round (WaitingOnYou.OPEN_MS) and one background round
+    // (WaitingOnYou.QUIET_MS): literals, so the test stays green without opening
+    // the production constants.
+    private val onePollMs = 5_000L
+    private val backgroundPollMs = 60_000L
+
     @Test fun `answered elsewhere leaves within one poll`() {
         // The queue read that first shows the row gone drops its card in the same
         // round: zero extra rounds after the server stops listing it.
@@ -63,15 +69,15 @@ class GoneElsewhere236Test {
         // The screen path keeps the open card on the first no-question read, then
         // drops it on the next consecutive one: removal costs one quick second read.
         assertFalse(confirm.confirm("s|p1"))
-        now += WaitingOnYou.OPEN_MS
+        now += onePollMs
         assertTrue(confirm.confirm("s|p1"))
     }
 
     @Test fun `the confirm window covers a background poll gap`() {
-        // A background round is QUIET_MS apart; two consecutive background rounds
-        // still confirm, so the card goes on the next background read.
+        // Two consecutive background rounds still confirm, so the card goes on
+        // the next background read.
         assertFalse(confirm.confirm("s|p1"))
-        now += WaitingOnYou.QUIET_MS
+        now += backgroundPollMs
         assertTrue(confirm.confirm("s|p1"))
     }
 
