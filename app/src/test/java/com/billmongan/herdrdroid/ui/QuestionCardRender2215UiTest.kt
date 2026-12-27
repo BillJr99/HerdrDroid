@@ -59,6 +59,7 @@ class QuestionCardRender2215UiTest {
     }
 
     private var shownNow: Prompt? = null
+    private var shownId = ""
 
     /** A card measures itself first and then shows or drops its line: a frame later than the first idle moment. */
     private fun settle() {
@@ -72,8 +73,13 @@ class QuestionCardRender2215UiTest {
             // Opening one body can bring another line into the card, so look again until none is shut.
             for (round in 1..8) {
                 settle()
-                val node = shut.fetchSemanticsNodes().firstOrNull() ?: break
-                rule.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+                val all = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
+                fun words(n: androidx.compose.ui.semantics.SemanticsNode): String = n.config.toString().take(300) + n.children.joinToString("") { words(it) }
+                val node = shut.fetchSemanticsNodes().firstOrNull()
+                println("PROBE $shownId $tag round=$round all=${all.size} shut=${node != null} body=${rule.onAllNodes(hasTestTag("card-body"), useUnmergedTree = true).fetchSemanticsNodes().map { it.size }} content=${rule.onAllNodes(hasTestTag("card-body-content"), useUnmergedTree = true).fetchSemanticsNodes().map { it.size }} :: ${all.joinToString(" ## ") { words(it) }.replace("\n", " ")}")
+                if (node == null) break
+                val did = rule.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+                println("PROBE clicked $did")
             }
             settle()
             val left = shut.fetchSemanticsNodes()
@@ -117,7 +123,7 @@ class QuestionCardRender2215UiTest {
                 }
                 // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
                 // performScrollTo never ends. Open it first, as a reader does.
-                shownNow = card
+                shownNow = card; shownId = id
                 openCutBodies()
                 runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
