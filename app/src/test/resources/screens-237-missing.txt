@@ -24,7 +24,6 @@ claude/captured-2.1.332-four-questions/q4-submit.txt
 claude/captured-2.1.332-four-questions/q4-toggled.txt
 claude/captured-2.1.332-four-questions/q4.txt
 claude/captured-2.1.332-four-questions/review.txt
-claude/captured-exit-dialog/screen.txt
 claude/derived-2.2.11/background-ask-fourth.txt
 claude/derived-2.2.11/background-ask-third.txt
 claude/derived-checkbox-2.1.326/next.txt
@@ -42,15 +41,12 @@ codex/derived-2.2.15-queued-question/picker-row2.txt
 codex/derived-2.2.15-queued-question/probe-after.txt
 codex/derived-2.2.15-queued-question/probe-queued.txt
 codex/derived-2.2.15-queued-question/queued.txt
-codex/derived-2.2.8-corpus/031-codex-guard-update-url-mutated.txt
 codex/derived-2.2.8-queued-inputs/queued-inputs.txt
-codex/derived-hooks-0.172.0/browser.txt
 copilot/captured-1.0.116-busy/after-enter.txt
 copilot/captured-1.0.116-busy/chord-after.txt
 copilot/captured-1.0.116-busy/chord-before.txt
 freehand/captured-2.2.17/fixture-idle-placeholder.txt
 freehand/captured-2.2.17/fixture-idle.txt
-freehand/captured-2.2.17/fixture-trust.txt
 freehand/captured-2.2.17/fixture-undo.txt
 freehand/captured-2.2.17/fixture-working.txt
 grok/captured-1.0.92-picker-draft/privacy-settled-draft.txt
@@ -59,8 +55,6 @@ grok/captured-1.0.92-picker-draft/resume-after-manual-clear.txt
 grok/captured-1.0.92-tall/clipped.txt
 grok/captured-1.0.92-tall/pair-original.txt
 grok/captured-1.0.92-tall/pair-replacement.txt
-grok/derived-2.2.8-corpus/016-grok-guard-new-dialog-below.txt
-grok/derived-2.2.8-corpus/017-grok-guard-duplicate-box-mutation.txt
 grok/live-2026-11-20/idle-after-review.txt
 grok/live-2026-12-05-limit/SOURCE.txt
 grok/synthetic-2.1.4/clock-forms.txt
@@ -73,9 +67,6 @@ hermes-telegram/captured-2.2.15/idle-list.txt
 hermes-telegram/false-question-2218/screen.txt
 hermes/captured-2.2.12-idle-example/agent-recent.txt
 hermes/captured-2.2.12-idle-example/agent-visible.txt
-hermes/captured-2.2.12-idle-example/lab-long-clarify-134.visible.txt
-hermes/captured-2.2.12-idle-example/pane-approve-134.visible.txt
-hermes/captured-2.2.12-idle-example/pane-clarify-134.visible.txt
 hermes/captured-2.2.12-render/after-clarify-134.txt
 hermes/captured-2.2.12-render/idle-134.txt
 hermes/captured-2.2.12-render/long-reply-134.txt
@@ -88,10 +79,6 @@ hermes/captured-2.2.12-render/user-wrap-134.txt
 hermes/captured-2.2.12-render/user-wrap-60.txt
 hermes/leftover-draft-2218/screen.txt
 junie/captured-2.2.17/fixture-idle.txt
-junie/captured-2.2.17/fixture-question-single.txt
-junie/captured-2.2.17/fixture-trust.txt
-junie/phantom-2218/live-question.txt
-kiro/derived-2.2.11/v3-migration.txt
 omp/captured-19.3-ask/radio.txt
 omp/derived-2.2.8-draft/slash-menu.txt
 omp/derived-2.2.8-draft/typed-exit.txt
@@ -102,7 +89,6 @@ omp/live-2026-11-28-approval/SOURCE.txt
 omp/live-2026-11-28-ask/SOURCE.txt
 omp/live-2026-11-28-ask/probe-other-typed.txt
 omp/live-2026-11-29-form/SOURCE.txt
-omp/live-2026-11-30-approval/after-answered.plain.txt
 omp/live-2026-12-15-ask-recommend/ask-recommendation.txt
 omp/synthetic-2.2.32-shake-hint/SOURCE.txt
 omp/synthetic-2.2.32-tool-box/SOURCE.txt
@@ -164,4 +150,3 @@ vibe/derived-2026-12-05-subagent/asked-refused.txt
 vibe/synthetic-2.2.15-hidden/SOURCE.txt
 vibe/synthetic-2.2.15-hidden/session-browser-waiting.txt
 vibe/synthetic-2.2.15-hidden/session-browser.txt
-vibe/synthetic-2.2.15-hidden/subagent-permission.txt
