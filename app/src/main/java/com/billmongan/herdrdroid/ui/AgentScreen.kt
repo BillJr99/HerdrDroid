@@ -2368,7 +2368,7 @@ private fun QuestionCardBlock(
         vm.readPane(paneId, forceLive = true)
     }
     val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull()
-    val noteKey = noteChoice?.let { vm.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, it) }.orEmpty()
+    val noteKeyOf = { c: Choice -> vm.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, c) }
     androidx.compose.runtime.key(paneId) { PromptCard(
         p,
         agent = pane?.agentName ?: "The agent",
@@ -2405,13 +2405,13 @@ private fun QuestionCardBlock(
         onTypedChoice = { c -> setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, c,
             typed ?: if (c.keys == com.billmongan.herdrdroid.herdr.OmpAsk.FORM_EDIT)
                 p.ompForm?.value.orEmpty() else p.claudeWriteIn.orEmpty())) },
-        noteText = noteChoice?.let { vm.cardNoteDraft(noteKey) }.orEmpty(),
-        onNoteText = { value -> noteKey.takeIf { it.isNotEmpty() }?.let { vm.setCardNoteDraft(it, value) } },
-        onSendNote = noteChoice?.takeIf { noteKey.isNotEmpty() }?.let { nc ->
-            {
-                vm.answerNote(shownTarget, p, nc, vm.cardNoteDraft(noteKey), { vm.flash(it) }) {
-                    vm.setCardNoteDraft(noteKey, "")
-                }
+        noteChoice = noteChoice,
+        noteDraft = { c -> vm.cardNoteDraft(noteKeyOf(c)) },
+        onNoteDraft = { c, value -> vm.setCardNoteDraft(noteKeyOf(c), value) },
+        onSendNote = { nc ->
+            val key = noteKeyOf(nc)
+            vm.answerNote(shownTarget, p, nc, vm.cardNoteDraft(key), { vm.flash(it) }) {
+                vm.setCardNoteDraft(key, "")
             }
         },
         onStep = stepHandler,
@@ -2688,11 +2688,13 @@ internal fun PromptCard(
     onTypeAnswer: () -> Unit,
     /** A choice that means "I'll type it" ("Type something.", "Other"): move there, then type (1.4.0). */
     onTypedChoice: (Choice) -> Unit = { onTypeAnswer() },
-    /** 2.3.8: the note typed for the focused option; empty when none. */
-    noteText: String = "",
-    onNoteText: (String) -> Unit = {},
-    /** Sends the note beside the focused option through the dialog's own note field. */
-    onSendNote: (() -> Unit)? = null,
+    /** 2.3.8: the option the note belongs to; the highlighted one when the field opens. */
+    noteChoice: Choice? = null,
+    /** The draft note for each option of this question. */
+    noteDraft: (Choice) -> String = { "" },
+    onNoteDraft: (Choice, String) -> Unit = { _, _ -> },
+    /** Sends the note beside the picked option through the dialog's own note field. */
+    onSendNote: (Choice) -> Unit = {},
     /** Switches to the terminal view (1.4.2): always offered, so the screen itself is never out of reach. */
     onShowTerminal: (() -> Unit)? = null,
     /** 2.3.0: "Show it", on Grok's card for a question in another of its sessions. */
@@ -3065,23 +3067,37 @@ internal fun PromptCard(
             }
             // 2.3.8: only a dialog that draws its own note affordance on this screen gets the field.
             if (p.noteWithChoice && p.choices.isNotEmpty()) {
-                val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.first()
-                var noteOpen by remember(noteChoice.keys) { mutableStateOf(false) }
+                val highlighted = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.first()
+                var picked by remember(p.choices) { mutableStateOf(noteChoice ?: highlighted) }
+                var noteOpen by remember(p.choices) { mutableStateOf(false) }
                 if (!noteOpen) {
                     TextButton(onClick = { noteOpen = true }, enabled = !sending,
                         modifier = Modifier.fillMaxWidth().testTag("question-add-note")) {
-                        Text("Add a note to \"${noteChoice.label}\"", fontSize = 13.sp)
+                        Text("Add a note to \"${picked.label}\"", fontSize = 13.sp)
                     }
                 } else {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Note for \"${noteChoice.label}\"", color = Palette.Muted, fontSize = 13.sp)
-                        OutlinedTextField(noteText, onNoteText, modifier = Modifier.fillMaxWidth().testTag("question-note"),
+                        Text("Note for \"${picked.label}\"", color = Palette.Muted, fontSize = 13.sp)
+                        // M1 (claude review): the note belongs to one option; pick which, the highlighted one first.
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            p.choices.forEach { c ->
+                                TextButton(
+                                    onClick = { picked = c }, enabled = !sending,
+                                    modifier = Modifier.testTag("question-note-option-${c.keys}"),
+                                ) {
+                                    Text(c.label, fontSize = 12.sp,
+                                        fontWeight = if (c == picked) FontWeight.SemiBold else FontWeight.Normal)
+                                }
+                            }
+                        }
+                        OutlinedTextField(noteDraft(picked), { onNoteDraft(picked, it) },
+                            modifier = Modifier.fillMaxWidth().testTag("question-note"),
                             minLines = 1, singleLine = false, enabled = !sending)
                         Text("One line; line breaks become spaces.", color = Palette.Muted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
-                                enabled = !sending && noteText.isNotBlank(),
-                                onClick = { onSendNote?.invoke() },
+                                enabled = !sending && noteDraft(picked).isNotBlank(),
+                                onClick = { onSendNote(picked) },
                                 modifier = Modifier.testTag("question-note-send"),
                             ) { Text("Send note") }
                             TextButton(onClick = { noteOpen = false }, enabled = !sending) { Text("Cancel") }

@@ -1,7 +1,10 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +24,7 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(AndroidJUnit4::class)
 class AnswerNote238Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = androidx.compose.ui.test.junit4.createComposeRule()
 
     private val codexOpen = listOf(
         "Question 1/1 (1 unanswered)",
@@ -61,6 +65,20 @@ class AnswerNote238Test {
     ).joinToString("\n")
 
     private val musePretzels = museOpen.replace("    ⟩ 1. Apples\n    2. Pretzels", "    1. Apples\n    ⟩ 2. Pretzels")
+
+    /** A different question with the same option keys: H1's takeover case. */
+    private val codexOther = listOf(
+        "Question 1/1 (1 unanswered)",
+        "Which animal do you prefer?",
+        "",
+        "  › 1. Red",
+        "    2. Green",
+        "    3. Blue",
+        "",
+        "  tab to add notes | enter to submit answer | esc to interrupt",
+    ).joinToString("\n")
+    private val museOther = museOpen.replace("Which snack should we bring?", "Which game should we bring?")
+    private fun claudeOther() = claudeOpen.replace("Which neutral sample layout should we use?", "Which other layout do you want?")
 
     private fun museTyped(text: String) =
         musePretzels.replace("    ⟩ 2. Pretzels", "    ⟩ 2. Pretzels\n      Note (optional): $text")
@@ -227,6 +245,91 @@ class AnswerNote238Test {
             drain { !f.vm.answerInFlight("p1") }
             assertFalse(delivered)
             assertTrue(f.sent.isEmpty())
+            assertNotNull(said)
+        }
+    }
+
+    @Test fun codexStopsWhenAnotherQuestionTakesOverAfterTheMove() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            f.afterKeys = { keys -> when (keys) { "down" -> codexOther; else -> null } }
+            var delivered = false
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) { delivered = true }
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals("sent=${f.sent} said=$said", listOf("down"), f.sent)
+            assertFalse(delivered)
+            assertNotNull(said)
+        }
+    }
+
+    @Test fun codexTypesNoNoteWhenAnotherQuestionTakesOverAfterTheText() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            f.afterKeys = { keys -> when (keys) {
+                "down" -> codexGreen
+                "tab" -> codexNotesOpen
+                else -> null
+            } }
+            f.afterTextFn = { codexOther }
+            var delivered = false
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) { delivered = true }
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals("sent=${f.sent} said=$said", listOf("down", "tab", "text:a tiger"), f.sent)
+            assertFalse(delivered)
+            assertNotNull(said)
+        }
+    }
+
+    @Test fun claudeTypesNoNoteWhenAnotherQuestionTakesOverAfterTheText() {
+        fixture("claude", claudeOpen) { f ->
+            val c = card("claude", f.frame)
+            f.afterKeys = { keys -> when (keys) {
+                "down" -> claudeFocused()
+                "n" -> claudeFocused()
+                else -> null
+            } }
+            f.afterTextFn = { claudeOther() }
+            var delivered = false
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) { delivered = true }
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals("sent=${f.sent} said=$said", listOf("down", "n", "text:a tiger"), f.sent)
+            assertFalse(delivered)
+            assertNotNull(said)
+        }
+    }
+
+    @Test fun theNoteFieldPicksAnotherOptionAndSendsIt() {
+        val p = card("codex", codexOpen)
+        val got = mutableListOf<Pair<Choice, String>>()
+        rule.setContent {
+            PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
+                onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
+                onChoice = {}, onKey = {}, onTypeAnswer = {})
+        }
+        rule.onNodeWithTag("question-add-note").performClick()
+        rule.onNodeWithTag("question-note-option-2").performClick()
+        rule.onNodeWithTag("question-note-send").performClick()
+        assertEquals(listOf(p.choices[1] to "a tiger"), got)
+    }
+
+    @Test fun museTypesNoNoteWhenAnotherQuestionTakesOverAfterTheText() {
+        fixture("muse", museOpen) { f ->
+            val c = card("muse", f.frame)
+            f.afterKeys = { keys -> when (keys) {
+                "down" -> musePretzels
+                "tab" -> musePretzels
+                else -> null
+            } }
+            f.afterTextFn = { museOther }
+            var delivered = false
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) { delivered = true }
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals("sent=${f.sent} said=$said", listOf("down", "tab", "text:a tiger"), f.sent)
+            assertFalse(delivered)
             assertNotNull(said)
         }
     }
