@@ -1650,6 +1650,7 @@ To keep a new test class safe:
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
 - **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.
 - **Recommendations on the right card.** In Chat a recommendation shows on the card it was made for, also when the command was first shown shortened. A shortened command that is asked again gets a recommendation of its own.
+- **Whole answers on the card.** For Claude and Oh My Pi, a question card takes its words and notes from the agent's own record, so an answer cut short on the screen shows in full. An answer is still sent only when the screen shows the same question.
 - **Plugin updates.** **Plugins** in the left menu shows how many plugins have an update, and the button names both versions, such as **Update from 1.0.0 to 1.2.1**.
 - **More lines stand out.** The rows that open more lines in Chat have the link color.
 - **Questions and steps for someone else.** "The question for Sam: ..." in an agent's message makes no card for you. A command in a step that belongs to another agent ("Next step is codex's: ...") makes no command card.

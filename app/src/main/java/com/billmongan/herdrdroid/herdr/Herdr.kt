@@ -2442,6 +2442,8 @@ data class Prompt(
     internal val selectedAssumed: Boolean = false,
     /** 2.2.33: pi's permission prompt taller than its pane ([withPiLog]): the log's id of the command it asks about, "" when unread. */
     internal val piCall: String? = null,
+    /** 2.3.7: log-backed card kept while the live screen is unreadable; displays Checking and never sends keys alone. */
+    internal val logChecking: Boolean = false,
 ) {
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
@@ -2458,8 +2460,14 @@ data class Prompt(
      */
     internal var dialogRows: DialogRows? = null
 
-    /** This card with [other]'s [dialogRows] (a [copy] of a parsed card made in a parser). */
-    internal fun withSpanOf(other: Prompt): Prompt = also { it.dialogRows = other.dialogRows }
+    /** 2.3.7: display-only words from the session log; not in Prompt equality, carried by [withSpanOf]. */
+    internal var logDisplay: LogDisplayWords? = null
+
+    /** This card with [other]'s [dialogRows] and [logDisplay] (a [copy] of a parsed card made in a parser). */
+    internal fun withSpanOf(other: Prompt): Prompt = also {
+        it.dialogRows = other.dialogRows
+        it.logDisplay = other.logDisplay
+    }
 
     /**
      * Never an empty card (1.4.2): a prompt with no choices always has something to show, the
@@ -2467,7 +2475,7 @@ data class Prompt(
      */
     fun forCard(): Prompt = when {
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
-        else -> copy(region = listOf(UNREAD_SCREEN))
+        else -> copy(region = listOf(UNREAD_SCREEN)).withSpanOf(this)
     }
 
     /** [parts], or the same layout read from the question's text. */
