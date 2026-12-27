@@ -175,7 +175,11 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     if (!advicePending && paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
         if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
     }
-    return if (now == null && serverLive(server)) null else cached.takeUnless {
+    if (now == null && serverLive(server)) return null
+    // hd237-advice-in-place: the read under the typed notice says the dialog ended, but the recommendation is
+    // still out, so the card stands until a suggestion comes back or the screen really stops asking.
+    if (advicePending) return cached
+    return cached.takeUnless {
         val last = questionsFor(paneId).lastOrNull()
         last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
             com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(last, cached.prompt, last)
