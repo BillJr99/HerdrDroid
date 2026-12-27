@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -135,19 +134,19 @@ object NarrowLargeFit237 {
         rootWidth: Float,
         out: MutableList<Fault>,
     ) {
-        // The touch bounds are what a finger reaches, so a target whose touch area crosses the window
-        // edge is reported, not its layout box. Height, though, comes from the unclipped size:
-        // touchBoundsInRoot is Rect.Zero both for a target an ancestor clipped away and for one that
-        // is itself zero high, and the unclipped size tells those apart. A clipped target is not a
-        // short target, so it is skipped; a zero-high one is.
+        // Material expands a small drawing to its touch target. A scroll viewport can clip that
+        // target at either edge, so measure its full layout height there. Zero height still fails.
         val touch = n.touchBoundsInRoot
         val name = nameOf(n)
-        if (touch != Rect.Zero || n.size.height == 0) {
-            val heightDp = n.size.height / density
-            if (heightDp < 48f) {
-                out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.0f", heightDp)}dp high " +
-                    "(${n.size.height}px), under 48dp")
-            }
+        val height = when {
+            n.size.height == 0 -> 0f
+            touch.isEmpty || n.boundsInRoot.isEmpty -> return
+            scrollParent(n) && n.boundsInRoot.height < n.size.height - 1f -> n.size.height.toFloat()
+            else -> touch.height
+        }
+        if (height < 48f * density) {
+            out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.1f", height / density)}dp high " +
+                "(${height.toInt()}px), under 48dp")
         }
         if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n)) {
             out += Fault(screen, "c", "$name lies outside the window (${touch.left.toInt()}..${touch.right.toInt()} of " +

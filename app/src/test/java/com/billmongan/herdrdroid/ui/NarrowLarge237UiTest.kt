@@ -1,12 +1,14 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,7 +136,14 @@ class NarrowLarge237UiTest {
             else f.detail.substringBefore(" lies ").substringBefore(" is ")
             else -> f.detail.substringAfter('"').substringBefore('"')
         }
-        return f.screen + "\t" + f.rule + "\t" + control.replace(Regex(" ?#\\d+"), "")
+        val name = control.replace(Regex(" ?#\\d+"), "")
+        val version = com.billmongan.herdrdroid.BuildConfig.VERSION_NAME
+        val stable = when (name) {
+            version -> "VERSION"
+            "HerdrDroid $version" -> "HerdrDroid VERSION"
+            else -> name
+        }
+        return f.screen + "\t" + f.rule + "\t" + stable
     }
 
     /**
@@ -323,6 +334,44 @@ class NarrowLarge237UiTest {
         assertTrue("expected 2 cut faults (plain cards), got $cutFaults: $got", cutFaults == 2)
     }
 
+    /**
+     * Rule (d) counts a sideways scroll as a way to read the whole line, which is how the app shows a
+     * one-line command or path: it is cut on purpose and the box scrolls. The plain-clickable case
+     * above still fails, so relaxing this does not switch rule (d) off.
+     */
+    @Test fun aSidewaysScrollOpensTheWholeLine() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    for ((scale, _) in scales) {
+                        CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                            Text(
+                                LONG_COMMAND, fontFamily = Fonts.Mono, fontSize = 13.sp, softWrap = false,
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("scroll-opens")
+        assertTrue("rule d fired on a sideways scroll: $got", got.none { it.rule == "d" })
+    }
+
+    @Test fun expandedAndPartlyScrolledTargetsHaveTheirFullTouchHeight() {
+        rule.setContent {
+            Column(Modifier.width(320.dp).height(80.dp).verticalScroll(rememberScrollState())) {
+                Box(Modifier.padding(8.dp).width(80.dp).height(40.dp).clickable { })
+                Box(Modifier.width(80.dp).height(48.dp).clickable { })
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("expanded-and-scrolled")
+        assertTrue("reported a full touch target as short: $got", got.none { it.rule == "c" })
+    }
+
     /** M2: the touch target, not the layout box, is what a finger reaches; past the window is a fault. */
     @Test fun touchBoundsPastTheWindowAreReported() {
         rule.setContent {
@@ -340,15 +389,21 @@ class NarrowLarge237UiTest {
     }
 
     /**
-     * Rule (c) reads height from the unclipped size, so a target an ancestor clipped away is not a
-     * short target: its touch bounds are zero, but its own size is a real height. A target that is
-     * itself zero high has no such excuse and still fails. Neither box has a scroll parent.
+     * Rule (c) reads height from the touch bounds, which are empty for a target an ancestor clipped
+     * away: its own size is real, so it is not called short. A target that is itself zero high has
+     * neither touch bounds nor a height and still fails. Neither box has a scroll parent.
      */
     @Test fun aClippedAwayTargetIsNotShortAndAZeroHeightOneStillIs() {
         rule.setContent {
             Box(Modifier.width(320.dp).fillMaxHeight()) {
                 Column {
-                    Box(Modifier.fillMaxWidth().height(0.dp).clipToBounds()) {
+                    // Reports no height of its own, but measures the child as if it had room: this is a
+                    // target an ancestor clipped away, whose own size is real and whose touch bounds are
+                    // empty. (requiredHeight would constrain the child to 0 too, which is the other case.)
+                    Box(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                        layout(placeable.width, 0) { placeable.place(0, 0) }
+                    }) {
                         Box(
                             Modifier.fillMaxWidth().height(60.dp)
                                 .clickable { }.semantics { contentDescription = "clipped-away" },

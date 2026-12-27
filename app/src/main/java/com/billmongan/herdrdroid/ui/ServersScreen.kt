@@ -125,11 +125,11 @@ fun ServersScreen(vm: AppViewModel) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
                 }
                 Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BarTitle("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BarTitle("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.align(Alignment.Bottom))
                         Text(
                             com.billmongan.herdrdroid.BuildConfig.VERSION_NAME,
-                            fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.padding(bottom = 5.dp),
+                            fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp),
                         )
                     }
                     Text("Pick the computer running your agents.", color = Palette.Muted, fontSize = 15.sp)
