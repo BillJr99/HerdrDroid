@@ -4008,7 +4008,7 @@ def fold(s):
 
 
 def find_page(st):
-    """One more read of a session with the chat's own reader: (items, the cursor of the read before it or None, more, cursor)."""
+    """One more read of a session with the chat's own reader: (items, the cursor of the read before it or None, more, cursor, title)."""
     LIVE.clear()
     LIVE.update(st["live"])
     PIN.clear()
@@ -4026,7 +4026,7 @@ def find_page(st):
     older = None
     if more and path and isinstance(start, int) and 0 < start < st["cur"].get("earlier", start + 1):
         older = {"file": path, "earlier": start}
-    return res["items"], older, more, ncur
+    return res["items"], older, more, ncur, res.get("title")
 
 
 def find_chats(ask):
@@ -4059,7 +4059,7 @@ def find_chats(ask):
                         st["live"] = {}
                     if not st["live"] and st["sid"]:
                         st["live"] = {"unwritten": st["sid"]}
-                items, older, st_more, _ncur = find_page(st)
+                items, older, st_more, _ncur, _title = find_page(st)
             except Exception as e:
                 todo.remove(st)
                 if st["cur"]:
@@ -4153,7 +4153,7 @@ def live_identities(panes):
         except Exception:
             pass
         try:
-            _items, _older, _more, cur = find_page({"agent": agent, "cwd": cwd, "cur": {}, "live": live})
+            _items, _older, _more, cur, _title = find_page({"agent": agent, "cwd": cwd, "cur": {}, "live": live})
         except Exception:
             cur = {}
         key = session_key(cur)
@@ -4216,15 +4216,18 @@ def find_past_chats(ask):
         pin = {"pin_sid": s["ref"], "db": s["db"]} if s.get("db") else {"pin": s["ref"]}
         st = dict({"agent": agent, "cwd": cwd, "cur": {}, "live": {}}, **pin)
         per_session, did = 0, False
+        title = s.get("title")
         for page in range(pages):
             if time.time() >= deadline or read_bytes >= max_bytes or len(hits) >= max_hits:
                 stop = "time" if time.time() >= deadline else ("bytes" if read_bytes >= max_bytes else "hits")
                 break
             try:
-                items, older, st_more, ncur = find_page(st)
+                items, older, st_more, ncur, ptitle = find_page(st)
             except Exception:
                 break  # a vanished file or broken session never fails the whole search
             did = True
+            if isinstance(ptitle, str) and ptitle:
+                title = ptitle
             read_bytes += part_bytes(st["cur"], ncur, items)
             over = False
             for it in reversed(items):
@@ -4244,7 +4247,7 @@ def find_past_chats(ask):
                              "before": cut(max(0, i - FIND_BEFORE), i), "match": cut(i, i + len(q)),
                              "after": cut(i + len(q), i + len(q) + FIND_AFTER),
                              "ref": s["ref"], "db": s.get("db"),
-                             "title": redact_text(s["title"]) if isinstance(s.get("title"), str) else s.get("title"),
+                             "title": redact_text(title) if isinstance(title, str) else title,
                              "agent": agent, "cwd": cwd, "when": s.get("when")})
                 if len(hits) >= max_hits:
                     over = True

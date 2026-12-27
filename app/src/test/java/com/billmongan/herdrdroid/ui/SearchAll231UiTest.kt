@@ -92,14 +92,11 @@ class SearchAll231UiTest {
             val arg = JSONObject(String(java.util.Base64.getDecoder().decode(
                 command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
             asks?.add(arg)
-            println("HD238 shell start past=${arg.optBoolean("past")} q=${arg.optString("q")} panes=${arg.optJSONArray("panes")?.length()}")
             if (holdSearch) kotlinx.coroutines.awaitCancellation()
             val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
             p.outputStream.use { it.write(input) }
             val out = p.inputStream.readBytes().decodeToString()
             val rc = p.waitFor()
-            println("HD238 shell done past=${arg.optBoolean("past")} rc=$rc out=${out.length} err=${p.errorStream.readBytes().decodeToString().take(200)}")
-            if (arg.optBoolean("past")) println("HD238 pastout=$out")
             return ExecResult(rc, out, "")
         }
     }
@@ -152,15 +149,7 @@ class SearchAll231UiTest {
         }
     }
 
-    private fun waitForText(text: String) {
-        try {
-            rule.waitUntil(30_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        } catch (e: Throwable) {
-            println("HD238 TIMEOUT waiting for: $text")
-            rule.onRoot().printToLog("HD238")
-            throw e
-        }
-    }
+    private fun waitForText(text: String) = rule.waitUntil(30_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun everyServerIsSearchedAndOneThatCannotBeIsNamed() {
         val v = vm()
@@ -311,7 +300,7 @@ class SearchAll231UiTest {
         rule.setContent { SearchAllScreen(v) }
         rule.onNodeWithTag("search-all-box").performTextInput("lantern")
         rule.onNodeWithTag("search-all-box").performImeAction()
-        waitForText("Earlier session · the lantern, older")
+        waitForText("Earlier session · Old lantern chat")
         rule.runOnIdle {
             val mine = asks.filter { it.getString("q") == "lantern" }
             assertTrue("today's request first, then past", mine.size >= 4 && mine[0].optBoolean("past", false) == false &&
@@ -319,11 +308,11 @@ class SearchAll231UiTest {
             val rows = v.chatSearch.found[here.id]!!.rows
             assertTrue("today's hits stay first", rows.none { it.past } || rows.indexOfFirst { it.past } > rows.indexOfLast { !it.past })
         }
-        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · the lantern, older", substring = true)).performClick()
+        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · Old lantern chat", substring = true)).performClick()
         rule.runOnIdle {
             val history = v.screen as? Screen.History
             assertEquals("p1", history?.paneId)
-            assertEquals("the lantern, older", history?.session?.title)
+            assertEquals("Old lantern chat", history?.session?.title)
             assertEquals("lantern", v.chatSearch.target?.query)
             assertEquals(history?.session?.ref, v.chatSearch.target?.session?.ref)
         }
