@@ -38,7 +38,6 @@ import com.billmongan.herdrdroid.questions.ADVICE_PAUSED
 import com.billmongan.herdrdroid.questions.ADVICE_QUIET
 import com.billmongan.herdrdroid.questions.ADVICE_QUOTA
 import com.billmongan.herdrdroid.questions.ADVICE_SOON
-import com.billmongan.herdrdroid.questions.ADVICE_UNREADABLE
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
@@ -791,7 +790,7 @@ class Advice234Test {
         assertNull(vm.questionNote(a.server.id, "p9", p))
         val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
         assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", unmarked))
-        assertEquals(ADVICE_UNREADABLE, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
+        assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
         val file = vm.coordinatorSync.files.getValue(a.server.id)
         vm.coordinatorSync.files[a.server.id] = file.copy(paused = true)
         assertEquals(ADVICE_PAUSED, note())

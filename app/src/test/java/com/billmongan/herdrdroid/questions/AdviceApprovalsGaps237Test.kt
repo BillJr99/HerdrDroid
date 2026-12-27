@@ -94,14 +94,11 @@ class AdviceApprovalsGaps237Test {
 
     // Gap 5: the card names the true reason advice is left out.
     @Test fun `a private pane says private`() {
-        assertEquals("Not sent to the coordinator: the pane is private.", leftOutLine(true, false))
+        assertEquals("Not sent to the coordinator: the pane is private.", leftOutLine(true))
     }
 
-    @Test fun `no readable question says not readable`() {
-        assertEquals(
-            "Not sent to the coordinator: no readable question is in view.",
-            leftOutLine(false, false),
-        )
+    @Test fun `a question left out for its words says so`() {
+        assertEquals("Not sent to the coordinator: it may hold a secret or is not all in view.", leftOutLine(false))
     }
 
     @Test fun unsafePermissionsCannotReceiveAllow() {

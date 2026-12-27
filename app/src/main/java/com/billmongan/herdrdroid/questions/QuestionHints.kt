@@ -198,9 +198,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
             if (ask.none { it.boundPermission }) return ADVICE_LEFT_OUT
             if (!vm.pluginChecks.recommendations.permissions(server)) return ADVICE_PLUGIN
         }
-        val readable = ask.isNotEmpty()
-        return if (pane.canShareAdvice(lead, private, includeOwn = true) && readable) ADVICE_SOON
-        else leftOutLine(private, readable)
+        return if (pane.canShareAdvice(lead, private, includeOwn = true) && ask.isNotEmpty()) ADVICE_SOON
+        else leftOutLine(private)
     }
 
     suspend fun privacyChanged(server: String) {
@@ -473,17 +472,13 @@ internal const val ADVICE_WAITING = "Recommendation on its way"
 internal const val ADVICE_SOON = "Recommendation on its way"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
-internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
+internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a secret or is not all in view."
 /** 2.3.7 (hd237-advice-approvals, gap 5): the split reasons for a left-out card. */
 internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
 internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
 internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
 /** The true reason a card is left out. */
-internal fun leftOutLine(isPrivate: Boolean, readable: Boolean): String = when {
-    isPrivate -> ADVICE_PRIVATE
-    !readable -> ADVICE_UNREADABLE
-    else -> ADVICE_LEFT_OUT
-}
+internal fun leftOutLine(isPrivate: Boolean): String = if (isPrivate) ADVICE_PRIVATE else ADVICE_LEFT_OUT
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
