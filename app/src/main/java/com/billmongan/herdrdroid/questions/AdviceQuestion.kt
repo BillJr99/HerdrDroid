@@ -78,7 +78,8 @@ internal data class AdviceQuestion(
     /** A field that fills in later must not make the same prompt look like a new one; two real values must agree. */
     private fun key(a: String?, b: String?) = a.orEmpty() == b.orEmpty() || a.isNullOrBlank() || b.isNullOrBlank()
 
-    private fun norm(s: String) = s.replace(Regex("\\s+"), "")
+    /** Only the content, so a cut that carries the box's cursor and padding still fits the whole command. */
+    private fun norm(s: String) = s.filter { it.isLetterOrDigit() }
 
     /** 2.3.4: the chat and the list read the pane on their own, so the same question can differ in what stands around it. */
     private fun sameCard(a: Prompt, b: Prompt) = !partlyRead(a) && !partlyRead(b) &&
