@@ -470,14 +470,16 @@ class NarrowLarge237UiTest {
             "c" to BoardCard(JSONObject().put("id", "c").put("title", "[2.3.7] $LONG_SERVER")
                 .put("status", "done").put("owner", LONG_AGENT)),
         )
-        val plan = buildReleasePlan("2.3.7",n            mapOf(LONG_SERVER to BoardServer("store", cards = cards))) { _, _ -> false }
+        val plan = buildReleasePlan("2.3.7",
+            mapOf(LONG_SERVER to BoardServer("store", cards = cards))) { _, _ -> false }
         val found = mutableListOf<NarrowLargeFit237.Fault>()
         val rows = mutableListOf("case\tstatus\tdetail")
         for ((scale, name) in scales) {
             rule.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
                     Box(Modifier.width(320.dp).fillMaxHeight()) {
-                        ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",n                            onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
+                        ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",
+                            onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
                             onOpen = { _, _ -> }, onBack = {})
                     }
                 }
