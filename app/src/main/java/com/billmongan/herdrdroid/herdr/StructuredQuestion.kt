@@ -1,0 +1,365 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.transcript.thisSession
+import org.json.JSONObject
+
+/** One option of a structured question read from an agent's session log. */
+data class StructuredOption(
+    val label: String,
+    val note: String? = null,
+)
+
+/** One question step in a structured question call (single-question calls have one step). */
+data class StructuredStep(
+    val header: String? = null,
+    val question: String,
+    val options: List<StructuredOption>,
+    val multi: Boolean = false,
+)
+
+/** Display-only label and note from the session log for one screen row key (never in Prompt equality). */
+data class LogDisplayChoice(
+    val label: String,
+    val note: String? = null,
+)
+
+/**
+ * 2.3.7: display-only question and option wording read from the session log. Kept on a non-constructor
+ * var on [Prompt] ([Prompt.logDisplay], carried by [Prompt.withSpanOf]) so all comparisons, caches,
+ * and key-sending guards continue using the live screen's [Prompt] verbatim.
+ */
+data class LogDisplayWords(
+    val question: String,
+    val choices: Map<String, LogDisplayChoice> = emptyMap(),
+    val claude: Boolean = false,
+)
+
+/**
+ * 2.3.7 slice 1: one small type for an open or answered question read from an agent's own record
+ * (Claude AskUserQuestion, Oh My Pi ask). Screen reading stays for the live highlight, key sending,
+ * and fallback when the log is absent or unreadable.
+ */
+data class StructuredQuestion(
+    val callId: String,
+    val question: String,
+    val options: List<StructuredOption>,
+    val multi: Boolean,
+    val open: Boolean,
+    val steps: List<StructuredStep> = listOf(StructuredStep(null, question, options, multi)),
+    val lead: List<String> = emptyList(),
+    val notes: List<String> = emptyList(),
+)
+
+/** What the session log says about a structured question call on a pane. */
+sealed class LogQuestionState {
+    /** The log has not been read, is missing, or is unreadable: keep screen-only fallback. */
+    data object Unavailable : LogQuestionState()
+
+    /** The log is readable and has no open question call (optionally noting the last answered one). */
+    data class Clear(val lastAnswered: StructuredQuestion? = null) : LogQuestionState()
+
+    /** The log is readable and has an open question call ([atSessionEnd] when it is the last session item). */
+    data class Open(val question: StructuredQuestion, val atSessionEnd: Boolean = false) : LogQuestionState()
+}
+
+private val LOG_CHECKBOX_PREFIX = Regex("""^(\[[ xX✓✔]\]\s+)""")
+
+/** Question text to display, read aloud by TalkBack, or copy: log words when present, else screen. */
+internal fun Prompt.displayQuestion(): String = logDisplay?.question ?: question
+
+/** Structured question parts to draw or copy: log question wording when present, else [shownParts]. */
+internal fun Prompt.displayParts(): QuestionParts {
+    val display = logDisplay ?: return shownParts()
+    val base = shownParts()
+    val updatedBlocks = if (display.claude) {
+        val headings = base.blocks.filter { it.kind == QKind.HEADING }
+        headings + listOf(QBlock(QKind.TEXT, display.question))
+    } else {
+        var replaced = false
+        val mapped = base.blocks.map { b ->
+            if (!replaced && b.kind == QKind.HEADING) {
+                replaced = true
+                b.copy(text = display.question)
+            } else {
+                b
+            }
+        }
+        if (replaced) mapped else listOf(QBlock(QKind.TEXT, display.question)) + mapped.drop(1)
+    }
+    return base.copy(blocks = updatedBlocks)
+}
+
+/** Choice label to draw, read aloud by TalkBack, or copy: log label when matched, else screen label. */
+internal fun Prompt.displayChoiceLabel(choice: Choice): String {
+    val logged = logDisplay?.choices?.get(choice.keys)?.label ?: return choice.label
+    val prefix = LOG_CHECKBOX_PREFIX.find(choice.label)?.value.orEmpty()
+    return if (prefix.isNotEmpty() && !LOG_CHECKBOX_PREFIX.containsMatchIn(logged)) prefix + logged else logged
+}
+
+/** Choice note to draw under the option label: log note when present, else screen description. */
+internal fun Prompt.displayChoiceNote(choice: Choice): String? =
+    logDisplay?.choices?.get(choice.keys)?.note ?: choice.description
+
+/** Extracts, matches, and applies [StructuredQuestion] records for Claude and Oh My Pi. */
+internal object StructuredQuestions {
+    private val WS = Regex("""\s+""")
+    private val NUMBER_PREFIX = Regex("""^(\d{1,2}\.\s+)""")
+
+    private fun norm(s: String): String = s.replace(WS, " ").trim()
+    private fun alnum(s: String): String = buildString {
+        s.forEach { if (it.isLetterOrDigit()) append(it.lowercaseChar()) }
+    }
+
+    fun isStructuredAgent(agent: String?): Boolean {
+        val a = agent?.lowercase() ?: return false
+        return a == "claude" || a == "omp" || a == "pi"
+    }
+
+    /** Parses a Claude AskUserQuestion tool call input using [LoggedAsk.parse]. */
+    fun fromClaudeAsk(callId: String, ask: LoggedAsk, open: Boolean): StructuredQuestion {
+        val steps = ask.questions.map { q ->
+            val opts = q.labels.mapIndexed { i, label ->
+                StructuredOption(label, q.descriptions.getOrNull(i)?.takeIf(String::isNotBlank))
+            }
+            StructuredStep(q.header, q.question, opts, q.multi)
+        }
+        val first = steps.first()
+        return StructuredQuestion(callId, first.question, first.options, first.multi, open, steps)
+    }
+
+    fun parseClaude(callId: String, input: String?, open: Boolean): StructuredQuestion? =
+        LoggedAsk.parse(input)?.let { fromClaudeAsk(callId, it, open) }
+
+    /**
+     * Parses an Oh My Pi `ask` tool call input, reusing [OmpAskWhole.ofLog] for HTML forms and
+     * also accepting structured JSON `questions` / `options` inputs.
+     */
+    fun parseOmp(callId: String, input: String?, open: Boolean): StructuredQuestion? {
+        OmpAskWhole.ofLog(input)?.let { d ->
+            val steps = d.questions.map { q ->
+                val opts = q.options.filterNot(::isTypedAnswerChoice).map { StructuredOption(it, null) }
+                StructuredStep(null, q.text, opts, q.boxes)
+            }.filter { it.options.isNotEmpty() }
+            if (steps.isNotEmpty()) {
+                val first = steps.first()
+                return StructuredQuestion(callId, first.question, first.options, first.multi, open, steps, d.lead, d.notes)
+            }
+        }
+        val obj = runCatching { JSONObject(input ?: return null) }.getOrNull() ?: return null
+        val qs = obj.optJSONArray("questions")
+        val steps = if (qs != null) {
+            (0 until qs.length()).mapNotNull { i -> parseOmpJsonStep(qs.optJSONObject(i)) }
+        } else {
+            listOfNotNull(parseOmpJsonStep(obj))
+        }
+        if (steps.isEmpty()) return null
+        val first = steps.first()
+        return StructuredQuestion(callId, first.question, first.options, first.multi, open, steps)
+    }
+
+    private fun parseOmpJsonStep(q: JSONObject?): StructuredStep? {
+        if (q == null) return null
+        val text = q.optString("question").ifBlank { q.optString("prompt") }.takeIf(String::isNotBlank) ?: return null
+        val optsArr = q.optJSONArray("options") ?: return null
+        val opts = (0 until optsArr.length()).mapNotNull { j ->
+            val raw = optsArr.opt(j)
+            when (raw) {
+                is JSONObject -> {
+                    val label = raw.optString("label").ifBlank { raw.optString("text") }.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val note = raw.optString("description").ifBlank { raw.optString("note") }.takeIf(String::isNotBlank)
+                    StructuredOption(label, note)
+                }
+                is String -> raw.takeIf(String::isNotBlank)?.let { StructuredOption(it, null) }
+                else -> null
+            }
+        }
+        if (opts.size < 2) return null
+        val multi = q.optBoolean("multi", q.optBoolean("multiSelect", false))
+        val header = q.optString("header").ifBlank { q.optString("id") }.takeIf(String::isNotBlank)
+        return StructuredStep(header, text, opts, multi)
+    }
+
+    /** Reads the current session's structured question state from live transcript items. */
+    fun fromItems(agent: String?, items: List<Item>): LogQuestionState {
+        val a = agent?.lowercase() ?: return LogQuestionState.Unavailable
+        val session = items.thisSession()
+        val callName = when (a) {
+            "claude" -> "AskUserQuestion"
+            "omp", "pi" -> "ask"
+            else -> return LogQuestionState.Unavailable
+        }
+        val call = session.lastOrNull { it is ToolItem && it.name == callName } as? ToolItem
+            ?: return LogQuestionState.Clear(null)
+        val open = call.state == ToolState.RUNNING
+        val callId = call.id?.takeIf(String::isNotBlank) ?: call.key
+        val parsed = if (a == "claude") parseClaude(callId, call.input, open) else parseOmp(callId, call.input, open)
+        return when {
+            open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call)
+            open -> LogQuestionState.Unavailable
+            else -> LogQuestionState.Clear(parsed)
+        }
+    }
+
+    /** True when [card] is an approval or agent control dialog that must remain untouched. */
+    fun isApprovalOrControl(card: Prompt, agent: String?): Boolean {
+        if (card.ompApproval || card.piCall != null) return true
+        if (card.updateAvailable || card.claudeModelControl || card.claudeExitControl ||
+            card.claudeBackground || card.recoveredClippedApproval || card.limitNotice) return true
+        if (card.claudeAsk || card.ompAsk != null || card.ompForm != null) return false
+        return card.approvalIdentity != null ||
+            card.choices.any { isRefusalLabel(it.label) || grantsStandingPermission(it.label) }
+    }
+
+    /** True when [card] or [screen] shows a genuine agent dialog frame rather than plain chat text. */
+    fun hasDialogFrame(card: Prompt, screen: String?, agent: String?): Boolean {
+        if (selfFramed(card) || card.claudeAsk || card.dialogRows != null) return true
+        if (isApprovalOrControl(card, agent)) return true
+        if (screen != null && hasRealDialogSignal(screen, agent)) return true
+        if (agent.equals("pi", true) && screen != null && activePiQuestion(screen, null) != null) return true
+        return false
+    }
+
+    private fun bareChoiceLabel(label: String): String =
+        norm(label.replace(LOG_CHECKBOX_PREFIX, ""))
+
+    private fun isSpecialChoice(c: Choice): Boolean {
+        if (c.keys == CLAUDE_CHECKBOX_ACTION || c.keys == OmpAsk.SUBMIT || c.keys == "esc") return true
+        val bare = bareChoiceLabel(c.label)
+        if (isTypedAnswerChoice(bare)) return true
+        if (c.keys.none(Char::isDigit) && bare in setOf("Submit", "Next", OmpAsk.SUBMIT_LABEL, OmpAsk.CANCEL_LABEL)) return true
+        return false
+    }
+
+    private fun labelMatches(loggedLabel: String, liveLabel: String): Boolean {
+        val log = norm(loggedLabel)
+        val raw = norm(liveLabel)
+        val cut = raw.endsWith("…") || raw.endsWith("...")
+        val clean = raw.removeSuffix("…").removeSuffix("...").trimEnd()
+        if (clean.isEmpty()) return false
+        if (log == clean || alnum(log) == alnum(clean)) return true
+        return cut && (log.startsWith(clean) || alnum(log).startsWith(alnum(clean)))
+    }
+
+    private fun stepMatchesCard(step: StructuredStep, card: Prompt): Boolean {
+        val cardQ = alnum(card.question.replace(NUMBER_PREFIX, ""))
+        val stepQ = alnum(step.question)
+        val qMatches = cardQ.isNotEmpty() && (cardQ == stepQ || stepQ.endsWith(cardQ) || cardQ.endsWith(stepQ))
+        val regular = card.choices.filterNot(::isSpecialChoice)
+        val matchedOpts = regular.count { c ->
+            val bare = bareChoiceLabel(c.label)
+            step.options.any { o -> labelMatches(o.label, bare) }
+        }
+        val optsMatch = regular.isNotEmpty() && matchedOpts >= minOf(regular.size, step.options.size) && matchedOpts >= 2
+        return qMatches || optsMatch
+    }
+
+    /** Exact normalized question wording check used when deciding if a stale card was already answered. */
+    private fun questionWordsEqual(card: Prompt, q: StructuredQuestion): Boolean {
+        val cardQ = alnum(card.question.replace(NUMBER_PREFIX, ""))
+        return cardQ.isNotEmpty() && q.steps.any { alnum(it.question) == cardQ }
+    }
+
+    /** True when [card] matches any step of [q]. */
+    fun matchesQuestion(card: Prompt, q: StructuredQuestion): Boolean =
+        q.steps.any { stepMatchesCard(it, card) }
+
+    /**
+     * Point 2 + H1/H2: attaches display-only log words ([Prompt.logDisplay]) onto a copy of [card]
+     * without changing any constructor field of [Prompt]. Regular rows match by position when row
+     * counts are equal and every row fits; otherwise only a single unambiguous match is applied so
+     * two cut rows with the same prefix never show the wrong label on a key.
+     */
+    fun applyOpen(card: Prompt, q: StructuredQuestion, agent: String?): Prompt {
+        val a = agent?.lowercase() ?: return card
+        if (card.terminalReview || card.claudeBackground || card.preview != null) return card
+        val isTargetDialog = (a == "claude" && card.claudeAsk) ||
+            ((a == "omp" || a == "pi") && card.ompAsk != null)
+        if (!isTargetDialog) return card
+        val step = q.steps.singleOrNull { stepMatchesCard(it, card) }
+            ?: q.steps.singleOrNull()?.takeIf { stepMatchesCard(it, card) }
+            ?: return card
+
+        val regular = card.choices.filterNot(::isSpecialChoice)
+        val choiceMap = mutableMapOf<String, LogDisplayChoice>()
+        if (regular.size == step.options.size &&
+            regular.indices.all { i -> labelMatches(step.options[i].label, bareChoiceLabel(regular[i].label)) }
+        ) {
+            regular.forEachIndexed { i, c ->
+                val opt = step.options[i]
+                choiceMap[c.keys] = LogDisplayChoice(opt.label, opt.note)
+            }
+        } else {
+            regular.forEach { c ->
+                val bare = bareChoiceLabel(c.label)
+                val matches = step.options.filter { o -> labelMatches(o.label, bare) }
+                if (matches.size == 1) {
+                    val opt = matches[0]
+                    choiceMap[c.keys] = LogDisplayChoice(opt.label, opt.note)
+                }
+            }
+        }
+        val display = LogDisplayWords(step.question, choiceMap, claude = a == "claude")
+        return card.copy().withSpanOf(card).also { it.logDisplay = display }
+    }
+
+    /**
+     * Point 3 + M2: builds a log-backed card shown with "Checking" when a single-step open question
+     * call exists in the log while the terminal screen is unreadable for a moment. Returns null for
+     * multi-step questions so the screen falls back to the unread card instead of guessing step 1.
+     */
+    fun toCheckingCard(q: StructuredQuestion, agent: String?): Prompt? {
+        if (q.steps.size > 1) return null
+        val step = q.steps.first()
+        val blocks = buildList {
+            step.header?.let { add(QBlock(QKind.HEADING, it)) }
+            q.lead.forEach { add(QBlock(QKind.TEXT, it)) }
+            add(QBlock(QKind.TEXT, step.question))
+            q.notes.forEach { add(QBlock(QKind.TEXT, it)) }
+        }
+        val choices = step.options.mapIndexed { i, o ->
+            val label = if (step.multi) "[ ] ${o.label}" else o.label
+            Choice(label, (i + 1).toString(), pressEnter = false, description = o.note)
+        }
+        return Prompt(
+            question = step.question,
+            choices = choices,
+            selected = null,
+            multi = step.multi,
+            parts = QuestionParts(emptyList(), blocks),
+            claudeAsk = agent.equals("claude", true),
+            logChecking = true,
+        )
+    }
+
+    /**
+     * Resolves [card] against [state]:
+     * - Unavailable (Point 6): returns [card] unchanged.
+     * - Open (Point 2 + H1/H2): attaches display-only log words onto matching live dialog.
+     * - Clear (Points 4 & 5 + H3/H4): keeps any card while blocked; when unblocked drops stale
+     *   answered cards only on equal question words, and drops only text without a real dialog frame.
+     */
+    fun resolve(
+        card: Prompt?,
+        state: LogQuestionState,
+        agent: String?,
+        blocked: Boolean,
+        screen: String? = null,
+    ): Prompt? = when (state) {
+        LogQuestionState.Unavailable -> card
+        is LogQuestionState.Open -> when {
+            card == null -> null
+            isApprovalOrControl(card, agent) -> card
+            else -> applyOpen(card, state.question, agent)
+        }
+        is LogQuestionState.Clear -> when {
+            card == null -> null
+            blocked -> card
+            state.lastAnswered != null && questionWordsEqual(card, state.lastAnswered) -> null
+            hasDialogFrame(card, screen, agent) -> card
+            else -> null
+        }
+    }
+}
