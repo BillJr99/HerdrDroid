@@ -64,7 +64,7 @@ class AnswerNote238Test {
     private val musePretzels = museOpen.replace("    ⟩ 1. Apples\n    2. Pretzels", "    1. Apples\n    ⟩ 2. Pretzels")
 
     private fun museTyped(text: String) =
-        musePretzels.replace("    1 of 2", "    Note (optional): $text\n    1 of 2")
+        musePretzels.replace("    1 of 2", "    Note (optional): $text\n\n    1 of 2")
 
     private val claudeOpen = checkNotNull(javaClass.getResource(
         "/screens/claude/captured-2.1.332-preview/screen.ansi")).readText()
@@ -147,9 +147,10 @@ class AnswerNote238Test {
                 else -> null
             } }
             f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› Add notes $it") }
-            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], words) {}
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], words, { said = it }) {}
             drain { !f.vm.answerInFlight("p1") }
-            assertTrue(f.sent.any { it == "text:$words" })
+            assertTrue("sent=${f.sent} said=$said", f.sent.any { it == "text:$words" })
         }
     }
 
@@ -167,7 +168,7 @@ class AnswerNote238Test {
             var delivered = false
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") { delivered = true }
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals(listOf("down", "tab", "text:a tiger", "enter"), f.sent)
+            assertEquals("sent=${f.sent}", listOf("down", "tab", "text:a tiger", "enter"), f.sent)
             assertTrue(delivered)
         }
     }
@@ -187,7 +188,8 @@ class AnswerNote238Test {
             var said: String? = null
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger", { said = it }) { delivered = true }
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals("sent=${f.sent} said=$said", listOf("down", "n", "text:a tiger", "enter"), f.sent)
+            assertEquals("codex=${c.codexQuestion} muse=${c.museAsk} claude=${c.claudeAsk} sent=${f.sent} said=$said",
+                listOf("down", "n", "text:a tiger", "enter"), f.sent)
             assertTrue(delivered)
         }
     }

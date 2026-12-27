@@ -10160,6 +10160,12 @@ class AppViewModel internal constructor(
             }
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
+            // The note editor redraws the frame; take a fresh guarded read before typing, or the
+            // stale digest would refuse the very next key.
+            val opened = t.freshAnswerGuarded(h, prompt, fits = { _, _ -> true })
+                ?: run { refusal = "Nothing sent. The note editor never came up."; return@answerCardInput false }
+            live = opened.first
+            proof = opened.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             send(CardInput.Text(text, enter = false))
             // 3. Read back that the note stands with that very option before anything is submitted.
             val seen = t.readUntil(h, prompt, fits = { _, _ -> true }) { r ->
