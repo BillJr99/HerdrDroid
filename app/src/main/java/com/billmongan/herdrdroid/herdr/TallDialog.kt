@@ -91,6 +91,13 @@ private fun screenRows(s: String) = sanitizeLivePaneText(stripUntrustedAnsi(s)).
     .map { it.replace("\r", "").trimEnd() }
     .dropLastWhile { it.isBlank() }
 
+/**
+ * races-6c4835b944: how many lines a history read returned, trailing blanks included. The
+ * "no more history" check compares this with the read size; [screenRows] drops trailing blanks,
+ * so two of them at the end made a full read look short and stopped recovery early.
+ */
+internal fun screenRowCount(s: String): Int = sanitizeLivePaneText(stripUntrustedAnsi(s)).lines().size
+
 private fun styledScreenRows(s: String): Pair<List<String>, List<String>> {
     val cleaned = sanitizeStyledLivePaneText(s)
     val rawAll = cleaned.lines().map { it.replace("\r", "").trimEnd() }
@@ -212,7 +219,7 @@ internal suspend fun completeTallDialogStyled(
         if (history.isBlank()) break
         extendFramedDialogStyled(screen, history, blocked, version)?.let { return it }
         // The pane has no more history than this.
-        if (screenRows(history).size < n - 1) break
+        if (screenRowCount(history) < n - 1) break
     }
     if (ask != null) {
         val drawn = claudeAskLogHistory(screen, ask)
@@ -343,7 +350,7 @@ internal suspend fun completeClippedDialog(
                 }
             }
         }
-        if (rows.size < n - 1) return screen
+        if (screenRowCount(history) < n - 1) return screen
     }
     return screen
 }
