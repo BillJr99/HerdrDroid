@@ -85,16 +85,18 @@ internal fun CutBody(
     var taller by remember { mutableStateOf(false) }
     val capPx = with(androidx.compose.ui.platform.LocalDensity.current) { cap.roundToPx() }
     Column(Modifier.fillMaxWidth()) {
+        // The box is the cap's height and the content lays out whole inside it, so a screen reader
+        // and a test reach all of the text. Which end shows is the Box's alignment; clipToBounds
+        // only stops the overflow from drawing over the answers.
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (opened.open) Modifier else Modifier.heightIn(max = cap).clipToBounds()),
+                .then(if (opened.open) Modifier.wrapContentHeight(unbounded = true) else Modifier.height(cap).clipToBounds()),
             contentAlignment = if (fromEnd) Alignment.BottomStart else Alignment.TopStart,
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .wrapContentHeight(unbounded = true)
                     .onSizeChanged { size -> if (!opened.open) taller = size.height > capPx }
                     .testTag(tag),
             ) { content() }
