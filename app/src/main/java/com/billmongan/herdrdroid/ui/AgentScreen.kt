@@ -501,9 +501,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val parsedPrompt: Prompt? = if (usageOverlay != null) null
         else if (instant != null) instant.prompt
         else if (vm.paneReadProblem != null) {
-            if (status == Status.NEEDS_YOU)
-                com.billmongan.herdrdroid.herdr.unreadQuestionCard(pane?.agentName ?: "The agent")
-            else null
+            vm.structuredCheckingCard(paneId)
+                ?: if (status == Status.NEEDS_YOU)
+                    com.billmongan.herdrdroid.herdr.unreadQuestionCard(pane?.agentName ?: "The agent")
+                else null
         }
         // 2.2.2: a question card shows once the reads confirmed it (a complete dialog, read the same
         // twice), parsed exactly as the read path parses it (pi's live question included); until then a
@@ -511,6 +512,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         else vm.questionCardFor(paneId, vm.cardParse(paneId, screenText)
             ?.takeIf { !it.codexQuestion || shownTarget != null }, pane?.agentName ?: "The agent",
             liveScreenText.takeIf { openingPreview == null && shownTarget != null })
+            ?: vm.structuredCheckingCard(paneId).takeIf { screenText.isBlank() }
     // An agent's error on screen (1.4.2): shown as a banner when there is no question.
     // Not from the last screen while the latest read failed (1.4.2, from review).
     // 2.2.0: as its own card, with OpenCode's failed turn read whole; acknowledged ones are hidden.
@@ -2371,7 +2373,7 @@ private fun QuestionCardBlock(
         sending = vm.answerInFlight(paneId),
         held = vm.heldCard(vm.current?.id, paneId),
         ticks = vm.tickDisplay(vm.current?.id, paneId, p),
-        checking = instant != null,
+        checking = instant != null || p.logChecking,
         scanningTallAsk = vm.isScanningTallAsk(vm.current?.id, paneId),
         scanNote = vm.questionRescanNote(vm.current?.id, paneId),
         autoReads = if (autoReadWanted && !preview) autoReads else null,

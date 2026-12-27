@@ -2442,6 +2442,8 @@ data class Prompt(
     internal val selectedAssumed: Boolean = false,
     /** 2.2.33: pi's permission prompt taller than its pane ([withPiLog]): the log's id of the command it asks about, "" when unread. */
     internal val piCall: String? = null,
+    /** 2.3.7: log-backed card kept while the live screen is unreadable; displays Checking and never sends keys alone. */
+    internal val logChecking: Boolean = false,
 ) {
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true

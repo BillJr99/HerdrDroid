@@ -7,9 +7,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.LogQuestionState
 import com.billmongan.herdrdroid.herdr.OmpAskWhole
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.StructuredOption
+import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.transcript.ToolItem
+import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.TextQuestion
 import kotlinx.coroutines.runBlocking
@@ -126,6 +131,55 @@ class StructuredQuestions237Test {
         assertFalse(vm.transcriptSaved)
     }
 
+    /** Point 1: one small type holds question, options with notes, multi or single, answered or open, and call id. */
+    @Test fun point1StructuredQuestionModelParsesClaudeAndOmpCalls() {
+        val claudeSingle = checkNotNull(StructuredQuestions.parseClaude("toolu_1", res("asklog/q1-basic.json"), open = true))
+        assertEquals("toolu_1", claudeSingle.callId)
+        assertEquals("Which color should the status badge use?", claudeSingle.question)
+        assertFalse(claudeSingle.multi)
+        assertTrue(claudeSingle.open)
+        assertEquals(
+            listOf(
+                StructuredOption("Blue (Recommended)", "Matches the existing theme."),
+                StructuredOption("Green", "Signals success more strongly."),
+                StructuredOption("Orange", "Stands out on dark backgrounds."),
+            ),
+            claudeSingle.options,
+        )
+
+        val claudeMulti = checkNotNull(StructuredQuestions.parseClaude("toolu_2", res("asklog/q1-multi.json"), open = false))
+        assertEquals("toolu_2", claudeMulti.callId)
+        assertTrue(claudeMulti.multi)
+        assertFalse(claudeMulti.open)
+
+        val ompHtml = checkNotNull(StructuredQuestions.parseOmp("call_html", ompColorHtml(), open = true))
+        assertEquals("call_html", ompHtml.callId)
+        assertEquals("Which color?", ompHtml.question)
+        assertFalse(ompHtml.multi)
+        assertTrue(ompHtml.open)
+        assertEquals(listOf("Red", "Green", "Blue"), ompHtml.options.map { it.label })
+
+        val ompJson = checkNotNull(StructuredQuestions.parseOmp("call_json", ompColorJson(), open = false))
+        assertEquals("call_json", ompJson.callId)
+        assertFalse(ompJson.open)
+        assertEquals("Warm alert tint from log.", ompJson.options[0].note)
+
+        val stateOpen = StructuredQuestions.fromItems(
+            "claude",
+            listOf(ToolItem("k1", "toolu_1", "AskUserQuestion", "AskUserQuestion", "other", res("asklog/q1-basic.json"), null, null, null, ToolState.RUNNING)),
+        )
+        assertTrue(stateOpen is LogQuestionState.Open)
+        assertEquals("toolu_1", (stateOpen as LogQuestionState.Open).question.callId)
+
+        val stateAnswered = StructuredQuestions.fromItems(
+            "omp",
+            listOf(ToolItem("k2", "call_html", "ask", "ask", "other", ompColorHtml(), null, null, "Red", ToolState.OK)),
+        )
+        assertTrue(stateAnswered is LogQuestionState.Clear)
+        assertEquals("call_html", (stateAnswered as LogQuestionState.Clear).lastAnswered?.callId)
+        assertEquals(false, stateAnswered.lastAnswered?.open)
+    }
+
     /** Point 2 (Claude): open AskUserQuestion in log supplies full question text, option labels and notes while keeping live highlight and keys. */
     @Test fun point2ClaudeOpenLogSuppliesWordsAndNotesOverScreen() {
         // Real capture where the screen omits or truncates option descriptions; the log has the full notes.
@@ -190,6 +244,31 @@ class StructuredQuestions237Test {
             assertTrue(
                 "Logged option must stay shown",
                 rule.onAllNodes(hasText("Blue (Recommended)", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty(),
+            )
+        }
+    }
+
+    /** Point 3 (Oh My Pi): open ask call in log while screen is unreadable keeps Checking card with options. */
+    @Test fun point3OmpOpenLogWithUnreadableScreenShowsCheckingCard() {
+        withFixture("omp", "") {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "call_check_1", "ask", ompColorJson(), "run"))
+            rule.runOnUiThread { vm.putState("paneReadProblem", "timed out after 3 s") }
+            rule.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            rule.waitForIdle()
+            assertTrue(
+                "Checking badge must be shown for Oh My Pi while screen is unreadable",
+                rule.onAllNodesWithTag("card-checking", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "Logged Oh My Pi question must stay shown",
+                rule.onAllNodes(hasText("Which color?", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "Logged Oh My Pi option must stay shown",
+                rule.onAllNodes(hasText("Red", substring = true), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty(),
             )
         }
@@ -260,6 +339,23 @@ class StructuredQuestions237Test {
             val prose = TextQuestion.inLog(vm.liveItems, "claude")
             assertNotNull("plain-message question stays unchanged", prose)
         }
+
+        // Real false-card captures stay without a card.
+        val negInvalidTool = res("claudecorpus/neg-invalid-tool/t1-60.visible.txt")
+        withFixture("claude", negInvalidTool) {
+            status(Status.IDLE)
+            loadLiveLog(textJson("t1", "The AskUserQuestion call failed validation."))
+            readSelectedPane()
+            assertNull("neg-invalid-tool capture stays without a card", vm.cardParse("p1", vm.paneText))
+        }
+
+        val ompAfterEsc = res("captures/hd2215-tall/omp/after-esc.visible.ansi")
+        withFixture("omp", ompAfterEsc) {
+            status(Status.IDLE)
+            loadLiveLog(textJson("t1", "Cancelled."))
+            readSelectedPane()
+            assertNull("omp after-esc capture stays without a card", vm.cardParse("p1", vm.paneText))
+        }
     }
 
     /** Point 6: when the log is missing or unreadable, screen parsing works as today. */
@@ -290,17 +386,26 @@ class StructuredQuestions237Test {
     /** Point 7: no key goes out from log data alone; a fresh live screen read must prove the same question. */
     @Test fun point7NoKeySentFromLogAloneRequiresFreshMatchingScreen() {
         val askJson = res("asklog/q1-basic.json")
+        val matchingScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
         val unrelatedScreen = "● Working on another task.\n\n❯ "
         withFixture("claude", unrelatedScreen) {
             status(Status.NEEDS_YOU)
             loadLiveLog(toolJson("k1", "toolu_guard_1", "AskUserQuestion", askJson, "run"))
             rule.runOnUiThread { vm.putState("paneReadProblem", "timed out") }
-            // Even if a caller holds a card and tries to answer while the live screen shows no matching question:
-            val logCard = vm.cardParse("p1", res("claudecorpus/q1-basic/t1-60.visible.txt"))
-            assertNotNull(logCard)
+            val checkingCard = checkNotNull(vm.structuredCheckingCard("p1"))
+            assertTrue(checkingCard.logChecking)
             sent.clear()
-            answer(logCard!!, index = 0)
-            assertTrue("0 keys may be sent when live screen does not show the question: $sent", sent.isEmpty())
+            answer(checkingCard, index = 0)
+            assertTrue("0 keys may be sent from log Checking card when live screen does not match: $sent", sent.isEmpty())
+
+            // Once the live screen shows the matching question, a fresh read verifies it and sends the answer.
+            frame = matchingScreen
+            rule.runOnUiThread { vm.putState("paneReadProblem", null) }
+            readSelectedPane()
+            val liveCard = checkNotNull(vm.cardParse("p1", vm.paneText))
+            assertFalse(liveCard.logChecking)
+            answer(liveCard, index = 0)
+            assertTrue("live matching screen allows verified key send", sent.isNotEmpty())
         }
     }
 }
