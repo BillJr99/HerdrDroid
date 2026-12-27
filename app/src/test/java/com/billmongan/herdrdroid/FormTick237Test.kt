@@ -77,6 +77,17 @@ class FormTick237Test {
         }
     }
 
+    @Test fun onlyTheFullyAnsweredOpenCodeReviewCanSubmit() {
+        val path = "/screens/opencode/captured-2.3.2-dialogs/question-submit-60.ansi"
+        val partial = checkNotNull(javaClass.getResource(path)).readText().replaceFirst("(not answered)", "Red")
+        val waiting = checkNotNull(detectPrompt(partial, true, "opencode"))
+        assertTrue(waiting.choices.isEmpty())
+        assertTrue(hasUnansweredSubmitQuestions(waiting))
+        val done = checkNotNull(detectPrompt(partial.replace("(not answered)", "Spring"), true, "opencode"))
+        assertFalse(hasUnansweredSubmitQuestions(done))
+        assertNull(cardChoiceBlockedReason(done, done.choices.single()))
+    }
+
     @Test fun readBackTicksByParserKey() {
         assertEquals(mapOf("1" to true, "2" to false, "3" to false, "4" to false), muse("q2-ticked").tickState().ticks)
         val path = "/screens/opencode/captured-2.3.2-dialogs/question-tab2-60.ansi"
