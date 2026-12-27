@@ -84,7 +84,10 @@ class ScreenCorpusRegression2212Test {
                     continue
                 }
 
-                val agent = rel.substringBefore('/')
+                // The herdr "Hermes Telegram" pane has no agent herdr knows: the app reads its prompt blocks
+                // with a blank agent, so the corpus passes none for that folder, as ScreenLibraryTest and
+                // SimMatrixTest do.
+                val agent = rel.substringBefore('/').takeUnless { it == "hermes-telegram" }
                 val text = captureFile.readText()
                 val blocked = expect["blocked"] == "true"
                 val prompt = detectPrompt(text, blocked, agent)
