@@ -127,8 +127,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-row-${a.server.id}-w1:p1").assertExists()
         rule.onNodeWithText("1 of 3 rounds").assertExists()
         rule.onNodeWithTag("loop-stop-${a.server.id}-w1:p1").performClick()
-        rule.waitForIdle()
-        assertTrue(a.plugins.ran.any { "loop.py stop" in it })
+        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py stop" in it } }
     }
 
     @Test fun startingALoopSendsThePromptAndTheToken() = rig {
@@ -140,6 +139,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
         rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
+        rule.onNodeWithTag("loop-rounds-${a.server.id}").performTextInput("3")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-summary-${a.server.id}").assertExists()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
@@ -160,6 +160,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
         rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
+        rule.onNodeWithTag("loop-rounds-${a.server.id}").performTextInput("3")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.loop.problem(a.server.id) != null } }
