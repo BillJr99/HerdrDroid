@@ -7,6 +7,7 @@ types into a question or an approval. The prompt text is never written to a log 
 """
 import contextlib
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,8 +42,8 @@ MIN_INTERVAL = 5
 MAX_PHRASE_ROUNDS = 50
 TICK = 60
 MAX_REQUEST = 64_000
-COMMANDS = ("start", "stop", "list", "info", "once", "run")
-NO_STDIN = ("list", "info", "once", "run")
+COMMANDS = ("start", "stop", "list", "info", "once", "run", "shutdown")
+NO_STDIN = ("list", "info", "once", "run", "shutdown")
 
 
 class Failure(Exception):
@@ -138,37 +140,206 @@ def occupant(p):
 
 
 def screen(pid):
-    text = call("pane", "read", pid, "--source", "visible", "--format", "text")
+    text = call("pane", "read", pid, "--source", "visible", "--format", "ansi")
     if text.startswith("{"):
         try:
             text = json.loads(text)["result"]["text"]
         except (KeyError, ValueError, TypeError):
             pass
-    return text.strip()
+    return text.rstrip("\r\n")
 
 
-def box_state(text):
-    """None when the screen shows no input box at all, else "empty" or "draft"."""
-    found = None
-    for line in text.splitlines():
-        m = BOX.match(line)
-        if m:
-            found = m
-    if found is None:
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+RULE = re.compile(r"[─━]{3,}")
+DIALOG = re.compile(r"Enter to (select|confirm|approve|submit)|Esc to (cancel|deny|reject)|↑/↓ to navigate", re.I)
+# Herdr.kt 3129
+MUSE_HINTS = {
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V \u2014 file paths and URLs work too",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/fork branches the conversation from the latest point",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+}
+CODEX_HINTS = {"Ask Codex to do anything", "Ask a follow-up question"}
+
+
+def hint(raw, value, known, style):
+    """Plain reads require an exact hint. Styled reads must also show its placeholder colour."""
+    return value in known and ("\x1b" not in raw or
+                               re.search(re.escape(style) + r"(?:\x1b\[48;[0-9;]+m)*" + re.escape(value), raw))
+
+
+def ruled(rows, raw, agent):
+    # Herdr.kt 3360, StuckDraft.kt 23 and AgentComposers.kt 124.
+    marks = {"claude": "❯", "agy": ">", "muse": "❯", "vibe": ">", "copilot": "❯"}
+    if agent == "copilot" and len(rows) >= 4 and "open sidebar" in rows[-1]:
+        # AgentComposers.kt 108. Older Copilot uses a block border.
+        if re.fullmatch("╻▄+", rows[-4]) and rows[-3].startswith("┃") and re.fullmatch("╹▀+", rows[-2]):
+            return len(rows) - 4, "draft" if rows[-3][1:].strip() else "empty"
+    bottom = next((i for i in reversed(range(len(rows))) if RULE.fullmatch(rows[i].strip())), -1)
+    if bottom < 2:
         return None
-    return "draft" if found.group(1).strip() else "empty"
+    footer = " ".join(rows[bottom + 1:])
+    if any(BOX.match(line) for line in rows[bottom + 1:]):
+        return None
+    if agent == "copilot" and "open sidebar" not in footer:
+        return None
+    if agent == "vibe" and not re.search(r"usage|ctx|← sessions", footer):
+        return None
+    border = r"[─━]{3,}"
+    if agent in ("claude", "vibe"):
+        border += r"(?: [^─━]{1,120} [─━]{1,4})?"
+    top = next((i for i in range(bottom - 1, -1, -1) if re.fullmatch(border, rows[i].strip())), -1)
+    if top < 0 or top + 1 >= bottom:
+        return None
+    line = rows[top + 1].strip()
+    if not line.startswith(marks[agent]):
+        return None
+    value = line[1:].strip()
+    if any(row.strip() for row in rows[top + 2:bottom]):
+        return top, "draft"
+    if agent == "claude" and hint(raw[top + 1], value, {'Try "refactor <filepath>"'}, "\x1b[2m"):
+        value = ""
+    if agent == "muse" and hint(raw[top + 1], value, MUSE_HINTS, "\x1b[38;2;103;108;116m"):
+        value = ""
+    return top, "draft" if value else "empty"
 
 
-def phrase_said(phrase, text):
-    """The phrase stands on a line of its own in the agent's newest reply: above the input box, below your last prompt.
-    A line of its own, because the prompt that asks for the phrase is on the screen too, and agents add lines such as
-    the time they took after their reply."""
-    lines = text.splitlines()
-    marks = [i for i, line in enumerate(lines) if BOX.match(line)]
-    if not marks:
+def codex_box(rows, raw):
+    # Herdr.kt 3215 and 6013. Newer Codex uses blank shaded rows instead of rules.
+    i = len(rows) - 4
+    if i < 1 or not rows[i].startswith("› ") or "? for shortcuts" not in rows[-1]:
+        return None
+    if not (RULE.fullmatch(rows[i - 1]) and RULE.fullmatch(rows[i + 1]) or
+            not rows[i - 1].strip() and not rows[i + 1].strip()):
+        return None
+    value = rows[i][1:].strip()
+    empty = not value or hint(raw[i], value, CODEX_HINTS, "\x1b[2m")
+    return i - 1, "empty" if empty else "draft"
+
+
+def pi_box(rows, raw):
+    # AgentComposers.kt 68. Spaces before the inverse cursor are a draft.
+    bottom = next((i for i in reversed(range(len(rows))) if RULE.fullmatch(rows[i])), -1)
+    if bottom < 2 or not 1 <= len(rows) - bottom - 1 <= 4:
+        return None
+    top = bottom - 2
+    if not RULE.fullmatch(rows[top]) or abs(len(rows[top]) - len(rows[bottom])) > 2:
+        return None
+    if any(BOX.match(line) for line in rows[bottom + 1:]):
+        return None
+    empty = not rows[top + 1].strip() and re.match(r"^(?:\x1b\[0?m)*\x1b\[7m ", raw[top + 1])
+    return top, "empty" if empty else "draft"
+
+
+def omp_box(rows, raw):
+    # AgentComposers.kt 160. The status band and the last editor row belong together.
+    if len(rows) < 2 or not rows[-1].startswith("╰─") or not rows[-2].lstrip().startswith("π > "):
+        return None
+    if "⬢" not in rows[-2] and "▶─" not in rows[-2]:
+        return None
+    value = rows[-1][2:]
+    tip = re.fullmatch(r"\s{2,}⇧⇥ to change thinking effort", value)
+    empty = not value.strip() or tip and ("\x1b" not in raw[-1] or "\x1b[3m" in raw[-1])
+    return len(rows) - 2, "empty" if empty else "draft"
+
+
+def opencode_box(rows, raw):
+    # Herdr.kt 5026 and 5168. Read only the editor columns, excluding the right sidebar.
+    footer = len(rows) - 1
+    if footer >= 0 and re.fullmatch(r"\d+\.\d+\.\d+", rows[footer].strip()):
+        footer -= 1
+        while footer >= 0 and not rows[footer]:
+            footer -= 1
+    if footer < 5 or "ctrl+p commands" not in rows[footer]:
+        return None
+    edge = re.match(r"^(\s*)╹▀+", rows[footer - 1])
+    if not edge:
+        return None
+    top = footer - 5
+    bar = len(edge[1])
+    box = rows[top:footer - 1]
+    if any(not row.startswith(edge[1] + "┃") for row in box) or not re.match(r"┃\s+(Build|Plan)\s+· ", box[3][bar:]):
+        return None
+    if top and rows[top - 1].startswith(edge[1] + "┃"):
+        return None
+    values = [row[bar + 1:edge.end()].strip() for row in box[:3]]
+    hints = {'Ask anything… "Fix broken tests"', 'Ask anything… "Fix a TODO in the codebase"'}
+    if hint(raw[top + 1], values[1], hints, "\x1b[38;2;128;128;128m"):
+        values[1] = ""
+    return top, "draft" if any(values) else "empty"
+
+
+def kiro_box(rows, raw):
+    # Herdr.kt 3173. The status line and return glyph frame the Kiro placeholder.
+    if len(rows) < 4 or not RULE.fullmatch(rows[-4]) or " · " not in rows[-3] or rows[-2]:
+        return None
+    if not rows[-1].startswith("› "):
+        return None
+    empty = rows[-1] == "›  ask a question or describe a task ↵" and (
+        "\x1b" not in raw[-1] or "\x1b[7m " in raw[-1])
+    return len(rows) - 4, "empty" if empty else "draft"
+
+
+def composer(text, agent):
+    """Return plain rows, first box row and state only for a recognized, unobstructed editor."""
+    raw = text.splitlines()
+    rows = [SGR.sub("", row).rstrip() for row in raw]
+    while rows and not rows[-1]:
+        rows.pop()
+        raw.pop()
+    if not rows:
+        return None
+    if agent in ("claude", "agy", "muse", "vibe", "copilot"):
+        found = ruled(rows, raw, agent)
+    else:
+        readers = {"codex": codex_box, "pi": pi_box, "omp": omp_box, "opencode": opencode_box, "kiro": kiro_box}
+        reader = readers.get(agent)
+        if not reader:
+            return None
+        found = reader(rows, raw)
+    if found is None or any(DIALOG.search(line) for line in rows[found[0]:]):
+        return None
+    # Queued items can span many lines above the box, including a hidden picker.
+    if any(row.strip() == "• Queued follow-up inputs" for row in rows):
+        return None
+    return rows, *found
+
+
+def box_state(text, agent):
+    box = composer(text, agent)
+    return box[2] if box else None
+
+
+def phrase_said(phrase, text, agent):
+    box = composer(text, agent)
+    if not box:
         return False
-    since = marks[-2] + 1 if len(marks) > 1 else 0
-    return any(line.strip(TRIM) == phrase.strip(TRIM) for line in lines[since:marks[-1]])
+    rows, top, _ = box
+    for line in reversed(rows[:top]):
+        if BOX.match(line) or line.startswith("╰─") or agent == "opencode" and line.lstrip().startswith("┃"):
+            break
+        if line.strip(TRIM) == phrase.strip(TRIM):
+            return True
+    return False
 
 
 def loop_path(pane):
@@ -189,7 +360,7 @@ def read_loops():
     out = []
     for path in sorted(LOOPS.glob("*.json")):
         loop = read_json(path)
-        if isinstance(loop, dict) and isinstance(loop.get("pane"), str) and PANE.fullmatch(loop["pane"]):
+        if isinstance(loop, dict) and loop.get("pane") == path.stem and PANE.fullmatch(path.stem):
             out.append(loop)
     return out
 
@@ -206,11 +377,20 @@ def public(loop):
     return {k: v for k, v in loop.items() if k != "prompt"}
 
 
-def stored_token():
+def stored_verifier():
+    """Only a private, regular verifier file is accepted. Never store a reusable start token."""
     try:
-        return (STATE / "token").read_text(encoding="utf-8").strip()
+        fd = os.open(STATE / "token", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(fd)
+            if (stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1
+                    and stat.S_IMODE(st.st_mode) == 0o600):
+                value = f.read(66).removesuffix(b"\n")
+                if re.fullmatch(b"[0-9a-f]{64}", value):
+                    return value
     except OSError:
-        return ""
+        pass
+    return b""
 
 
 def take_lock():
@@ -263,7 +443,7 @@ def ready(loop, p, text, names, pane_ids):
     """Why this round cannot type, or None when it can."""
     if p is None:
         return "pane closed"
-    if occupant(p) != loop.get("occupant"):
+    if not all(occupant(p)) or occupant(p) != loop.get("occupant"):
         return "agent changed"
     if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), p.get("pane_id")):
         return "private"
@@ -274,7 +454,7 @@ def ready(loop, p, text, names, pane_ids):
         return "busy"
     if text is None:
         return "unreadable screen"
-    state = box_state(text)
+    state = box_state(text, p.get("agent"))
     if state is None:
         return "no box"
     if state == "draft":
@@ -299,6 +479,14 @@ def do_round(loop, now):
         if current is None or current.get("id") != loop.get("id"):
             return "stopped"
         loop = current
+        if shutdown_requested():
+            return "stopped"
+        if loop["rounds_done"] >= loop["rounds"]:
+            remove_loop(pane)
+            return "rounds"
+        if now < loop["next_round"]:
+            return "not due"
+        check_prompt(loop["prompt"])
         try:
             snap = snapshot()
             p = snap.get(pane)
@@ -314,7 +502,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
             remove_loop(pane)
             return "phrase"
         # Right before typing, look again: all of it, not only the agent.
@@ -333,7 +521,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
             remove_loop(pane)
             return "phrase"
         # Count the round before typing: an unclear send is still one round, never typed twice.
@@ -360,9 +548,9 @@ def due_rounds(now):
     """At most one round per loop, under the one runner lock. One bad loop never stops the others."""
     rounds = skipped = stopped = 0
     for loop in read_loops():
-        if now < loop.get("next_round", 0):
-            continue
         try:
+            if now < loop.get("next_round", 0) and loop["rounds_done"] < loop["rounds"]:
+                continue
             outcome = do_round(loop, now)
         except Exception:
             outcome = "error"
@@ -378,15 +566,18 @@ def due_rounds(now):
 def check_prompt(prompt):
     if not isinstance(prompt, str) or not prompt.strip():
         raise Failure("prompt", "A prompt is required.")
-    if prompt.lstrip()[:1] in ("/", "!", "#"):
+    if any(line.lstrip().startswith(("/", "!", "#")) for line in prompt.splitlines()):
         raise Failure("prompt", "A command, a shell prompt and a memory prompt are not loop prompts.")
-    if any(ord(c) < 32 and c != "\n" for c in prompt):
+    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in prompt):
         raise Failure("prompt", "The prompt holds a control character.")
+    if len(prompt.encode("utf-8")) > MAX_REQUEST:
+        raise Failure("prompt", "The prompt is too large.")
 
 
 def start(data):
     token = data.get("token")
-    if not isinstance(token, str) or not token or not hmac.compare_digest(token, stored_token()):
+    if (not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token)
+            or not hmac.compare_digest(hashlib.sha256(token.encode("ascii")).hexdigest().encode("ascii"), stored_verifier())):
         raise Failure("token", "A start token is required.")
     pane = data.get("pane")
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
@@ -405,6 +596,8 @@ def start(data):
     if phrase is not None and (not isinstance(phrase, str) or not phrase.strip(TRIM) or "\n" in phrase):
         raise Failure("phrase", "The stop phrase is blank.")
     with state_lock():
+        if shutdown_requested():
+            raise Failure("stopped", "The loop worker has stopped. Start the plugin again.")
         if read_loop(pane) is not None and data.get("replace") is not True:
             raise Failure("exists", "That pane already has a loop.")
         try:
@@ -414,8 +607,8 @@ def start(data):
         p = snap.get(pane)
         if p is None:
             raise Failure("pane", "There is no such pane.")
-        if not p.get("terminal_id"):
-            raise Failure("identity", "The pane has no terminal id to keep the loop to.")
+        if not all(occupant(p)):
+            raise Failure("identity", "The pane needs a terminal and session id.")
         try:
             names, pane_ids = private_lists()
         except private_panes.Unreadable:
@@ -426,7 +619,7 @@ def start(data):
             text = screen(pane)
         except (OSError, ValueError, subprocess.SubprocessError):
             raise Failure("screen", "The pane could not be read.")
-        if box_state(text) is None:
+        if box_state(text, p.get("agent")) is None:
             raise Failure("agent", f"This program cannot read {p.get('agent') or 'that agent'}'s input box.")
         now = time.time()
         loop = dict(id=secrets.token_hex(8), pane=pane, agent=p.get("agent") or "",
@@ -444,6 +637,9 @@ def stop(data):
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
     with state_lock():
+        current = read_loop(pane)
+        if "id" in data and (current is None or current.get("id") != data["id"]):
+            raise Failure("changed", "That loop has ended or changed. Refresh the list.")
         remove_loop(pane)
     return {"stopped": pane}
 
@@ -454,7 +650,7 @@ def list_command():
 
 def info():
     return {"version": VERSION, "plugin_id": PLUGIN_ID, "running": locked(),
-            "loops": len(read_loops()), "state": str(STATE), "token": bool(stored_token())}
+            "loops": len(read_loops()), "state": str(STATE), "token": bool(stored_verifier())}
 
 
 def once():
@@ -467,28 +663,68 @@ def once():
         os.close(fd)
 
 
+def shutdown_requested():
+    return read_json(STATE / "shutdown.json", {}) != {}
+
+
 def run():
-    fd = take_lock()
-    if fd is None:
-        return info()
+    with state_lock():
+        fd = take_lock()
+        if fd is None:
+            return info()
+        try:
+            write_json(STATE / "shutdown.json", {})
+        except BaseException:
+            os.close(fd)
+            raise
     try:
-        while True:
+        while not shutdown_requested():
+            private_directory(LOOPS)
             due_rounds(time.time())
-            time.sleep(TICK)
+            for _ in range(TICK):
+                time.sleep(1)
+                if shutdown_requested():
+                    break
+        return {"running": False}
     finally:
         os.close(fd)
 
 
-def execute(command, data):
-    STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+def shutdown():
+    """Serialize with delivery, discard pending loops and wait for the runner to release its lock."""
+    with state_lock():
+        write_json(STATE / "shutdown.json", {"stopped": True})
+        for path in LOOPS.glob("*.json"):
+            if PANE.fullmatch(path.stem):
+                remove_loop(path.stem)
+    for _ in range(50):
+        fd = take_lock()
+        if fd is not None:
+            os.close(fd)
+            return {"running": False}
+        time.sleep(0.1)
+    raise Failure("busy", "The loop worker has not stopped yet.")
+
+
+def private_directory(path):
     try:
-        st = STATE.lstat()
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-            raise Failure("state", "The loop state folder is not a folder of this user.")
-        STATE.chmod(0o700)
+        path.mkdir(parents=True, mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid != os.getuid():
+                raise Failure("state", "The loop state folder is not a folder of this user.")
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
     except OSError:
         raise Failure("state", "The loop state folder could not be read.")
-    LOOPS.mkdir(parents=True, mode=0o700, exist_ok=True)
+
+
+def execute(command, data):
+    private_directory(STATE)
+    private_directory(LOOPS)
+    if command == "shutdown":
+        return shutdown()
     if command == "start":
         return start(data)
     if command == "stop":

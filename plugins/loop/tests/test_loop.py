@@ -1,11 +1,17 @@
 """The loop plugin's server program, against a scripted herdr."""
+import hashlib
 import importlib.util
+import subprocess
+import sys
+from unittest import mock
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import unittest
 
+TEST_TOKEN = "a" * 64
 PLUGIN = Path(__file__).resolve().parents[1]
 REPO = Path(__file__).resolve().parents[3]
 FAKE = Path(__file__).resolve().parent / "fake_herdr.py"
@@ -33,7 +39,9 @@ class Rig(unittest.TestCase):
         os.environ["HERDR_BIN_PATH"] = str(FAKE)
         os.environ["FAKE_HERDR_HOME"] = str(self.fake)
         loop.STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
-        (loop.STATE / "token").write_text("T\n", encoding="utf-8")
+        token = loop.STATE / "token"
+        token.write_text(hashlib.sha256(TEST_TOKEN.encode("ascii")).hexdigest(), encoding="ascii")
+        token.chmod(0o600)
         self.pane("idle")
 
     def tearDown(self):
@@ -67,7 +75,7 @@ class Rig(unittest.TestCase):
         return [line.split("\t", 1)[1].rstrip("\n") for line in path.read_text().splitlines() if "\t" in line]
 
     def start(self, **over):
-        data = dict(token="T", pane="w1:p1", prompt="Status?", rounds=3)
+        data = dict(token=TEST_TOKEN, pane="w1:p1", prompt="Status?", rounds=3)
         data.update(over)
         return loop.execute("start", data)
 
@@ -227,8 +235,9 @@ class Interval(Rig):
         loops[0]["next_round"] = 0
         loop.write_loop(loops[0])
         self.reset()
+        before = loop.time.time()
         self.once()
-        self.assertGreaterEqual(self.loops()[0]["next_round"], loop.time.time() + 5 * 60 - 5)
+        self.assertGreaterEqual(self.loops()[0]["next_round"], before + 5 * 60)
 
     def test_unclear_send_counts_as_one_round_and_is_not_retyped(self):
         self.screen()
@@ -443,18 +452,231 @@ class Captures(Rig):
         capture = REPO / "app/src/test/resources/screens/claude/background-agent-2.1.352/idle.ansi"
         self.assertTrue(capture.is_file(), "the Claude capture is missing")
         text = ANSI.sub("", capture.read_text(errors="replace")).strip()
-        self.assertEqual("empty", loop.box_state(text))
+        self.assertEqual("empty", loop.box_state(text, "claude"))
 
     def test_phrase_counts_with_lines_after_it_and_not_in_the_prompt(self):
         tail = "\n\n✻ Cooked for 45s\n\n────────\n❯ \n────────\n  ? for shortcuts\n"
         ask = "❯ Go on. When finished write ALL DONE\n  on its own line.\n\n"
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail))
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail, "claude"))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail, "claude"))
         # Said to an earlier prompt, not to the newest.
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE", "claude"))
+
+
+class ReviewSafety(Rig):
+    def test_final_round_survives_process_loss_after_typing(self):
+        self.screen()
+        self.start(rounds=1)
+        with mock.patch.object(loop, "remove_loop", side_effect=InterruptedError):
+            self.once()
+        self.assertEqual(["Status?"], self.typed())
+        loop.due_rounds(loop.time.time() + 3600)
+        self.assertEqual(["Status?"], self.typed())
+        self.assertFalse(self.loops())
+
+    def test_stale_stop_cannot_remove_a_replacement(self):
+        self.screen()
+        old = self.start()["loop"]
+        new = self.start(replace=True)["loop"]
+        with self.assertRaises(loop.Failure):
+            loop.execute("stop", {"pane": old["pane"], "id": old["id"]})
+        self.assertEqual([new], self.loops())
+        loop.execute("stop", {"pane": new["pane"], "id": new["id"]})
+        self.assertEqual([], self.loops())
+
+    def test_clock_changes_and_stale_due_list_never_repeat_a_round(self):
+        self.screen()
+        stale = self.start()["loop"]
+        later = stale["started"] + 86400
+        loop.due_rounds(later)
+        loop.due_rounds(later - 86400)
+        loop.do_round(stale, later)
+        self.assertEqual(["Status?"], self.typed())
+        loop.due_rounds(later + 300)
+        self.assertEqual(["Status?"] * 2, self.typed())
+
+    def test_empty_first_line_of_draft_and_question_markers_are_not_a_box(self):
+        self.screen()
+        for bad in (EMPTY.replace("❯ ", "❯ \n  draft continues"), "Question?\n> ",
+                    "Approve?\n❯ 1. Allow\n  2. Reject\n> ", "• Queued follow-up inputs\n" + EMPTY,
+                    EMPTY + "\nEnter to select · Esc to cancel", EMPTY + "\n> "):
+            with self.subTest(screen=bad):
+                self.screen()
+                self.start(replace=True)
+                self.screen(bad)
+                self.once()
+                self.assertEqual([], self.typed())
+
+    def test_missing_session_refused(self):
+        self.screen()
+        self.pane(session="")
+        with self.assertRaises(loop.Failure):
+            self.start()
+
+    def test_prompt_controls_and_command_on_later_line(self):
+        self.screen()
+        for bad in ("plain\n /command", "plain\n!command", "plain\n#memory", "x\x7f", "x\x85",
+                    "x\u2028/command", "x\ud800", "x" * 64001):
+            with self.assertRaises(loop.Failure):
+                self.start(prompt=bad, replace=True)
+        self.start(prompt="First line\nSecond line")
+        self.once()
+        self.assertIn("First line\nSecond line", (self.fake / "typed.txt").read_text())
+
+    def test_state_contains_only_a_verifier(self):
+        self.screen()
+        verifier = hashlib.sha256(TEST_TOKEN.encode("ascii")).hexdigest()
+        (loop.STATE / "token").write_text(verifier)
+        with self.assertRaises(loop.Failure):
+            self.start(token=verifier)
+        self.start()
+        self.assertNotIn(TEST_TOKEN, json.dumps(self.loops()))
+        self.assertNotIn(TEST_TOKEN, json.dumps(loop.info()))
+
+    def test_token_link_and_permissive_file_refused(self):
+        self.screen()
+        token = loop.STATE / "token"
+        token.chmod(0o644)
+        with self.assertRaises(loop.Failure):
+            self.start()
+        token.chmod(0o600)
+        target = token.rename(self.home / "verifier")
+        token.symlink_to(target)
+        with self.assertRaises(loop.Failure):
+            self.start()
+
+    def test_shutdown_does_not_claim_success_without_a_runner_lock(self):
+        (loop.STATE / "lock").symlink_to(self.home / "nowhere")
+        with mock.patch.object(loop.time, "sleep"), self.assertRaises(loop.Failure):
+            loop.execute("shutdown", {})
+
+    def test_loop_directory_link_refused(self):
+        self.screen()
+        other = self.home / "other"
+        other.mkdir()
+        loop.LOOPS.symlink_to(other, target_is_directory=True)
+        with self.assertRaises(loop.Failure):
+            self.start()
+        self.assertFalse(list(other.iterdir()))
+
+    def test_shutdown_clears_loops_and_joins_the_worker(self):
+        self.screen()
+        self.start()
+        self.pane("working")
+        env = dict(os.environ, HERDR_PLUGIN_STATE_DIR=str(loop.STATE))
+        code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                "import loop; loop.CONFIG = Path(sys.argv[2]); loop.execute('run', {})")
+        with subprocess.Popen([sys.executable, "-I", "-B", "-c", code, str(PLUGIN), str(loop.CONFIG)],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as worker:
+            try:
+                for _ in range(200):
+                    if loop.locked():
+                        break
+                    loop.time.sleep(0.01)
+                self.assertTrue(loop.locked())
+                self.assertFalse(loop.execute("shutdown", {})["running"])
+                worker.wait(timeout=5)
+                self.assertEqual(0, worker.returncode)
+                self.assertFalse(self.loops())
+                self.assertFalse(loop.locked())
+                with self.assertRaises(loop.Failure):
+                    self.start()
+            finally:
+                if worker.poll() is None:
+                    worker.terminate()
+
+
+class ComposerCorpus(Rig):
+    root = REPO / "app/src/test/resources/screens"
+    agents = "claude codex agy pi omp opencode muse copilot kiro vibe".split()
+
+    def reply(self, raw, agent):
+        _, top, _ = loop.composer(raw, agent)
+        lines = raw.splitlines()
+        lines.insert(top, "● FINISHED")
+        return "\n".join(lines)
+
+    def test_capture_matrix(self):
+        for agent in self.agents:
+            directory = self.root / agent
+            idle = sorted(f for f in directory.rglob("*.ansi") if
+                          re.search(r"(^|-)(idle|empty)(-|\.)", f.name) and
+                          "busy" not in str(f.relative_to(directory)) and "suggestion" not in f.name)
+            dialogs = set()
+            drafts = set()
+            for meta in directory.rglob("*.expect*"):
+                if meta.name.endswith(".expect.json"):
+                    spec = json.loads(meta.read_text())
+                elif meta.suffix == ".expect":
+                    spec = dict(row.split(": ", 1) for row in meta.read_text().splitlines() if ": " in row)
+                else:
+                    continue
+                stem = meta.name.split(".expect")[0]
+                for ext in (".txt", ".ansi"):
+                    f = meta.with_name(stem + ext)
+                    if not f.is_file():
+                        continue
+                    if spec.get("card") in ("options", "terminal-review", "fallback", "card"):
+                        dialogs.add(f)
+                    if spec.get("kind") == "draft":
+                        drafts.add(f)
+            drafts.update(directory.rglob("draft.ansi"))
+            def empty(f):
+                return loop.box_state(f.read_text(), agent) == "empty"
+            accepted = [f for f in idle if empty(f)]
+            bad = [str(f.relative_to(directory)) for f in sorted(dialogs | drafts) if empty(f)]
+            print(agent, "idle", len(accepted), "/", len(idle), "dialogs", len(dialogs), "drafts", len(drafts), "unsafe", bad)
+            with self.subTest(agent=agent):
+                self.assertTrue(accepted)
+                self.assertFalse(bad)
+                for capture in accepted:
+                    raw = capture.read_text()
+                    _, top, _ = loop.composer(raw, agent)
+                    lines = raw.splitlines()
+                    lines.insert(top + 1, "continued draft")
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines), agent), capture)
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines[:top + 1]), agent), capture)
+                raw = accepted[0].read_text()
+                self.assertTrue(loop.phrase_said("FINISHED", self.reply(raw, agent), agent))
+                self.assertFalse(loop.phrase_said("NOT FINISHED", raw, agent))
+                _, top, _ = loop.composer(raw, agent)
+                boundary = {"omp": "╰─", "opencode": "┃"}.get(agent, ">")
+                older = "● FINISHED\n" + boundary + " next request\n" + "\n".join(raw.splitlines()[top:])
+                self.assertFalse(loop.phrase_said("FINISHED", older, agent))
+
+    def test_unknown_agent_and_unstyled_cursor_are_not_empty(self):
+        self.assertIsNone(loop.box_state(EMPTY, "unknown"))
+        self.assertIsNone(loop.box_state(EMPTY, None))
+        self.assertNotEqual("empty", loop.box_state("────────\n \n────────\nfolder\n0.0%/128k", "pi"))
+        self.assertNotEqual("empty", loop.box_state("────────\n  \x1b[7m \n────────\nfolder\n0.0%/128k", "pi"))
+
+    def test_only_the_matching_agent_may_ignore_a_hint(self):
+        raw = (self.root / "codex/run-as-command-2219/idle.ansi").read_text()
+        hint = "Ask Codex to do anything"
+        self.assertEqual("empty", loop.box_state(raw, "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw, "muse"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace(hint, hint + " else"), "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace("\x1b[2m", ""), "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace(hint, hint + "\n   typed"), "codex"))
+
+    def test_chat_about_keys_is_not_a_dialog(self):
+        self.assertEqual("empty", loop.box_state("Use Esc to cancel when asked.\n" + EMPTY, "claude"))
+        self.assertIsNone(loop.box_state(EMPTY + "\nEnter to select · Esc to cancel", "claude"))
+
+    def test_round_uses_the_live_agent_and_stops_on_its_reply(self):
+        for agent, path in [("codex", "run-as-command-2219/idle.ansi"), ("pi", "sim/idle.ansi"),
+                            ("omp", "sim/idle.ansi"), ("opencode", "sim/idle.ansi")]:
+            with self.subTest(agent=agent):
+                self.pane(agent=agent)
+                raw = (self.root / agent / path).read_text()
+                self.screen(raw)
+                self.start(phrase="FINISHED", replace=True)
+                self.screen(self.reply(raw, agent))
+                self.assertEqual(1, self.once()["stopped"])
+                self.assertFalse(self.typed())
 
 
 class Shipped(Rig):

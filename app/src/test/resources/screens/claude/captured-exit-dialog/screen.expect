@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Background work is running
+options: Stay | Exit and stop tasks | Move to background and exit
+source: Claude Code native exit dialog, captured, read from the screen.

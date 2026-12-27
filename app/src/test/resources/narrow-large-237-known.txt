@@ -340,10 +340,7 @@ screen:Plugins@2.0	c	plugin-settings-board
 screen:Plugins@2.0	c	plugin-settings-cogload
 screen:Plugins@2.0	c	run-as-me-switch
 screen:Questions@1.3	a	fixture-server-with-a-very-long-name-watched · work
-screen:Questions@1.3	b	Waiting on you
 screen:Questions@1.3	c	an unnamed control
-screen:Questions@2.0	a	Waiting on you
-screen:Questions@2.0	b	Waiting on you
 screen:Questions@2.0	c	an unnamed control
 screen:Servers@1.3	c	More about Keep connected in the background
 screen:Servers@1.3	c	More about cached chats

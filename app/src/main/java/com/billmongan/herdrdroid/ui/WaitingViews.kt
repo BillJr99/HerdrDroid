@@ -84,7 +84,8 @@ internal fun WaitingHead(name: String, server: String, since: Long, now: Long, o
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AgentTile(name.take(1).uppercase(), Status.NEEDS_YOU, size = 30)
         Column(Modifier.weight(1f).then(if (onOpen == null) Modifier.semantics(mergeDescendants = true) { heading() }
-            else Modifier.clickable(onClick = onOpen).semantics { contentDescription = "Open $name on $server" })) {
+            else Modifier.heightIn(min = 48.dp).clickable(onClick = onOpen).semantics { contentDescription = "Open $name on $server" }),
+            verticalArrangement = Arrangement.Center) {
             Text(name, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$server · ${waitingText(since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -83,6 +85,29 @@ internal val SCENES: List<Scene> = listOf(
         part("edit a server") {
             onScreen { vm.openServers() }; settle(800); picture("servers"); tap("Edit Harbor"); see("Edit server"); pages("form", 4)
             go("Remove this server"); see("Remove Harbor?"); picture("remove"); tap("Cancel")
+        }
+    },
+    Scene("release", mapOf(HARBOR to scene(*AGENTS))) {
+        part("the board") {
+            signIn(); settle(2_000)
+            onScreen {
+                val cards = listOf(
+                    BoardCard(JSONObject().put("id", "r1").put("title", "[2.3.7] Ship the release page")
+                        .put("status", "done").put("owner", "w1:p2")),
+                    BoardCard(JSONObject().put("id", "r2").put("title", "[2.3.7] Blocked on the store")
+                        .put("status", "blocked").put("owner", "w1:p2")
+                        .put("waiting_on", JSONArray(listOf("r1")))),
+                    BoardCard(JSONObject().put("id", "r3").put("title", "[2.3.7] Waiting on Bill")
+                        .put("status", "waiting-on-user").put("owner", "w1:p1")),
+                )
+                vm.boardStore.connected(HARBOR, "tour-board")
+                vm.boardStore.snapshot(HARBOR, BoardSnapshot(null, cards), System.currentTimeMillis())
+                vm.screen = Screen.Board
+            }
+            settle(1_200); picture("board")
+            goTag("board-release"); settle(800)
+            see("1 of 3 done - 1 blocked - 1 need you"); picture("release")
+            goTag("release-row-r3"); settle(1_200); see("Waiting on user"); picture("opened card")
         }
     },
     Scene("crash-offer", emptyMap(), afterCrash = true) {
