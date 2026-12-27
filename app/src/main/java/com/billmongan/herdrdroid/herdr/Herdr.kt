@@ -2486,10 +2486,11 @@ data class Prompt(
     /** 2.3.7: display-only words from the session log; not in Prompt equality, carried by [withSpanOf]. */
     internal var logDisplay: LogDisplayWords? = null
 
-    /** This card with [other]'s [dialogRows] and [logDisplay] (a [copy] of a parsed card made in a parser). */
+    /** This card with [other]'s [dialogRows], [logDisplay] and [noteMax] (a [copy] of a parsed card made in a parser). */
     internal fun withSpanOf(other: Prompt): Prompt = also {
         it.dialogRows = other.dialogRows
         it.logDisplay = other.logDisplay
+        it.noteMax = other.noteMax
     }
 
     /**
