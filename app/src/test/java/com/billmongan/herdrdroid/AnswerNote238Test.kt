@@ -49,17 +49,17 @@ class AnswerNote238Test {
           tab to add notes | enter to submit answer | esc to interrupt
     """.trimIndent()
 
-    private val museOpen = """
-          ◆ Request user input Sample - running (1s)
-
-            Which snack should we bring?
-
-            ⟩ 1. Apples
-            2. Pretzels
-
-            1 of 2
-            Enter to select · ↑/↓ to move · ←/→ to switch question · Tab for an optional note · Esc to interrupt
-    """.trimIndent()
+    private val museOpen = listOf(
+        "  ◆ Request user input Sample - running (1s)",
+        "",
+        "    Which snack should we bring?",
+        "",
+        "    ⟩ 1. Apples",
+        "    2. Pretzels",
+        "",
+        "    1 of 2",
+        "    Enter to select · ↑/↓ to move · ←/→ to switch question · Tab for an optional note · Esc to interrupt",
+    ).joinToString("\n")
 
     private val musePretzels = museOpen.replace("    ⟩ 1. Apples\n    2. Pretzels", "    1. Apples\n    ⟩ 2. Pretzels")
 
@@ -89,7 +89,12 @@ class AnswerNote238Test {
 
     private fun fixture(agent: String, frame: String, body: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
-        try { body(f) } finally {
+        try {
+            f.foreground(true)
+            f.status(com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU)
+            repeat(3) { f.readSelectedPane() }
+            body(f)
+        } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
