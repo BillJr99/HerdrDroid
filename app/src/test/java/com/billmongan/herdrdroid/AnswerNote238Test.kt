@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import kotlinx.coroutines.runBlocking
 
 /**
  * 2.3.8 (hd238-answer-note): a free note beside a picked option, through the dialog's own note
@@ -236,6 +237,16 @@ class AnswerNote238Test {
             val c = card("claude", f.frame)
             val choice = c.choices[1]
             val frames = mutableListOf<String>()
+            f.frame = claudeFocused()
+            val h = f.vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.get(f.vm)
+                as com.billmongan.herdrdroid.herdr.Herdr
+            val t = checkNotNull(f.vm.paneTextTarget)
+            val live = runBlocking { t.freshAnswerGuarded(h, c, fits = { _, _ -> true }) }
+            assertTrue(
+                "live=${live?.first?.let { "codex=${it.codexQuestion} claude=${it.claudeAsk} muse=${it.museAsk} sel=${it.selected}" }}",
+                live != null && !live.first.codexQuestion && live.first.claudeAsk,
+            )
+            f.frame = claudeOpen
             f.afterKeys = { keys -> frames.add(keys); when (keys) {
                 "down" -> claudeFocused()
                 "n" -> claudeFocused()
