@@ -48,7 +48,9 @@ internal fun ReportActions(
         Text(status ?: target?.let { "Goes to ${it.agent} on ${it.label}" } ?: "No coordinator is known.",
             modifier = Modifier.testTag(if (tag == "crash-coordinator") "crash-destination" else "report-destination"))
     if (delivery.canRequest(key)) targets.filter { it != target }.forEach { other ->
-        TextButton(onClick = { selected = other.server }) { Text("Choose ${other.agent} on ${other.label}") }
+        androidx.compose.runtime.key(other.server) {
+            TextButton(onClick = { selected = other.server }) { Text("Choose ${other.agent} on ${other.label}") }
+        }
     }
     val f = preview ?: return
     if (target == null || target.server != selected || f.server != null && target.server != f.server) {
