@@ -39,7 +39,10 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
             List(20) { "Pane $n, message $it. " + "Words of the reply. ".repeat(6) })
     })
     @Volatile var onQuota: () -> Unit = {}
+    @Volatile var extraAnswer: ((String) -> Pair<Int, String>?)? = null
+    val accepts = java.util.concurrent.atomic.AtomicInteger()
     val commands = CopyOnWriteArrayList<String>()
+    @Volatile var onCommand: ((Any, String) -> Unit)? = null
     /** Every byte the phone was sent, with SSH's own. */
     val toPhone = AtomicLong()
     val fromPhone = AtomicLong()
@@ -62,6 +65,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         thread(isDaemon = true, name = "slow-proxy") {
             while (!proxy.isClosed) {
                 val phone = runCatching { proxy.accept() }.getOrNull() ?: break
+                accepts.incrementAndGet()
                 val far = Socket("127.0.0.1", sshd.port)
                 listOf(phone, far).forEach { it.tcpNoDelay = true; sockets += it }
                 late(phone, far, fromPhone); late(far, phone, toPhone)
@@ -114,6 +118,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         override fun setExitCallback(callback: ExitCallback) { exit = callback }
         override fun destroy(channel: ChannelSession) { over = true; synchronized(lock) { lock.notifyAll() } }
         override fun start(channel: ChannelSession, env: Environment) {
+            onCommand?.invoke(channel.session, command)
             commands += command
             pool.execute {
                 val status = runCatching { answer() }.getOrDefault(1)
@@ -125,7 +130,11 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
 
         private fun answer(): Int {
             // Python reads the whole script before it runs. Closing the channel with it still on its way ends the SSH connection.
-            if ("sys.stdin" in command) input.readBytes()
+            if ("sys.stdin" in command || ".herdrdroid/inbox" in command) input.readBytes()
+            extraAnswer?.invoke(command)?.let { (code, text) ->
+                if (text.isNotEmpty()) say(text)
+                return code
+            }
             when {
                 "@@detect" in command -> say("@@detect 1 1 0 0 \n")
                 "'--version'" in command || command.endsWith("--version") -> say("herdr 0\n")
@@ -196,7 +205,9 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
     private fun json(p: Pane) = """{"pane_id":"${p.id}","workspace_id":"w1","tab_id":"tab-${p.id}","agent":"claude","agent_status":"${p.status}",""" +
         """"cwd":"/fixture","terminal_id":"${p.terminal}","scroll":{"offset_from_bottom":0}}"""
 
-    private fun list() = """{"result":{"panes":[${panes.joinToString(",", transform = ::json)}]}}""" + "\n@@herdrdroid-tabs@@ 0\n" +
+    /** One more row in the list that the app can't read, so that the list never counts as complete. */
+    @Volatile var oddRow = false
+    private fun list() = """{"result":{"panes":[${panes.joinToString(",", transform = ::json)}${if (oddRow) ",null" else ""}]}}""" + "\n@@herdrdroid-tabs@@ 0\n" +
         """{"result":{"tabs":[]}}""" + "\n$HOLDS_MARK\n"
 
     private fun log(p: Pane) = JSONObject().put("ok", true).put("now", System.currentTimeMillis()).put("cur", JSONObject().put("off", p.log.size))

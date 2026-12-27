@@ -9,13 +9,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The main thread owns this table. Each use acquires before the old owner releases. */
-internal class ServerLinks(private val scope: CoroutineScope) {
+internal class ServerLinks(
+    private val scope: CoroutineScope,
+    private val parkDelayMs: (Server) -> Long = { DEFAULT_PARK_MS },
+) {
     private val entries = mutableMapOf<String, Entry>()
+
+    companion object {
+        const val DEFAULT_PARK_MS = 5 * 60_000L
+        const val EXTENDED_PARK_MS = 30 * 60_000L
+    }
 
     internal class Entry(var server: Server, val ssh: HerdrSsh) {
         var client: Herdr? = null
         var users = 0
         var parked: Job? = null
+        var parkedAt = 0L
         fun matches(s: Server) = with(server) {
             id == s.id && host == s.host && port == s.port && user == s.user && fingerprint == s.fingerprint &&
                 useKey == s.useKey && keyKind == s.keyKind && keyCipher == s.keyCipher && keyPassCipher == s.keyPassCipher &&
@@ -41,10 +50,25 @@ internal class ServerLinks(private val scope: CoroutineScope) {
             released = true
             if (--entry.users != 0 || !current) return
             if (!park) retire(entry)
-            else entry.parked = scope.launch {
-                delay(5 * 60_000L)
-                if (entry.users == 0 && current) retire(entry)
+            else {
+                entry.parkedAt = android.os.SystemClock.elapsedRealtime()
+                parkFor(entry, parkDelayMs(entry.server))
             }
+        }
+    }
+
+    private fun parkFor(entry: Entry, remaining: Long) {
+        entry.parked?.cancel()
+        entry.parked = scope.launch {
+            delay(remaining)
+            if (entry.users == 0 && entries[entry.server.id] === entry) retire(entry)
+        }
+    }
+
+    fun shortenParked() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        for (entry in entries.values.toList()) {
+            if (entry.users == 0) parkFor(entry, DEFAULT_PARK_MS - (now - entry.parkedAt))
         }
     }
 
@@ -67,6 +91,13 @@ internal class ServerLinks(private val scope: CoroutineScope) {
     }
 
     fun clearSmallPackets() = entries.values.forEach { it.ssh.clearSmallPackets() }
+
+    /** Closes idle parked links (no active users); connections currently in use stay open. */
+    fun retireParked() {
+        for (entry in entries.values.toList()) {
+            if (entry.users == 0) retire(entry)
+        }
+    }
 
     private fun retire(entry: Entry) {
         entries.remove(entry.server.id, entry)

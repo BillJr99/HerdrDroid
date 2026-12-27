@@ -115,21 +115,37 @@ internal fun AppViewModel.showKept(serverId: String, label: String, paneId: Stri
     val k = paneReader.kept
     val load = k.nextLoad()
     val held = paneReader.screens.known(serverId).isNotEmpty()
-    if (locked || held && current?.id == serverId) return
+    if (locked || serverId in deletedServers || held && current?.id == serverId) return
+    // Show in-memory kept state synchronously (0 ms, 0 RTT) even if disk storage is unavailable.
+    val memPanes = (serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty().filter { it.agent != null }
+    val memPane = memPanes.firstOrNull { it.id == paneId }
+    if (memPane != null && current == null) {
+        val memScreen = paneReader.screens.get(serverId, memPane)
+        val memChat = transcriptCache["$serverId|${memPane.id}"]
+            ?.takeUnless { it.agent != null && memPane.agent != null && it.agent != memPane.agent.lowercase() }
+            ?.takeUnless { otherChat(it, memPane, null, null) }
+            ?.takeIf { it.items.isNotEmpty() }
+        if (memScreen != null || memChat != null) {
+            val seen = memScreen?.let { System.currentTimeMillis() - (SystemClock.elapsedRealtime() - it.at) } ?: 0L
+            k.glance = Glance(serverId, label, memPane, memScreen?.rows?.joinToString("\n").orEmpty(), memChat, null, seen)
+        }
+    }
     viewModelScope.launch {
-        val store = chatStore ?: return@launch
+        val store = chatStore
         val elapsed = SystemClock.elapsedRealtime()
-        val file = if (held) null else withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
+        val file = if (held || store == null) null else withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
         fun gone() = load != k.load || locked || serverId in deletedServers
         if (gone()) return@launch
         file?.screens?.forEach { paneReader.screens.putBack(serverId, it) }
-        val panes = serverPanes[serverId].orEmpty().filter { it.agent != null }.ifEmpty { file?.panes.orEmpty() }
+        val panes = (serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty().filter { it.agent != null }.ifEmpty { file?.panes.orEmpty() }
         val pane = panes.firstOrNull { it.id == paneId }
         for (p in listOfNotNull(pane) + (panes - setOfNotNull(pane)).take(MAX_CHATS)) {
             val key = "$serverId|${p.id}"
-            val chat = transcriptCache[key] ?: withContext(Dispatchers.IO) { store.load(serverId, p.id) }?.takeUnless {
-                gone() || it.agent != null && p.agent != null && it.agent != p.agent.lowercase()
-            }?.also { transcriptCache.putIfAbsent(key, it) }
+            val chat = transcriptCache[key] ?: store?.let { s ->
+                withContext(Dispatchers.IO) { s.load(serverId, p.id) }?.takeUnless {
+                    gone() || it.agent != null && p.agent != null && it.agent != p.agent.lowercase()
+                }?.also { transcriptCache.putIfAbsent(key, it) }
+            }
             if (gone()) return@launch
             if (p == pane && current == null) glanceOf(serverId, label, p, chat, file?.savedAt).let { if (!gone()) k.glance = it }
         }
@@ -196,6 +212,7 @@ internal suspend fun AppViewModel.clearKept() {
     cardCache.clear()
     transcriptCache.clear()
     keptReads.clear()
+    switchCache.clearAll()
     com.billmongan.herdrdroid.herdr.PromptMemo.clear()
     withContext(chatSaveDispatcher) { chatStore?.clearCache() }
 }
