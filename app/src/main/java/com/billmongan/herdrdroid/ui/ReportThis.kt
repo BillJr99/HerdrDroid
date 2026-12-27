@@ -439,10 +439,10 @@ internal fun ReportsList(
     }
 }
 
-/** One action of a report row or a crash review. [name] is what a reader hears before the label. */
+/** One action of a report row or a crash review. [name] is the title of the report it acts on. */
 @Composable
 private fun ReportAction(label: String, name: String, go: () -> Unit) = key(label) {
-    TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label $name" }) { Text(label) }
+    TextButton(onClick = go, modifier = Modifier.semantics { contentDescription = "$label report: $name" }) { Text(label) }
 }
 
 /**
