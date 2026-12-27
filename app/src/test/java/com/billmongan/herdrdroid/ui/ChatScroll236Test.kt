@@ -161,7 +161,6 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show the whole question").assertIsDisplayed()
     }
 
-<longcat_arg_value>
 
     /** A new question starts shut, even when the one above it was left open. */
     @Test
