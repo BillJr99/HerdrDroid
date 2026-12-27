@@ -1687,7 +1687,7 @@ To keep a new test class safe:
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
 - **A release at a glance.** **Release** on the board shows the cards of one release, who has each, what it waits for and which ones need you.
-
+- **Recommendations on approvals.** With Coordinator recommendations 1.4.0, permission requests and approval queue requests can show the coordinator's recommendation. Only you can answer them.
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
 - **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.
 - **Recommendations on the right card.** In Chat a recommendation shows on the card it was made for, also when the command was first shown shortened. A shortened command that is asked again gets a recommendation of its own.
