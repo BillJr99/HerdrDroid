@@ -378,7 +378,8 @@ internal object StructuredQuestions {
         }
         is LogQuestionState.Clear -> when {
             card == null -> null
-            blocked || isApprovalOrControl(card, agent) -> card
+            // A queued Codex question stays open while the user writes about something else: its screen decides.
+            blocked || card.codexQuestion || isApprovalOrControl(card, agent) -> card
             state.lastAnswered != null && questionWordsEqual(card, state.lastAnswered) -> null
             hasDialogFrame(card, screen, agent) -> card
             else -> null

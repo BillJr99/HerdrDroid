@@ -57,9 +57,13 @@ class StructuredForms237Test {
         assertEquals("From the session", decorated.displayChoiceNote(p.choices.first()))
         assertEquals(setOf("1", "2"), decorated.logDisplay?.choices?.keys)
         assertTrue(StructuredQuestions.fromItems("codex", listOf(call("request_user_input", input))) is LogQuestionState.Open)
-        val closed = StructuredQuestions.fromItems("codex", listOf(async, UserItem("reply", label)))
-        assertNull(StructuredQuestions.resolve(p, closed, "codex", false))
-        assertSame(p, StructuredQuestions.resolve(p, closed, "codex", true))
+        // Any later message ends the log's part, but the picker still on the screen keeps its card.
+        for (words in listOf(label, "Also update the notes")) {
+            val later = StructuredQuestions.fromItems("codex", listOf(async, UserItem("reply", words)))
+            assertTrue(later is LogQuestionState.Clear)
+            assertSame(p, StructuredQuestions.resolve(p, later, "codex", false))
+            assertSame(p, StructuredQuestions.resolve(p, later, "codex", true))
+        }
     }
 
     @Test fun theLivePickerStillDeterminesWhichKeysAreSent() {
