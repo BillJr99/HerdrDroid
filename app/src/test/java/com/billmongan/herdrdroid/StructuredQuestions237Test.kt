@@ -688,18 +688,12 @@ class StructuredQuestions237Test {
             multi = true,
         )
         fun multiFrame(focus: Int, ticked: Set<Int>): String {
-            val base = raw0.replace("❯ 1. [ ]", "  1. [ ]")
-            return base.lines().joinToString("\n") { line ->
-                val num = Regex("""^\s*([1-5])\.\s+\[[ ✔]\]""").find(line)?.groupValues?.get(1)?.toInt()
-                when {
-                    num != null -> {
-                        val mark = if (num in ticked) "[✔]" else "[ ]"
-                        val prefix = if (focus == num) "❯ " else "  "
-                        line.replaceFirst(Regex("""^(\s*)[❯ ]?\s*($num\.\s+)\[[ ✔]\]"""), "$1$prefix$2$mark")
-                    }
-                    line.trim() == "Submit" -> if (focus == 6) "  ❯     Submit" else "        Submit"
-                    else -> line
-                }
+            var screen = raw0.replace("❯ 1.", "  1.")
+            for (row in ticked) screen = screen.replace("$row. [ ]", "$row. [✔]")
+            return when (focus) {
+                6 -> screen.replace("       Submit", "  ❯    Submit").replace("space to toggle", "enter to confirm")
+                5 -> screen.replace("    5.", "  ❯ 5.").replace("space to toggle", "enter to confirm · ctrl+g to edit in Vim")
+                else -> screen.replace("    $focus.", "  ❯ $focus.")
             }
         }
         withFixture("claude", raw0) {
@@ -711,27 +705,22 @@ class StructuredQuestions237Test {
             var focus = 1
             val ticked = mutableSetOf<Int>()
             afterKeys = { keys ->
-                var closed = false
-                keys.split(" ").forEach { k ->
-                    when (k) {
-                        "down" -> focus = (focus + 1).coerceAtMost(6)
-                        "up" -> focus = (focus - 1).coerceAtLeast(1)
-                        "space" -> if (focus in 1..4) {
-                            if (!ticked.add(focus)) ticked.remove(focus)
-                        }
-                        "enter" -> if (focus == 6) closed = true
-                    }
+                when (keys) {
+                    "space" -> ticked.add(focus)
+                    "enter" -> Unit
+                    else -> focus += keys.split(" ").fold(0) { n, key -> n + if (key == "down") 1 else -1 }
                 }
-                if (closed) multiReceipt else multiFrame(focus, ticked)
+                if (keys == "enter") multiReceipt else multiFrame(focus, ticked)
             }
             val pane = checkNotNull(vm.pane("p1"))
-            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[0]), card.choices[0].label)
-            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[1]), card.choices[1].label)
-            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[2]), card.choices[2].label)
-            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(checkNotNull(card.claudeCheckboxAction)), "Submit")
-            drainWithTime { vm.tickCards.isEmpty() }
+            for (row in card.choices.take(3) + checkNotNull(card.claudeCheckboxAction)) {
+                vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(row), row.label)
+            }
+            val queue = vm.tickCards.values.single()
+            drainWithTime { queue.display.sending.isEmpty() }
+            assertNull("TickQueue must finish with no failure note: ${queue.display.note}", queue.display.note)
             assertEquals("all 3 checkboxes must be ticked before submit", setOf(1, 2, 3), ticked)
-            assertTrue("Submit enter must have been sent: $sent", sent.lastOrNull() == "enter")
+            assertEquals(listOf("space", "down", "space", "down", "space", "down down down", "enter"), sent)
         }
     }
 
