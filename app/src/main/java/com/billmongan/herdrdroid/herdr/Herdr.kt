@@ -7612,16 +7612,26 @@ suspend fun detectBackend(ssh: HerdrSsh, herdrPath: String): Detected =
     kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("probe")) { detectBackendRead(ssh, herdrPath) }
 
 private suspend fun detectBackendRead(ssh: HerdrSsh, herdrPath: String): Detected {
+    val script = backendProbeScript(herdrPath)
+    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
+    return parseDetect(out)
+}
+
+/**
+ * races-ae32c12e37: the probe must not match itself. `pgrep -f herdr-core` sees this script's own
+ * command line (it contains the word), so a stale socket could report core present. `-x` matches the
+ * process name exactly.
+ */
+internal fun backendProbeScript(herdrPath: String): String {
     val h = programPath(herdrPath.trim().ifBlank { "herdr" })
     val script = """
 h=${'$'}(command -v $h 2>/dev/null || command -v herdr 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/herdr" ] && echo "${'$'}HOME/.local/bin/herdr"; })
 c=${'$'}(command -v hc 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/hc" ] && echo "${'$'}HOME/.local/bin/hc"; })
 tr=0; [ -n "${'$'}h" ] && "${'$'}h" status server 2>/dev/null | grep -q "status: running" && tr=1
-cr=0; [ -S "${'$'}HOME/.local/state/herdr-core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -f herdr-core >/dev/null 2>&1 && cr=1
+cr=0; [ -S "${'$'}HOME/.local/state/herdr-core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -x herdr-core >/dev/null 2>&1 && cr=1
 echo "@@detect ${'$'}{h:+1} ${'$'}tr ${'$'}{c:+1} ${'$'}cr ${'$'}c"
 """.trimIndent()
-    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
-    return parseDetect(out)
+    return script
 }
 
 fun parseDetect(line: String): Detected {
