@@ -97,7 +97,7 @@ class ScreenReplay237Test {
             .lines().filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
         val missing = mutableListOf<String>()
         val stale = mutableListOf<String>()
-        r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") }.sortedBy { it.path }.forEach { f ->
+        r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") && it.name != "SOURCE.txt" }.sortedBy { it.path }.forEach { f ->
             val rel = f.relativeTo(r).path.replace(File.separatorChar, '/')
             val pinned = File(f.path.removeSuffix(".txt") + ".expect").isFile ||
                 File(f.path.removeSuffix(".txt") + ".expect.json").isFile

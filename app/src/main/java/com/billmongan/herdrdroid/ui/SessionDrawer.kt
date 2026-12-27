@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -129,7 +130,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             kotlinx.coroutines.delay(60_000)
         }
     }
-    Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding()) {
+    Column(Modifier.fillMaxHeight().width(320.dp).background(Palette.Ground).systemBarsPadding().testTag("session-drawer")) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             BarTitle("HerdrDroid", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.weight(1f))
         }
@@ -141,14 +142,16 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(labelShare("＋ New session", words, 18.dp)).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(labelShare("＋ New session", words, 18.dp)).width(IntrinsicSize.Max)
+                    .heightIn(min = 48.dp).semantics { contentDescription = "New session" },
             ) { Text("＋ New session", fontWeight = FontWeight.SemiBold) }
             Button(
                 onClick = vm::openNewTask,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.BlueSoft, contentColor = Palette.Blue),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(labelShare("＋ New task", words, 18.dp)).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(labelShare("＋ New task", words, 18.dp)).width(IntrinsicSize.Max)
+                    .heightIn(min = 48.dp).semantics { contentDescription = "New task" },
             ) { Text("＋ New task", fontWeight = FontWeight.SemiBold) }
         }
         WaitingBar(vm.openQuestionCount()) { vm.drawerOpen = false; vm.screen = Screen.Questions }
@@ -165,7 +168,8 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
         OutlinedTextField(
             filter, { filter = it }, singleLine = true,
             placeholder = { Text("Search sessions") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .heightIn(min = 48.dp).semantics { contentDescription = "Search sessions" },
         )
         if (quotaReport.shown) QuotaReportNote(quotaReport, activityNowMs)
         vm.sessionBusy?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
@@ -419,6 +423,8 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                 Text(
                     listOfNotNull(s.server.label, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),
                     color = Palette.Muted, fontSize = 12.sp,
+                    maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 s.asks?.let { ProseLine(it) }
                 // 2.2.32: a line of its own, as on the cards, wrapped and never cut.

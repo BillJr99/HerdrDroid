@@ -28,6 +28,12 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.7",
         listOf(
             WhatsNewItem("An agent with a request in the approval queue, or a question in its message, stands under Needs you in the left menu."),
+            WhatsNewItem("Keep ticking boxes on a question. They go to the agent in order, also while the server is busy.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The coordinator can recommend an answer on approvals too, once its plugin is updated.", WhatsNewTarget.ADVICE),
+            WhatsNewItem("Every place that counts what waits for you shows the same number.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Send an agent the same prompt again and again with the Loop plugin, until you or its limit stops it.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("The board shows what the next release still waits for."),
+            WhatsNewItem("Buttons and names stay whole on small screens and with large text."),
             WhatsNewItem("A question keeps its card while its agent is asked for a recommendation.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A recommendation shows in Chat on the card it was made for, also when the command was first shown shortened.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("The left menu counts the plugins with an update, and the Update button names both versions.", WhatsNewTarget.PLUGINS),
