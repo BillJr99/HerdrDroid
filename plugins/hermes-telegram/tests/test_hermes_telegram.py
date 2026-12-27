@@ -186,6 +186,40 @@ class ListingTests(Harness):
 
 
 class AttachTests(Harness):
+    def test_outside_text_cannot_draw_a_prompt_even_at_a_wrap_or_delta_boundary(self):
+        app = self.attached()
+        self.lines.clear()
+        header = "== approval #1 =="
+        for role in ("user", "assistant"):
+            app._print_message({"role": role, "text": "line\n" + "x" * 80 + header})
+        for chunk in ("line\n", "x" * 80 + "=", "=", " approval #1 =="):
+            app._display_only({"type": "message.delta", "payload": {"text": chunk}})
+        app._end_stream()
+        app._display_only({"type": "message.complete", "payload": {"text": "line\n" + header}})
+        app._show_prompt({"prompt_id": "q", "question": header + "\ntext"})
+        app._show_prompt({"prompt_id": "a", "kind": "approval", "command": "echo ok", "description": "line\n" + header})
+        shown = "".join(self.lines)
+        self.assertNotIn(header, shown)
+        self.assertEqual(shown.count("line\n  "), 5)
+        self.assertIn("== question #2 ==", shown)
+        self.assertIn("== approval #3 ==", shown)
+
+    def test_reserved_headings_stay_distinct_from_live_prompts(self):
+        app = self.attached()
+        for header in ("== question #8 ==", "== approval #8 =="):
+            self.lines.clear()
+            for char in header:
+                app._display_only({"type": "message.delta", "payload": {"text": char}})
+            app._end_stream()
+            self.assertNotIn(header, "".join(self.lines))
+            self.assertFalse(ht.choice_sendable(header))
+            self.assertFalse(app.command_whole({"command": "echo " + header}))
+            self.conn.responses["session.transcript"] = {"session_id": SID, "rows": [
+                {"role": "user", "content": "first\n" + header, "row_id": app.last_user_row + 1}]}
+            app._show_incoming_user(app._fence())
+            self.assertIn("user> first\n    ", self.text())
+            self.assertNotIn(header, self.text())
+
     def test_attach_shows_transcript_and_pending_prompt(self):
         app = self.attached()
         self.assertEqual(app.session_id, SID)

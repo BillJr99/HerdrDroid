@@ -53,8 +53,11 @@ prompt of that kind.
 - **The gate.** Approve and answer are offered only when the gateway answers
   `plugin.herdr-bridge.status`. Without the plugin, the pane says so and stays read and reply only.
 - **The whole command.** An approval can be approved only when the pane shows the whole command,
-  which Hermes has already redacted. The pane never shortens a command. A command that is empty,
-  or longer than 6000 characters, is shown as "deny only".
+  which Hermes has already redacted. The pane offers only Deny for an empty command, one
+  longer than 6000 characters, or one containing a reserved prompt heading.
+  Version 1.0.2 indents continuation lines in chat messages and displays the number sign in
+  `== approval #` and `== question #` as `No. ` in outside text. This keeps a wrapped message
+  from looking like a new request. Update the server plugin as well as the app.
   Each shown command ends with a marker row, `-- end of command #N --` (plain ASCII, N is the
   approval's number), printed after the last `  | ` row and before `reason:`. The marker starts
   with neither `  | ` nor `reason:`, so no command row can be it. A reader (the HerdrDroid card) uses
