@@ -70,6 +70,7 @@ class UsageScreen238UiTest {
             status = Status.IDLE, title = "", cwd = "/work", sessionId = "sess-238")
         val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, { })
         fleet.seedForTest(server, client.ssh, client, FleetState(server, listOf(pane), null, System.currentTimeMillis()))
+        vm.javaClass.getDeclaredField("fleet").apply { isAccessible = true }.set(vm, fleet)
         state("current", null)
         state("servers", listOf(server))
         vm.agentUse.took("srv238", "claude|/work", AgentUse("claude", emptyList(), true, null))
