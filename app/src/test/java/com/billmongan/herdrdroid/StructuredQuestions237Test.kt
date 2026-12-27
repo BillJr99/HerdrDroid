@@ -1,8 +1,8 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.MutableState
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -13,10 +13,17 @@ import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredOption
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.herdr.activePiQuestion
+import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
+import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.ui.AgentScreen
+import com.billmongan.herdrdroid.ui.PromptCard
+import com.billmongan.herdrdroid.ui.PromptQuestion
 import com.billmongan.herdrdroid.ui.TextQuestion
+import com.billmongan.herdrdroid.ui.chatOwn
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
+import java.io.File
 
 /**
  * 2.3.7 slice 1: question cards built from Claude's AskUserQuestion and Oh My Pi's ask session log
@@ -107,6 +115,27 @@ class StructuredQuestions237Test {
         ),
     ).toString()
 
+    private fun claudeAskJson(
+        question: String,
+        options: List<Pair<String, String>>,
+        header: String = "Choice",
+        multi: Boolean = false,
+    ): String = JSONObject().put(
+        "questions",
+        JSONArray().put(
+            JSONObject()
+                .put("question", question)
+                .put("header", header)
+                .put("multiSelect", multi)
+                .put(
+                    "options",
+                    JSONArray(options.map { (label, desc) ->
+                        JSONObject().put("label", label).put("description", desc)
+                    }),
+                ),
+        ),
+    ).toString()
+
     private fun withFixture(agent: String, frame: String, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture(agent, frame)
         try {
@@ -130,6 +159,10 @@ class StructuredQuestions237Test {
         assertEquals(TranscriptMode.ON, vm.transcriptState)
         assertFalse(vm.transcriptSaved)
     }
+
+    private fun hasDisplayedText(text: String): Boolean =
+        rule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
 
     /** Point 1: one small type holds question, options with notes, multi or single, answered or open, and call id. */
     @Test fun point1StructuredQuestionModelParsesClaudeAndOmpCalls() {
@@ -180,9 +213,8 @@ class StructuredQuestions237Test {
         assertEquals(false, stateAnswered.lastAnswered?.open)
     }
 
-    /** Point 2 (Claude): open AskUserQuestion in log supplies full question text, option labels and notes while keeping live highlight and keys. */
+    /** Point 2 (Claude) + H1: open AskUserQuestion keeps Prompt equal to screen parse while UI draws full log words and notes. */
     @Test fun point2ClaudeOpenLogSuppliesWordsAndNotesOverScreen() {
-        // Real capture where the screen omits or truncates option descriptions; the log has the full notes.
         val screen = res("claudecorpus/q1-basic/t1-60.visible.txt")
             .replace("Matches the existing theme.", "")
             .replace("Signals success more strongly.", "")
@@ -192,34 +224,46 @@ class StructuredQuestions237Test {
             status(Status.NEEDS_YOU)
             loadLiveLog(toolJson("k1", "toolu_color_1", "AskUserQuestion", askJson, "run"))
             readSelectedPane()
+            val plain = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "claude")).forCard()
             val card = checkNotNull(vm.cardParse("p1", vm.paneText))
-            assertEquals("Which color should the status badge use?", card.question)
-            assertEquals("Blue (Recommended)", card.choices[0].label)
-            assertEquals("Matches the existing theme.", card.choices[0].description)
-            assertEquals("Green", card.choices[1].label)
-            assertEquals("Signals success more strongly.", card.choices[1].description)
-            assertEquals("Orange", card.choices[2].label)
-            assertEquals("Stands out on dark backgrounds.", card.choices[2].description)
+            assertEquals("Prompt identity must match plain detectPrompt", plain, card)
             assertEquals("1", card.selected)
+            rule.setContent {
+                Column {
+                    PromptQuestion(card, agent = "Claude")
+                    PromptCard(card, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+            }
+            rule.waitForIdle()
+            assertTrue("Logged question must be drawn", hasDisplayedText("Which color should the status badge use?"))
+            assertTrue("Logged option note 1 must be drawn", hasDisplayedText("Matches the existing theme."))
+            assertTrue("Logged option note 2 must be drawn", hasDisplayedText("Signals success more strongly."))
+            assertTrue("Logged option note 3 must be drawn", hasDisplayedText("Stands out on dark backgrounds."))
         }
     }
 
-    /** Point 2 (Oh My Pi): open ask call in log supplies full question words and option notes while keeping live highlight. */
+    /** Point 2 (Oh My Pi) + H1: open ask call keeps Prompt equal to screen parse while UI draws full log words and notes. */
     @Test fun point2OmpOpenLogSuppliesWordsAndNotesOverScreen() {
         val screen = res("captures/hd2215/omp/30-narrow-question.txt")
         withFixture("omp", screen) {
             status(Status.NEEDS_YOU)
             loadLiveLog(toolJson("k1", "call_omp_1", "ask", ompColorJson(), "run"))
             readSelectedPane()
+            val plain = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "omp")).forCard()
             val card = checkNotNull(vm.cardParse("p1", vm.paneText))
-            assertEquals("Which color?", card.question)
-            assertEquals("Red", card.choices[0].label)
-            assertEquals("Warm alert tint from log.", card.choices[0].description)
-            assertEquals("Green", card.choices[1].label)
-            assertEquals("Calm success tint from log.", card.choices[1].description)
-            assertEquals("Blue", card.choices[2].label)
-            assertEquals("Default theme tint from log.", card.choices[2].description)
+            assertEquals("Prompt identity must match plain detectPrompt", plain, card)
             assertEquals("1", card.selected)
+            rule.setContent {
+                Column {
+                    PromptQuestion(card, agent = "Oh My Pi")
+                    PromptCard(card, agent = "Oh My Pi", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+            }
+            rule.waitForIdle()
+            assertTrue("Logged Oh My Pi question must be drawn", hasDisplayedText("Which color?"))
+            assertTrue("Logged Oh My Pi note 1 must be drawn", hasDisplayedText("Warm alert tint from log."))
+            assertTrue("Logged Oh My Pi note 2 must be drawn", hasDisplayedText("Calm success tint from log."))
+            assertTrue("Logged Oh My Pi note 3 must be drawn", hasDisplayedText("Default theme tint from log."))
         }
     }
 
@@ -236,26 +280,10 @@ class StructuredQuestions237Test {
                 "Checking badge must be shown while screen is unreadable",
                 rule.onAllNodesWithTag("card-checking", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
             )
-            assertTrue(
-                "Logged question must stay shown",
-                rule.onAllNodes(hasText("Which color should the status badge use?", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
-            assertTrue(
-                "Logged option label must stay shown",
-                rule.onAllNodes(hasText("Blue", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
-            assertTrue(
-                "Logged option note must stay shown",
-                rule.onAllNodes(hasText("Matches the existing theme.", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
-            assertTrue(
-                "Logged second option must stay shown",
-                rule.onAllNodes(hasText("Green", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
+            assertTrue("Logged question must stay shown", hasDisplayedText("Which color should the status badge use?"))
+            assertTrue("Logged option label must stay shown", hasDisplayedText("Blue"))
+            assertTrue("Logged option note must stay shown", hasDisplayedText("Matches the existing theme."))
+            assertTrue("Logged second option must stay shown", hasDisplayedText("Green"))
         }
     }
 
@@ -271,65 +299,44 @@ class StructuredQuestions237Test {
                 "Checking badge must be shown for Oh My Pi while screen is unreadable",
                 rule.onAllNodesWithTag("card-checking", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
             )
-            assertTrue(
-                "Logged Oh My Pi question must stay shown",
-                rule.onAllNodes(hasText("Which color?", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
-            assertTrue(
-                "Logged Oh My Pi option must stay shown",
-                rule.onAllNodes(hasText("Red", substring = true), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
-            )
+            assertTrue("Logged Oh My Pi question must stay shown", hasDisplayedText("Which color?"))
+            assertTrue("Logged Oh My Pi option must stay shown", hasDisplayedText("Red"))
         }
     }
 
-    /** Point 4: call answered in the log suppresses any card even while the old dialog text remains on screen. */
+    /** Point 4: answered call in log suppresses stale screen card when pane is not blocked. */
     @Test fun point4AnsweredLogSuppressesStaleScreenCard() {
         val claudeScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
         val askJson = res("asklog/q1-basic.json")
         withFixture("claude", claudeScreen) {
-            status(Status.NEEDS_YOU)
+            status(Status.IDLE)
             loadLiveLog(toolJson("k1", "toolu_done_1", "AskUserQuestion", askJson, "ok"))
             readSelectedPane()
-            assertNull("answered Claude AskUserQuestion must show no card", vm.cardParse("p1", vm.paneText))
+            assertNull("answered Claude AskUserQuestion must show no card when unblocked", vm.cardParse("p1", vm.paneText))
         }
 
         val ompScreen = res("captures/hd2215/omp/30-narrow-question.txt")
         withFixture("omp", ompScreen) {
-            status(Status.NEEDS_YOU)
+            status(Status.IDLE)
             loadLiveLog(toolJson("k1", "call_done_1", "ask", ompColorHtml(), "ok"))
             readSelectedPane()
-            assertNull("answered Oh My Pi ask must show no card", vm.cardParse("p1", vm.paneText))
+            assertNull("answered Oh My Pi ask must show no card when unblocked", vm.cardParse("p1", vm.paneText))
         }
     }
 
     /**
-     * Point 5: question-like text on screen with readable log, no open call, and agent not blocked
-     * produces no card; approvals and plain-message questions remain unchanged.
+     * Point 5: question-like text without a real dialog frame with readable log, no open call,
+     * and agent not blocked produces no card; approvals, plain-message questions, and false-card
+     * captures remain unchanged.
      */
     @Test fun point5UnblockedFalseQuestionSuppressedButApprovalsAndPlainTextUnchanged() {
-        val staleQuestionScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
-        withFixture("claude", staleQuestionScreen) {
-            status(Status.IDLE)
-            loadLiveLog(textJson("t1", "Finished the work."))
-            readSelectedPane()
-            assertNull(
-                "unblocked Claude pane with readable log and no open call must not show a question card",
-                vm.cardParse("p1", vm.paneText),
-            )
-        }
-
-        val staleOmpScreen = res("captures/hd2215/omp/30-narrow-question.txt")
-        withFixture("omp", staleOmpScreen) {
-            status(Status.IDLE)
-            loadLiveLog(textJson("t1", "Done with the task."))
-            readSelectedPane()
-            assertNull(
-                "unblocked Oh My Pi pane with readable log and no open call must not show a question card",
-                vm.cardParse("p1", vm.paneText),
-            )
-        }
+        val plainQuestionLike = "Which option should I pick next?\n1. Alpha\n2. Beta\n"
+        val syntheticCard = detectPrompt(plainQuestionLike, blocked = true, agent = "claude")
+        assertNotNull("baseline fallback parser produces a card when blocked", syntheticCard)
+        assertNull(
+            "unblocked plain question-like text without a dialog frame must be dropped when log is Clear",
+            StructuredQuestions.resolve(syntheticCard, LogQuestionState.Clear(null), "claude", blocked = false),
+        )
 
         // Exception 1: real approval capture on Claude stays intact even with readable log and no open AskUserQuestion.
         val claudeApproval = res("claudecorpus/perm-bash/t1-60.visible.txt")
@@ -428,6 +435,358 @@ class StructuredQuestions237Test {
             vm.answerChoice("p1", liveCard, liveCard.choices[0], target = checkNotNull(vm.cardTarget("p1")))
             drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("live matching screen allows verified key send", listOf("enter"), sent)
+        }
+    }
+
+    /** H1: log words stay a display layer off Prompt's constructor so Prompt equals plain detectPrompt and fits fresh reads. */
+    @Test fun h1OpenLogKeepsPromptEqualToPlainDetectPromptAndShowsFullWordsInUi() {
+        val screen = res("claudecorpus/q1-basic/t1-60.visible.txt")
+            .replace("Blue (Recommended)", "Blue (Rec…")
+            .replace("Matches the existing theme.", "")
+        val askJson = res("asklog/q1-basic.json")
+        withFixture("claude", screen) {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "toolu_h1", "AskUserQuestion", askJson, "run"))
+            readSelectedPane()
+            val plain = checkNotNull(detectPrompt(vm.paneText, blocked = true, agent = "claude")).forCard()
+            val card = checkNotNull(vm.cardParse("p1", vm.paneText))
+            assertEquals("card must equal plain detectPrompt so comparisons never drift", plain, card)
+            assertEquals("screen choice label stays on Prompt", "Blue (Rec…", card.choices[0].label)
+            assertTrue("cardAnswerStillFits must accept plain detectPrompt", cardAnswerStillFits(card, plain))
+            rule.setContent {
+                Column {
+                    PromptQuestion(card, agent = "Claude")
+                    PromptCard(card, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+            }
+            rule.waitForIdle()
+            assertTrue("UI shows full label from log", hasDisplayedText("Blue (Recommended)"))
+            assertTrue("UI shows note from log", hasDisplayedText("Matches the existing theme."))
+        }
+    }
+
+    /** H2 (equal row counts): two cut rows with the same prefix match by position, never putting option 1 on row 2. */
+    @Test fun h2EqualRowCountCutLabelsMatchByPosition() {
+        val equalScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
+            .replace("Which color should the status badge use?", "Which path should the build use?")
+            .replace("Blue (Recommended)", "Use the new…")
+            .replace("Matches the existing theme.", "")
+            .replace("Green", "Use the new…")
+            .replace("Signals success more strongly.", "")
+            .replace("Orange", "Keep legacy")
+            .replace("Stands out on dark backgrounds.", "")
+        val threeOptLog = claudeAskJson(
+            "Which path should the build use?",
+            listOf(
+                "Use the new cache" to "Reuses local build output.",
+                "Use the new queue" to "Runs jobs in parallel.",
+                "Keep legacy" to "No change.",
+            ),
+        )
+        val equalCard = checkNotNull(detectPrompt(equalScreen, blocked = true, agent = "claude")).forCard()
+        val equalQ = checkNotNull(StructuredQuestions.parseClaude("toolu_h2a", threeOptLog, open = true))
+        val equalApplied = StructuredQuestions.applyOpen(equalCard, equalQ, "claude")
+        rule.setContent {
+            PromptCard(equalApplied, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+        }
+        rule.waitForIdle()
+        assertTrue("row 1 gets first option by position", hasDisplayedText("Use the new cache"))
+        assertTrue("row 2 gets second option by position, not duplicate first", hasDisplayedText("Use the new queue"))
+        assertTrue("row 3 gets third option", hasDisplayedText("Keep legacy"))
+    }
+
+    /** H2 (unequal row counts): an ambiguous cut row keeps its screen label while an unambiguous row gets its log label. */
+    @Test fun h2UnequalRowCountAmbiguousCutLabelKeepsScreenText() {
+        val twoRowScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
+            .replace("Which color should the status badge use?", "Which path should the build use?")
+            .replace("Blue (Recommended)", "Use the new…")
+            .replace("Matches the existing theme.", "")
+            .replace("  2. Green\n     Signals success more strongly.\n", "")
+            .replace("  3. Orange", "  2. Keep legacy")
+            .replace("Stands out on dark backgrounds.", "")
+            .replace("  4. Type something.", "  3. Type something.")
+            .replace("  5. Chat about this", "  4. Chat about this")
+        val threeOptLog = claudeAskJson(
+            "Which path should the build use?",
+            listOf(
+                "Use the new cache" to "Reuses local build output.",
+                "Use the new queue" to "Runs jobs in parallel.",
+                "Keep legacy" to "No change.",
+            ),
+        )
+        val unequalCard = checkNotNull(detectPrompt(twoRowScreen, blocked = true, agent = "claude")).forCard()
+        val equalQ = checkNotNull(StructuredQuestions.parseClaude("toolu_h2b", threeOptLog, open = true))
+        val unequalApplied = StructuredQuestions.applyOpen(unequalCard, equalQ, "claude")
+        rule.setContent {
+            PromptCard(unequalApplied, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+        }
+        rule.waitForIdle()
+        assertFalse("ambiguous cut row must not guess first matching option", hasDisplayedText("Use the new cache"))
+        assertFalse("ambiguous cut row must not guess second matching option", hasDisplayedText("Use the new queue"))
+        assertTrue("ambiguous cut row keeps screen label", hasDisplayedText("Use the new…"))
+        assertTrue("unambiguous row still gets log note", hasDisplayedText("No change."))
+    }
+
+    /** H3: Clear(answered) drops only when NOT blocked AND question words are equal; options alone never drop a card. */
+    @Test fun h3AnsweredLogDropsOnlyWhenNotBlockedAndQuestionWordsEqual() {
+        val deployScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
+            .replace("Which color should the status badge use?", "Deploy build now?")
+            .replace("Blue (Recommended)", "Yes")
+            .replace("Green", "Later")
+            .replace("Orange", "Cancel")
+        val restartScreen = deployScreen.replace("Deploy build now?", "Restart worker now?")
+        val answeredDeploy = checkNotNull(
+            StructuredQuestions.parseClaude(
+                "toolu_h3",
+                claudeAskJson("Deploy build now?", listOf("Yes" to "Proceed", "Later" to "Defer", "Cancel" to "Stop")),
+                open = false,
+            ),
+        )
+
+        val deployCard = checkNotNull(detectPrompt(deployScreen, blocked = true, agent = "claude")).forCard()
+        assertNotNull(
+            "Clear(answered) must NOT drop a card when pane is blocked (NEEDS_YOU)",
+            StructuredQuestions.resolve(deployCard, LogQuestionState.Clear(answeredDeploy), "claude", blocked = true),
+        )
+
+        val restartCard = checkNotNull(detectPrompt(restartScreen, blocked = false, agent = "claude")).forCard()
+        assertNotNull(
+            "Clear(answered) must NOT drop a different question that shares the same options",
+            StructuredQuestions.resolve(restartCard, LogQuestionState.Clear(answeredDeploy), "claude", blocked = false),
+        )
+
+        val staleDeployCard = checkNotNull(detectPrompt(deployScreen, blocked = false, agent = "claude")).forCard()
+        assertNull(
+            "Clear(answered) drops the stale card when unblocked AND question words match",
+            StructuredQuestions.resolve(staleDeployCard, LogQuestionState.Clear(answeredDeploy), "claude", blocked = false),
+        )
+    }
+
+    /** H4: Clear(null) keeps every real dialog (card: options) in screens/{claude,omp,pi} and keeps card: none as null. */
+    @Test fun h4ClearNotBlockedKeepsEveryRealDialogInScreensCorpusAndDropsPlainText() {
+        val root = File(checkNotNull(javaClass.classLoader?.getResource("screens")) { "missing screens dir" }.toURI())
+        var checkedOptionsFalse = 0
+        var checkedOptionsTrue = 0
+        var checkedNone = 0
+        val failures = mutableListOf<String>()
+        for (agent in listOf("claude", "omp", "pi")) {
+            val dir = File(root, agent)
+            assertTrue("missing screens/$agent", dir.isDirectory)
+            dir.walkTopDown().filter { it.isFile && it.name.endsWith(".expect") }.sortedBy { it.path }.forEach { expectFile ->
+                val txtFile = File(expectFile.path.removeSuffix(".expect") + ".txt")
+                if (!txtFile.isFile) return@forEach
+                val meta = expectFile.readLines().mapNotNull { l ->
+                    l.split(": ", limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() }
+                }.toMap()
+                val want = meta["card"] ?: return@forEach
+                val blocked = meta["blocked"] == "true"
+                val text = txtFile.readText()
+                val parsed = if (agent == "pi") {
+                    activePiQuestion(text, null) ?: detectPrompt(text, blocked, "pi")
+                } else {
+                    detectPrompt(text, blocked, agent)
+                }?.forCard()
+                val resolved = StructuredQuestions.resolve(parsed, LogQuestionState.Clear(null), agent, blocked)
+                val rel = txtFile.relativeTo(root).path
+                when (want) {
+                    "options" -> {
+                        if (blocked) checkedOptionsTrue++ else checkedOptionsFalse++
+                        if (parsed != null && resolved == null) {
+                            failures += "$rel (blocked=$blocked): resolve(Clear(null)) dropped real dialog"
+                        }
+                    }
+                    "none" -> {
+                        checkedNone++
+                        if (resolved != null) {
+                            failures += "$rel (blocked=$blocked): card: none became non-null (${resolved.question})"
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue("expected at least 60 blocked=false card:options fixtures, saw $checkedOptionsFalse", checkedOptionsFalse >= 60)
+        assertTrue("expected blocked=true fixtures", checkedOptionsTrue > 0)
+        assertTrue("expected card:none fixtures", checkedNone > 0)
+        if (failures.isNotEmpty()) fail("${failures.size} H4 failure(s):\n" + failures.joinToString("\n"))
+    }
+
+    /** H5: with log Open and cut labels, Claude tap, Oh My Pi tap, TickQueue 3-tick+Submit, and Waiting on you count all succeed. */
+    @Test fun h5OpenLogCutLabelsSendConfirmedClaudeOmpTickQueueAndCountOnce() {
+        // 1. Claude: log Open, cut label on screen, tap option 2 -> sends down + enter and confirms.
+        val claudeCut = res("claudecorpus/q1-basic/t1-60.visible.txt")
+            .replace("  2. Green", "  2. Gr…")
+            .replace("Signals success more strongly.", "")
+        val claudeCutMoved = claudeCut
+            .replace("❯ 1. Blue (Recommended)", "  1. Blue (Recommended)")
+            .replace("  2. Gr…", "❯ 2. Gr…")
+        val askJson = res("asklog/q1-basic.json")
+        withFixture("claude", claudeCut) {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "toolu_h5c", "AskUserQuestion", askJson, "run"))
+            readSelectedPane()
+            val card = checkNotNull(vm.cardParse("p1", vm.paneText))
+            // Waiting on you + Chat count once and share the same Prompt identity.
+            runBlocking { vm.questionsFeed.refreshNow() }
+            assertEquals("openQuestionCount must be 1, not double-counted", 1, vm.openQuestionCount())
+            val own = checkNotNull(vm.chatOwn(checkNotNull(vm.pane("p1")), null))
+            assertEquals("Waiting on you outside own chat must be 0", 0, vm.waitingCount(own))
+            assertEquals("Waiting on you entry prompt matches Chat card", card, vm.questionsFeed.entries.single().prompt)
+
+            afterKeys = { keys ->
+                when {
+                    "enter" in keys -> "● Answered Claude's questions:\n  ⎿  · Which color should the status badge use? → Gr…\n\n❯ "
+                    keys == "down" -> claudeCutMoved
+                    else -> null
+                }
+            }
+            var delivered = false
+            vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.cardTarget("p1")), onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("Claude answer with Open log and cut label must be confirmed (notice=${vm.notice})", delivered)
+            assertEquals(listOf("down", "enter"), sent.flatMap { it.split(" ") })
+        }
+
+        // 2. Oh My Pi: log Open, cut label on screen, tap option 2 -> sends down + enter and confirms.
+        val ompCut = res("captures/hd2215/omp/30-narrow-question.txt").replace("│   ○ Green ", "│   ○ Gr…   ")
+        val ompCutMoved = ompCut.replace("│ ❯ ◉ Red ", "│   ○ Red ").replace("│   ○ Gr…   ", "│ ❯ ◉ Gr…   ")
+        withFixture("omp", ompCut) {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "call_h5o", "ask", ompColorJson(), "run"))
+            readSelectedPane()
+            val card = checkNotNull(vm.cardParse("p1", vm.paneText))
+            afterKeys = { keys ->
+                when {
+                    "enter" in keys -> "● Done.\n\n❯ "
+                    keys == "down" -> ompCutMoved
+                    else -> null
+                }
+            }
+            var delivered = false
+            vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.cardTarget("p1")), onDelivered = { delivered = true })
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("Oh My Pi answer with Open log and cut label must be confirmed (notice=${vm.notice})", delivered)
+            assertEquals(listOf("down", "enter"), sent.flatMap { it.split(" ") })
+        }
+
+        // 3. Claude multi-select: log Open, cut labels, three ticks + Submit through TickQueue.
+        val raw0 = stripAnsi(res("captures/lone236/multi-0.ansi"))
+            .replace("Tomatoes by the south wall", "Tomatoes by the…")
+            .replace("Pumpkins near the gate", "Pumpkins near…")
+        val multiReceipt = "● Answered Claude's questions:\n" +
+            "  ⎿  · Row 12: the seed list names four beds, but only two have been watered this week and " +
+            "the hose reaches three of them. Which beds should be planted tomorrow? → " +
+            "Tomatoes by the…, Beans, Pumpkins near…\n\n❯ "
+        val multiLog = claudeAskJson(
+            "Row 12: the seed list names four beds, but only two have been watered this week and the hose reaches three of them. Which beds should be planted tomorrow?",
+            listOf(
+                "Tomatoes by the south wall" to "Needs the most sun.",
+                "Beans" to "Quick to plant.",
+                "Pumpkins near the gate" to "They spread.",
+                "None" to "Plant none of these beds tomorrow.",
+            ),
+            header = "Garden",
+            multi = true,
+        )
+        fun multiFrame(focus: Int, ticked: Set<Int>): String {
+            val base = raw0.replace("❯ 1. [ ]", "  1. [ ]")
+            return base.lines().joinToString("\n") { line ->
+                val num = Regex("""^\s*([1-5])\.\s+\[[ ✔]\]""").find(line)?.groupValues?.get(1)?.toInt()
+                when {
+                    num != null -> {
+                        val mark = if (num in ticked) "[✔]" else "[ ]"
+                        val prefix = if (focus == num) "❯ " else "  "
+                        line.replaceFirst(Regex("""^(\s*)[❯ ]?\s*($num\.\s+)\[[ ✔]\]"""), "$1$prefix$2$mark")
+                    }
+                    line.trim() == "Submit" -> if (focus == 6) "  ❯     Submit" else "        Submit"
+                    else -> line
+                }
+            }
+        }
+        withFixture("claude", raw0) {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "toolu_h5m", "AskUserQuestion", multiLog, "run"))
+            readSelectedPane()
+            val card = checkNotNull(vm.cardParse("p1", vm.paneText))
+            assertTrue("multi-select card expected", card.multi && card.claudeCheckboxAction != null)
+            var focus = 1
+            val ticked = mutableSetOf<Int>()
+            afterKeys = { keys ->
+                var closed = false
+                keys.split(" ").forEach { k ->
+                    when (k) {
+                        "down" -> focus = (focus + 1).coerceAtMost(6)
+                        "up" -> focus = (focus - 1).coerceAtLeast(1)
+                        "space" -> if (focus in 1..4) {
+                            if (!ticked.add(focus)) ticked.remove(focus)
+                        }
+                        "enter" -> if (focus == 6) closed = true
+                    }
+                }
+                if (closed) multiReceipt else multiFrame(focus, ticked)
+            }
+            val pane = checkNotNull(vm.pane("p1"))
+            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[0]), card.choices[0].label)
+            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[1]), card.choices[1].label)
+            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(card.choices[2]), card.choices[2].label)
+            vm.giveCardAnswer("p1", pane, card, AnswerAct.Pick(checkNotNull(card.claudeCheckboxAction)), "Submit")
+            drainWithTime { vm.tickCards.isEmpty() }
+            assertEquals("all 3 checkboxes must be ticked before submit", setOf(1, 2, 3), ticked)
+            assertTrue("Submit enter must have been sent: $sent", sent.lastOrNull() == "enter")
+        }
+    }
+
+    /** M1: structuredCheckingCard ignores an abandoned RUNNING call when pane is not NEEDS_YOU and call is not last item. */
+    @Test fun m1CheckingCardIgnoresAbandonedRunningCallFromKilledSession() {
+        val askJson = res("asklog/q1-basic.json")
+        withFixture("claude", "") {
+            status(Status.IDLE)
+            loadLiveLog(
+                toolJson("k1", "toolu_abandoned", "AskUserQuestion", askJson, "run"),
+                textJson("t2", "Session interrupted."),
+            )
+            assertNull(
+                "abandoned RUNNING call followed by later items must not show Checking card when IDLE",
+                vm.structuredCheckingCard("p1"),
+            )
+
+            // When the RUNNING call IS the last item of the session, Checking card is allowed.
+            loadLiveLog(toolJson("k2", "toolu_trailing", "AskUserQuestion", askJson, "run"))
+            assertNotNull(
+                "trailing RUNNING call at session end shows Checking card",
+                vm.structuredCheckingCard("p1"),
+            )
+        }
+    }
+
+    /** M2: multi-step open call must not show step 1 options as a Checking card when screen is unreadable. */
+    @Test fun m2CheckingCardDoesNotShowStepOneForMultiStepQuestion() {
+        val twoStepJson = JSONObject().put(
+            "questions",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("header", "Color")
+                        .put("question", "Which color?")
+                        .put("multiSelect", false)
+                        .put("options", JSONArray().put(JSONObject().put("label", "Blue")).put(JSONObject().put("label", "Green"))),
+                )
+                .put(
+                    JSONObject()
+                        .put("header", "Size")
+                        .put("question", "Which size?")
+                        .put("multiSelect", false)
+                        .put("options", JSONArray().put(JSONObject().put("label", "Small")).put(JSONObject().put("label", "Large"))),
+                ),
+        ).toString()
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "toolu_m2", "AskUserQuestion", twoStepJson, "run"))
+            rule.runOnUiThread { vm.putState("paneReadProblem", "timed out after 3 s") }
+            val checking = vm.structuredCheckingCard("p1")
+            assertTrue(
+                "multi-step Checking card must either fall back to unread card (null) or show no step-1 option rows",
+                checking == null || checking.choices.isEmpty(),
+            )
         }
     }
 }
