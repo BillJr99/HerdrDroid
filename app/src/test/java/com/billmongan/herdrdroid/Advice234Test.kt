@@ -238,7 +238,7 @@ class Advice234Test {
         vm.prose.note(b.server.id, b.panes().single { it.id == "p1" }, beans, null)
         assertEquals("Waiting on you: Shall I plant the beans now?", row(b).asks)
         rule.setContent { com.billmongan.herdrdroid.ui.SessionDrawer(vm) }
-        rule.onNodeWithText("Needs you").assertExists()
+        rule.onNodeWithText("NEEDS YOU").assertExists()
         rule.onNodeWithText("Waiting on you: Shall I plant the beans now?").assertExists()
         rule.onNodeWithText("Waiting on you: Makes Q-1.").assertExists()
         vm.prose.dismiss(b.server.id, "p1", beans, null)
