@@ -100,6 +100,13 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val update = (if (p.agent == "codex") codexNeedsYouReason(t) else vibeNeedsYouReason(t)) == UPDATE_PROMPT_OPEN
             return@map if (update) p.copy(updatePrompt = true) else p
         }
+        // 2.3.6: herdr can keep "blocked" after an answer given elsewhere: only what is shown changes, sends do not.
+        if (p.status == Status.NEEDS_YOU && (p.scrollOffset ?: 0) == 0 && p.agent.equals("omp", true)) {
+            tails[p.id]?.let(::ompWentOn)?.let {
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: herdr says blocked, but omp's own status line says $it; sends unchanged")
+                return@map p.copy(goneOn = it)
+            }
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p

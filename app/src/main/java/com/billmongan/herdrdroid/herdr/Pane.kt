@@ -36,6 +36,12 @@ data class Pane(
      * send keeps its guards; only the display shows the pane as idle ([com.billmongan.herdrdroid.AppViewModel.shownStatus]).
      */
     val openCodeStaleBlock: Boolean = false,
+    /**
+     * 2.3.6: what the agent's own status line says ([Status.WORKING] or [Status.IDLE]) while herdr still calls this pane
+     * blocked, after its question was answered elsewhere ([ompWentOn]). [status] stays herdr's, so every send keeps its
+     * guards; only the shown status, the count and the alert follow this.
+     */
+    val goneOn: Status? = null,
     val quotaReading: PaneQuotaReading? = null,
     /** 2.2.32: the server listed its holds with this pane, so no [quotaHold] means it has none. */
     val holdsRead: Boolean = false,

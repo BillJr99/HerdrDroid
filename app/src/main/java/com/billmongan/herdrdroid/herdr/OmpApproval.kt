@@ -178,3 +178,24 @@ internal fun Prompt.keepOmpCommand(previous: Prompt?): Prompt {
     if (ompFromLog || previous?.ompFromLog != true || !sameOmpBox(previous, this)) return this
     return copy(question = previous.question, parts = previous.parts, ompCallId = previous.ompCallId).withSpanOf(this)
 }
+
+/** Oh My Pi's status line over its input box: a spinner at work, "\u03c0" at rest, "\u2753" while it asks. */
+private val OMP_STATUS_LINE = Regex("""^\s*([\u2800-\u28FF]|\u03C0)\s.*\S\s+\u25B6.*$""")
+private val OMP_ASK_KEYS = Regex("""\u23CE select|enter select|\u2191/\u2193 choose|\u2191\u2193 (navigate|move)|(esc|\u238B) (cancel|deny|to cancel)""")
+
+/**
+ * 2.3.6: herdr can go on calling Oh My Pi blocked long after its question was answered elsewhere. Its own status line is
+ * the proof that it went on: working or at rest, never the mark it shows while it asks. An approval box keeps the
+ * spinner, so any trace of a box, of its keys or of a menu leaves the pane waiting; so does a screen that is not known.
+ */
+internal fun ompWentOn(raw: String): Status? {
+    val plain = stripAnsi(raw)
+    val rows = ompWithoutToolBoxes(plain).lines().filter { it.isNotBlank() }
+    val box = rows.indexOfLast { it.startsWith("\u2570\u2500") && !it.trimEnd().endsWith("\u256F") }
+    if (box < 1 || box != rows.size - 1) return null
+    val mark = OMP_STATUS_LINE.matchEntire(rows[box - 1])?.groupValues?.get(1) ?: return null
+    if (rows.any { OMP_APPROVAL_TOP.matches(it.trim()) || OMP_ASK_KEYS.containsMatchIn(it) }) return null
+    if (ompToolApproval(plain) != null || detectPrompt(forPhone(plain), true, "omp") != null ||
+        detectUnnumberedMenu(forPhone(rows.joinToString("\n"))) != null) return null
+    return if (mark == "\u03C0") Status.IDLE else Status.WORKING
+}
