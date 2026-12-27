@@ -96,7 +96,11 @@ internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<
     return if (keys.isEmpty()) null else AdviceBatch(target, keys, notice.toString())
 }
 
-internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: String): Map<AdviceQuestion, QuestionAdvice> {
+internal fun readQuestionHints(
+    out: String, open: List<AdviceQuestion>, by: String,
+    aliases: Map<String, Pair<AdviceQuestion, AdviceQuestion>> = emptyMap(),
+    consumed: MutableSet<String> = mutableSetOf(),
+): Map<AdviceQuestion, QuestionAdvice> {
     val expected = open.associateBy { "coordinator/" + it.id }
     return buildMap {
         for (line in out.lineSequence()) {
@@ -104,7 +108,12 @@ internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: Stri
             val o = runCatching { JSONObject(line.substringAfter(' ')) }.getOrNull() ?: continue
             if (o.opt("by") != by) continue
             val q = when (o.opt("v")) {
-                1 -> expected[file]?.takeIf { o.opt("id") == it.id && o.opt("digest") == it.digest }
+                1 -> {
+                    val id = o.opt("id") as? String ?: ""
+                    if (id in consumed) return@buildMap
+                    expected[file]?.takeIf { o.opt("id") == it.id && o.opt("digest") == it.digest }
+                        ?: aliases[file]?.let { (asked, current) -> current.takeIf { asked.fits(current) } }
+                }
                 2 -> serverQuestion(o, file, open)
                 else -> null
             } ?: continue
@@ -119,7 +128,10 @@ internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: Stri
                 answers.any { it.length > 500 || o.opt("v") == 1 && answers.size > 1 && it !in q.options }) continue
             if ((answers + reason).any { it.isBlank() || it.any(Char::isISOControl) || BangCommands.hidden(it) }) continue
             val choices = if (o.opt("v") == 2) answers.mapNotNull(q::serverOption) else answers
-            if (choices.distinct().size == answers.size) put(q, QuestionAdvice(choices, reason))
+            if (choices.distinct().size == answers.size) {
+                put(q, QuestionAdvice(choices, reason))
+                if (o.opt("v") == 1) (o.opt("id") as? String)?.let { consumed.add(it) }
+            }
         }
     }
 }
@@ -140,6 +152,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
     /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
     /** Per server, like [known]: one pass must never drop another server's minute. */
     private val seen = mutableStateMapOf<String, Map<String, Long>>()
+
+    /** One prompt kept open in a pane across readings: its current question and every id it has been asked under. */
+    private class OpenPrompt(
+        val paneId: String,
+        var current: AdviceQuestion?,
+        val asked: MutableList<AdviceQuestion> = mutableListOf(),
+    )
+
+    private val prompts = mutableMapOf<String, MutableList<OpenPrompt>>()
 
     /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
@@ -191,7 +212,15 @@ internal class QuestionHints(private val vm: AppViewModel) {
 
     fun lookup(server: String, matches: (AdviceQuestion) -> Boolean): QuestionAdvice? {
         if (vm.locked || !vm.coordinatorAdviceEnabled(server)) return null
-        return replies[server]?.entries?.singleOrNull { matches(it.key) }?.value
+        val replies = replies[server] ?: return null
+        replies.entries.singleOrNull { matches(it.key) }?.let { return it.value }
+        // The same open prompt read in another way: the record holds both readings, so the older card may match.
+        for (rec in prompts[server].orEmpty()) {
+            val cur = rec.current ?: continue
+            val advice = replies[cur] ?: continue
+            if (rec.asked.any { matches(it) }) return advice
+        }
+        return null
     }
 
     private fun enabled(server: String) = (vm.agentMessagingForeground || vm.watching) && !vm.locked &&
@@ -208,6 +237,42 @@ internal class QuestionHints(private val vm: AppViewModel) {
 
     // An unreadable pane can hide an open question for one round.
     private val missing = mutableMapOf<String, Set<String>>()
+
+    /** A prompt is the same one only while the pane showed it at every read, the options and step did not change, and the command agrees. */
+    private fun continues(a: AdviceQuestion, b: AdviceQuestion): Boolean {
+        if (a.serverId != b.serverId || a.pane.id != b.pane.id) return false
+        if (!sameField(a.pane.terminalId, b.pane.terminalId) || !sameField(a.pane.namedSession, b.pane.namedSession)) return false
+        return a.fits(b)
+    }
+
+    /** A field that fills in later must not look like a new prompt; two real values must agree. */
+    private fun sameField(a: String?, b: String?) = a.orEmpty() == b.orEmpty() || a.isNullOrBlank() || b.isNullOrBlank()
+
+    /** Keep one [OpenPrompt] per pane question across rounds; a closed pane drops its records, so a reopened prompt starts fresh. */
+    private fun reconcilePrompts(server: String, questions: List<AdviceQuestion>) {
+        val records = prompts.getOrPut(server) { mutableListOf() }
+        val byPane = questions.groupBy { it.pane.id }
+        records.removeAll { byPane[it.paneId].isNullOrEmpty() }
+        records.removeAll { rec -> byPane[rec.paneId].orEmpty().none { rec.current != null && continues(rec.current!!, it) } }
+        for ((paneId, list) in byPane) for (q in list) {
+            val rec = records.firstOrNull { it.paneId == paneId && it.current != null && continues(it.current!!, q) }
+            if (rec == null) records += OpenPrompt(paneId, q, mutableListOf(q))
+            else {
+                rec.current = q
+                if (q !in rec.asked) rec.asked += q
+            }
+        }
+    }
+
+    /** Files under an id the prompt was asked under earlier still belong to its current question. */
+    private fun aliases(server: String): Map<String, Pair<AdviceQuestion, AdviceQuestion>> {
+        val out = mutableMapOf<String, Pair<AdviceQuestion, AdviceQuestion>>()
+        for (rec in prompts[server].orEmpty()) {
+            val cur = rec.current ?: continue
+            for (asked in rec.asked) if (asked != cur) out["coordinator/" + asked.id] = asked to cur
+        }
+        return out
+    }
 
     internal fun forgetClosed(server: String, open: Set<String>) {
         val sent = prefs.getStringSet(server, null).orEmpty()
@@ -231,6 +296,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             late.remove(server)
             replies.remove(server)
             awaited.remove(server)
+            prompts.remove(server)
             jobs.remove(server)?.cancel()
         }
         for (server in live) {
@@ -238,6 +304,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
             val client = vm.clientFor(server) ?: continue
             val connection = client.connectionIdentity ?: continue
             val clock = clocks.getOrPut(server) { AdviceClock() }
+            val consumed = mutableSetOf<String>().apply {
+                addAll(prefs.getStringSet("answeredHints", null) ?: emptySet())
+            }
             fun current() = enabled(server) && vm.clientFor(server)?.connectionIdentity === connection
             fun panes() = vm.sessions().filter { it.server.id == server }.map { it.pane }
             val lead = vm.coordinatorSync.files[server]?.target(panes())
@@ -271,7 +340,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val command = hintsCommand(group.map { it.id })
                         val r = client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
                         if (!current() || r.exit != 0) return@launch
-                        for ((q, reply) in readQuestionHints(r.out, group, author)) {
+                        for ((q, reply) in readQuestionHints(r.out, group, author, aliases(server), consumed)) {
                             if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
@@ -288,12 +357,13 @@ internal class QuestionHints(private val vm: AppViewModel) {
                                     priority && service.asked(server, q.sourceKey, author))
                             }
                             if (rows.isEmpty()) continue
-                            for ((q, reply) in readQuestionHints(r.out, rows, author)) {
+                            for ((q, reply) in readQuestionHints(r.out, rows, author, aliases(server), consumed)) {
                                 found[q] = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
                             }
                         }
                     }
                     replies[server] = found
+                    prefs.edit().putStringSet("answeredHints", consumed).apply()
                     vm.waiting.keptAdvice.questions(lead.coordinatorTab, questions, found)
                     if (!current()) return@launch
                     awaited[server] = asked.filter { it !in found }
@@ -303,6 +373,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
                         .apply { open.forEach { (key, _) -> putIfAbsent(key, noticedAt) } }
                     known[server] = questions
+                    reconcilePrompts(server, questions)
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
