@@ -2545,6 +2545,7 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
@@ -4110,11 +4111,12 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
  * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
  * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
  */
-internal val Prompt.movesThenConfirms: Boolean get() = junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
+internal val Prompt.movesThenConfirms: Boolean get() = loneCheckbox || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
-    live.selected == choice.keys && choice in live.choices &&
+    if (shown.loneCheckbox) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
+    else live.selected == choice.keys && choice in live.choices &&
         (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**

@@ -75,6 +75,8 @@ import com.billmongan.herdrdroid.herdr.WhatsNewTarget
 import com.billmongan.herdrdroid.herdr.WriteRevoked
 import com.billmongan.herdrdroid.herdr.bindKey
 import com.billmongan.herdrdroid.herdr.claudeChatAnswerFits
+import com.billmongan.herdrdroid.herdr.loneCheckbox
+import com.billmongan.herdrdroid.herdr.checkboxChanged
 import com.billmongan.herdrdroid.herdr.closeTmp
 import com.billmongan.herdrdroid.herdr.hasNativeClaudeChatAnswer
 import com.billmongan.herdrdroid.herdr.isClaudeWriteInChoice
@@ -9232,14 +9234,14 @@ class AppViewModel internal constructor(
         val tabs = before.shownParts().tabs
         val current = tabs.indexOfFirst { it.current }
         if (current < 0) return false
-        val submit = tabs[current].submit
+        val submit = tabs[current].submit || before.loneCheckbox && choice == before.claudeCheckboxAction
         val singleAnswer = if (tabs.none { it.submit } && !before.multi) verifiedWriteIn ?: choice.label else null
         fun matchesReceipt(viewport: String) = if (singleAnswer != null)
             com.billmongan.herdrdroid.herdr.claudeWriteInReceipt(before, singleAnswer, viewport)
         else submit && com.billmongan.herdrdroid.herdr.claudeSubmitReceipt(before, viewport)
         // 2.2.14 (grok's review, finding 5): the same answer can already be on screen from before the keys.
         // Then only a receipt newer than the keys counts: one more "Answered Claude's questions" block.
-        val priorReceipts = if (matchesReceipt(priorViewport))
+        val priorReceipts = if (before.loneCheckbox || matchesReceipt(priorViewport))
             com.billmongan.herdrdroid.herdr.claudeAnswerReceiptCount(priorViewport) else -1
         fun newReceipt(viewport: String) = matchesReceipt(viewport) &&
             (priorReceipts < 0 || com.billmongan.herdrdroid.herdr.claudeAnswerReceiptCount(viewport) > priorReceipts)
@@ -9269,13 +9271,11 @@ class AppViewModel internal constructor(
                 }
             } else if (after?.let { it.claudeAsk && !it.terminalReview } == true ||
                 verifiedWriteIn != null && before.recoveredClaudeAsk) {
+                if (before.loneCheckbox && checkbox && after != null && before.checkboxChanged(after, choice)) return true
                 val bar = QuestionPills.bar(styled)
                 if (bar != null && bar.marked && bar.titles == tabs.map { it.title }) {
                     if (checkbox && bar.current == current) {
-                        val row = after?.choices?.singleOrNull { it.keys == choice.keys }
-                        if (row != null && com.billmongan.herdrdroid.herdr.isCheckbox(row.label) &&
-                            row.label.substringAfter("] ") == choice.label.substringAfter("] ") &&
-                            row.label.startsWith("[ ]") != choice.label.startsWith("[ ]")) return true
+                        if (after != null && before.checkboxChanged(after, choice)) return true
                     } else if (!checkbox && bar.current == current + 1 && bar.tabs[current].done &&
                         (choice == before.claudeCheckboxAction || !tabs[current].done || verifiedWriteIn != null ||
                             !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label))) return true
@@ -9606,7 +9606,7 @@ class AppViewModel internal constructor(
             val nativeBatch = batchTabs.count { !it.submit } >= 2 && batchTabs.any { it.submit } &&
                 fresh.dialogRows?.rows?.any { com.billmongan.herdrdroid.herdr.TAB_CURRENT_MARK in it } == true
             val nativeSingle = batchTabs.size == 1 && !fresh.multi && fresh.dialogRows != null
-            val readClaudeStep = nativeChat && (nativeBatch || nativeSingle) &&
+            val readClaudeStep = fresh.loneCheckbox || nativeChat && (nativeBatch || nativeSingle) &&
                 (choice == fresh.claudeCheckboxAction || choice.label.equals("Submit answers", true) ||
                     batchTabs.none { it.current && it.submit } &&
                     !com.billmongan.herdrdroid.herdr.isTypedAnswerChoice(choice.label))
@@ -9730,7 +9730,6 @@ class AppViewModel internal constructor(
                 // The live card may never have appeared in a chat poll. Record it only after delivery.
                 observeQuestion(target.server, paneId, fresh, target.pane.status, agentName)
             }
-            // Next and Submit here only advance the dialog, not answer or confirm it.
             if (!expandOnly && choice != fresh.claudeCheckboxAction) noteAnswer(paneId, prompt, choice.label, serverId = target.server)
             if (voiceAllowed != null) report("Sent $sent to $agentName: ${choice.label.take(40)}") else flash("Sent $sent to $agentName: ${choice.label.take(40)}")
             if (updateOffer != null) beginUpdateFollow(target, updateOffer)

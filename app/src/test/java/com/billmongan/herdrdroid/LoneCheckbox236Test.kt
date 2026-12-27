@@ -35,6 +35,26 @@ class LoneCheckbox236Test {
         assertNull(detectPrompt(raw(7), false, "claude"))
     }
 
+    @Test fun singleChoiceAndTabbedCardsKeepTheirActions() {
+        fun load(path: String) = checkNotNull(parse(checkNotNull(javaClass.getResource("/captures/$path")).readText()))
+        val single = load("hd2217/claude-ask/claude-2.1.341-ask1-q1-133.txt")
+        assertFalse(single.multi)
+        assertNull(single.claudeCheckboxAction)
+        val tabbed = load("hd2218/claude-ask/multi-ask-q1-multiselect-60.txt")
+        assertEquals("Next", tabbed.claudeCheckboxAction?.label)
+        assertEquals(3, tabbed.shownParts().tabs.size)
+    }
+
+    @Test fun narrowWrappedFormKeepsTheDescriptionWithItsRow() {
+        val narrow = listOf("─".repeat(60), "  Ask · Garden", "  │ Which beds?", "  ❯ 1. [ ] Tomatoes",
+            "           Needs the most sun and someone to water",
+            "           the plants each morning.", "    2. [ ] Beans", "    3. [ ] Type something else",
+            "       Submit", "  ↑/↓ to navigate · space to toggle · esc to cancel").joinToString("\n")
+        val p = checkNotNull(parse(narrow))
+        assertEquals("Needs the most sun and someone to water the plants each morning.", p.choices.first().description)
+        assertEquals("[ ] Beans", p.choices[1].label)
+    }
+
     @Test fun missingOrDuplicateRowsCannotSubmit() {
         val plain = stripAnsi(raw(0))
         for (bad in listOf(plain.replace("2. [ ]", "3. [ ]"), plain.replace("Submit", "Next"),

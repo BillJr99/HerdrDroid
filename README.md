@@ -315,6 +315,8 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 
 ### Questions
 
+- **One Claude question with checkboxes (2.3.6).** In Chat, tap a choice to check or uncheck it. To add your own answer, tap **Type something** and enter the text. Claude checks that row for you. **Submit** sends the checked answers immediately, with no review screen. The app checks the question and your selections again before sending. If the app cannot read all the choices, use Terminal.
+
 - **Long Claude questions (2.3.5).** If the beginning scrolls off the screen, the app keeps the full card in place when the remaining question text and choices still match. Otherwise, the card shows what you can see while the app reads the full question from the session log. After three unsuccessful reads or ten seconds, you can use the terminal keys to answer from the visible part. The app keeps checking for the full question. If Claude’s Notifications list covers the question, choosing an answer closes the list. The app checks the question and the highlighted choice before sending your answer.
 
 - **Waiting for you (2.3.5).** When Hermes and its Telegram gateway show the same question, the list and badge count it once. You can answer from the attached chat card or, if it shows only a summary, from the gateway prompt. Different prompt IDs stay separate.
