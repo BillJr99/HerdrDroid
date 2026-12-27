@@ -145,6 +145,16 @@ class AnswerNote238Test {
         )
     }
 
+    @Test fun ignoredTabNeverTypesIntoTheNumberedMenu() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            f.afterKeys = { codexGreen }
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "1", {}) {}
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("down", "tab"), f.sent)
+        }
+    }
+
     @Test fun codexTypesTheNoteOntoThePickedOptionAndSubmits() {
         fixture("codex", codexOpen) { f ->
             val c = card("codex", f.frame)

@@ -16,6 +16,20 @@ class QuestionHints231Test {
         "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
             .put("answer", value).put("reason", reason).put("by", "lead")
 
+    @Test fun coordinatorCannotRecommendAnAnswerToItsOwnDialog() {
+        val own = first.copy(pane = worker.copy(tabLabel = "lead"))
+        val lead = CoordinatorFile(name = "lead", paneId = own.pane.id)
+        assertTrue(readQuestionHints(reply(own, "Red"), listOf(own), "lead", coordinator = lead).isEmpty())
+        assertEquals("Blue", readQuestionHints(reply(own, "Blue").replace("lead", "second"),
+            listOf(own), "second", coordinator = lead)[own]?.answer)
+    }
+
+    @Test fun publicOnlyPreviousCoordinatorCannotSupplyOldAdvice() {
+        val lead = CoordinatorFile(name = "new", previous = "lead", publicOnly = listOf("lead"), sinceMs = 2000)
+        assertNull(lead.authorAt(1000))
+        assertEquals("new", lead.authorAt(2000))
+    }
+
     @Test fun ownProseGoesOnceAndOwnDialogNeverGoesToItsAuthor() {
         val prose = com.billmongan.herdrdroid.ui.TextQuestion("Which colour?", "Which colour?", emptyList())
         val q = adviceForProse("s", worker, prose).single()
