@@ -84,17 +84,18 @@ class SearchAll231UiTest {
     @Before fun plain() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("chat-search", 0).edit().clear().commit() }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
-    /** Runs the app's search program in a real shell with [home] as the server's home; every other command does nothing. */
+    /** Runs the app's own programs, the search and the session reader, in a real shell with [home] as the server's home. */
     private class Shell(private val home: File, private val holdSearch: Boolean, private val asks: MutableList<JSONObject>? = null) : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-            if ("__find__" !in command) return ExecResult(0, "", "")
-            val arg = JSONObject(String(java.util.Base64.getDecoder().decode(
-                command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
-            asks?.add(arg)
-            if (holdSearch) kotlinx.coroutines.awaitCancellation()
+            if ("__find__" in command) {
+                val arg = JSONObject(String(java.util.Base64.getDecoder().decode(
+                    command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
+                asks?.add(arg)
+                if (holdSearch) kotlinx.coroutines.awaitCancellation()
+            }
             // Off the main thread, as HerdrSsh.execInputNow is, so a slow search never freezes the screen.
             return withContext(Dispatchers.IO) {
                 val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
