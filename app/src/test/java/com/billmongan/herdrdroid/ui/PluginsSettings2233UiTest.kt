@@ -138,7 +138,7 @@ class PluginsSettings2233UiTest {
         settled(); settled(b.server.id)
         rule.onNodeWithTag("plugins-server").assertDoesNotExist()
         status(AppPlugin.COGLOAD).assertTextEquals("Up to date")
-        button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Update")
+        button(AppPlugin.COGLOAD, b.server.id).assertTextEquals("Update from 0.9.0 to ${AppPlugin.COGLOAD.spec.version}")
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithTag("plugin-row-approvals").performScrollTo().performClick()
         settled(); settled(b.server.id)

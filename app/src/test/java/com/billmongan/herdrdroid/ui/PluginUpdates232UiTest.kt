@@ -135,7 +135,7 @@ class PluginUpdates232UiTest {
         assertTrue("the fixture has updates", n > 0)
         rule.onNodeWithTag("session-drawer-list").performScrollToKey("link-Plugins")
         rule.onNodeWithTag("drawer-plugins").assertExists()
-        rule.onNodeWithTag("drawer-plugins-badge").assertTextEquals(n.toString())
+        rule.onNodeWithTag("drawer-plugins-badge", useUnmergedTree = true).assertTextEquals(n.toString())
     }
 
     @Test fun onlyTheAppsOwnUnchangedCopiesAreOffered() {
