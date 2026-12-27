@@ -49,7 +49,7 @@ internal fun followTick(shown: Prompt, live: Prompt, act: AnswerAct): AnswerAct?
     val ordered = shown.choices.map { row ->
         live.choices.singleOrNull { it.keys == (keys[row.keys] ?: row.keys) }?.copy(keys = row.keys) ?: return null
     }
-    val aligned = live.copy(choices = ordered)
+    val aligned = live.copy(choices = ordered).withSpanOf(live)
     if (if (shown.hasNativeClaudeChatAnswer()) !claudeChatAnswerFits(shown, aligned) else !cardAnswerStillFits(shown, aligned)) return null
     fun row(c: Choice) = live.answerRows().singleOrNull { it.keys == (keys[c.keys] ?: c.keys) }
     return when (act) {
