@@ -139,4 +139,23 @@ class TextQuestionShapes2233Test {
         assertNull(of("I might recommend it, but I am not sure.", "Should I water now?")?.recommended)
         assertNull(of("I recommend approving neither.", "Should I approve it?")?.recommended)
     }
+
+    /** 2.3.7 (the user: "It thought this was a question for me and made a card"). */
+    @Test fun `a question for another person is not yours`() {
+        val before = TextQuestion.readers
+        try {
+            TextQuestion.readers = setOf("dana", "ubuntu")
+            for (label in listOf("The question for Ana:", "**Question for Ana:**", "One question for Ana Lopez:")) {
+                assertNull(label, of("The notes are in.", "$label when the bed is full and right, is \"check it against the plan\" ever a note worth sending, or is it a lost chance?"))
+                assertNull(label, of("The notes are in.", label, "Is that note worth sending?"))
+            }
+            assertNull(of("The notes are in.", "Questions for Ana:\n1. Is the bed full?\n2. Which day suits you?"))
+            // Yours: your own name, "you", no name, or a decision about the agent's work.
+            for (yours in listOf("The question for Dana: is that note worth sending?", "Question for you: is that note worth sending?",
+                "Question for Monday: is the bed full?", "The question: is that note worth sending?", "Question for Ana: should I send her that note?"))
+                assertNotNull(yours, of("The notes are in.", yours))
+            // The next one is yours again, and only that one is asked.
+            assertEquals(listOf("Should I send it?"), of("The question for Ana: is that note worth sending?", "Should I send it?")?.questions)
+        } finally { TextQuestion.readers = before }
+    }
 }

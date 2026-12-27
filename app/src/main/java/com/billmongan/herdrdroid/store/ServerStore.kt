@@ -125,7 +125,9 @@ class ServerStore(context: Context) {
     fun all(): List<Server> {
         val raw = prefs.getString("list", "[]") ?: "[]"
         val arr = JSONArray(raw)
-        return (0 until arr.length()).map { Server.fromJson(arr.getJSONObject(it)) }
+        return (0 until arr.length()).map { Server.fromJson(arr.getJSONObject(it)) }.also { all ->
+            com.billmongan.herdrdroid.ui.TextQuestion.readers = all.mapTo(HashSet()) { it.user.lowercase() }
+        }
     }
 
     fun get(id: String): Server? = all().firstOrNull { it.id == id }

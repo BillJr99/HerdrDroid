@@ -154,6 +154,11 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 if (above.options != null || '?' in above.text || sentencesOf(closing.text).none { REPLY_WORD.containsMatchIn(it.text) }) blocks.removeAt(blocks.lastIndex)
             }
             val last = blocks.lastOrNull() ?: return null
+            // The label may stand on its own line, above the question or the list of them.
+            blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null && it.text.trimEnd(' ', '*', '_').endsWith(":") }?.let {
+                val label = sentencesOf(it.text).lastOrNull()?.said.orEmpty()
+                if (forSomeoneElse(label, last.options?.joinToString(" ") { o -> o.label } ?: last.text)) return null
+            }
             if (last.options != null) {
                 val lead = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }
                 // OpenCode bullets are notes. Keep a direct question above them for a typed reply.
@@ -260,7 +265,19 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val CONSEQUENCE = Regex("""^(?:that (?:means|would|takes|costs)|this (?:means|would)|it (?:would|costs|takes)|i(?:'d| would)|i recommend|if (?:yes|so|not)\b)""", RegexOption.IGNORE_CASE)
         private val REPLY_WORD = Regex("""^(?:[^.?!]{0,80}, then |(?:once|when) [^,]{1,60}, )?(?:just )?(?:reply|write|say|type|send|answer)(?: with)? ["“'*]{0,2}(yes|go|ok|approved?|resume|continue)["”'*]{0,2}(?=$|[\s.,!])""", RegexOption.IGNORE_CASE)
 
-        private fun isTalk(ask: String) = RHETORICAL.matches(ask) || EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask)
+        /** The login names on the user's own servers: a question for one of them is the user's. */
+        @Volatile internal var readers: Set<String> = emptySet()
+        /** 2.3.7 (the user: "It thought this was a question for me"): "The question for Ana:" names who is asked. */
+        private val FOR_NAME = Regex("""^[*_]*(?:[Tt]he |[Mm]y |[Aa] |[Oo]ne |[Aa]nother |[Oo]ur |[Oo]pen |[Ll]ast |[Nn]ext |[Ff]irst |[Ss]econd |[Oo]nly |[Mm]ain )*[Qq]uestions? (?:is )?(?:for|to) (\p{Lu}[\p{L}'’-]+)(?: \p{Lu}[\p{L}'’-]+)?[*_]*:""")
+        private val NO_NAME = Regex("""^(?:You|Your|Me|The|This|That|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|Today|Tomorrow|Later|Now)$""")
+        /** The agent asks for a decision on its own work, whatever the label says. */
+        private val ASKS_LEAVE = Regex("""\b(?:should i|shall i|may i|can i|want me to|like me to)\b""", RegexOption.IGNORE_CASE)
+        private fun forSomeoneElse(label: String, ask: String = label): Boolean {
+            val name = FOR_NAME.find(label)?.groupValues?.get(1)?.takeUnless(NO_NAME::matches)?.lowercase() ?: return false
+            return !ASKS_LEAVE.containsMatchIn(ask) && readers.none { it.startsWith(name) || it.length >= 3 && name.startsWith(it) }
+        }
+
+        private fun isTalk(ask: String) = forSomeoneElse(ask) || RHETORICAL.matches(ask) || EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask)
 
         private fun closes(after: List<Sentence>) =
             after.size in 1..2 && after.sumOf { it.text.length } <= CLOSING_MAX && after.all { CLOSING.containsMatchIn(it.said.replace('’', '\'')) && !it.said.endsWith("?") && !it.said.endsWith(":") }
