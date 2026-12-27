@@ -374,7 +374,8 @@ class FindPastChats(unittest.TestCase):
         with open(many, "w") as fh:
             for i in range(30):
                 fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": "beacon %d" % i}}) + "\n")
-        os.utime(live, None)
+        os.utime(many, (8_000, 8_000))
+        os.utime(live, (9_000, 9_000))
         self.t.TAIL_BYTES = 400
         r = self.past("beacon", bytes=10_000_000, pages=8, seconds=60)
         self.assertEqual(10, len([h for h in r["hits"] if h["ref"].endswith("many.jsonl")]))

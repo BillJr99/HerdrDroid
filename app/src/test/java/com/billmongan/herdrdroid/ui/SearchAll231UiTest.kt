@@ -6,6 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -305,7 +306,7 @@ class SearchAll231UiTest {
             val rows = v.chatSearch.found[here.id]!!.rows
             assertTrue("today's hits stay first", rows.none { it.past } || rows.indexOfFirst { it.past } > rows.indexOfLast { !it.past })
         }
-        rule.onAllNodesWithTag("search-hit").filter(hasText("Earlier session · Old lantern chat", substring = true)).onFirst().performClick()
+        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · Old lantern chat", substring = true)).performClick()
         rule.runOnIdle {
             val history = v.screen as? Screen.History
             assertEquals("p1", history?.paneId)
@@ -317,7 +318,7 @@ class SearchAll231UiTest {
         val target = rule.runOnIdle { v.chatSearch.target!! }
         val history = rule.runOnIdle { v.screen as Screen.History }
         val read = kotlinx.coroutines.runBlocking { v.readPastSession("p1", history.session!!).getOrThrow() }
-        assertTrue("the found message is in the read-only session", read.items.any { it.key == target.key })
+        assertTrue("the found message is in the read-only session", read.items.any { it.optString("k") == target.key })
     }
 
     @Test fun searchingEarlierSessionsIsSaidWhileTheSecondPassRuns() {
