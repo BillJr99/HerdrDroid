@@ -31,14 +31,15 @@ fun shq(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
 
 /**
  * A remote call that fell back to [default] on any failure except cancellation (races-36d7d7ef38):
- * cancellation is never a normal result, so it still propagates.
+ * cancellation is never a normal result, so it still propagates. Other throwables, including
+ * AssertionErrors from a test fixture, keep the old runCatching behavior and take the default.
  */
 internal suspend fun <T> cancelPropagating(block: suspend () -> T, default: suspend () -> T): T =
     try {
         block()
     } catch (c: CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         default()
     }
 
