@@ -220,7 +220,6 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             var starting = false
             try {
                 errors.remove(server)
-                val probe = readPrivacy(server, client, connection)
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
                 // The switch stopped it here or on another phone. There is no worker to check and nothing to
                 // refresh, so never leave a "Can't check" beside the Off switch.
@@ -238,6 +237,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 logAdvice(old?.info, info, server)
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
+                    val probe = readPrivacy(server, client, connection)
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)
