@@ -92,6 +92,7 @@ class PluginToggleFix236UiTest {
     @Test fun m2ApprovalCodeCardOffersTurnOnWhenOff() = rig {
         val p = AppPlugin.APPROVAL_CODE
         a.plugins.herdr[p.id] = entry(p, enabled = false, version = "1.0.0")
+        a.plugins.links += p.links.map { it.name }
         done(vm.pluginChecks.check(a.server.id))
         rule.setContent { ServerApprovalCode(vm, a.server) }
         rule.onNodeWithTag("approval-code-off").assertExists()
@@ -104,6 +105,7 @@ class PluginToggleFix236UiTest {
     @Test fun m2WaitingListOffersTurnOnWhenQueueOff() = rig {
         val p = AppPlugin.APPROVAL_QUEUE
         a.plugins.herdr[p.id] = entry(p, enabled = false, version = "1.0.0")
+        a.plugins.links += p.links.map { it.name }
         done(vm.pluginChecks.check(a.server.id)); done(vm.pluginChecks.check(b.server.id))
         rule.setContent { Box(Modifier.width(360.dp).height(1900.dp)) { QuestionsScreen(vm) } }
         rule.onNodeWithTag("queue-off").assertExists()
