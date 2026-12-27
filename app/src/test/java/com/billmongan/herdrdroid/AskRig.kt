@@ -495,6 +495,9 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         state("panes", listOf(a.pane(), com.billmongan.herdrdroid.herdr.Pane("p9", "t9", "w1", "codex",
             com.billmongan.herdrdroid.herdr.Status.IDLE, "", "/work", tabLabel = name, terminalId = "t9")))
         vm.coordinatorSync.files[a.server.id] = com.billmongan.herdrdroid.cogload.CoordinatorFile(name = name)
+        // The card shows a coordinator's words only once the recommendations plugin and the private
+        // panes have been read, as they are before any hint is drawn.
+        adviceChecked()
     }
 
     /** The app has read the recommendations plugin and the private panes of [a], as it does before it shows a coordinator's words. */
