@@ -74,7 +74,7 @@ class UpdateUiTest {
         rule.runOnIdle { assertEquals(listOf("notnow", "update"), taps) }
     }
 
-    @Test fun theDownloadShowsProgressAndCancelAndAFailureShowsWhy() {
+    @Test fun theDownloadShowsProgressAndCancelAndAFailureLeavesNoDialog() {
         var state by mutableStateOf<UpdateDialogState>(UpdateDialogState.Downloading(release, 28_500_000, 57_000_000))
         var cancels = 0
         rule.setContent {
@@ -87,7 +87,7 @@ class UpdateUiTest {
         rule.runOnUiThread { state = UpdateDialogState.NeedsPermission(release) }
         rule.onNodeWithText("Open settings").assertIsDisplayed()
         rule.runOnUiThread { state = UpdateDialogState.Failed("The downloaded APK isn't signed with this app's key. It wasn't installed.") }
-        rule.onNodeWithText("Update not installed").assertIsDisplayed()
-        rule.onNodeWithText("The downloaded APK isn't signed with this app's key. It wasn't installed.").assertIsDisplayed()
+        // 2.3.2: a failure is a note that clears by itself (UpdatePrompt, KeptInput232UiTest), not a dialog.
+        rule.onNodeWithText("Update not installed").assertDoesNotExist()
     }
 }

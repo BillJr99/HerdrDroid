@@ -1,0 +1,110 @@
+# Runs a few named test classes of any commit on one machine, for quick checks while a change is written.
+# It is NOT the gate: it says nothing about the other tests, lint or the emulator. build.yml decides.
+#
+#   gh workflow run quick-tests.yml --ref main -f sha=<full sha> -f classes="FirstTest ui.SecondTest" -f label=<name>
+#
+# A class is a full name, or a name below com.billmongan.herdrdroid. An empty list only compiles.
+name: quick-tests
+run-name: quick-tests ${{ inputs.label }} ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to test (full sha)"
+        required: true
+      classes:
+        description: "Test classes, separated by spaces; empty only compiles"
+        required: false
+        default: ""
+      label:
+        description: "Shown in the run title"
+        required: false
+        default: ""
+
+concurrency:
+  group: quick-tests-${{ inputs.label || inputs.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
+      # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
+      # prefetch the jars for the SDK levels the tests use, then save whatever is there even when the
+      # tests fail, so a cold cache plus a bad fetch still fills it. The test step keeps its retry.
+      - name: Robolectric version
+        id: robolectric
+        run: |
+          v=$(sed -n 's/.*org\.robolectric:robolectric:\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$v" ] || { echo "::error::no org.robolectric:robolectric version in app/build.gradle.kts"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric android-all jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+          # A new train or lane branch sees only its own caches and main's, and main may still hold
+          # an older key; any Robolectric cache beats 275 MB from Maven Central on every shard.
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      - name: Prefetch Robolectric android-all jars
+        run: bash scripts/prefetch-robolectric.sh
+
+      - name: Save Robolectric android-all jars
+        uses: actions/cache/save@v4
+        # A warm cache has the key already (it is immutable), and an empty version means the
+        # prefetch never produced one, so there is nothing to save either way.
+        if: always() && steps.robolectric.outputs.version != '' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+
+      - name: Named tests
+        env:
+          CLASSES: ${{ inputs.classes }}
+        run: |
+          args=()
+          for c in $CLASSES; do
+            [[ "$c" =~ ^[A-Za-z0-9_.]+$ ]] || { echo "::error::not a class name"; exit 2; }
+            case "$c" in com.*) ;; *) c="com.billmongan.herdrdroid.$c" ;; esac
+            args+=(--tests "$c")
+          done
+          if [ "${#args[@]}" -eq 0 ]; then
+            ./gradlew --no-daemon --console=plain --build-cache compileDebugUnitTestSources
+          else
+            ./gradlew --no-daemon --console=plain --build-cache --continue -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
+          fi
+
+      - name: Test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quick-test-results
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 3

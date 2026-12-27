@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.4 (Bill, 2026-11-21: "there's a little bit of a delay in lighting up the waiting for you
+ * 2.1.4 (the user, 2026-11-21: "there's a little bit of a delay in lighting up the waiting for you
  * yellow icon in the agents left menu"). While the app is in front, a herdr wait on the open server
  * ends on any state change or on a Claude or OpenCode dialog on screen, and the list (with its
  * screen promotion) is read at once; the polls stay as the safety net, tighter with the drawer out.
@@ -22,6 +22,17 @@ class NeedsYouLatency214Test {
     private val openCodePermission = res("/screens/opencode/live-2026-11-21/permission-shell-2.3.2.txt")
 
     // ---- cadence and backoff --------------------------------------------------------------------
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancelledWakeIsNotAPollTimeout() = runBlocking {
+        val fake = Fake()
+        val commands = object : Herdr.Commands by fake {
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
+                throw kotlinx.coroutines.CancellationException("wake cancelled")
+        }
+        Herdr(fake.ssh, "/fixture/herdr", Backend.TUI, null, commands).waitForWake(listOf(pane("c1", "claude")), 25_000)
+        Unit
+    }
 
     @Test fun theListPollTightensOnlyWhileTheDrawerIsOut() {
         assertEquals(2_000L, NeedsYouCadence.listGapMs(drawerOpen = true))
@@ -42,6 +53,19 @@ class NeedsYouLatency214Test {
         assertEquals(0L, NeedsYouCadence.pauseAfter(woke = true, elapsedMs = 9_000, waitMs = wait))
         assertEquals(0L, NeedsYouCadence.pauseAfter(woke = false, elapsedMs = wait, waitMs = wait))
         assertEquals(10_000L, NeedsYouCadence.pauseAfter(woke = false, elapsedMs = 50, waitMs = wait))
+    }
+
+    /** 2.2.33. SIMULATION: the pane stream sees an agent ask while any list read, applied or not, is on its way. */
+    @Test fun aListReadThatBeganBeforeATurnDoesNotTakeItBack() = runBlocking {
+        val f = Fake()
+        f.status["x1"] = "working"
+        f.status["x2"] = "working"
+        f.duringList = { f.client.turned("x1", Status.NEEDS_YOU) }
+        f.client.panes()
+        assertEquals(mapOf("x1" to Status.NEEDS_YOU, "x2" to Status.WORKING), f.client.herdrStates)
+        f.duringList = {}
+        f.client.panes()
+        assertEquals("a list read that began after it is newer", Status.WORKING, f.client.herdrStates["x1"])
     }
 
     // ---- the wait itself --------------------------------------------------------------------------
@@ -278,6 +302,8 @@ class NeedsYouLatency214Test {
         var waitExit = 0
         var waitCostMs = 0L
         val commands = mutableListOf<String>()
+        /** What happens on the phone while a list read is on its way back. */
+        var duringList = {}
 
         fun kind(command: String) = when {
             "agent wait" in command -> "wait"
@@ -295,7 +321,7 @@ class NeedsYouLatency214Test {
             commands += command
             return when (kind(command)) {
                 "wait" -> { clock.t += waitCostMs; ExecResult(if (waitOut.isEmpty() && waitExit == 0) 1 else waitExit, waitOut, "") }
-                "list" -> ExecResult(0, """{"result":{"panes":[${status.entries.joinToString(",") { (id, st) ->
+                "list" -> ExecResult(0.also { duringList() }, """{"result":{"panes":[${status.entries.joinToString(",") { (id, st) ->
                     """{"pane_id":"$id","workspace_id":"w1","tab_id":"t-$id","agent":"${agentOf(id)}","agent_status":"$st","cwd":"/fixture","terminal_id":"term-$id","scroll":{"offset_from_bottom":0}}"""
                 }}]}}
 @@herdrdroid-tabs@@

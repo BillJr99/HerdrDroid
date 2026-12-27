@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import kotlinx.coroutines.CancellationException
 
 /**
- * 2.2.8 (Bill, 2026-11-25: "long pressing it allows me to copy it or other things like share, add
+ * 2.2.8 (the user, 2026-11-25: "long pressing it allows me to copy it or other things like share, add
  * send immediately to that menu which would background all foreground tasks until it sends"; and
  * "could it indicate what is currently in the foreground vs background ... and refresh as I click
  * background"): moving an agent's foreground command to the background with the agent's own key,
@@ -112,7 +112,7 @@ internal enum class BackgroundStep(val check: String) {
     /** Claude Code's "(ctrl+b to run in background)" under a running command. */
     CLAUDE("claude"),
     /**
-     * 2.2.13 (Bill, 2026-12-01): Claude Code's own send-now key (Ctrl+Enter) for messages it shows as queued while a
+     * 2.2.13 (the user, 2026-12-01): Claude Code's own send-now key (Ctrl+Enter) for messages it shows as queued while a
      * turn runs and no task can move. Never pressed by [Backgrounder]; only by Send now (interrupt), after a confirmation.
      */
     CLAUDE_QUEUED("claude-queued"),
@@ -135,6 +135,7 @@ private fun tailRows(screen: String, n: Int): List<String> =
 
 private val GROK_BG_HINT = Regex("""(^|│|\s)Ctrl\+b:send to bg(\s|│|$)""")
 private val AGY_CONFIRM_ROW = Regex("""^press .{0,12}again to send command to background(\s.*)?$""")
+private val CLAUDE_BOX_RULE = Regex("""^[─━]{4,}""")
 private val RULE_ROW = Regex("""^[─━]{20,}.*$""")
 /** A dialog's own rows near the bottom: kept in step with [BACKGROUND_CHECK]. */
 private val BG_DIALOG = Regex("""Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool""", RegexOption.IGNORE_CASE)
@@ -198,12 +199,38 @@ internal fun backgroundStep(agent: String?, screen: String): BackgroundStep? {
     }
 }
 
+/** Claude's footer, the row over its helper list: "  ⏵⏵ auto mode on · …", "  ⏸ manual mode on", "  ? for shortcuts", "  ! for shell mode"; vim mode puts "-- INSERT -- " first. */
+private val HELPER_LIST_FOOTER = Regex("""^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸|[?!]) \S.*$""")
+
+/** A helper in the list under Claude's box ("  ◯ general-purpose  Sleeping…  23s"), or its overflow row ("  ↓ 4 more"). */
+private val HELPER_LIST_ROW = Regex("""^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S.*|[↓↑] \d+ more)$""")
+
+/**
+ * [screen] without the list of Claude's helpers under its input box, main selected: the rows the computer's check
+ * judges (2.2.32). Every row must have the list's own shape, and the list must stand one blank row under Claude's
+ * footer, as in every capture, so a panel that only looks like it stays.
+ */
+internal fun withoutHelperList(screen: String): String {
+    val raw = screen.replace("\r", "").split("\n")
+    val rows = raw.map { stripAnsi(it).trimEnd() }
+    val main = rows.indexOfLast { it.isNotBlank() && !HELPER_LIST_ROW.matches(it) }
+    return if (main >= 2 && rows[main] == "  ● main" && rows[main - 1].isBlank() && HELPER_LIST_FOOTER.matches(rows[main - 2])) raw.take(main).joinToString("\n") else screen
+}
+
+/** At most three rows under Claude's input box, its helper list aside: more is a panel. Kept in step with [BACKGROUND_CHECK]. */
+private fun claudeFooterShort(screen: String): Boolean {
+    val rows = stripAnsi(withoutHelperList(screen)).split("\n")
+    val box = rows.indexOfLast { it.trimStart().startsWith("❯") }
+    val end = (box + 1 until rows.size).firstOrNull { CLAUDE_BOX_RULE.containsMatchIn(rows[it].trimStart()) } ?: return false
+    return rows.drop(end + 1).count { it.isNotBlank() } <= 3
+}
+
 /** The step [screen] passes on the computer: the same rules as [BACKGROUND_CHECK], for tests and the fake. */
 internal fun backgroundCheckPasses(step: BackgroundStep, screen: String): Boolean = when (step) {
-    BackgroundStep.CLAUDE -> backgroundStep("claude", screen) == step
-    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
-        claudeQueuedMessages(screen).isNotEmpty() && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
-    BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(screen) && claudeRunningTasks(screen).isEmpty() &&
+    BackgroundStep.CLAUDE -> backgroundStep("claude", withoutHelperList(screen)) == step && claudeFooterShort(screen)
+    BackgroundStep.CLAUDE_QUEUED -> !backgroundDialogShown(withoutHelperList(screen)) && claudeFooterShort(screen) && claudeQueuedHint(screen)?.let(::claudeSendNowKey) != null &&
+        claudeQueueRunning(screen) && claudeComposerRegion(screen) != null
+    BackgroundStep.CLAUDE_QUEUED_EDIT -> !backgroundDialogShown(withoutHelperList(screen)) && claudeFooterShort(screen) && claudeRunningTasks(screen).isEmpty() &&
         claudeEditableQueue(screen)?.size == 1 && claudeTurnRunning(screen) && claudeComposerRegion(screen) != null
     BackgroundStep.GROK -> backgroundStep("grok", screen) == step
     BackgroundStep.MUSE -> backgroundStep("muse", screen) == step
@@ -245,6 +272,15 @@ internal val BACKGROUND_CHECK = """
     rows = [re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', r).rstrip() for r in raw_rows]
     while rows and not rows[-1].strip():
         rows.pop()
+    if step.startswith('claude'):
+        # 2.2.32: the list Claude draws under its box while helpers run ("  ● main", "  ◯ general-purpose  …", "  ↓ 4 more")
+        # is not a panel: without it, the rules below judge the same rows as with no helper. Only with main selected, and
+        # only when every row has the list's own shape, one blank row under Claude's footer. Kept in step with withoutHelperList.
+        cut = len(rows)
+        while cut and (not rows[cut - 1].strip() or re.match(r'^ {2}(?:[●◯○◉✓✔✗✘] \S.*? {2,}\S|[↓↑] \d+ more$)', rows[cut - 1])):
+            cut -= 1
+        if cut > 2 and rows[cut - 1] == '  ● main' and not rows[cut - 2].strip() and re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸|[?!]) \S', rows[cut - 3]):
+            rows = rows[:cut - 1]
     def tail(n):
         return rows[-n:]
     DIALOG = re.compile(r'Do you want to|Enter to confirm|Esc to cancel|❯\s*\d+\.|Yes, proceed|Allow once|allow tool', re.I)
@@ -320,9 +356,25 @@ internal val BACKGROUND_CHECK = """
         region = '\n'.join(TRAIL.sub('', raw_rows[k]) for k in range(box, end))
         if any(PANEL.search(r) for r in rows[-14:]) or len([r for r in rows[end + 1:] if r.strip()]) > 3:
             return False
-        if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
-            return False
         above = rows[:box]
+        if not any(re.search(r'(^|·)\s*esc to interrupt(\s|·|$)', r.strip()) for r in rows[end + 1:]):
+            # 2.2.32: vim mode leaves those words out and a narrow pane cuts them: then Claude's spinner must be the last
+            # row at the left edge above the box. Not for Remove, and not when the footer's task row has the keyboard
+            # (reverse video, "enter to view tasks" outside vim mode). Kept in step with claudeTurnShown.
+            foot = rows[end + 1] if end + 1 < len(rows) else ''
+            foot_raw = raw_rows[end + 1] if foot else ''
+            if (loose or '\x1b' not in foot_raw or re.search(r'\x1b\[(?:[01];)*7[;m]', foot_raw) or
+                    'enter to' in foot or 'esc to stop' in foot):
+                return False
+            if foot.endswith('…'):
+                m = re.match(r'^ {1,4}(?:-- [A-Z][A-Z ]* -- )?(?:⏵⏵?|⏸) \S.* · ([e/][^·]*)…$', foot)
+                if not m or not any(h.startswith(m.group(1)) for h in ('esc to interrupt', '/tasks to see subagents')):
+                    return False
+            elif not re.match(r'^ {1,4}-- [A-Z][A-Z ]* -- (?:⏵⏵?|⏸) \S', foot):
+                return False
+            last = next((r for r in reversed(rows[:box - 1]) if r.strip() and not r.startswith('  ')), '')
+            if not re.match(r'^[*·✢✳✶✻✽]\s+(?!Waiting for )\S.*…(?:\s+\(.*|\s*)$', last):
+                return False
         # 2.2.18 (Bill: "Yes, send it now"): a running task with its Ctrl+B hint no longer refuses; Ctrl+Enter sends the queue into the turn.
         # Each queued message whole (review round 2): its "❯ " prompt row and its indented wrapped rows down to the
         # Queued row. A marker without that prompt row refuses the key. Kept in step with claudeQueuedMessages.
@@ -333,7 +385,11 @@ internal val BACKGROUND_CHECK = """
         # 2.2.18: the row names the send-now key (Ctrl+Enter before Claude Code 2.1.346, then "ctrl+x ctrl+s"); one
         # key the app knows, on every queued row. Earlier queued messages stack above under one row (2.1.346), each a
         # muted "❯ " row; without styles a stack can't be told from the sent prompt. Kept in step with claudeQueuedOrNull.
+        # 2.2.32 (2.1.355): a helper's message Claude holds too is a "› Message from @name" row between them, never one of
+        # the user's messages; when it is the last one, the key stands alone under it ("  ctrl+enter to send now").
         MARK = re.compile(r'^⎿\s+Queued · (\S.*?) to send now$')
+        BARE = re.compile(r'^  (\S.*?) to send now$')
+        PEER = '› Message from @'
         styled = '\x1b' in out
         def muted(r):
             at = r.find('❯')
@@ -343,15 +399,23 @@ internal val BACKGROUND_CHECK = """
             while k < len(r) and r[k] in ' \u00a0':
                 k += 1
             return k < len(r) and r[k] != '\x1b'
+        def bare(i):
+            # The key's own row right under a helper's message, which a narrow pane may wrap onto indented rows.
+            k = i - 1
+            while k > 0 and above[k].startswith('  ') and above[k].strip():
+                k -= 1
+            if k < 0 or not above[k].startswith(PEER) or (k < i - 1 and not ' '.join(r.strip() for r in above[k:i]).endswith('(ctrl+o to expand)')):
+                return None
+            return BARE.match(above[i])
         names = []
         hints = set()
         for i, r in enumerate(above):
-            m = MARK.match(r.strip())
+            m = MARK.match(r.strip()) or (not loose and bare(i))
             if m:
                 hints.add(m.group(1))
                 # 2.2.18: no row limit, and one blank row at a time inside the message.
                 j = i - 1
-                while j >= 0 and not above[j].lstrip().startswith('❯'):
+                while j >= 0 and not above[j].lstrip().startswith('❯') and (loose or not above[j].startswith(PEER)):
                     if not above[j].strip():
                         if j == 0 or not above[j - 1].strip():
                             break
@@ -360,7 +424,8 @@ internal val BACKGROUND_CHECK = """
                     if not above[j].startswith('  '):
                         break
                     j -= 1
-                if j < 0 or not above[j].startswith('❯ '):
+                peer = j >= 0 and not loose and above[j].startswith(PEER)
+                if j < 0 or not (peer or above[j].startswith('❯ ')):
                     return False
                 if loose:
                     # Like claudeEditableQueue, look past wrapped rows of an earlier message.
@@ -370,14 +435,20 @@ internal val BACKGROUND_CHECK = """
                         return False
                     names.append('\n'.join(above[j:i]))
                     continue
-                group = ['\n'.join(above[j:i])]
+                group = [] if peer else ['\n'.join(above[j:i])]
                 while True:
                     k = j - 1
-                    if k >= 0 and not above[k].strip():
+                    # One blank row at a time, between messages and (2.2.32, with styles to tell a sent prompt) inside one.
+                    while k >= 0 and not above[k].lstrip().startswith('❯') and not MARK.match(above[k].strip()):
+                        if not above[k].strip():
+                            if k == 0 or not above[k - 1].strip() or not (styled or k == j - 1):
+                                break
+                        elif not above[k].startswith('  '):
+                            break
                         k -= 1
-                    while (k >= 0 and above[k].startswith('  ') and above[k].strip() and not above[k].lstrip().startswith('❯')
-                           and not MARK.match(above[k].strip())):
-                        k -= 1
+                    if k >= 0 and above[k].startswith(PEER):
+                        j = k
+                        continue
                     if k < 0 or not above[k].startswith('❯ '):
                         break
                     if not styled:
@@ -433,12 +504,12 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    // 2.2.13: Send now and Send immediately never press Ctrl+B for Claude; only the Background button does, once per tap.
-    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send now doesn't press a key for it."
+    // 2.2.13: Send immediately never presses Ctrl+B for Claude; only the Background button does, once per tap.
+    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send immediately doesn't press a key for it."
     "grok", "agy" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
     "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
-    else -> "$agentName has no key that moves a running task to the background, so this waits until it is idle."
+    else -> "$agentName has no key that moves a running task to the background, so this waits until it is ready."
 }
 
 /**
@@ -498,7 +569,7 @@ private val CLAUDE_DOLLAR_ROW = Regex("""^⎿\s+\$ (.+)$""")
  *    "     (ctrl+b to run in background)").
  *  - 2.2.13 (2.1.332, 2.1.334): the command on the running row, "  ⎿  $ git status (12s · 9 lines)", wrapped onto
  *    rows indented under it when long, the timer on its last row, the hint under that; the row above is Claude's
- *    title for it, not the command (Bill, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
+ *    title for it, not the command (the user, 2026-12-01: the chat showed a `git` command the shell list didn't mark).
  * A cut command ends in "…". Every hint must give a command, or none is returned (the screen isn't understood).
  */
 internal fun claudeForegroundCommands(screen: String): List<String> = foregroundRows(screen).map { it.command }
@@ -556,7 +627,7 @@ private fun sameCommand(shown: ForegroundRow, shell: String): Boolean =
     !shown.wrapped && shown.command == shell && "•••" !in shell && '…' !in shell
 
 /**
- * Where each running shell [procs] runs, by pid, only where it is certain (Bill, 2026-11-25: "figure
+ * Where each running shell [procs] runs, by pid, only where it is certain (the user, 2026-11-25: "figure
  * out which shell is the foreground shell and be certain, and then mark that"). Claude Code starts
  * every shell the same way (its own session, no terminal; a capture showed no process-group or
  * session difference between a foreground and a background one), so the process tree alone can't

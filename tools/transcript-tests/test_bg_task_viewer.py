@@ -3,11 +3,18 @@
 Commands and end states from a Claude session log, the task output paths the viewer may read (and only those),
 paging back through output, secret masking, and a subagent's own log read as a transcript (truncated last line).
 """
+import contextlib
+import fcntl
 import json
 import os
 import shutil
+import signal
+import sqlite3
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -368,6 +375,13 @@ class BgTaskViewer(unittest.TestCase):
         for line in ("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news"):
             self.assertEqual(line, self.r.redact_text(line), line)
 
+    def test_only_the_working_folder_keys_may_show_a_path_and_a_passcode_is_masked(self):
+        cases = {"MYSQL_PWD=/fakepw1": "MYSQL_PWD=•••", "dbPwd=~fakepw2": "dbPwd=•••", "pwd=/srv/app": "pwd=/srv/app",
+                 "passcode: 123456": "passcode: •••", "PASSCODE=fakepc1": "PASSCODE=•••", "pass_code=4321": "pass_code=•••",
+                 "passkey=fakepk1": "passkey=•••", "OLD_PWD=/srv/old": "OLD_PWD=/srv/old", "passport=none": "passport=none"}
+        for line, want in cases.items():
+            self.assertEqual(want, self.r.redact_text(line), line)
+
     def test_a_value_that_is_not_a_secret_is_still_searched_for_one(self):
         # Opus review B1: an exempt match used to hide a secret later in its value from the scan.
         for line, secret in (("https://h.test/cb?bypass=1&token=fakeTOK123", "fakeTOK123"),
@@ -710,6 +724,119 @@ class BgTaskViewer(unittest.TestCase):
         finally:
             self.r.PIN.clear()
         self.assertNotIn("SIDECHAIN ONLY", json.dumps(out["items"]))
+
+
+class FollowEndsWithItsChannel(unittest.TestCase):
+    def test_nothing_is_left_after_20_quick_visits_to_a_quiet_chat(self):
+        # sshd frees a session's place only when its program exits, and a quiet chat gives nothing to write.
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home, ".claude", "projects", SLUG)
+            folder.mkdir(parents=True)
+            (folder / "demo.jsonl").write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n")
+            script = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "transcript.py"
+            visits = []
+            for i in range(20):
+                p = subprocess.Popen([sys.executable, str(script), "__follow__", "claude", CWD, "{}", "60"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env={**os.environ, "HOME": home})
+                if i % 2:
+                    self.assertTrue(json.loads(p.stdout.readline())["ok"])
+                p.stdout.close()
+                visits.append(p)
+            end = time.monotonic() + 4
+            while time.monotonic() < end and any(p.poll() is None for p in visits):
+                time.sleep(0.05)
+            left = [p for p in visits if p.poll() is None]
+            for p in left:
+                p.kill()
+            for p in visits:
+                p.wait()
+            self.assertEqual(0, len(left))
+
+    SCRIPT = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "transcript.py"
+
+    def agy_home(self, home):
+        """An agy home with one conversation large enough that a visit can end in the middle of its copy."""
+        cid = "11111111-2222-3333-4444-555555555555"
+        folder = Path(home, ".gemini", "antigravity-cli", "conversations")
+        folder.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(folder / (cid + ".db"))) as c:
+            c.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)")
+            c.execute("INSERT INTO steps VALUES (0, 99, 3, zeroblob(0), zeroblob(48000000))")
+            c.commit()
+        return json.dumps({"pin_sid": cid})
+
+    def test_no_copy_of_an_agy_chat_is_left_after_visits_that_end_mid_read(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
+            cur = self.agy_home(home)
+            ended_mid_read = 0
+            for visit in range(60):  # A slow computer misses the short moment now and then, so go on until seven were caught.
+                if visit >= 12 and ended_mid_read > 6:
+                    break
+                before = os.listdir(tmp)
+                p = subprocess.Popen([sys.executable, str(self.SCRIPT), "__follow__", "agy", CWD, cur, "60"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env={**os.environ, "HOME": home, "TMPDIR": tmp})
+                end = time.monotonic() + 10
+                while time.monotonic() < end and not (copies := set(os.listdir(tmp)) - set(before)):
+                    time.sleep(0.001)
+                ended_mid_read += any(n.startswith("hd-agy-") for n in copies)
+                p.stdout.close()
+                try:
+                    p.wait(6)
+                finally:
+                    p.kill()
+                    p.wait()
+            self.assertGreater(ended_mid_read, 6)
+            self.assertEqual([], os.listdir(tmp))
+
+    def test_no_copy_is_left_when_the_visit_ends_as_its_folder_is_made_or_removed(self):
+        # The visits above hit these moments only now and then, so here the interrupt comes exactly there.
+        make = tempfile.mkdtemp
+        real_rmtree = tempfile.TemporaryDirectory._rmtree.__func__
+
+        def interrupt():
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+        def made(*args, **kwargs):
+            folder = make(*args, **kwargs)
+            interrupt()
+            return folder
+
+        @classmethod
+        def removed(cls, name, *args, **kwargs):
+            interrupt()
+            return real_rmtree(cls, name, *args, **kwargs)
+
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, lambda *_: sys.exit(0)))
+        for name, change in (("made", patch.object(tempfile, "mkdtemp", made)), ("removed", patch.object(tempfile.TemporaryDirectory, "_rmtree", removed))):
+            with self.subTest(name), tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
+                cid = json.loads(self.agy_home(home))["pin_sid"]
+                with patch.dict(os.environ), patch.object(tempfile, "tempdir", tmp):
+                    reader = load(home)
+                    with change, self.assertRaises(SystemExit):
+                        with reader.AgyDb("conversations/%s.db" % cid) as c:
+                            self.assertIsNotNone(c)
+                    self.assertEqual([], os.listdir(tmp))
+
+    def test_copies_a_killed_read_left_are_removed_later_but_never_one_in_use(self):
+        # A read stopped at its time limit (SIGKILL) cannot clean up after itself.
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tmp:
+            cur = self.agy_home(home)
+            old = time.time() - 2 * 3600
+            for name, at in (("hd-agy-left", old), ("hd-agy-new", None), ("hd-agy-used", old), ("other-left", old)):
+                Path(tmp, name).mkdir()
+                Path(tmp, name, "c.db").write_text("x")
+                if at:
+                    os.utime(Path(tmp, name), (at, at))
+            os.symlink(Path(tmp, "other-left"), Path(tmp, "hd-agy-link"))
+            held = os.open(Path(tmp, "hd-agy-used"), os.O_RDONLY)
+            self.addCleanup(os.close, held)
+            fcntl.flock(held, fcntl.LOCK_EX)
+            out = subprocess.run([sys.executable, str(self.SCRIPT), "agy", CWD, cur], stdin=subprocess.DEVNULL, capture_output=True,
+                                 env={**os.environ, "HOME": home, "TMPDIR": tmp}, timeout=60).stdout
+            self.assertTrue(json.loads(out)["ok"])
+            self.assertEqual(["hd-agy-link", "hd-agy-new", "hd-agy-used", "other-left"], sorted(os.listdir(tmp)))
+            self.assertTrue(Path(tmp, "other-left", "c.db").exists())
 
 
 if __name__ == "__main__":

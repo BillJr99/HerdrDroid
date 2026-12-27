@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * hd2219-answer-reverify (Bill, 2026-12-17: "Sometimes clicking yes doesn't work because it says it can't verify the
+ * hd2219-answer-reverify (the user, 2026-12-17: "Sometimes clicking yes doesn't work because it says it can't verify the
  * question instead it should just verify the question and send automatically"). A tap reads the pane again and
  * sends when the same question still shows; it refuses only when the question is gone or different.
  *
@@ -46,7 +46,7 @@ class AnswerReverify2219Test {
 
     private fun cap(n: String) = checkNotNull(javaClass.getResource("/reverify-2219/$n.visible.ansi")) { n }.readText()
 
-    // Bill, 2026-12-17: on the "File names" step he chose "Send something else", typed his
+    // The user, 2026-12-17: on the "File names" step he chose "Send something else", typed his
     // answer, and the app said it could not verify the question. Claude's screen had moved to its own input row.
     private fun Fixture.typedAnswer(cardFrom: String, liveAtSend: String, text: String) {
         frame = cap(cardFrom)

@@ -22,6 +22,27 @@ internal object RelayText {
         return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
     }
 
+    /** Whether [text] has anything to show once framed: a body of only invisible characters has none. */
+    fun hasBody(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (shows(cp)) return true
+        }
+        return false
+    }
+
+    /** A code point that draws something: not a space, control, format, tag or combining mark, and not one of the blank fillers. */
+    private fun shows(cp: Int): Boolean = when (Character.getType(cp)) {
+        Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(),
+        Character.SPACE_SEPARATOR.toInt(), Character.SURROGATE.toInt(), Character.NON_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt() -> false
+        else -> cp !in BLANK_FILLERS
+    }
+
+    private val BLANK_FILLERS = setOf(0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800)
+
     private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category in UNPRINTED) ' ' else c }.joinToString("")
 }
 
@@ -33,6 +54,10 @@ internal object RelaySecretScan {
     private val RUN = Regex("""(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,}={0,2}""")
     private val COMMIT = Regex("""(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])""")
     private val WORD = Regex("""[A-Z]?[a-z]+|[A-Z]+|[0-9]+""")
+
+    /** [text] without its long random runs: keys with no label, as in the path of a web address. */
+    fun withoutRandom(text: String): String = RUN.replace(text) { if (!HEX.matches(it.value) && random(it.value)) "[long value redacted]" else it.value }
+    private val HEX = Regex("[0-9a-fA-F]+")
 
     fun found(text: String): Boolean = Redact.holdsSecret(text) || bare(text) || split(text)
 

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.17 (Bill: "a hidden parser self-check page"): one pure read of a pane screen, for the page
+ * 2.2.17 (the user: "a hidden parser self-check page"): one pure read of a pane screen, for the page
  * opened by tapping the version row seven times in Settings. It runs each detector family the app
  * uses on a screen (the composer, the prompt and its options, the model chip, the status reason,
  * the draft and its region, and quota) and reports which detector matched, the line or region it

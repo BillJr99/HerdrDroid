@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.8 (Bill, 2026-11-25: "when a pane has an unsent draft and I'm in chat view on that pane, I should
+ * 2.2.8 (the user, 2026-11-25: "when a pane has an unsent draft and I'm in chat view on that pane, I should
  * see it and be able to send it or clear it"): the draft in every agent's box, and its Clear key.
  * Fixtures: each agent's empty box captured live (2026-11-20), with text typed where its cursor sits.
  */
@@ -104,7 +104,7 @@ class DraftInChat228Test {
     }
 
     @Test fun `clear keys per agent`() {
-        // 2.2.8 (Bill: "verify Clear live"): agy, kiro, vibe, muse, pi and opencode checked in a throwaway pane.
+        // 2.2.8 (the user: "verify Clear live"): agy, kiro, vibe, muse, pi and opencode checked in a throwaway pane.
         for (a in listOf("claude", "codex", "hermes", "grok", "agy", "kiro", "vibe", "muse", "pi", "opencode")) assertEquals(a, "backspace", draftClearKey(a))
         for (a in listOf("omp", "copilot")) assertEquals(a, "ctrl+u", draftClearKey(a))
         for (a in listOf("gemini", "cursor", null)) assertNull("$a", draftClearKey(a))

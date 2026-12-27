@@ -1,0 +1,21 @@
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+────────────────────────────────────────────────────────
+  [0m[1mAsk  [0mBudget $240 ✔  [0m[1m[7m Expiry date [0m  Submit
+
+  [0m[2m│ [0mWhen does that print shop credit expire? I
+  [0m[2m│ [0mcouldn't find a date in what you told the desk.
+  [0m[2m│ [0mThe ledger currently says March 31, but the
+  [0m[2m│ [0mearlier allotment was due to expire on March 23.
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m1. [0mMarch 23
+[0m[38;2;177;185;249m       [0m[38;2;168;168;168mThe desks use the credit up by tomorrow night.[0m
+    [0m[38;2;168;168;168m2. [0mMarch 31
+[0m[38;2;168;168;168m       The desks use it up by the end of the month.[0m
+[0m[38;2;168;168;168m    3. [0mNot sure
+       [0m[38;2;168;168;168mI treat it as March 23, so nothing is lost if[0m
+       [0m[38;2;168;168;168mthat turns out to be right.[0m
+  [0m[38;2;177;185;249m❯[0m[38;2;168;168;168m 4. [0m[2mType something else[0m
+
+[0m[2m  [0m[38;2;168;168;168menter to submit · ctrl+g to edit in Vim · esc to[0m
+[0m[38;2;168;168;168m  cancel[0m

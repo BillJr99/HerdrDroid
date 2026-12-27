@@ -1,0 +1,28 @@
+
+[0m[38;2;168;168;168m✻ Sautéed for 1s · done 4:19 AM[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mTest only. In ONE message: two Agent tool calls (general-purpose, model haiku), prompt of [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50meach: run python3 -c "import time; time.sleep(8)" in the foreground with Bash then reply [0m[48;2;50;50;50m  [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mOK; and one Bash foreground call, timeout 200000: python3 -c "import time; [0m[48;2;50;50;50m                [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mtime.sleep(100)". When all end reply only DONE.[0m[48;2;50;50;50m                                            [0m
+
+[0m[38;2;78;186;101m● [0m[1m2 [0mbackground agents launched [0m[38;2;168;168;168m(↓ to manage)[0m
+   [0m[38;2;168;168;168m├ [0m[1mshort sleep agent 1[0m
+   [0m[38;2;168;168;168m└ [0m[1mshort sleep agent 2[0m
+
+ [0m[38;2;168;168;168m [0mSleeping 100 seconds in foreground [0m[38;2;168;168;168m· 18s[0m
+[0m[38;2;168;168;168m  ⎿  $ python3 -c "import time; time.sleep(100)" (16s)[0m
+     [0m[38;2;168;168;168m(ctrl+b to run in background)[0m
+
+[0m[38;2;168;168;168m› Message from @general-purpose (ctrl+o to expand)[0m
+[0m[38;2;168;168;168m› Message from @general-purpose (ctrl+o to expand)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ sixth test: reply only KAPPA[0m[48;2;50;50;50m                                                               [0m
+  [0m[38;2;168;168;168m⎿  Queued · ctrl+enter to send now[0m
+
+[0m[38;2;215;119;87m✶ [0m[38;2;235;159;127mActualizing…[0m[38;2;225;139;107m [0m[38;2;168;168;168m(21s · ↓ 438 tokens)[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m[2mPress up to edit queued messages[0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m(shift+tab to cycle) · /tasks to see subagents · esc to interrupt[0m

@@ -11,7 +11,7 @@ Items (all carry "k", a key that is stable across polls, so a re-sent item repla
 "ts" is the record's time in epoch ms where the log has one, and "at" a time read from the agent's
 other files (Grok's updates and rewind points, Kiro's turn ends), shown on the message only (2.1.4)):
   {"t": "user", "text"}            a message you sent
-  {"t": "text", "text"}            the agent's reply (Markdown)
+  {"t": "text", "text", "ends"?}   the agent's reply (Markdown); "ends" when Claude's log says its turn ended with it (2.3.0)
   {"t": "think", "text", "ms"}     reasoning, when the agent records it
   {"t": "tool", "id", "name", "title", "input", "diff"?, "patch"?, "out"?, "err"?, "state"}
   {"t": "result", "ref", "out", "err"}   a tool's output, matched to its call by id
@@ -24,9 +24,12 @@ import glob
 import json
 import os
 import re
+import select
+import signal
 import sqlite3
 import stat
 import sys
+import threading
 import time
 import urllib.parse
 
@@ -40,7 +43,21 @@ IN_CHARS = 4000              # and its input here
 # back as JSON by the app; cut at IN_CHARS it no longer parses and the question vanishes from the chat. Kept whole
 # up to this much (several thousand characters of question and option text with room to spare).
 ASK_IN_CHARS = 64000
-ASK_TOOLS = {"askuserquestion", "question"}
+ASK_TOOLS = {"askuserquestion", "question", "ask_user", "ask_user_question", "request_user_input", "request_user_input_async"}
+
+
+def end_with_the_channel():
+    """Ends the program as soon as nobody can read its output, with nothing to write too: sshd counts a session until then.
+    The main thread is interrupted, so a private copy it has open is removed; one that does not end in 2 s is ended anyway."""
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))  # ssh may start the program with interrupts ignored
+    def wait():
+        p = select.poll()
+        p.register(1, 0)  # no events asked for: only an error or a hang-up is told
+        p.poll()
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+        time.sleep(2)
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def done(obj):
@@ -204,13 +221,41 @@ def tool_item(key, call_id, name, args, out=None, err=None, state="run"):
                              ASK_IN_CHARS if (low in ASK_TOOLS or (state == "run" and low in SHELL)) else IN_CHARS)
     if out is not None:
         item["out"] = clip(out, OUT_CHARS)
+        item.update(cut_tests(out))
         item["err"] = bool(err)
         item["state"] = "err" if err else "ok"
     return item
 
 
-def result_item(key, ref, out, err=False):
-    return {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err)}
+# 2.3.1: lines a test program ends with. The app reads them (herdr/TurnProof.kt); this only picks the ones it may need.
+TEST_LINE = re.compile(r"\d (passed|failed|passing|failing|errors?|total)\b|^(?:\W|\u2139)*(?:[A-Z]+\] *)?(Ran \d+ tests?|OK\b|FAILED\b|FAIL\b|ok\s|--- FAIL|test result:"
+                       r"|(Tests|Test Suites|Test Files)\b|Tests run|Passed!|Failed!|pass \d|fail \d|\d+% tests|\d+ (examples?|tests?)\b)|BUILD (SUCC|FAIL)")
+TEST_LINES = 100
+
+
+def cut_tests(out):
+    """The lines about tests in the part of a tool's output that [clip] leaves out: they stand at its end."""
+    if not isinstance(out, str) or len(out) <= OUT_CHARS:
+        return {}
+    rest = re.sub(r"\x1b\[[0-9;]*m", "", out[out.rfind("\n", 0, OUT_CHARS) + 1:]).splitlines()
+    return {"tests": "\n".join([s[:300] for s in rest if TEST_LINE.search(s)][-TEST_LINES:])}
+
+
+def exit_in(text):
+    """The exit status an agent wrote around a command's output, or None."""
+    m = re.match(r"(?:(?:Chunk ID|Wall time):.*\n)*(?:Process exited with code|Exit code:?) (\d+)\s*(?:\n|$)", text) \
+        or re.search(r"\n\s*Command exited with code (\d+)\s*$", text)
+    return int(m.group(1)) if m else None
+
+
+def result_item(key, ref, out, err=False, code=None):
+    """[code]: the command's exit status, only where the agent's log gives it."""
+    item = {"k": key, "t": "result", "ref": ref, "out": clip(out, OUT_CHARS), "err": bool(err), **cut_tests(out)}
+    if code is None and isinstance(out, str):
+        code = exit_in(out)
+    if isinstance(code, int) and not isinstance(code, bool):
+        item["exit"] = code
+    return item
 
 
 def image_of(b):
@@ -250,7 +295,7 @@ def read_jsonl(path, cur):
     size = os.path.getsize(path)
     if cur.get("file") == path and isinstance(cur.get("earlier"), int):
         end_at = min(cur["earlier"], size)
-        start = max(0, end_at - TAIL_BYTES)
+        start = max(0, end_at - min(TAIL_BYTES, cur.get("page") or TAIL_BYTES))
         with open(path, "rb") as f:
             f.seek(start)
             data = f.read(end_at - start)
@@ -408,6 +453,16 @@ def stamped(recs, items, key=None):
                 it.setdefault("ts", t)
 
 
+# 2.2.33: a "!" command that Claude Code moved to the background, by itself or with Ctrl+B. What the command printed
+# until then stands before it.
+BASH_MOVED = re.compile(r"^Command (?:did not complete within its \S+ timeout and was moved to the background \(ID: "
+                        r"|was manually backgrounded by user with ID: )([\w-]+)", re.M)
+
+
+# 2.2.33: the one-time code in an approval queue's answer line.
+QUEUE_CODE = re.compile(r"(\sanswer\s+)[0-9]{3}\s?[0-9]{3}\b")
+
+
 def user_items(key, text, out, via=None):
     # A pasted block arrives wrapped in <pasted_content id="..."> tags; show only what was pasted.
     text = PASTED_TAG.sub("", text or "").strip()
@@ -433,10 +488,23 @@ def user_items(key, text, out, via=None):
     # output as a note.
     m = re.match(r"<bash-input>(.*?)</bash-input>", text, re.S)
     if m:
-        out.append({"k": key, "t": "user", "text": "! " + m.group(1).strip()})
+        out.append({"k": key, "t": "user", "text": "! " + QUEUE_CODE.sub(r"\1***", m.group(1).strip())})
+        return
+    # The same in Codex, which keeps the command and what it printed in one record.
+    m = re.match(r"<user_shell_command>\s*<command>\s*(.*?)\s*</command>\s*<result>(.*?)</result>", text, re.S)
+    if m:
+        out.append({"k": key, "t": "user", "text": "! " + QUEUE_CODE.sub(r"\1***", m.group(1))})
+        body = m.group(2).partition("Output:")[2].strip()
+        out.append({"k": key + "o", "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("<bash-stdout>") or text.startswith("<bash-stderr>"):
         body = (re.sub(r"</?bash-std(out|err)>", "\n", text)).strip()
+        moved = BASH_MOVED.search(body)
+        if moved:
+            shown = first_line(body[:moved.start()].strip(), 200)
+            out.append({"k": key, "t": "note", "text": "Moved to the background (ID %s) and still running.%s"
+                        % (moved.group(1), " First output: " + shown if shown else "")})
+            return
         out.append({"k": key, "t": "note", "text": first_line(body, 200) if body else "(no output)"})
         return
     if text.startswith("[Request interrupted"):
@@ -450,6 +518,31 @@ def user_items(key, text, out, via=None):
     out.append(item)
 
 
+def background_ends(key, text, waiting, out):
+    """2.2.33: the end of each "!" command in [waiting] (the IDs moved to the background), said once."""
+    if not waiting or not (text or "").lstrip().startswith("<task-notification>"):
+        return
+    ends = {}
+    task_notes(text, ends)
+    for n, (tid, (status, code)) in enumerate(ends.items()):
+        if tid not in waiting:
+            continue
+        waiting.remove(tid)
+        how = "failed with exit code %d" % code if code else "finished" if status == "completed" \
+            else "failed" if status == "failed" else "was stopped"
+        out.append({"k": "%s.b%d" % (key, n), "t": "note", "text": "Background command (ID %s) %s." % (tid, how)})
+
+
+def claude_user_text(key, text, waiting, out, via=None):
+    """A user text of Claude's log, wherever it stands; it may move a "!" command to the background or end one ([waiting])."""
+    text = text if isinstance(text, str) else ""
+    user_items(key, text, out, via=via)
+    moved = BASH_MOVED.search(text.replace("<bash-stdout>", "\n")) if text.startswith("<bash-stdout>") else None
+    if moved:
+        waiting.append(moved.group(1))
+    background_ends(key, text, waiting, out)
+
+
 def is_subagent_log(path):
     """A Claude subagent's log: .../.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl."""
     parts = os.path.realpath(path).split(os.sep)
@@ -457,7 +550,49 @@ def is_subagent_log(path):
             and parts[-5] == "projects" and parts[-6] == ".claude")
 
 
+def pending_claude_ask(path):
+    """Read backwards on the host. Only the latest unanswered question crosses the link."""
+    answered = set()
+    with open(path, "rb") as f:
+        size = end = f.seek(0, 2)
+        limit = max(0, end - FIND_PAGES * TAIL_BYTES)
+        partial = b""
+        while end > limit:
+            start = max(limit, end - 256 * 1024)
+            f.seek(start)
+            lines = (f.read(end - start) + partial).split(b"\n")
+            if end == size and lines[-1]:
+                return []  # The last write is incomplete. Retry on the next screen read.
+            partial = lines.pop(0) if start else b""
+            end = start
+            for line in reversed(lines):
+                if b'"AskUserQuestion"' not in line and b'"tool_result"' not in line:
+                    continue
+                r = json.loads(line)
+                if r.get("isSidechain") or r.get("isMeta"):
+                    continue
+                content = (r.get("message") or {}).get("content")
+                if not isinstance(content, list):
+                    continue
+                for block in reversed(content):
+                    if not isinstance(block, dict):
+                        continue
+                    if r.get("type") == "user" and block.get("type") == "tool_result":
+                        answered.add(block.get("tool_use_id"))
+                    if (r.get("type") == "assistant" and block.get("type") == "tool_use"
+                            and block.get("name") == "AskUserQuestion"):
+                        key = block.get("id")
+                        if not key or key in answered:
+                            return []
+                        return [tool_item(key, key, "AskUserQuestion", block.get("input"))]
+    return []
+
+
 def claude(cwd, cur):
+    if cur.get("askOnly"):
+        # An overlay may hide every option. Never guess from the newest file in the folder.
+        path = LIVE.get("ref")
+        return {"items": pending_claude_ask(path)} if path and not is_subagent_log(path) else None
     slug = re.sub(r"[^A-Za-z0-9]", "-", cwd)
     path = pinned(newest(glob.glob(os.path.join(HOME, ".claude", "projects", slug, "*.jsonl"))))
     if not path:
@@ -467,6 +602,9 @@ def claude(cwd, cur):
     # 2.2.15: a subagent's own log (opened from the Work screen) is all sidechain records; only a main
     # session's log skips them. Before, a subagent's transcript read as empty.
     sub = is_subagent_log(path)
+    # 2.2.33: "!" commands still running in the background, by ID. They ride in the cursor, since one can end hours later.
+    kept = [] if reset or not isinstance(cur.get("bg"), list) else cur["bg"]
+    waiting = [i for i in kept if isinstance(i, str)] if cur.get("file") == path else []
     for off, r in stamped(recs, items):
         if r.get("type") == "custom-title":
             title = r.get("customTitle") or title
@@ -478,26 +616,29 @@ def claude(cwd, cur):
         # user record: Claude logs it as a queued_command attachment when it takes it in.
         att = r.get("attachment") if isinstance(r.get("attachment"), dict) else None
         if t == "attachment" and att and att.get("type") == "queued_command":
-            user_items("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else text_of(att.get("prompt")), items, via="while working")
+            claude_user_text("q%d" % off, att.get("prompt") if isinstance(att.get("prompt"), str) else text_of(att.get("prompt")), waiting, items, via="while working")
             continue
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
         c = m.get("content")
         if t == "user":
             if isinstance(c, str):
-                user_items("c%d" % off, c, items)
+                claude_user_text("c%d" % off, c, waiting, items)
             elif isinstance(c, list):
                 for i, b in enumerate(c):
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "tool_result":
-                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), text_of(b.get("content")), b.get("is_error")))
+                        said = text_of(b.get("content"))
+                        # A command that ended well has no status in the text. One moved to the background has not ended.
+                        ended = b.get("is_error") is False and not re.match(r"Command (running in|did not|was manually)", said)
+                        items.append(result_item("c%d.%d" % (off, i), b.get("tool_use_id"), said, b.get("is_error"), 0 if ended else None))
                         if isinstance(b.get("content"), list):
                             for j, x in enumerate(b["content"]):
                                 im = image_item("c%d.%d.%d" % (off, i, j), path, off, [i, j], x)
                                 if im:
                                     items.append(im)
                     elif b.get("type") == "text":
-                        user_items("c%d.%d" % (off, i), b.get("text"), items)
+                        claude_user_text("c%d.%d" % (off, i), b.get("text"), waiting, items)
                     elif b.get("type") == "image":
                         im = image_item("c%d.%d" % (off, i), path, off, [i], b)
                         if im:
@@ -509,7 +650,11 @@ def claude(cwd, cur):
                     continue
                 k = "c%d.%d" % (off, i)
                 if b.get("type") == "text" and b.get("text", "").strip():
-                    items.append({"k": k, "t": "text", "text": b["text"]})
+                    it = {"k": k, "t": "text", "text": b["text"]}
+                    # 2.3.0: a notice that starts the next turn is not shown, so the end of this one is said here.
+                    if not sub and m.get("stop_reason") == "end_turn":
+                        it["ends"] = True
+                    items.append(it)
                 elif b.get("type") == "thinking":
                     items.append({"k": k, "t": "think", "text": b.get("thinking") or "", "ms": r.get("thinkingDurationMs")})
                 elif b.get("type") == "tool_use":
@@ -523,6 +668,8 @@ def claude(cwd, cur):
             redact_item(it)
         if isinstance(title, str):
             title = redact_text(title)
+    if waiting:
+        ncur["bg"] = waiting[-20:]
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": title}
 
 
@@ -549,11 +696,18 @@ def codex(cwd, cur):
     recs, ncur, reset, more = read_jsonl(path, cur)
     items = []
     for off, r in stamped(recs, items):
+        k = "x%d" % off
+        if r.get("type") == "event_msg":
+            # 2.2.32: a message Codex sends you while it goes on working is logged only as this event.
+            it = (r.get("payload") or {}).get("item")
+            if isinstance(it, dict) and it.get("type") == "AgentMessage" and it.get("delivery") == "async":
+                txt = text_of(it.get("content"))
+                if txt.strip():
+                    items.append({"k": k, "t": "text", "text": txt})
         if r.get("type") != "response_item":
             continue
         p = r.get("payload") or {}
         pt = p.get("type")
-        k = "x%d" % off
         if pt == "message":
             role = p.get("role")
             txt = text_of(p.get("content"))
@@ -575,16 +729,17 @@ def codex(cwd, cur):
             items.append(tool_item(k, p.get("call_id") or p.get("id"), p.get("name") or "shell", args))
         elif pt in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
             o = p.get("output")
-            err = False
+            err, code = False, None
             if isinstance(o, str):
                 try:
                     j = json.loads(o)
                     if isinstance(j, dict):
-                        err = ((j.get("metadata") or {}).get("exit_code") or 0) != 0
+                        code = (j.get("metadata") or {}).get("exit_code")
+                        err = (code or 0) != 0
                         o = j.get("output", o)
                 except Exception:
                     pass
-            items.append(result_item(k, p.get("call_id"), text_of(o), err))
+            items.append(result_item(k, p.get("call_id"), text_of(o), err, code))
     return {"cur": ncur, "reset": reset, "more": more, "items": items, "title": None}
 
 
@@ -600,6 +755,10 @@ def pi(cwd, cur, root=(".pi", "agent")):
     files = []
     for d in names:
         files += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
+    new = LIVE.get("unwritten")
+    if new and files:
+        # The log comes with the first reply. The newest in the folder until then may be another pane's.
+        return {"cur": {"unwritten": new}, "reset": cur.get("unwritten") != new, "more": False, "items": [], "title": None}
     path = pinned(newest(files))
     if not path:
         return None
@@ -1105,16 +1264,29 @@ def vibe_items(entries, start):
     return items
 
 
+def vibe_gen(meta):
+    """The snapshot generation without reading any chunk: one small CURRENT file."""
+    with open(os.path.join(os.path.dirname(meta), "CURRENT")) as fh:
+        return json.load(fh)["generation"]
+
+
 def vibe(cwd, cur):
     sessions = vibe_sessions(cwd)
     meta = pinned(sessions[0] if sessions else None)
     if not meta:
         return None
+    reset = cur.get("file") != meta
+    if not reset:
+        try:
+            gen = vibe_gen(meta)
+        except Exception:
+            return None
+        if cur.get("gen") == gen:
+            return {"cur": cur, "reset": False, "more": False, "items": [], "title": None}
     try:
         gen, entries = vibe_entries(meta)
     except Exception:
         return None
-    reset = cur.get("file") != meta
     if not reset and cur.get("gen") == gen:
         return {"cur": cur, "reset": False, "more": False, "items": [], "title": None}
     start = 0 if reset else min(cur.get("n", 0), len(entries))
@@ -1396,21 +1568,59 @@ def agy_copy(parent, src, dst, *, nonempty=False):
         os.close(fd)
 
 
+def agy_sweep():
+    """Removes this user's private copies that a killed read left behind: over an hour old, and not locked by a reader."""
+    import fcntl
+    import shutil
+    from tempfile import gettempdir
+    try:
+        left = [e for e in os.scandir(gettempdir()) if e.name.startswith("hd-agy-")]
+    except OSError:
+        return
+    for e in left:
+        try:
+            st = e.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or time.time() - st.st_mtime < 3600:
+                continue
+            fd = os.open(e.path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(e.path, ignore_errors=True)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+
 class AgyDb:
     """Snapshot an approved database and its WAL; SQLite opens only the private copy."""
+
+    swept = False
 
     def __init__(self, name):
         self.name = name
         self.snapshot = None
+        self.lock = None
         self.conn = None
 
     def __enter__(self):
+        import fcntl
         from tempfile import TemporaryDirectory
         parent, leaf = agy_parent(self.name)
         if parent is None:
             return None
         try:
-            self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            # [end_with_the_channel]'s interrupt waits while the folder is made or removed: in the middle, it would be left.
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+            try:
+                if not AgyDb.swept:
+                    AgyDb.swept = True
+                    agy_sweep()
+                self.snapshot = TemporaryDirectory(prefix="hd-agy-")
+            finally:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+            self.lock = os.open(self.snapshot.name, os.O_RDONLY)
+            fcntl.flock(self.lock, fcntl.LOCK_EX)  # in use: see agy_sweep
             copy = os.path.join(self.snapshot.name, "c.db")
             if not agy_copy(parent, leaf, copy):
                 self.__exit__()
@@ -1427,6 +1637,7 @@ class AgyDb:
 
     def __exit__(self, *exc):
         try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
             if self.conn is not None:
                 self.conn.close()
                 self.conn = None
@@ -1434,6 +1645,10 @@ class AgyDb:
             if self.snapshot is not None:
                 self.snapshot.cleanup()
                 self.snapshot = None
+            if self.lock is not None:
+                os.close(self.lock)
+                self.lock = None
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
 
 def agy_conversation(cwd):
@@ -1610,17 +1825,18 @@ def muse(cwd, cur):
             for i, res in enumerate(e.get("results") or []):
                 if isinstance(res, dict):
                     txt = str(res.get("text") or "")
-                    err = txt.startswith("tool failed")
+                    err, code = txt.startswith("tool failed"), None
                     # A shell result is JSON text: {"command", "exit_code", "output", ...}.
                     if txt.startswith("{"):
                         try:
                             j = json.loads(txt)
                             if isinstance(j, dict) and "output" in j:
-                                err = err or (j.get("exit_code") or 0) != 0
+                                code = j.get("exit_code")
+                                err = err or (code or 0) != 0
                                 txt = str(j.get("output") or "")
                         except Exception:
                             pass
-                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err))
+                    items.append(result_item("%s.%d" % (k, i), res.get("tool_call_id"), txt, err, code))
         elif ek == "terminal" and e.get("terminal") not in (None, "completed"):
             items.append({"k": k, "t": "note", "text": "Turn ended: %s" % first_line(str(e.get("reason") or e.get("terminal")), 160)})
         t = r.get("recorded_at")
@@ -1649,20 +1865,27 @@ def junie_sid_ok(sid):
 
 
 def junie_first_user(path):
-    """The first ## User prompt in a Junie transcript.md (the history list's fallback title)."""
+    """The first ## User prompt in a Junie transcript.md (the history list's fallback title).
+
+    Lines stream: the file is never read whole, and reading stops at the first prompt body."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+        fh = open(path, encoding="utf-8", errors="replace")
     except OSError:
         return None
-    for i, line in enumerate(lines):
-        if re.match(r"^##\s+User\s*$", line):
-            for body in lines[i + 1:]:
-                if re.match(r"^#{1,4}\s+", body):
-                    break
-                t = body.strip()
-                if t:
-                    return first_line(redact_text(t), 120)
+    with fh:
+        in_user = False
+        for line in fh:
+            if re.match(r"^##\s+User\s*$", line):
+                in_user = True
+                continue
+            if not in_user:
+                continue
+            if re.match(r"^#{1,4}\s+", line):
+                in_user = False
+                continue
+            t = line.strip()
+            if t:
+                return first_line(redact_text(t), 120)
     return None
 
 
@@ -2178,7 +2401,7 @@ def freehand(cwd, cur):
                 pending = k
         elif kind == "tool_result":
             err = (r.get("exit_code") or 0) != 0 or bool(r.get("killed"))
-            items.append(result_item(k, pending, freehand_output(path, r), err))
+            items.append(result_item(k, pending, freehand_output(path, r), err, None if r.get("killed") else r.get("exit_code")))
             pending = None
         elif kind == "finish":
             items.append({"k": k, "t": "note", "text": str(r.get("summary") or "")})
@@ -2353,7 +2576,139 @@ def live_report(found, hsid):
     if found.get("db"):
         out["db"] = found["db"]
     out["herdr_stale"] = bool(hsid) and found.get("how") in OWN_RECORD and found.get("sid") != hsid
+    if out["herdr_stale"]:
+        out["herdr"] = hsid  # the session herdr was behind with: the app trusts the report for that one only
     return out
+
+
+CHAINED = ("claude", "codex", "pi", "omp")  # agents whose logs are one JSONL file per session, named by its id
+JOIN_MIN = 100_000  # with less room than this left in a first read, the earlier session waits for Load earlier
+
+
+def log_head(path):
+    """A session log's first record and the time of its first record that has one (epoch ms)."""
+    head = None
+    with open(path, "rb") as f:
+        for _ in range(50):
+            try:
+                r = json.loads(f.readline() or b"{}")
+            except Exception:
+                continue
+            head = r if head is None else head
+            t = ts_of(r)
+            if t:
+                return head, t
+    return head or {}, None
+
+
+def pi_session(path):
+    """The session record of a pi or Oh My Pi log: its first record, or its second after a title."""
+    try:
+        with open(path, "rb") as f:
+            for _ in range(5):
+                r = json.loads(f.readline() or b"{}")
+                if r.get("type") == "session":
+                    return r
+    except Exception:
+        pass
+    return {}
+
+
+def earlier_log(agent, cwd, path, chain):
+    """The log of the session this pane was in just before the one in [path] (2.2.32), or None.
+
+    [chain] is the ids the app saw herdr name for this very pane, so another pane's session in the same
+    folder is never a candidate. Its log must also be from the same folder, be a main session and not a
+    subagent's, and have ended before this one began; a fork already holds the history it was made from.
+    Where herdr names no session, pi's and Oh My Pi's newest log in the folder is read: it may be another
+    pane's, so nothing goes above a log this pane was not in.
+    """
+    named = agent in ("pi", "omp")
+    if named and (log_sid(path) not in chain or pi_session(path).get("parentSession")):
+        return None
+    try:
+        head, began = log_head(path)
+    except OSError:
+        return None
+    if not began or (agent == "codex" and (head.get("payload") or {}).get("forked_from_id")):
+        return None
+    best = None
+    for sid in chain:
+        ref = (live_session(agent, cwd, None, sid) or {}).get("ref")
+        if not ref or ref == path:
+            continue
+        try:
+            head, first = log_head(ref)
+        except OSError:
+            continue
+        p = head.get("payload") or {}
+        if agent == "codex" and (p.get("id") != sid or p.get("cwd") != cwd or p.get("parent_thread_id") or not isinstance(p.get("source", ""), str)):
+            continue
+        if named and [pi_session(ref).get(k) for k in ("id", "cwd")] != [sid, cwd]:
+            continue
+        ended = mtime(ref)
+        # A log may get its last record moments after the next session starts (/new).
+        if first and first < began and ended * 1000 <= began + 10_000 and (best is None or ended > best[0]):
+            best = (ended, ref)
+    return best[1] if best else None
+
+
+def log_sid(path):
+    return re.split(r"[_/]", path[:-6])[-1][-36:]
+
+
+def join_earlier(agent, cwd, res, chain, live):
+    """Continues a chat above its session's first message with the pane's session before it (2.2.32).
+
+    A read from the start that reaches the session's beginning brings the end of the earlier one with it,
+    in the same 1.5 MB; a Load earlier read that reaches it points at the earlier log, for the next one.
+    Either way a divider stands between them. "from" and "start" say where the shown part begins. The keys
+    of an earlier session's items carry its id, since each log's keys are offsets that start over.
+    """
+    cur = res.get("cur") or {}
+    path = cur.get("file")
+    page = cur.get("earlier") is True
+    if agent not in CHAINED or not path or not (page or res.get("reset")):
+        return
+    if page and live and path != live:
+        for it in res["items"]:
+            it["k"] = "%s:%s" % (log_sid(path), it["k"])
+    if res.get("more") or not chain:
+        return
+    older = earlier_log(agent, cwd, path, chain)
+    if not older:
+        return
+    size = os.path.getsize(older)
+    began = log_head(path)[1]
+    clock = lambda s: time.strftime("%b %d, %H:%M", time.localtime(s))
+    res["items"].insert(0, {"k": "new:" + log_sid(path), "t": "note", "ts": began,
+                            "text": "Earlier session ended %s\nNew session started %s" % (clock(mtime(older)), clock(began / 1000))})
+    res["more"] = True
+    cur.update({"from": older, "start": size})
+    room = TAIL_BYTES - os.path.getsize(path)
+    if page or room < JOIN_MIN:
+        return
+    was = PIN.get("pin")
+    PIN["pin"] = older
+    try:
+        got = READERS[agent](cwd, {"file": older, "earlier": size, "page": room})
+    finally:
+        PIN.pop("pin") if was is None else PIN.update(pin=was)
+    if got and got["items"]:
+        join_earlier(agent, cwd, got, chain, path)
+        res["items"][:0] = got["items"]
+        res["more"] = got["more"]
+        cur.update({"from": got["cur"].get("from") or older, "start": got["cur"]["start"]})
+
+
+def with_earlier(agent, cwd, res, chain, live):
+    """[join_earlier], never at the cost of the chat itself."""
+    try:
+        if res and res.get("ok") is not False:
+            join_earlier(agent, cwd, res, chain, live)
+    except Exception:
+        pass
+    return res
 
 
 def reader_kind(agent):
@@ -2597,7 +2952,7 @@ def mask_args(args, limit=240):
 # is masked too (DB_PASSWORD=123456), except under a key that names a count or a limit (input_tokens=1234,
 # max_tokens: 4096), which is ordinary output.
 SECRET_KEY_WORDS = r"token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"
-STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
+STRONG_KEY = re.compile(r"(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key")
 # A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not.
 NOT_A_PASS = {"bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass", "onepass", "firstpass", "secondpass"}
 COUNT_KEY = {"tokens", "count", "limit", "len", "length", "size", "max", "min", "total", "timeout", "ttl", "expiry",
@@ -2634,8 +2989,8 @@ def key_value_secret(m):
             return False  # bypass=1, compass: north
         if ":" in sep and len(parts) == 1 and (key.isupper() or NUMBER_VALUE.fullmatch(bare)):
             return False  # a test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret
-        if all(w.endswith("pwd") for w in weak) and value[:1] in ("/", "~"):
-            return False  # PWD=/srv/app or OLDPWD=/tmp, the working folder
+        if "".join(parts) in ("pwd", "oldpwd") and value[:1] in ("/", "~"):
+            return False  # PWD=/srv/app or OLDPWD=/tmp, the working folder; MYSQL_PWD=/x is a password
     if NUMBER_VALUE.fullmatch(bare) and any(w in COUNT_KEY for w in parts):
         return False  # input_tokens=1234, max_tokens: 4096
     return True
@@ -3077,7 +3432,11 @@ def claude_tasks(cwd, log, open_files, titles=True):
             pass
     out = []
     for f in fs:
-        st = os.stat(f)
+        # A task file deleted between the glob and the read is gone; skip it.
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
         tid = os.path.basename(f)[:-7]
         running = os.path.realpath(f) in open_files
         row = {"id": tid, "file": f, "title": what.get(tid) or "Background task " + tid,
@@ -3178,13 +3537,17 @@ def active_shells(procs, agent):
     if agent == "opencode":
         runtime.update(p["pid"] for p in procs if p["ppid"] == root and detached(p, "opencode"))
     elif agent == "kiro":
+        def bundled(p, name):
+            cmd = p.get("cmd", "").partition(" ")[0]
+            return p["name"] == name and re.fullmatch(
+                r"(?:.*/)?kiro-cli/(?:runtime/[^/]+/)?" + name, cmd)
         bun = {p["pid"] for p in procs if p["ppid"] == root and p["name"] == "bun"}
         for p in procs:
             if p["ppid"] in bun and detached(p, "kiro-cli"):
                 runtime.update((p["ppid"], p["pid"]))
-            elif p["pid"] in bun and "/kiro-cli/bun" in p.get("cmd", ""):
+            elif p["pid"] in bun and bundled(p, "bun"):
                 runtime.add(p["pid"])
-            elif p["ppid"] in bun and p["name"] == "node" and "/kiro-cli/node" in p.get("cmd", ""):
+            elif p["ppid"] in bun and bundled(p, "node"):
                 runtime.update((p["ppid"], p["pid"]))
     out = []
     for p in procs:  # tree order: a parent comes before its children
@@ -3578,7 +3941,118 @@ def search_sessions(query, limit=60):
     hits.sort(key=lambda h: h["when"], reverse=True)
     return {"ok": True, "hits": hits[:limit]}
 
+# ---- 2.3.1: "Search chats", over the current chat log of each pane -----------------------------
+
+FIND_MIN = 3
+FIND_PAGES = 8          # reads of one log, newest first, TAIL_BYTES (1.5 MB) each
+FIND_PER_PANE = 10
+FIND_MOST = 100
+FIND_SECONDS = 20
+FIND_BEFORE, FIND_AFTER = 60, 100
+
+
+def fold(s):
+    """Lower case, character for character, so a place found in it is the same place in [s]."""
+    return "".join(c if len(c.lower()) != 1 else c.lower() for c in s)
+
+
+def find_page(st):
+    """One more read of a pane's log with the chat's own reader: (items, the cursor of the read before it or None, more)."""
+    LIVE.clear()
+    LIVE.update(st["live"])
+    PIN.clear()
+    if st["cur"].get("file"):
+        PIN["pin"] = st["cur"]["file"]
+    res = READERS[st["agent"]](st["cwd"], dict(st["cur"]))
+    if res is None:
+        raise LookupError("no session log found for its folder")
+    ncur, more = res.get("cur") or {}, bool(res.get("more"))
+    path, start = ncur.get("file"), ncur.get("start")
+    older = None
+    if more and path and isinstance(start, int) and 0 < start < st["cur"].get("earlier", start + 1):
+        older = {"file": path, "earlier": start}
+    return res["items"], older, more
+
+
+def find_chats(ask):
+    """Messages of the user and of each agent (not tool output) holding the text [ask]["q"], in the current chat log of
+    each pane in [ask]["panes"]. Plain text, without regard to case. Each log is read newest first, one part for every
+    pane before the next part for any, and nothing is written."""
+    q = fold(str(ask.get("q") or ""))
+    if len(q) < FIND_MIN:
+        return {"ok": False, "why": "type at least %d characters" % FIND_MIN}
+    deadline = time.time() + ask.get("seconds", FIND_SECONDS)
+    hits, more, unread, todo = [], [], [], []
+    for p in ask.get("panes") or []:
+        agent, cwd = reader_kind(p.get("agent")), p.get("cwd") or ""
+        if agent not in READERS or not cwd:
+            unread.append({"pane": p.get("id"), "why": "no log the app can read"})
+            continue
+        todo.append({"id": p.get("id"), "agent": agent, "cwd": cwd.rstrip("/") or "/", "sid": p.get("sid") or "",
+                     "cur": {}, "live": None, "found": 0})
+    for page in range(ask.get("pages", FIND_PAGES)):
+        for st in list(todo):
+            if time.time() >= deadline:
+                break
+            try:
+                if st["live"] is None:
+                    try:
+                        st["live"] = live_session(st["agent"], st["cwd"], st["id"], st["sid"]) or {}
+                    except Exception:
+                        st["live"] = {}
+                    if not st["live"] and st["sid"]:
+                        st["live"] = {"unwritten": st["sid"]}
+                items, older, st_more = find_page(st)
+            except Exception as e:
+                todo.remove(st)
+                if st["cur"]:
+                    more.append(st["id"])  # its newest part was searched
+                else:
+                    why = str(e) if isinstance(e, LookupError) else "its log could not be read (%s)" % type(e).__name__
+                    unread.append({"pane": st["id"], "why": why})
+                continue
+            over = False
+            for it in reversed(items):
+                if it.get("t") not in ("user", "text") or not isinstance(it.get("text"), str):
+                    continue
+                # Masked before the cut, so a secret split by it can't slip past the patterns.
+                text = redact_text(it["text"])
+                i = fold(text).find(q)
+                if i < 0:
+                    continue
+                if st["found"] >= FIND_PER_PANE:
+                    over = True
+                    break
+                st["found"] += 1
+                cut = lambda a, b: " ".join(text[a:b].split("\n")).encode("utf-8", "replace").decode("utf-8")
+                hits.append({"pane": st["id"], "k": it["k"], "ts": it.get("ts"), "who": "user" if it["t"] == "user" else "agent",
+                             "before": cut(max(0, i - FIND_BEFORE), i), "match": cut(i, i + len(q)),
+                             "after": cut(i + len(q), i + len(q) + FIND_AFTER)})
+            if older and not over:
+                st["cur"] = older
+            else:
+                todo.remove(st)
+                if over or st_more:
+                    more.append(st["id"])
+    for st in todo:
+        if st["cur"]:
+            more.append(st["id"])
+        else:
+            unread.append({"pane": st["id"], "why": "the search ran out of time"})
+    LIVE.clear()
+    PIN.clear()
+    hits.sort(key=lambda h: h["ts"] or 0, reverse=True)
+    return {"ok": True, "hits": hits[:FIND_MOST], "capped": len(hits) > FIND_MOST, "more": more, "unread": unread}
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "__find__":
+        try:
+            import base64
+            # Base64, so the words reach the program as they were typed, whatever the server's shell or locale.
+            done(find_chats(json.loads(base64.b64decode(sys.argv[2]).decode("utf-8"))))
+        except Exception as e:
+            done({"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])})
     if len(sys.argv) > 3 and sys.argv[1] == "__blob__":
         try:
             fetch_blob(sys.argv[2], sys.argv[3])
@@ -3640,6 +4114,9 @@ def main():
     # session the terminal is really in. Never with a pin (a history view stays on its session).
     pane = cur.pop("pane", None) if isinstance(cur.get("pane"), str) else None
     hsid = cur.pop("hsid", None) if isinstance(cur.get("hsid"), str) else None
+    # 2.2.32: the sessions the app saw this pane in, and the live session's log for a Load earlier read.
+    chain = [s for s in cur.pop("chain", None) or [] if isinstance(s, str) and SAFE_ID.fullmatch(s)]
+    live_log = cur.pop("live", None)
     live = {"at": 0.0, "report": None}
 
     def refresh_live(force=False):
@@ -3656,18 +4133,21 @@ def main():
         LIVE.clear()
         if found:
             LIVE.update(found)
+        elif hsid:
+            LIVE["unwritten"] = hsid
         live["report"] = live_report(found, hsid)
 
     reader = READERS.get(agent)
     if reader is None or not cwd:
         done({"ok": False, "why": "no log reader for this agent"})
     if follow:
+        end_with_the_channel()
         end = time.time() + min(follow, 600)
         first = True
         while time.time() < end:
             refresh_live(first)
             try:
-                res = reader(cwd.rstrip("/") or "/", cur)
+                res = with_earlier(agent, cwd.rstrip("/") or "/", reader(cwd.rstrip("/") or "/", cur), chain, live_log)
             except Exception as e:
                 res = {"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])}
             if res is None:
@@ -3697,7 +4177,7 @@ def main():
         return
     refresh_live(True)
     try:
-        res = reader(cwd.rstrip("/") or "/", cur)
+        res = with_earlier(agent, cwd.rstrip("/") or "/", reader(cwd.rstrip("/") or "/", cur), chain, live_log)
     except Exception as e:
         done({"ok": False, "why": "%s: %s" % (type(e).__name__, str(e)[:200])})
     if res is None:

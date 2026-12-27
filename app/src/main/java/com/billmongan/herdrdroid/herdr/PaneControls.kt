@@ -4,7 +4,7 @@ package com.billmongan.herdrdroid.herdr
 internal fun footerAgent(agent: String?): String? =
     if (agent != null && canonicalAgent(agent) == "junie") "junie" else ruleAgent(agent)
 
-private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave on|Brave off|Plan)\s+ctrl \+ b\s+⌘\s+(.+?)(?:\s+(\d+)% context used)?$""")
+private val junieFlag = Regex("""^[~/].*?\s+⚑\s+(Brave auto|Brave on|Brave off|Plan)\s+(?:ctrl|alt) \+ b\s+⌘\s+(.+?)(?:\s+(\d+)% context used)?$""")
 private val junieGauge = Regex("""\d+% context used""")
 
 // Only the bottom footer can authorize a toggle. Junie may wrap the gauge onto the next row.
@@ -18,7 +18,7 @@ internal fun junieFooter(screen: String): MatchResult? {
 }
 
 /**
- * 2.2.0 (Bill, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
+ * 2.2.0 (the user, 2026-11-22: "make sure all panes can change the mode like I can in Claude and also let
  * all panes change the thinking mode (omit any menus where not supported)"): the permission mode and
  * thinking level each agent can be switched to from the app, and how the app reads them back.
  *
@@ -80,6 +80,8 @@ object PaneControls {
         val absolute: Boolean = false,
         /** 2.2.2: after a press that didn't reach the target, stop where it is instead of pressing on round the cycle. */
         val returnByKey: Boolean = true,
+        /** 2.2.33: the key the screen names for this switch, where versions differ; null uses [key]. */
+        val keyOn: ((String) -> String?)? = null,
     ) {
         /**
          * The mode on [screen]. A custom reader still yields to [footerBypass] (2.2.2, from review): a
@@ -97,16 +99,21 @@ object PaneControls {
 
         /** What the dialog says about how a switch is made. */
         val how: String get() = when {
-            agent == "junie" -> "The app presses ${keyLabel(key)} once and checks the footer. If the change is unclear, check the pane."
+            agent == "junie" -> "The app presses ${keyLabel(key)} and checks the footer each time. If the change is unclear, check the pane."
             command != null && key.isNotEmpty() -> "The app uses the agent's own command or ${keyLabel(key)}, and reads the screen until it shows the mode you picked."
             command != null -> "The app types the agent's own command and reads the screen for the change."
             else -> "The app presses ${keyLabel(key)} until the footer shows the mode you picked, and goes back to where it started if it can't get there."
         }
     }
 
-    fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; else -> key }
+    fun keyLabel(key: String) = when (key) { "shift+tab" -> "Shift+Tab"; "alt+b" -> "Alt+B"; else -> key }
 
     private fun junieMode(screen: String): String? = junieFooter(screen)?.groupValues?.get(1)
+    /** A Junie before 26.12.2: its footer names Ctrl+B, and Brave is only on or off. */
+    private fun junieCtrlB(screen: String) = junieFooter(screen)?.value?.contains(Regex("""ctrl \+ b""")) == true
+    /** 2.2.33: Junie 26.12.2 names plan mode in its input row ("Plan >"), and its footer keeps the Brave flag. */
+    private val JUNIE_PLAN_ROW = Regex("""^\s*Plan\s+>\s""")
+    private fun juniePlans(screen: String) = stripAnsi(screen).lines().filter { it.isNotBlank() }.takeLast(4).any { JUNIE_PLAN_ROW.containsMatchIn("$it ") }
 
     /** The mode menu for [agent], or null when it has none. */
     fun modes(agent: String?): ModeSpec? = when (footerAgent(agent)) {
@@ -145,7 +152,7 @@ object PaneControls {
             "junie", "shift+tab", listOf("default", "plan"),
             listOf(ModeOption("default", "Default"), ModeOption("plan", "Plan")),
             maxPresses = 1, returnByKey = false,
-            reader = { screen -> junieMode(screen)?.let { if (it == "Plan") "plan" else "default" } },
+            reader = { screen -> junieMode(screen)?.let { if (it == "Plan" || juniePlans(screen)) "plan" else "default" } },
         )
         // Kiro CLI 3.5.0: Shift+Tab toggles its Plan agent and back ("Use Shift+Tab to switch back to
         // your previous agent"); the footer starts "Plan · " or "Default · ". Trust All Tools is a
@@ -236,12 +243,15 @@ object PaneControls {
     }
 
     private val AGY_MODE = Regex("""^\s*(Accept-edits|Plan|Auto) mode:""")
-    private val AGY_DEFAULT = Regex("""^\s*\? for shortcuts\b""")
+    /** 2.2.33 (Antigravity 1.6.1): the hint on the left turns to "esc to cancel" while it works, and the mode stands first on the right. */
+    private val AGY_DEFAULT = Regex("""^\s*(?:\? for shortcuts|esc to cancel)\b""")
+    private val AGY_CHIP = Regex("""^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(accept-edits|plan|auto)\s+·\s""")
 
     /** Antigravity's mode from the row under its input box, or null when that row shows neither a mode nor its default hint. */
     internal fun agyMode(screen: String): String? {
         val row = stripAnsi(screen).lines().lastOrNull { it.isNotBlank() } ?: return null
         AGY_MODE.find(row)?.let { return when (it.groupValues[1]) { "Accept-edits" -> "accept edits"; "Plan" -> "plan"; else -> "auto" } }
+        AGY_CHIP.find(row)?.let { return it.groupValues[1].replace('-', ' ') }
         return if (AGY_DEFAULT.containsMatchIn(row)) "default" else null
     }
 
@@ -256,7 +266,7 @@ object PaneControls {
     /** Oh My Pi's mode: "plan" with a Plan segment, null with another mode segment (Vibe, Goal, Loop), else "default". */
     internal fun ompMode(screen: String): String? {
         val seg = ompStatus(screen) ?: return null
-        if (seg.none { it.contains("⬢") }) return null
+        if (seg.none { it.contains("⬢") || OMP_LEVEL.containsMatchIn(it) }) return null
         if (seg.any { Regex("""^(\S+\s+)?Plan\b""").containsMatchIn(it) }) return "plan"
         if (seg.any { Regex("""^(\S+\s+)?(Vibe|Goal|Loop)\b""").containsMatchIn(it) }) return null
         return "default"
@@ -264,10 +274,15 @@ object PaneControls {
 
     private val OMP_EFFORT = Regex("""⬢[^>]*·\s*[○◔◑◒◕◉⦸⟳]\s*(min|low|med|high|xhigh|max|off|auto)\b""")
 
+    /** 2.2.33: Oh My Pi 19.6.1 puts the level's sign alone before the model ("◔ provider/model"). */
+    private val OMP_LEVELS = mapOf("○" to "minimal", "◔" to "low", "◑" to "medium", "◒" to "high", "◕" to "xhigh", "◉" to "max")
+    private val OMP_LEVEL = Regex("""^([○◔◑◒◕◉])\s+\S""")
+
     /** Oh My Pi's effort from its model segment ("⬢ model · ◒ high"); shown only for a thinking model. */
     internal fun ompEffort(screen: String): String? {
         val seg = ompStatus(screen) ?: return null
-        val m = seg.firstNotNullOfOrNull { OMP_EFFORT.find(it) } ?: return null
+        val m = seg.firstNotNullOfOrNull { OMP_EFFORT.find(it) }
+            ?: return seg.firstNotNullOfOrNull { OMP_LEVEL.find(it) }?.let { OMP_LEVELS[it.groupValues[1]] }
         return when (val l = m.groupValues[1]) { "min" -> "minimal"; "med" -> "medium"; else -> l }
     }
 
@@ -283,10 +298,13 @@ object PaneControls {
      */
     fun approvals(agent: String?): ModeSpec? = when (footerAgent(agent)) {
         "junie" -> ModeSpec(
-            "junie", "ctrl+b", listOf("off", "auto"),
-            listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true)),
-            maxPresses = 1, crossesApproveAll = true, returnByKey = false, title = "Brave",
-            reader = { when (junieMode(it)) { "Brave auto", "Brave on" -> "auto"; "Brave off" -> "off"; else -> null } },
+            // Junie 26.12.2: Alt+B goes auto, on, off (it was Ctrl+B with one Brave state before).
+            "junie", "alt+b", listOf("auto", "on", "off"),
+            listOf(ModeOption("off", "Off"), ModeOption("auto", "Brave auto (approves every tool)", approvesAll = true),
+                ModeOption("on", "Brave on (approves every tool)", approvesAll = true, offered = false)),
+            maxPresses = 2, crossesApproveAll = true, returnByKey = false, title = "Brave",
+            reader = { when (junieMode(it)) { "Brave auto" -> "auto"; "Brave on" -> if (junieCtrlB(it)) "auto" else "on"; "Brave off" -> "off"; else -> null } },
+            keyOn = { if (junieCtrlB(it)) "ctrl+b" else null },
         )
         "copilot" -> ModeSpec(
             "copilot", "", null,
@@ -344,6 +362,19 @@ object PaneControls {
         (current == null && spec.absolute) || current != null && (spec.crossesApproveAll || spec.options.none { it.approvesAll && it.name == current }) &&
             spec.options.any { it.name == current }
 
+    /** Claude's Shift+Tab order (its permission-modes page): Bypass and Auto come after Plan, each only where it is turned on. */
+    private val CLAUDE_ORDER = listOf("default", "accept edits", "plan", "bypass", "auto")
+
+    /**
+     * 2.2.33: whether the key's way from [from] to [to] can pass a mode that approves everything. Which of
+     * [CLAUDE_ORDER] a session has, the screen never says, so Bypass is taken to be there. Leaving such a mode passes nothing new.
+     */
+    fun mayPassApproveAll(spec: ModeSpec, from: String, to: String): Boolean {
+        val order = spec.cycle ?: CLAUDE_ORDER.takeIf { spec.agent == "claude" } ?: return false
+        val all = spec.options.filter { it.approvesAll }.map { it.name }.toSet()
+        return from !in all && from != to && all.any { it in order } && pressesOnCycle(order, from, to, all) == null
+    }
+
     /**
      * The presses from [from] to [to] on a known cycle, or null when the order is unknown or either
      * mode is not on it. [avoid]: none of the modes passed through on the way may be in it, so a switch
@@ -364,7 +395,9 @@ object PaneControls {
      */
     fun reachable(spec: ModeSpec, current: String?): List<ModeOption> {
         // 2.2.2: a mode that isn't offered (Copilot's Autopilot, Vibe's Smart approve) is never passed over either.
-        val avoid = spec.options.filter { it.approvesAll || !it.offered }.map { it.name }.toSet()
+        // 2.2.33: from one approve-all setting (Junie's Brave auto) past another to a safer one passes nothing new.
+        val avoid = if (spec.crossesApproveAll && spec.options.any { it.approvesAll && it.name == current }) emptySet()
+            else spec.options.filter { it.approvesAll || !it.offered }.map { it.name }.toSet()
         return spec.options.filter { o ->
             when {
                 o.name == current -> true

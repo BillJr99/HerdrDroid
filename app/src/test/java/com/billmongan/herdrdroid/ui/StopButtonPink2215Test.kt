@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill: "make the red stop button more red ... Maybe like a pink color"): Stop's container
+ * 2.2.15 (the user: "make the red stop button more red ... Maybe like a pink color"): Stop's container
  * is a pink red whose hue is far from the orange question cards, and its label stays readable.
  */
 class StopButtonPink2215Test {

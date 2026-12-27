@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.ui
 import com.billmongan.herdrdroid.herdr.Pane
 
 /**
- * What the pane's title bar shows while it opens (2.2.7, Bill: "during that time it puts a question
+ * What the pane's title bar shows while it opens (2.2.7, the user: "during that time it puts a question
  * mark and the title bar and the w2:p5 whatever tag instead of an actual agent like Claude ... maybe
  * there's like a loading.. and then it actually shows up so that the actual render is right the
  * first time").

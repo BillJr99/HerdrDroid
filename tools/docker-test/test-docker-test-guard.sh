@@ -40,7 +40,7 @@ chmod +x "$ROOT/bin/docker"
 
 GUARD_LINE="docker-test.sh was not run (local runs are turned off on this computer)"
 MARKER_L1='Local runs are off here. Run the same tests on a build host, e.g.'
-MARKER_L2='bill-dockrun --copy . -- ./gradlew --no-daemon testDebugUnitTest --tests "<pattern>"'
+MARKER_L2='run-on-build-host --copy . -- ./gradlew --no-daemon testDebugUnitTest --tests "<pattern>"'
 
 fail() { echo "FAIL [$1]: $2" >&2; shift 2; [ $# -eq 0 ] || cat "$@" >&2; exit 1; }
 

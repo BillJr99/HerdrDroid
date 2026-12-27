@@ -1,0 +1,22 @@
+
+[0m[38;5;4m────────────────────────────────────────────[0m
+
+ [0m[1m[38;5;5mRun this shell command? (needs the user:   [0m
+ [0m[1m[38;5;5mheredoc)[0m[38;5;5m                                   [0m
+ [0m[1m[38;5;5mpython3 - <<'PY'[0m[38;5;5m                           [0m
+ [0m[1m[38;5;5mv0 = f(0)[0m[38;5;5m                                  [0m
+ [0m[1m[38;5;5mv1 = f(1)[0m[38;5;5m                                  [0m
+ [0m[1m[38;5;5mv2 = f(2)[0m[38;5;5m                                  [0m
+ [0m[1m[38;5;5mv3 = f(3)[0m[38;5;5m                                  [0m
+ [0m[1m[38;5;5mv4 = f(4)[0m[38;5;5m                                  [0m
+ [0m[1m[38;5;5mPY[0m                                         
+
+ [0m[38;5;5m→ Yes[0m                                      
+   No                                       
+
+ [0m[2m↑↓ navigate[0m  [0m[2menter select[0m  [0m[2mescape/ctrl+c   [0m
+ [0m[2mcancel[0m                                     
+
+[0m[38;5;4m────────────────────────────────────────────[0m
+[0m[2m~/work/a-long-folder-name/that-is-cut...[0m
+[0m[2m0.0%/1.0M (auto)  llmproxy/flagship__free • [0m

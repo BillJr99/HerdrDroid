@@ -276,7 +276,10 @@ object Reflow {
         }
         // Logical rows come from Herdr. When unavailable, keeping the physical lines
         // preserves real newlines instead of guessing at wraps from character counts.
-        val body = raw.subList(0, footerAt)
+        // 2.3.6 row 76: omp's live status row is about the pane, not the turn, so it never
+        // stands above the question card in a chat without a log.
+        val ompStatus = agent.equals("omp", ignoreCase = true)
+        val body = raw.subList(0, footerAt).filterNot { ompStatus && OmpAsk.statusRow(it) }
         val (hermesEdge, hermesBlock) = if (hermes) hermesBlocks(body) else BooleanArray(0) to CharArray(0)
         val footer = (footerAt until raw.size)
             // The rule over Claude's or Hermes's box may carry the session's title: an edge, not text.
@@ -289,7 +292,7 @@ object Reflow {
             }
             .filter { it.isNotEmpty() }
             // An empty box's own hint ("describe a task for a new session") is not text either.
-            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it) }
+            .filterNot { (boxAt != null || (hermes && footerAt < raw.size)) && isComposerHint(agent, it.removePrefix("!").trim()) }
 
         val width = body.maxOfOrNull { it.length }?.coerceAtLeast(20) ?: 80
         // Grok's box rows and status row sit left of its text; they don't set the margin.

@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.ssh.SmallPackets
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
@@ -57,6 +58,12 @@ data class Server(
     /** The MSS for [smallPackets], kept within [com.billmongan.herdrdroid.ssh.SmallPackets.MIN]..MAX. */
     val mss: Int = com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT,
     val paneQuotaCommand: String? = null,
+    /**
+     * The id of another saved server whose agent accounts this one shares ("Same accounts as"),
+     * or null for this server's own accounts. Only the linked server's own readings are used,
+     * never a server it shares with, and a link to a server that is gone is treated as none.
+     */
+    val sameAccountsAs: String? = null,
 ) {
     val overWebSocket: Boolean get() = !wsUrl.isNullOrBlank()
     /** Legacy explicit MSS for migration. WebSocket connections have no TCP MSS choice here. */
@@ -82,6 +89,7 @@ data class Server(
         .put("smallPackets", smallPackets)
         .put("mss", mss)
         .put("paneQuotaCommand", paneQuotaCommand ?: JSONObject.NULL)
+        .put("sameAccountsAs", sameAccountsAs ?: JSONObject.NULL)
 
     companion object {
         private fun JSONObject.str(k: String) = optString(k).takeIf { !isNull(k) && it.isNotBlank() }
@@ -105,6 +113,7 @@ data class Server(
             backend = o.str("backend"),
             smallPackets = o.optBoolean("smallPackets", false),
             paneQuotaCommand = (o.opt("paneQuotaCommand") as? String)?.takeUnless(String::isBlank),
+            sameAccountsAs = (o.opt("sameAccountsAs") as? String)?.takeUnless(String::isBlank),
             mss = com.billmongan.herdrdroid.ssh.SmallPackets.clamp(o.optInt("mss", com.billmongan.herdrdroid.ssh.SmallPackets.DEFAULT)),
         )
     }
@@ -122,30 +131,58 @@ class ServerStore(context: Context) {
     fun get(id: String): Server? = all().firstOrNull { it.id == id }
 
     /**
-     * Saves [server]. Under the vault's read lock, so no save or delete lands in the middle of a
-     * migration pass (which holds the write lock and saves through [saveNow] itself); the lock is
-     * always taken before this store's own, in that order, so the two can't deadlock.
+     * Saves [server], on disk before it returns. 2.3.5: this uses no key and waits for no vault lock, so it may run on the
+     * main thread. Every change reads the list, changes it and writes it under one lock of the whole process ([writing]),
+     * so no two writers lose each other's record. A migration pass is such a writer too ([saveResealed]).
      */
-    fun save(server: Server) = Vaults.reading { synchronized(this) {
+    fun save(server: Server) = synchronized(writing) {
         val old = get(server.id)
         // A record still holding a secret sealed the old way never overwrites one already re-sealed
         // (1.3.2, from a code review: the app's copy of a server from before the migration, saved
         // again, put back a secret whose key the migration then deleted). A different secret the
         // user typed while the migration is unfinished is kept, and the next pass re-seals it.
-        write(all().filterNot { it.id == server.id } + keepResealed(server, old, Vaults.migrated()) { a, b ->
-            runCatching { PasswordVault.decrypt(a) == PasswordVault.decrypt(b) }.getOrDefault(false)
-        })
-    } }
+        // No two seals are alike, so a stale copy is known by the very text that was re-sealed.
+        val pairs = JSONObject(prefs.getString(RESEALED, null) ?: "{}")
+        write(all().filterNot { it.id == server.id } + keepResealed(server, old, prefs.getBoolean(OLD_KEYS_GONE, false)) { a, b -> pairs.optString(a) == b })
+    }
 
-    /** As [save]; every write is committed to disk before it returns (the migration relies on it). */
-    fun saveNow(server: Server) = save(server)
+    /** One record of a migration pass, [from] as the pass read it. A secret or a whole server that changed or went since stays as it is now. */
+    internal fun saveResealed(from: Server, to: Server) = synchronized(writing) {
+        val now = get(from.id) ?: return@synchronized
+        val pairs = JSONObject(prefs.getString(RESEALED, null) ?: "{}")
+        fun take(stored: String?, was: String?, new: String?): String? {
+            if (was == null || new == null || was == new) return stored
+            pairs.put(was, new)
+            return if (stored == was) new else stored
+        }
+        val next = now.copy(
+            passwordCipher = take(now.passwordCipher, from.passwordCipher, to.passwordCipher),
+            keyCipher = take(now.keyCipher, from.keyCipher, to.keyCipher),
+            keyPassCipher = take(now.keyPassCipher, from.keyPassCipher, to.keyPassCipher),
+        )
+        check(prefs.edit().putString(RESEALED, pairs.toString()).commit()) { "the disk took no record" }
+        write(all().map { if (it.id == next.id) next else it })
+    }
 
-    fun delete(id: String) = Vaults.reading { synchronized(this) { write(all().filterNot { it.id == id }) } }
+    /** Before the old keys go: false, and they stay, when a secret under them was saved after the pass had [seen] all. */
+    internal fun retireOldKeys(seen: List<Server>): Boolean = synchronized(writing) {
+        fun old(all: List<Server>) = all.flatMap { listOfNotNull(it.passwordCipher, it.keyCipher, it.keyPassCipher) }.filterNot { it.startsWith(Vaults.PW_PREFIX) }.toSet()
+        (old(seen).containsAll(old(all()))) && prefs.edit().putBoolean(OLD_KEYS_GONE, true).remove(RESEALED).commit()
+    }
+
+    fun delete(id: String) = synchronized(writing) { write(all().filterNot { it.id == id }) }
 
     private fun write(list: List<Server>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
         prefs.edit().putString("list", arr.toString()).commit()
+    }
+
+    private companion object {
+        val writing = Any()
+        /** The old seal of each secret that a pass re-sealed, and its new one, until the old keys are gone. */
+        const val RESEALED = "resealed"
+        const val OLD_KEYS_GONE = "oldKeysGone"
     }
 }
 
@@ -171,6 +208,9 @@ fun keepResealed(incoming: Server, stored: Server?, oldKeysGone: Boolean = true,
 /** App-wide choices, and the last usage reading for each agent on each server. */
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    // 2.3.1: the tool names that could be typed are gone, so an old one must not stay behind.
+    init { if (prefs.contains("toolNames")) prefs.edit().remove("toolNames").apply() }
 
     var agentMessagingEnabled: Boolean
         get() = prefs.getBoolean("agentMessagingEnabled", false)
@@ -256,6 +296,33 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("crossServerNoticeQuota", 95)
         set(v) = prefs.edit().putInt("crossServerNoticeQuota", v).apply()
 
+    /** 2.3.4: the servers whose coordinator is asked only when it is idle. One that was switched off before stays off. */
+    var coordinatorAdviceIdle: Set<String>
+        get() = prefs.getStringSet("coordinatorAdviceIdle", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("coordinatorAdviceIdle", v).apply()
+
+    var coordinatorAdviceOff: Set<String>
+        get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
+
+    /** 2.2.33: the servers whose agents are told how to ask questions and how approvals are answered. */
+    var approvalNoticeServers: Set<String>
+        get() = prefs.getStringSet("approvalNoticeServers", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("approvalNoticeServers", v).apply()
+
+    /** 2.3.0: the servers where a command card offers "Run as me". None until the user turns it on. */
+    var runAsMeServers: Set<String>
+        get() = prefs.getStringSet("runAsMeServers", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("runAsMeServers", v).apply()
+
+    /** 2.2.33: hours until a notice may be repeated in one session, 0 for once: messaging, and questions and approvals. */
+    var crossServerNoticeHours: Int
+        get() = prefs.getInt("crossServerNoticeHours", 0)
+        set(v) = prefs.edit().putInt("crossServerNoticeHours", v).apply()
+    var approvalNoticeHours: Int
+        get() = prefs.getInt("approvalNoticeHours", 0)
+        set(v) = prefs.edit().putInt("approvalNoticeHours", v).apply()
+
     /** 2.1.4: which notice each pane and agent session was sent, as JSON (see NoticeLedger). */
     var crossServerNoticeLedger: String
         get() = prefs.getString("crossServerNoticeLedger", "{}") ?: "{}"
@@ -292,10 +359,111 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watching", false)
         set(v) = prefs.edit().putBoolean("watching", v).apply()
 
+    /** 2.3.1: the answered questions ([com.billmongan.herdrdroid.herdr.AnswerLog]) and the reminders, both as JSON. */
+    var answerLog: String
+        get() = prefs.getString("answerLog", "") ?: ""
+        set(v) = prefs.edit().putString("answerLog", v).apply()
+
+    var reminders: String
+        get() = prefs.getString("reminders", "") ?: ""
+        set(v) = prefs.edit().putString("reminders", v).apply()
+
+    /** 2.2.33: quiet hours, as [com.billmongan.herdrdroid.notify.QuietHours] saves them; empty until they are set. */
+    var quietHours: String
+        get() = prefs.getString("quietHours", "") ?: ""
+        set(v) = prefs.edit().putString("quietHours", v).apply()
+
+    /** 2.2.33: the lines of the quiet summary notification, as JSON. */
+    var quietLines: String
+        get() = prefs.getString("quietLines", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("quietLines", v).apply()
+
+    /** 2.2.33: what the app saw since you left it ([com.billmongan.herdrdroid.away.AwayLog]). */
+    var awayLog: String
+        get() = prefs.getString("awayLog", "") ?: ""
+        set(v) = prefs.edit().putString("awayLog", v).apply()
+
+    /** 2.3.0: the "While you were away" summary last opened, by when you left. */
+    var awaySeen: Long
+        get() = prefs.getLong("awaySeen", 0)
+        set(v) = prefs.edit().putLong("awaySeen", v).apply()
+
+    /** 2.2.33: the "While you were away" summary, until the next one. */
+    var awayCard: String
+        get() = prefs.getString("awayCard", "") ?: ""
+        set(v) = prefs.edit().putString("awayCard", v).apply()
+
+    /** 2.3.2, the Summary page ([com.billmongan.herdrdroid.away.Away]): its finishes, when they were marked as read, and each server's last list. */
+    var summaryDone: String
+        get() = prefs.getString("summaryDone", "") ?: ""
+        set(v) = prefs.edit().putString("summaryDone", v).apply()
+
+    var summaryRead: Long
+        get() = prefs.getLong("summaryRead", 0)
+        set(v) = prefs.edit().putLong("summaryRead", v).apply()
+
+    var summaryNews: String
+        get() = prefs.getString("summaryNews", "") ?: ""
+        set(v) = prefs.edit().putString("summaryNews", v).apply()
+
+    /** 2.3.2: the daily "Morning summary" notification ([com.billmongan.herdrdroid.notify.MorningSummary]). */
+    var morningOn: Boolean
+        get() = prefs.getBoolean("morningOn", false)
+        set(v) = prefs.edit().putBoolean("morningOn", v).apply()
+
+    /** The minute of the day it comes. */
+    var morningAt: Int
+        get() = prefs.getInt("morningAt", 7 * 60)
+        set(v) = prefs.edit().putInt("morningAt", v).apply()
+
+    var morningCounts: String
+        get() = prefs.getString("morningCounts", "") ?: ""
+        set(v) = prefs.edit().putString("morningCounts", v).apply()
+
+    /** When the alarm that is set should go off; 0 for none. */
+    var morningDue: Long
+        get() = prefs.getLong("morningDue", 0)
+        set(v) = prefs.edit().putLong("morningDue", v).apply()
+
+    /** The day it last came, so it comes once a day. */
+    var morningSent: String
+        get() = prefs.getString("morningSent", "") ?: ""
+        set(v) = prefs.edit().putString("morningSent", v).apply()
+
+    /** 2.2.33: the agents whose next finished turn alerts ([com.billmongan.herdrdroid.Follows]). */
+    var followed: Set<String>
+        get() = prefs.getStringSet("followed", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("followed", v).apply()
+
+    /** 2.2.33: the last question put away in each pane's chat, as marks that hold no words ([com.billmongan.herdrdroid.ProseQuestions]). */
+    var dismissedQuestions: Set<String>
+        get() = prefs.getStringSet("dismissedQuestions", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("dismissedQuestions", v).apply()
+
+    /** 2.3.2: the per task quota limits, by "server|pane" ([com.billmongan.herdrdroid.herdr.TaskBudget.parse]). */
+    var taskBudgets: String
+        get() = prefs.getString("taskBudgets", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("taskBudgets", v).apply()
+
+    /** 2.2.32: keep the open server's SSH link up behind. Until it is chosen it follows [watching], whose service runs anyway. */
+    var keepConnected: Boolean
+        get() = prefs.getBoolean("keepConnected", watching)
+        set(v) = prefs.edit().putBoolean("keepConnected", v).apply()
+
     /** Also watch the other saved servers that can sign in without a prompt. */
     var watchOthers: Boolean
         get() = prefs.getBoolean("watchOthers", true)
         set(v) = prefs.edit().putBoolean("watchOthers", v).apply()
+
+    /** 2.3.1: the version this install first ran, so a first install never offers What's new. */
+    var whatsNewFirstVersion: String?
+        get() = prefs.getString("whatsNewFirstVersion", null)
+        set(v) = prefs.edit().putString("whatsNewFirstVersion", v).apply()
+
+    /** 2.3.1: versions whose What's new line the user has seen. */
+    var whatsNewSeen: Set<String>
+        get() = prefs.getStringSet("whatsNewSeen", emptySet()) ?: emptySet()
+        set(v) = prefs.edit().putStringSet("whatsNewSeen", v).apply()
 
     /** Models seen in each agent's panes, newest first: {"claude": ["claude-opus-5-5", ...]}. */
     var seenModels: String
@@ -308,15 +476,35 @@ class AppPrefs(context: Context) {
         null
     }
 
+    /** 2.2.32: "server|pane" of the panes the user switched to the Terminal view. */
+    var terminalPanes: Set<String>
+        get() = prefs.getStringSet("terminalPanes", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("terminalPanes", v).apply()
+
+    /** 2.2.32: the sessions each pane was seen in, by "server|pane" (see SessionChain). */
+    var paneSessions: String
+        get() = prefs.getString("paneSessions", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("paneSessions", v).apply()
+
     /** The last agent opened, "serverId|paneId", which the app opens again at startup. */
     var lastAgent: String?
         get() = optionalString("lastAgent", "")
         set(v) = prefs.edit().putString("lastAgent", v).apply()
 
-    /** Pinned sessions, one "serverId|tab label" per line, kept at the top of their group. */
+    /** Pinned sessions ([Pins]), one per line, in the order pinned. */
     var pinnedSessions: String
         get() = prefs.getString("pinnedSessions", "") ?: ""
         set(v) = prefs.edit().putString("pinnedSessions", v).apply()
+
+    /** The servers whose "Temporary" line is open. */
+    var openTemporary: Set<String>
+        get() = prefs.getStringSet("openTemporary", null).orEmpty()
+        set(v) = prefs.edit().putStringSet("openTemporary", v).apply()
+
+    /** The last message read in each chat ([com.billmongan.herdrdroid.transcript.ReadMarks]). */
+    var readMarks: String
+        get() = prefs.getString("readMarks", "") ?: ""
+        set(v) = prefs.edit().putString("readMarks", v).apply()
 
     /** When each pane turned done and when it was last open in the app: {"done": {...}, "seen": {...}}. */
     var seenPanes: String
@@ -356,7 +544,7 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("lightPalette", "STANDARD") ?: "STANDARD"
         set(v) = prefs.edit().putString("lightPalette", v).apply()
 
-    /** Saved prompts for the message box, as a JSON array of {name, text}. */
+    /** The saved messages ([com.billmongan.herdrdroid.SavedMessages]), as a JSON array; entries from before 2.2.33 hold only name and text. */
     var snippets: String
         get() = prefs.getString("snippets", "[]") ?: "[]"
         set(v) = prefs.edit().putString("snippets", v).apply()
@@ -395,7 +583,7 @@ class AppPrefs(context: Context) {
                     at = r.getLong("at"),
                     items = (0 until items.length()).map { i ->
                         val it = items.getJSONObject(i)
-                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null })
+                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null })
                     },
                 )
             }
@@ -407,18 +595,25 @@ class AppPrefs(context: Context) {
         readings.forEach { (agent, r) ->
             val items = JSONArray()
             r.items.forEach {
-                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: ""))
+                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: ""))
             }
             o.put(agent, JSONObject().put("at", r.at).put("items", items))
         }
         prefs.edit().putString("quota_$serverId", o.toString()).apply()
     }
 
+    /** 2.3.1: the limits and prices the user set for [serverId]'s OpenCode ([UseSettings]). No secrets. */
+    fun useSettings(serverId: String): UseSettings = UseSettings.parse(optionalString("use_$serverId").orEmpty())
+
+    /** Null forgets them, with the server. */
+    fun saveUseSettings(serverId: String, settings: UseSettings?) =
+        prefs.edit().apply { if (settings == null) remove("use_$serverId") else putString("use_$serverId", settings.toJson()) }.apply()
+
     fun forgetQuotas(serverId: String) = prefs.edit().remove("quota_$serverId").apply()
 }
 
 /**
- * The phone's saved secrets behind a fingerprint (1.3.1, Bill: "Fingerprint: yes, with a 4-hour
+ * The phone's saved secrets behind a fingerprint (1.3.1, the user: "Fingerprint: yes, with a 4-hour
  * window"). Saved passwords, imported key files with their passphrases, and the chats and question
  * history kept on the phone are sealed with AES-GCM keys in the Android Keystore that can only be
  * used for [WINDOW_SECONDS] after the user proved who they are, with a strong biometric or the
@@ -449,10 +644,16 @@ object Vaults {
     /**
      * Every seal and open takes the read side; [migrate] takes the write side for its whole run
      * (1.3.2), so nothing is sealed under a key the migration is about to delete, and no file it
-     * is re-sealing is written meanwhile.
+     * is re-sealing is written meanwhile. The key store is only asked by [KeyWorker] (2.3.5). The lock is taken here, by the
+     * caller: work on that one thread never waits for a lock.
      */
     val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
-    inline fun <T> reading(block: () -> T): T { val l = lock.readLock(); l.lock(); try { return block() } finally { l.unlock() } }
+    fun <T> reading(block: () -> T): T { val l = lock.readLock(); l.lock(); try { return KeyWorker.call(block) } finally { l.unlock() } }
+
+    /** Whether this phone has a key store at all. Every real one does; the unit tests' does not, unless they say so. */
+    private val there: Boolean get() = thereForTest ?: hasStore
+    private val hasStore by lazy { java.security.Security.getProvider("AndroidKeyStore") != null }
+    @Volatile internal var thereForTest: Boolean? = null
 
     private fun ks() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     internal fun has(alias: String) = runCatching { ks().containsAlias(alias) }.getOrDefault(false)
@@ -492,8 +693,8 @@ object Vaults {
      */
     internal fun renew(alias: String): SecretKey { runCatching { ks().deleteEntry(alias) }; return newKey(alias) }
 
-    /** True once [migrate] finished: the new keys exist and the old ones are gone. */
-    fun migrated(): Boolean = has(PW_NEW) && has(CH_NEW) && !has(PW_OLD) && !has(CH_OLD)
+    /** True once [migrate] finished: the new keys exist and the old ones are gone. Not for the main thread. */
+    fun migrated(): Boolean = KeyWorker.call { has(PW_NEW) && has(CH_NEW) && !has(PW_OLD) && !has(CH_OLD) }
 
     /** True when data still needs re-sealing under the new keys (and the phone can hold them). */
     fun migrationPending(ctx: Context): Boolean = deviceSecure(ctx) && !migrated()
@@ -501,8 +702,85 @@ object Vaults {
     fun deviceSecure(ctx: Context): Boolean =
         runCatching { (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure }.getOrDefault(false)
 
-    @Volatile private var checkedAt = 0L
-    @Volatile private var lastLocked = false
+    /** What the key store said of the lock at [at] (the clock that counts sleep). [unmigrated]: [migrated] was false. */
+    private class Look(val locked: Boolean, val unmigrated: Boolean, val at: Long)
+    private var last: Look? = null
+    /** Counts what makes a look that is still on its way worthless: an unlock, or the app or the phone going away. */
+    private var turn = 0
+    /** When the user last proved who they are to this app: its window runs from then. */
+    private var provedAt: Long? = null
+    private fun clock() = android.os.SystemClock.elapsedRealtime()
+
+    /**
+     * "Open" counts for [OPEN_MOST_MS], and never past the end of the window it was given for. Where the phone's own unlock
+     * began that window its end is not known, and it counts for [OPEN_UNSURE_MS] only.
+     */
+    private fun Look.open(now: Long): Boolean {
+        val end = provedAt?.plus(WINDOW_SECONDS * 1000L)
+        return !locked && now - at < OPEN_MOST_MS && if (end != null && at < end) now < end else now - at < OPEN_UNSURE_MS
+    }
+
+    /** Asks the key store. Never on the main thread; [KeyStoreSilent] when it does not answer. An answer that was overtaken is not kept. */
+    private fun look(): Look {
+        while (true) {
+            val (from, began) = synchronized(this) { turn to clock() }
+            val seen = KeyWorker.call { Look(asksForUnlock(), !migrated(), began) }
+            synchronized(this) { if (from == turn) { last = seen; return seen } }
+        }
+    }
+
+    private val looking = java.util.concurrent.atomic.AtomicBoolean()
+    /** Looks again for the main thread, which goes on meanwhile. */
+    private fun lookAside() {
+        if (!looking.compareAndSet(false, true)) return
+        KeyWorker.save {
+            val seen = try { runCatching { look() }.getOrNull() } finally { looking.set(false) }
+            if (seen?.locked == false) android.os.Handler(android.os.Looper.getMainLooper()).post { onOpen?.invoke() }
+        }
+    }
+
+    /**
+     * Runs [post], which shows or hides a text by [locked]. On the main thread with nothing recent known, the key store is asked
+     * first, off it, and [post] runs with the answer: a text is hidden because of a lock, not for want of a look. Without an
+     * answer it runs too, and hides.
+     */
+    fun whenKnown(post: () -> Unit) {
+        val known = synchronized(this) { last?.let { clock() - it.at < FRESH_MS } == true }
+        if (known || lockedOverride != null || !there || !KeyWorker.onMain()) return post()
+        KeyWorker.fetch({ locked() }) { post() }
+    }
+
+    /** Called on the main thread when it was told "locked" for want of an answer, and the answer is "open". */
+    @Volatile internal var onOpen: (() -> Unit)? = null
+
+    /** The app went behind, or the phone's screen went off: what was known of the lock counts no more. */
+    fun away() = synchronized(this) { turn++; last = null }
+
+    /**
+     * Whether the user must unlock before the saved secrets can be used; null while that is not known. It only says what is
+     * known, so it is for the main thread. [checkNeedsUnlock] asks.
+     */
+    fun needsUnlock(ctx: Context): Boolean? {
+        if (!deviceSecure(ctx)) return lockedOverride ?: false
+        if (lockedOverride == true || !there) return true
+        return synchronized(this) { last?.let { if (it.locked || it.unmigrated) true else if (it.open(clock())) false else null } }
+    }
+
+    /** As [needsUnlock], from the key store itself; null when it does not answer. */
+    fun checkNeedsUnlock(ctx: Context): Boolean? {
+        if (!deviceSecure(ctx) || lockedOverride == true || !there) return needsUnlock(ctx)
+        return try { look().let { it.locked || it.unmigrated } } catch (e: KeyStoreSilent) { null }
+    }
+
+    /** The last look is some time ago, so it is time for another one. */
+    internal val old: Boolean get() = synchronized(this) { last?.let { clock() - it.at >= FRESH_MS } == true }
+
+    /** What [migrate] says when nothing was left to do. */
+    internal const val MIGRATED = "already done"
+    private const val FRESH_MS = 10_000L
+    private const val OPEN_UNSURE_MS = 15_000L
+    private const val OPEN_MOST_MS = 300_000L
+
     /** Test-only override for [locked]; null in production. */
     @Volatile internal var lockedOverride: Boolean? = null
         private set
@@ -515,27 +793,38 @@ object Vaults {
     /**
      * True when the new keys can't be used now (the window has passed). False before migration
      * (the old keys need nobody), and for a key invalidated for good, which no unlock can fix
-     * ([invalidated] says so instead). Fails closed on anything unexpected. Kept for 15 seconds.
+     * ([invalidated] says so instead). Fails closed on anything unexpected. Kept for 10 seconds.
+     *
+     * 2.3.5: the main thread gets what is known, and "locked" when nothing is ([Look.open]); it never waits. Any other thread
+     * asks, and gets "locked" from a key store that does not answer.
      */
     fun locked(): Boolean {
         lockedOverride?.let { return it }
+        if (!there) return false
+        val now = clock()
+        val known = synchronized(this) { last?.let { (!it.open(now)) to (now - it.at < FRESH_MS) } }
+        if (known?.second == true) return known.first
+        if (KeyWorker.onMain()) { lookAside(); return known?.first ?: true }
+        return try { look().locked } catch (e: KeyStoreSilent) { true }
+    }
+
+    private fun asksForUnlock(): Boolean {
         if (!has(PW_NEW)) return false
-        val now = System.currentTimeMillis()
-        if (now - checkedAt < 15_000) return lastLocked
         val r = runCatching {
             aesGcm().init(Cipher.ENCRYPT_MODE, existing(PW_NEW) ?: return@runCatching false)
             false
         }
         val e = r.exceptionOrNull()
         invalidated = e is android.security.keystore.KeyPermanentlyInvalidatedException
-        lastLocked = e != null && !invalidated
-        checkedAt = now
+        val lastLocked = e != null && !invalidated
         android.util.Log.i("HerdrDroidVault", "lock check: ${if (lastLocked) "locked" else if (invalidated) "key invalidated" else "open"}" + (e?.let { " (${it.javaClass.simpleName})" } ?: ""))
         return lastLocked
     }
 
-    /** After a successful unlock: the window starts again, so the next check asks the Keystore afresh. */
-    fun justUnlocked() { checkedAt = 0L; lastLocked = false }
+    /** After a successful unlock: the window starts again. */
+    fun justUnlocked() = synchronized(this) { turn++; provedAt = clock(); last = Look(locked = false, unmigrated = false, at = clock()) }
+
+    internal fun resetForTest() = synchronized(this) { turn++; provedAt = null; last = null; thereForTest = null }
 
     /**
      * AES-GCM from the Android Keystore's own provider. Asked by name because the SSH library
@@ -556,7 +845,7 @@ object Vaults {
     internal fun cipher(mode: Int, key: SecretKey, iv: ByteArray? = null): Cipher = try {
         aesGcm().apply { if (iv == null) init(mode, key) else init(mode, key, GCMParameterSpec(128, iv)) }
     } catch (e: android.security.keystore.UserNotAuthenticatedException) {
-        checkedAt = System.currentTimeMillis(); lastLocked = true
+        synchronized(this) { last = Look(locked = true, unmigrated = last?.unmigrated == true, at = clock()) }
         throw VaultLocked(e)
     } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
         invalidated = true
@@ -577,26 +866,30 @@ object Vaults {
      */
     fun migrate(ctx: Context, store: ServerStore, chatDir: java.io.File): String {
         if (!deviceSecure(ctx)) return "no secure screen lock; the old keys stay"
-        if (migrated()) return "already done"
         val w = lock.writeLock()
         w.lock()
         try {
-            if (migrated()) return "already done"
-            newKey(PW_NEW); newKey(CH_NEW)
+            // Also on a phone that was done before 2.3.5: the store has to know that the old keys are gone.
+            if (migrated()) return MIGRATED.also { store.retireOldKeys(store.all()) }
+            KeyWorker.call { newKey(PW_NEW); newKey(CH_NEW) }
+            // Each step asks the key store on its own and waits no longer than its limit, so this pass always ends and frees the
+            // lock. What it opened comes back here before it is sealed: the key store's thread never waits for the lock held here.
+            var seen = emptyList<Server>()
             val r = Migrator(
-                servers = { store.all() },
-                saveServer = { store.saveNow(it) },
+                servers = { store.all().also { seen = it } },
+                saveServer = { to -> store.saveResealed(seen.first { it.id == to.id }, to) },
                 isNewSecret = { it.startsWith(PW_PREFIX) },
-                resealSecret = { PasswordVault.sealNew(PasswordVault.decrypt(it)) },
+                resealSecret = { old -> PasswordVault.decrypt(old).let { KeyWorker.call { PasswordVault.sealNew(it) } } },
                 dir = chatDir,
                 isNewFile = { ChatVault.isNew(it) },
-                resealFile = { ChatVault.sealNew(ChatVault.open(it)) },
+                resealFile = { old -> ChatVault.open(old).let { KeyWorker.call { ChatVault.sealNew(it) } } },
                 unreadable = ::badSeal,
             ).run()
             if (!r.complete) return "not finished (${r.stoppedAt}); the old keys stay and it runs again at the next unlock"
             // Everything is under the new keys, checked twice: only now do the old ones go.
-            val gone = listOf(PW_OLD, CH_OLD).all { a -> runCatching { ks().deleteEntry(a) }.isSuccess && !has(a) }
-            justUnlocked()
+            if (!store.retireOldKeys(seen)) return "not finished (a password was saved meanwhile); the old keys stay and it runs again at the next unlock"
+            val gone = KeyWorker.call { listOf(PW_OLD, CH_OLD).all { a -> runCatching { ks().deleteEntry(a) }.isSuccess && !has(a) } }
+            look()
             return "re-sealed ${r.secrets} secret(s) and ${r.files} chat file(s)" +
                 (if (r.setAside > 0) ", set aside ${r.setAside} the old key couldn't open" else "") +
                 (if (gone) "; old keys removed" else "; an old key could not be removed yet (nothing is sealed with it now)")
@@ -612,7 +905,7 @@ object Vaults {
  * A Keystore key that can't be used now: outside its fingerprint window (1.3.1), or [permanent]ly
  * invalidated (1.3.2). Either way the data it sealed is kept, never deleted as damaged.
  */
-class VaultLocked(cause: Throwable, val permanent: Boolean = false) : Exception("HerdrDroid is locked: unlock it to read", cause)
+open class VaultLocked(cause: Throwable, val permanent: Boolean = false, message: String = "HerdrDroid is locked: unlock it to read") : Exception(message, cause)
 
 /** Encrypts saved passwords and key files with an AES key that never leaves the Android Keystore (see [Vaults]). */
 object PasswordVault {
@@ -702,9 +995,10 @@ object ChatVault {
 object SshKeyVault {
     private fun ks() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    fun exists(alias: String): Boolean = runCatching { ks().containsAlias(alias) }.getOrDefault(false)
+    // 2.3.5: each asks on [KeyWorker], and throws [KeyStoreSilent] when nothing answers.
+    fun exists(alias: String): Boolean = KeyWorker.call { runCatching { ks().containsAlias(alias) }.getOrDefault(false) }
 
-    fun generate(alias: String) {
+    fun generate(alias: String): Unit = KeyWorker.call {
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
         gen.initialize(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
@@ -715,13 +1009,13 @@ object SshKeyVault {
         gen.generateKeyPair()
     }
 
-    fun publicKey(alias: String): PublicKey? = runCatching { ks().getCertificate(alias)?.publicKey }.getOrNull()
+    fun publicKey(alias: String): PublicKey? = KeyWorker.call { runCatching { ks().getCertificate(alias)?.publicKey }.getOrNull() }
 
-    fun provider(alias: String): KeyProvider? {
+    fun provider(alias: String): KeyProvider? = KeyWorker.call {
         val store = ks()
-        val priv = store.getKey(alias, null) as? PrivateKey ?: return null
-        val pub = store.getCertificate(alias)?.publicKey ?: return null
-        return object : KeyProvider {
+        val priv = store.getKey(alias, null) as? PrivateKey ?: return@call null
+        val pub = store.getCertificate(alias)?.publicKey ?: return@call null
+        object : KeyProvider {
             override fun getPrivate(): PrivateKey = priv
             override fun getPublic(): PublicKey = pub
             override fun getType(): KeyType = KeyType.ECDSA256
@@ -729,7 +1023,7 @@ object SshKeyVault {
     }
 
     fun delete(alias: String) {
-        runCatching { ks().deleteEntry(alias) }
+        KeyWorker.call { runCatching { ks().deleteEntry(alias) } }
     }
 }
 

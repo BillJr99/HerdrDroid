@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.8 (Bill, 2026-11-24: "Hermes will ask a question occasionally that does not render in chat for
+ * 2.2.8 (the user, 2026-11-24: "Hermes will ask a question occasionally that does not render in chat for
  * you, so please fix that"): Hermes's classic CLI prompts, as its pane draws them, from
  * screens/hermes/derived-2.2.8-question (derived from hermes_cli's own program text; demo content).
  * Every state of the clarify panel and the dangerous-command approval, and the lines they leave once
@@ -25,7 +25,7 @@ class HermesQuestion228Test {
             assertEquals(name, listOf("1", "2", "3"), p.choices.map { it.keys })
             assertEquals(name, focus, p.selected)
             assertTrue(name, p.hermesClarify && p.numberKeys && !p.terminalReview)
-            // 2.2.15 (Bill: "arrows to the option, then Enter"): from the highlight the card was read with.
+            // 2.2.15 (the user: "arrows to the option, then Enter"): from the highlight the card was read with.
             val toSecond = focus.toInt().let { f -> List(kotlin.math.abs(2 - f)) { if (2 > f) "down" else "up" } } + "enter"
             assertEquals(name, toSecond, menuKeys(p, p.choices[1]))
             assertTrue("$name waits whatever herdr says", hermesScreenWaiting(screen(name)))

@@ -6,7 +6,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 2.2.7 Send a secret (Bill, 2026-11-23: "a string or file that I'd like to send to the agent but
+ * 2.2.7 Send a secret (the user, 2026-11-23: "a string or file that I'd like to send to the agent but
  * not through the chat pane ... it would return just the path"). A separate path from the chat's
  * attach ([Herdr.uploadVerified] stays as it was): the secret goes over the SSH command's stdin
  * only, into ~/.herdrdroid/secrets (0700) as a 0600 file, and only its path comes back for the
@@ -22,7 +22,7 @@ object SecretDrop {
 
     private val random = SecureRandom()
 
-    /** The neutral label Bill typed (or a picked file's name), as a safe file-name part; null when nothing is left. */
+    /** The neutral label the user typed (or a picked file's name), as a safe file-name part; null when nothing is left. */
     fun label(raw: String?): String? =
         raw?.replace(Regex("[^A-Za-z0-9._-]"), "_")?.trim('_', '.', '-')?.take(60)?.ifBlank { null }
 
@@ -116,7 +116,7 @@ object SecretDrop {
     /**
      * Saves [bytes] as [name] in the secrets folder and returns the checked receipt. A size or
      * checksum mismatch is set aside (kept 0600, never deleted) and written once more under a new
-     * name; wrong permissions are refused with the path, so Bill can remove it. Logs only the byte
+     * name; wrong permissions are refused with the path, so the user can remove it. Logs only the byte
      * count, the try and the result.
      */
     suspend fun upload(label: String?, text: Boolean, bytes: ByteArray, run: Run, max: Int = MAX_BYTES): UploadReceipt {
@@ -147,8 +147,16 @@ object SecretDrop {
         throw UploadMismatch(last ?: "it couldn't be checked")
     }
 
-    /** 2.2.17: [text] is a path in the secrets folder (as the save returned it), never put back into a draft. */
-    fun isSecretPath(text: String): Boolean = text.trim().let { it.startsWith("/") && "/$DIR/" in it && it.none(Char::isWhitespace) }
+    /**
+     * 2.2.20: what is typed to [agent] for the saved [path]. Claude Code keeps a message that begins with "/" in its own
+     * queue until its turn ends, as it does a command, while it reads any other message in mid turn. So words go first there.
+     */
+    fun pathMessage(agent: String?, path: String): String = if (agent.equals("claude", true)) PATH_LEAD + path else path
+
+    private const val PATH_LEAD = "Secret file: "
+
+    /** 2.2.17: [text] is a path in the secrets folder, as the save returned it or as a [pathMessage]: never put back into a draft. */
+    fun isSecretPath(text: String): Boolean = text.trim().removePrefix(PATH_LEAD).let { it.startsWith("/") && "/$DIR/" in it && it.none(Char::isWhitespace) }
 }
 
 /** 2.2.7: the secret arrived whole, but the computer didn't keep it private; the path isn't put in the chat. */
@@ -237,7 +245,7 @@ sealed class SecretOutcome {
 }
 
 /**
- * 2.2.7: sends one secret to [SecretTarget]'s server. 2.2.17 (Bill, 2026-12-08: a secret went out once as
+ * 2.2.7: sends one secret to [SecretTarget]'s server. 2.2.17 (the user, 2026-12-08: a secret went out once as
  * Hermes's "User attached file" message and its path was also left in the input line as a draft): its path
  * then goes to that pane as exactly one message, sent and submitted by the app's guarded send, and is never
  * put into a message box or the pane's input line. A target that is gone (or a server not connected) before
@@ -375,7 +383,7 @@ fun secretNotice(o: SecretOutcome): String = when (o) {
 }
 
 /**
- * 2.2.17 (Bill, 2026-12-08: "2.2.16 said a secret delivery could not be confirmed even though it was delivered"):
+ * 2.2.17 (the user, 2026-12-08: "2.2.16 said a secret delivery could not be confirmed even though it was delivered"):
  * Hermes's terminal turns a message that starts with an existing file's path (a Send a secret path) into
  * "[User attached file: <path>]", then a new line and the rest (hermes_cli cli_tui_runtime_mixin.py,
  * `_detect_file_drop`), and logs that. This gives back the text that was typed, so the phone can tell its own

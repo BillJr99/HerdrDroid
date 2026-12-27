@@ -1,0 +1,221 @@
+package com.billmongan.herdrdroid
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.runtime.MutableState
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.hermes.HermesSession
+import com.billmongan.herdrdroid.questions.GatewayPromptKey
+import com.billmongan.herdrdroid.questions.HermesPromptCard
+import com.billmongan.herdrdroid.questions.HermesPromptOpenTokens
+import com.billmongan.herdrdroid.ssh.Credentials
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.HerdrSsh
+import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.transcript.CachedChat
+import com.billmongan.herdrdroid.transcript.ChatStore
+import java.time.Duration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * hd231-lows-from-230, AppViewModel area: the other-server watcher starts with no server open,
+ * a submitted warning clears when currentness lapses, a failed chat eviction lifts its fence,
+ * notification answers survive an uncaught failure, startup stops at the user's tap, an update
+ * follow re-guards between its two reads, a moved folder keeps the Hermes guess, a failed
+ * connect keeps the one-use prompt token, and a superseded lost-Enter watch is joined.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppViewModelLows231Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    private val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+    private val server = Server(id = "fixture-g", name = "FixtureG", host = "127.0.0.1", port = 1, user = "fixg", herdrPath = "/fixture/herdr")
+
+    @After fun close() {
+        vm.clearForTest()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** hd230-18: toggling Watch others on with no server open still starts the fleet. */
+    @Test fun watchOthersStartsFleetWithNoServerOpen() {
+        vm.changeWatchOthers(false)
+        assertNull(vm.fleet)
+        vm.changeWatchOthers(true)
+        assertNotNull("the fleet must start even with no server open", vm.fleet)
+    }
+
+    /** A saved chat that could not be cleared stays out of sight: it may belong to an earlier agent of the pane. */
+    @Test fun aChatThatCouldNotBeClearedStaysHidden() {
+        val dir = java.nio.file.Files.createTempDirectory("lows-chat").toFile()
+        try {
+            val store = ChatStore(dir, { it }, { it })
+            assertTrue(store.save("srv", "p", CachedChat(emptyList(), "", false, null)))
+            dir.setWritable(false)
+            org.junit.Assume.assumeFalse("root can delete it anyway", dir.canWrite())
+            vm.chatStoreForTest = store
+            vm.saveLaneForTest = Dispatchers.Main.immediate
+            clearPersistedChat("srv", "p")
+            pump(2)
+            assertTrue("the old chat must not come back", evicting().isNotEmpty())
+        } finally {
+            vm.chatStoreForTest = null
+            vm.saveLaneForTest = null
+            dir.setWritable(true)
+            dir.deleteRecursively()
+        }
+    }
+
+    /** hd230-38: Servers' tap stops the startup attempts. */
+    @Test fun startupStopsWhenTheUserCancels() {
+        fun silent(id: String, port: Int) = Server(id = id, name = id.uppercase(), host = "127.0.0.1", port = port,
+            user = "u", herdrPath = "h", fingerprint = "SHA256:$id", passwordCipher = id)
+        state("servers", listOf(silent("s1", 1), silent("s2", 2)))
+        vm.prefs.lastAgent = "s1|p1"
+        vm.autoOpen()
+        vm.cancelStarting()
+        pump(6)
+        assertEquals("the startup loop must stop at the user's tap", 1, field("connectRun").getInt(vm))
+    }
+
+    /** hd230-44: a connect that never lands keeps the one-use prompt token. */
+    @Test fun failedConnectKeepsThePromptToken() {
+        val fake = LowsFake2("idle", agent = "claude")
+        open(fake)
+        state("link", Link.OFFLINE)
+        val tokens = field("hermesPromptOpenTokens").get(vm) as HermesPromptOpenTokens
+        val key = tokens.issue(HermesPromptCard("fixture-g", GatewayPromptKey("sess", "prm", 1L),
+            HermesSession("sess", "t", "p", 0.0, "app", false, null), approval = false, since = 0L))
+        vm.openHermesPromptFromNotification(key)
+        pump(14)
+        assertTrue("the question must be reported unavailable", vm.notice.orEmpty().contains("no longer available"))
+        assertTrue("a failed connect must not consume the one-use token", tokens.recognized(key))
+    }
+
+    // ---- harness -------------------------------------------------------------------------------
+
+    private fun open(fake: LowsFake2) {
+        field("herdr").set(vm, fake.client)
+        state("servers", listOf(server))
+        state("current", server)
+        state("link", Link.CONNECTED)
+        state("panes", listOf(fake.pane))
+        vm.screen = Screen.Agent(fake.pane.id)
+    }
+
+    private fun pump(seconds: Int) {
+        repeat(seconds * 4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250)); Thread.sleep(15) }
+    }
+
+    private fun field(name: String) = vm.javaClass.getDeclaredField(name).also { it.isAccessible = true }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun state(name: String, value: Any?) {
+        (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+    }
+
+    private fun clearPersistedChat(serverId: String, paneId: String) {
+        val m = AppViewModel::class.java.getDeclaredMethod("clearPersistedChat",
+            String::class.java, String::class.java, java.lang.Boolean.TYPE).also { it.isAccessible = true }
+        m.invoke(vm, serverId, paneId, true)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun evicting(): Map<*, *> = field("chatDiskEvicting").get(vm) as Map<*, *>
+
+    private class LowsFake2(
+        @Volatile var screen: String,
+        val agent: String = "grok",
+        val cwd: String = "/fixture",
+        val sessionId: String? = null,
+        val terminalId: String = "t1",
+        val throwOnRecent: Boolean = false,
+        val poisonVisibleOnce: Boolean = false,
+        val gateSends: Boolean = false,
+        val terminalFlip: Boolean = false,
+    ) : Herdr.Commands {
+        val ssh = HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null })
+        val client = Herdr(ssh, "/fixture/herdr", Backend.TUI, null, this)
+        override var connection: Any? = Any()
+        val pane = Pane("w1:p1", "w1:t1", "w1", agent, Status.IDLE, "", cwd, scrollOffset = 0, terminalId = terminalId, sessionId = sessionId)
+        @Volatile var enters = 0
+        @Volatile var paneGets = 0
+        private var poisonLeft = if (poisonVisibleOnce) 1 else 0
+        private val sendGate = Mutex(locked = true)
+        val sendTexts = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun releaseSends() = sendGate.unlock()
+
+        override suspend fun bulk(command: String): ExecResult = answer(command)
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = answer(command)
+
+        private fun paneJson(): String {
+            val terminal = if (terminalFlip && paneGets % 2 == 0) "t2" else terminalId
+            return "{\"pane_id\":\"w1:p1\",\"workspace_id\":\"w1\",\"tab_id\":\"w1:t1\",\"agent\":\"$agent\"," +
+                "\"agent_status\":\"idle\",\"cwd\":\"$cwd\",\"terminal_id\":\"$terminal\",\"scroll\":{\"offset_from_bottom\":0}}"
+        }
+
+        private suspend fun answer(command: String): ExecResult {
+            // Usage-snapshot reads embed the script (which mentions 'send-keys'): route them to the
+            // snapshot answer like the green fakes instead of swallowing them.
+            if ("boot_id" in command && "'w1:p1'" in command && "hashlib" in command)
+                return if (Regex("[0-9a-f]{64}").containsMatchIn(command)) ok("sent")
+                else ok(JSONObject().put("occupant", "occ").put("visible", screen).toString())
+            if ("boot_id" in command) return ok("")
+            if ("'pane' 'list'" in command) {
+                val p = paneJson()
+                return ok("{\"result\":{\"panes\":[$p]}}\n@@herdrdroid-tabs@@\n{\"result\":{\"tabs\":[{\"tab_id\":\"w1:t1\",\"label\":\"x\"}]}}")
+            }
+            if ("'pane' 'get' 'w1:p1'" in command) {
+                paneGets++
+                return ok("{\"result\":{\"pane\":${paneJson()}}}")
+            }
+            if ("'--source' 'recent'" in command) {
+                if (throwOnRecent) throw CancellationException("lows-test cancelled read")
+                val n = Regex("'--lines' '(\\d+)'").find(command)?.groupValues?.get(1)?.toInt() ?: 200
+                return ok(screen.lines().takeLast(n).joinToString("\n"))
+            }
+            if ("'--source' 'visible'" in command) {
+                if (poisonLeft > 0) {
+                    poisonLeft--
+                    throw CancellationException("lows-test poisoned viewport read")
+                }
+                return ok(screen)
+            }
+            if ("hashlib" in command && "'w1:p1'" in command)
+                return if (Regex("[0-9a-f]{64}").containsMatchIn(command)) {
+                    ok("sent")
+                } else ok(JSONObject().put("occupant", "occ").put("visible", screen).toString())
+            if ("'send-keys'" in command) {
+                if (gateSends) withContext(NonCancellable) { sendGate.lock(); sendGate.unlock() }
+                if ("'enter'" in command) enters++
+                return ok("$OCCUPANT_PASSED_MARK\n")
+            }
+            runAlertFixtureGuard(command, "w1:p1", paneJson(), screen, ::sendPart)?.let { return it }
+            if ("'send-text'" in command) return sendPart(command)
+            if ("'agent' 'prompt'" in command) return ok("")
+            return ExecResult(1, "", "not in the fake: $command")
+        }
+
+        private fun sendPart(command: String): ExecResult {
+            if ("'send-text'" in command) sendTexts += command.substringAfter("'pane' ")
+            return ok("")
+        }
+
+        private fun ok(out: String) = ExecResult(0, out, "")
+    }
+}

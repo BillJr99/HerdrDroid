@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 2.2.15 (Bill, 2026-12-04): background task rows show their whole command on one line (a long press shows all of
+ * 2.2.15 (the user, 2026-12-04): background task rows show their whole command on one line (a long press shows all of
  * it), say how a finished task ended, and open its output on a tap. Agents that only report a count of subagents
  * get a row that opens the "transcript not available" note. Rows from the sanitized /bg-tasks-2215/work.json.
  */

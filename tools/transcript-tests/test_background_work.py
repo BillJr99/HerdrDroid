@@ -113,6 +113,21 @@ class BackgroundWork(unittest.TestCase):
             working = idle + [dict(proc(6, 5, 5, "bash"), cmd="bash -c pytest -q")]
             self.assertEqual([6], [p["pid"] for p in reader.active_shells(working, "kiro")])
 
+    def test_versioned_kiro_runtime_is_idle_but_real_children_count(self):
+        with tempfile.TemporaryDirectory() as home:
+            reader = load(home)
+            base = "/home/user/.local/share/kiro-cli/runtime/3.10.2-915c798b7412724c/"
+            rows = [proc(1, 0, 0, "kiro-cli"),
+                    dict(proc(2, 1, 1, "bun"), cmd=base + "bun --no-env-file"),
+                    dict(proc(3, 2, 2, "node"), cmd=base + "node --experimental-wasm-modules")]
+            self.assertEqual([], reader.active_shells(rows, "kiro"))
+            rows += [proc(4, 3, 3, "bash"), proc(5, 4, 4, "pytest"),
+                     dict(proc(6, 1, 1, "bun"), cmd="bun test " + base + "bun"),
+                     dict(proc(7, 2, 2, "node"), cmd="node " + base + "node")]
+            jobs = reader.active_shells(rows, "kiro")
+            self.assertEqual([4, 5, 6, 7], [p["pid"] for p in jobs])
+            self.assertEqual(3, reader.count_jobs(jobs))
+
     def test_subagent_zero_requires_a_readable_metadata_directory(self):
         with tempfile.TemporaryDirectory() as home:
             reader = load(home)

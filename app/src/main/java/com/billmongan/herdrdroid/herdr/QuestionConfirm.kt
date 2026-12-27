@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /*
- * When a question card is trusted (2.2.2, Bill: "sometimes it shows the text from the chat as the
+ * When a question card is trusted (2.2.2, the user: "sometimes it shows the text from the chat as the
  * question rather than the actual question itself and then it updates to be the actual question
  * ... my messages actually show up as answers in the question card ... it'd be nice if it just
  * rendered properly and ... took its time to render").
@@ -45,12 +45,19 @@ internal fun readingQuestionCard(agent: String): Prompt = Prompt(
 internal fun readingAlertText(agent: String): String = "$agent is asking a question. Open HerdrDroid to see it."
 
 /**
+ * 2.2.20: the one decision on when Junie's or Freehand's "open the terminal" card ([dialogForTerminal]) may show: after two
+ * equal reads, in the card and before its alert, since one read can catch the dialog half drawn. Until then the app says it
+ * is reading the question. The app's shared question states (reading, read,
+ * failed) have to ask this too: while reading, such a card is the "reading it" card. Alerts come only through here.
+ */
+internal fun unreadDialogMayBeHalfDrawn(p: Prompt): Boolean = p.terminalReview && p.choices.isEmpty() && (p.junieDialog || p.freehandPicker)
+
+/**
  * Whether [p]'s content must be confirmed before it shows: a card with options, or the fallback card
  * that shows part of the screen with keys. Cards that only lead to the terminal (and say so in the
  * app's own words, or show a command for review only) and Claude's sessions-list card are not.
  */
-internal fun needsConfirmation(p: Prompt): Boolean =
-    !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
+internal fun needsConfirmation(p: Prompt): Boolean = unreadDialogMayBeHalfDrawn(p) || !p.unreadQuestion && !p.readingQuestion && !p.claudeBackground && !p.historyReviewOnly &&
         (p.choices.isNotEmpty() || (!p.terminalReview && p.region.orEmpty().any { it.isNotBlank() } && p.region != listOf(UNREAD_SCREEN)))
 
 /**
@@ -64,9 +71,14 @@ internal fun selfFramed(p: Prompt): Boolean =
     // heading, the "enter continue · esc skip" footer as the screen's last row and a single highlight; Vibe's: its
     // exact box). Its heading is no top edge [dialogRead] knows, so before this the chat card never left "reading".
     // 2.2.15: a queued Codex question is proven by its parser (the queue title, count row and hint row, exactly).
+    // 2.2.20: Junie's dialogs are proven by their parsers (exact rows, nothing under them). Junie indents its rules past
+    // the two columns [topEdge] allows, so before this its cards said the app could not read the question.
+    // 2.2.20: the same for Freehand's picker, whose heading has a blank row under it.
     // 2.2.17: Codex's resume-directory picker after an update is proven by its own heading, four options and footer.
-    p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
-    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p == GROK_PRIVACY_PROMPT
+    // 2.3.1: Oh My Pi's approval box is proven whole by [ompToolApproval]. Its card can hold the command from the log, or the
+    // note that a part is hidden (2.2.33), which its screen alone never gives, so such a card never counted as read.
+    p.ompApproval || p.piCall != null || p.updateAvailable || p.codexQueued || p.compactAsk != null || p.codexResumePicker || p.limitNotice ||
+    p.ompAsk != null || p.ompForm != null || p.guardedShortcutApproval || p.hermesClarify || p.openCodeQuestionFrame != null || p.openCodePermission || p.numberKeys || p.museQuota || p.museTrust || p.museAsk && p.choices.isNotEmpty() || p.junieDialog || p.freehandPicker || p == GROK_PRIVACY_PROMPT
 
 /**
  * One read's card: [topped] when its top is proven (an edge from which the same card reads, with no
@@ -80,12 +92,16 @@ internal data class QuestionRead(val prompt: Prompt, val topped: Boolean, val co
  * parser already proved from a verified live read (pi's question).
  */
 internal fun questionRead(text: String, p: Prompt, agent: String?, version: String?, blocked: Boolean, framed: Boolean = false): QuestionRead {
+    // 2.2.33: OpenCode's form with no key hint row runs off the terminal, or is still being drawn: it counts as such.
+    if (p.openCodeQuestionFrame != null && p.shownParts().blocks.any { it.text == OPENCODE_BELOW_SCREEN_NOTE })
+        return QuestionRead(p, topped = true, complete = false)
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
-    @Suppress("NAME_SHADOWING") val text = if (!agent.equals("claude", true) || isVerifiedTallAsk(text)) text
-        else withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(text))
+    @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text, agent).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }
     val plain = stripAnsi(text)
     if (p.claudeAsk && (claudeGutteredTabAsk(plain, styled = text) == p || claudeGutteredVisibleAsk(plain, styled = text) == p ||
+            // 2.2.33: a typed answer stands where its row's label was, so [dialogRead] never found the row.
+            claudeLiveCheckboxWriteIn(plain, styled = text) == p ||
             claudeVisibleCheckboxAsk(plain, styled = text) == p || claudeVisibleClippedSubmit(plain) == p ||
             (claudeVisibleSubmitReview(plain) == p &&
                 (TAB_CURRENT_MARK in plain ||
@@ -95,9 +111,25 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
             (p.topOffScreen && !p.terminalReview &&
                 claudeTailAskWithVisibleOptions(plain, text)?.let { claudeTailMatchesLiveOptions(it, p) } == true)))
         return QuestionRead(p, topped = true, complete = true)
+    // 2.2.33: a card whose text came from the agent's log, or that says that its start is above, is not the card its screen
+    // gives; the screen's own, with the same options, proves it. Before, such a card never came up.
+    if (p.claudeAsk && !p.terminalReview && loggedAskFits(plain, p)) return QuestionRead(p, topped = true, complete = true)
+    if (p.claudeAsk && !p.terminalReview) detectPrompt(text, blocked, agent, version)?.forCard()
+        ?.takeIf { it != p && !it.terminalReview && claudeTailMatchesLiveOptions(it, p) }
+        ?.let { return questionRead(text, it, agent, version, blocked).copy(prompt = p) }
     val rows = claudeDialogWindow(plain.lines(), agent)
     val styledRows = if (p.claudeAsk) alignStyledWindow(text, rows) else null
     return if (p.choices.isEmpty()) regionRead(rows, p, agent) else dialogRead(rows, p, agent, version, blocked, styledRows)
+}
+
+/**
+ * 2.2.33: [p], completed from Claude's log ([claudeAskLogReview]: its question's end, every option and one highlight are
+ * those on the screen), still has the screen's rows, and "↑ 8 more lines" over the footer says that they are all the dialog's.
+ */
+private fun loggedAskFits(plain: String, p: Prompt): Boolean {
+    val rows = withoutClaudeChromeUnderDialog(stripUntrustedAnsi(sanitizeLivePaneText(plain))).lines().map { it.trimEnd() }.dropLastWhile(String::isBlank)
+    val footer = claudeAskFooterStart(rows)
+    return footer > 0 && p.region == rows && CLAUDE_SINGLE_CLIP_COUNT.matches(rows[footer - 1].trim())
 }
 
 private fun claudeTailMatchesLiveOptions(tail: Prompt, p: Prompt): Boolean {
@@ -111,10 +143,10 @@ private fun claudeTailMatchesLiveOptions(tail: Prompt, p: Prompt): Boolean {
         t.choices.map { it.keys to it.label } == c.choices.map { it.keys to it.label }
 }
 
-private fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()
+internal fun letters(s: String) = s.filter(Char::isLetterOrDigit).lowercase()
 private val CHECKBOX_PREFIX = Regex("""^\[[ xX✓✔]\]\s+|^[☐☒✔✓☑◉○●◯]\s+""")
 /** A choice's label as it shows on its row: letters and digits only, the start of it. */
-private fun headOf(c: Choice) = letters(c.label.replace(CHECKBOX_PREFIX, "")).take(12)
+internal fun headOf(c: Choice) = letters(c.label.replace(CHECKBOX_PREFIX, "")).take(12)
 private fun indentOf(row: String) = row.length - row.trimStart().length
 
 /**
@@ -123,7 +155,7 @@ private fun indentOf(row: String) = row.length - row.trimStart().length
  * rule across most of a frame, a bare frame row, a tab bar, the agent's own status row, or a short
  * header row ("Do you want to proceed?").
  */
-private fun topEdge(row: String, width: Int): Boolean {
+internal fun topEdge(row: String, width: Int): Boolean {
     val t = row.trim()
     if (t.isEmpty()) return false
     val indent = indentOf(row)
@@ -146,6 +178,22 @@ private val ECHO_ROW = Regex("""^[❯›]\s+(?!\d{1,2}[.)\s])\S""")
 /** The same, numbered: the user's own numbered message echoed at the left edge ("❯ 1. text"). */
 private val NUMBERED_ECHO_ROW = Regex("""^[❯›]\s+\d{1,2}[.)]\s""")
 
+private val NUMBERED_ROW = Regex("""^[\s│┃]*[❯›>]?\s*(\d{1,2})[.)]\s""")
+
+internal val CHECKBOX_LABEL = Regex("""^\[[ xX✓✔]]\s+""")
+
+/**
+ * 2.2.33: a Claude question without its whole footer, one of whose options would not be Claude's. A preview's border stands in
+ * a label; or a label is on no row alone, so a description may be part of it; or no row is for a typed answer, as every
+ * question has, so what was typed stands as an option. Then the keys, not a card. The review step has no such row either.
+ */
+private fun halfDrawnAsk(rows: List<String>, first: Int, p: Prompt): Boolean {
+    val labels = p.choices.map { it.label.replace(CHECKBOX_LABEL, "") }
+    if (labels.any { l -> l.any { it in "┌┐└┘│├┤" } }) return true
+    if (rows.take(first).none(::claudeAskTab) || "Submit answers" in labels) return false
+    return labels.none(::isClaudeTypeSomethingLabel) || labels.any { l -> rows.none { letters(l) in letters(it) } }
+}
+
 /** How many rows with text may sit between a dialog's last option and its footer. */
 private const val FOOTER_WITHIN = 8
 /** How far above its first option a dialog's top edge may be, and how many edges are tried. */
@@ -154,12 +202,14 @@ private const val EDGES_TRIED = 24
 
 /** Reads in a row of the same dialog that confirm it when its top is proven but it draws no footer. */
 internal const val FALLBACK_READS = 4
+/** The same for OpenCode's form that runs off the terminal: its own parser proved its frame and its options. */
+internal const val CUT_FORM_READS = 3
 /** Complete reads that keep differing (a counter in the dialog) before the newest one shows. */
 internal const val GIVE_UP_READS = 6
 /** Reads that never prove a dialog before its card says the app couldn't read the question. */
 internal const val UNREAD_AFTER = 8
 
-private fun widthOf(rows: List<String>) = rows.maxOfOrNull { it.trimEnd().length } ?: 0
+internal fun widthOf(rows: List<String>) = rows.maxOfOrNull { it.trimEnd().length } ?: 0
 
 /**
  * What [p]'s dialog proves on this read: its top (the nearest edge above the options, or the title
@@ -182,15 +232,23 @@ internal fun dialogRead(
     var at = rows.indexOfLast { letters(it).contains(heads.last()) && !isDialogFooterRow(it, agent) }
     if (at < 0) return unproven
     val last = at
-    for (h in heads.dropLast(1).asReversed()) {
+    // 2.2.33: the row with the option's own number first. A description that names the option ("Continue fixing lane-a")
+    // stood in for it, and the real first row above then read as an echoed prompt.
+    // Only over the dialog's own footer: a screen that lost it proves nothing new.
+    val keys = p.choices.filter { it.keys != OMP_STEER }.map { it.keys }
+    val footed = (last + 1..rows.lastIndex).filter { rows[it].isNotBlank() }.take(FOOTER_WITHIN)
+        .any { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
+    for ((i, h) in heads.withIndex().toList().dropLast(1).asReversed()) {
         val from = if (p.horizontal) at else at - 1
-        at = (from downTo maxOf(0, at - 12)).firstOrNull { letters(rows[it]).contains(h) } ?: return unproven
+        val near = (from downTo maxOf(0, at - 12)).filter { letters(rows[it]).contains(h) }
+        at = near.firstOrNull { footed && NUMBERED_ROW.find(rows[it])?.groupValues?.get(1) == keys[i] } ?: near.firstOrNull() ?: return unproven
     }
     val first = at
     val footer = (last + (if (p.horizontal) 0 else 1)..rows.lastIndex).filter { rows[it].isNotBlank() }
         .take(FOOTER_WITHIN).firstOrNull { isDialogFooterRow(rows[it], agent) || claudeAskFooterAt(rows, it) }
     // The user's echoed message (numbered or not) as a menu with nothing of a dialog above or under it: the chat, never a card.
     val echoed = footer == null && (ECHO_ROW.containsMatchIn(rows[first]) || NUMBERED_ECHO_ROW.containsMatchIn(rows[first]))
+    if (agent.equals("claude", true) && (last + 1..rows.lastIndex).none { claudeAskFooterAt(rows, it) } && halfDrawnAsk(rows, first, p)) return unproven
     val width = widthOf(rows)
     val edges = (first - 1 downTo maxOf(0, first - TOP_WITHIN)).filter { topEdge(rows[it], width) }.take(EDGES_TRIED)
         // The title row over an edge (Kiro's tool), but not over a header row, which may be the chat's own prose.
@@ -299,7 +357,7 @@ internal class QuestionConfirm {
             if (family == s.family) { s.lastId = id; return shown() }
             s.run = if (s.lastId == id) s.run + 1 else 1
             s.lastId = id
-            if (s.run >= (if (read.complete) 2 else FALLBACK_READS)) return shown()
+            if (s.run >= (if (read.complete) 2 else if (p.openCodeQuestionFrame != null) CUT_FORM_READS else FALLBACK_READS)) return shown()
             if (read.complete && ++s.differing >= GIVE_UP_READS) return shown(gaveUp = true)
             if (!read.complete) s.differing = 0
         } else {
@@ -311,6 +369,17 @@ internal class QuestionConfirm {
 
     /** True when [read]'s card may show: confirmed now, or a card that needs no confirming. */
     fun offer(key: String, read: QuestionRead?): Boolean = decide(key, read).shows == CardShows.CARD
+
+    /**
+     * A background preview of [key]: primes [seen] and answers what a first read would, without
+     * counting towards confirmation (2.2.20: the preview is not one of the two reads that confirm).
+     */
+    fun preview(key: String, read: QuestionRead?): Verdict {
+        seen += key
+        if (read == null) { forget(key); return Verdict(CardShows.NONE) }
+        if (!needsConfirmation(read.prompt)) { forget(key); return Verdict(CardShows.CARD) }
+        return Verdict(CardShows.READING)
+    }
 
     fun forget(key: String) { states.remove(key) }
 }
@@ -383,9 +452,11 @@ private val CLAUDE_PREVIEW_OPTION = Regex("""^\s*[❯›]?\s*\d{1,2}[.)]\s+(\S.*
 // to edit in Vim · esc to cancel" (multi-select), with no "to navigate". None was a footer, so the
 // multi-select step, its Next button and a typed "Other" answer had no card.
 private val CLAUDE_ASK_FOOTER_OPEN = Regex(
-    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch|enter to (?:submit|confirm) · ctrl\+g to edit[^·]*) · """,
+    """^(?:enter to select|↑/↓ to navigate|tab/arrow keys to navigate|←/→ to switch|space to toggle|enter to (?:submit|confirm) · ctrl\+g to edit[^·]*) · """,
     RegexOption.IGNORE_CASE,
 )
+
+private val CLAUDE_EDIT_FOOTER_OPEN = Regex("""^enter to (?:submit|confirm) · ctrl\+g to edit[^·]*$""", RegexOption.IGNORE_CASE)
 
 internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (it.length > 180 || !CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(it)) return false
@@ -393,21 +464,24 @@ internal fun claudeAskFooter(row: String): Boolean = row.trim().let { it ->
     if (!lower.endsWith(" · esc to cancel")) return false
     val select = "enter to select" in lower
     val submit = "enter to submit" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
-    val toggle = "space to toggle" in lower && "←/→ to switch" in lower
+    // 2.2.20: a lone multi-select question has no other tab to switch to: "↑/↓ to navigate · space to toggle · esc to cancel".
+    val toggle = "space to toggle" in lower && ("←/→ to switch" in lower || "to navigate" in lower || lower.startsWith("space to toggle"))
     val confirm = "enter to confirm" in lower && ("to navigate" in lower || "ctrl+g to edit" in lower)
     select || submit || toggle || confirm
 }
 
 internal fun claudeAskFooterSpan(rows: List<String>, index: Int): Int {
     if (index !in rows.indices) return 0
-    val first = rows[index].trim()
-    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first)) return 0
+    // 2.2.33: at about 40 columns the row ends inside "ctrl+g to edit in Vim" or at the dot behind it, whose space was
+    // trimmed. The joined rows are still checked whole.
+    val first = rows[index].trim().let { if (it.endsWith("·")) "$it " else it }
+    if (!CLAUDE_ASK_FOOTER_OPEN.containsMatchIn(first) && !CLAUDE_EDIT_FOOTER_OPEN.containsMatchIn(first)) return 0
     if (claudeAskFooter(first)) return 1
     var joined = first
     for (span in 2..3) {
         val next = rows.getOrNull(index + span - 1)?.trim() ?: break
         if (next.isEmpty()) break
-        joined = "$joined $next"
+        joined = "${joined.trimEnd()} $next"
         if (claudeAskFooter(joined)) return span
     }
     return 0
@@ -434,14 +508,17 @@ private fun claudeAskHasAskCue(rows: List<String>, before: Int): Boolean {
 internal fun claudeAskFooterStart(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last < 0) return -1
-    for (start in last downTo maxOf(0, last - 2)) {
+    // 2.2.33: the longest one first. "enter to select · esc to cancel" is a whole footer by itself, so at 40 columns the row
+    // above it ("↑/↓ to navigate · ←/→ to switch ·") was read as part of the last option.
+    for (start in maxOf(0, last - 2)..last) {
         val span = claudeAskFooterSpan(rows, start)
         if (span > 0 && start + span - 1 == last) {
             val footer = rows.subList(start, last + 1).joinToString(" ").lowercase()
             // Narrow Ask footers drop "to navigate" and look like a plain permission footer
             // ("Enter to select · Esc to cancel"); require an Ask structural cue in that case.
             // 2.2.19: "enter to confirm" is also the footer of Claude's other pickers, so it needs the Ask's own cue.
-            val confirm = "enter to confirm" in footer
+            // 2.2.20: so does the lone multi-select's, which Claude's own lists share.
+            val confirm = "enter to confirm" in footer || "space to toggle" in footer && "←/→ to switch" !in footer
             if (!confirm && ("to navigate" in footer || "←/→ to switch" in footer) || claudeAskHasAskCue(rows, start)) {
                 return start
             }
@@ -495,7 +572,7 @@ internal fun isClaudeLabelContinuation(
     if (inDescription) return false
     val t = plainRow.trim()
     val firstWord = t.substringBefore(' ')
-    // 2.2.15 (Bill: a long question "didn't render in chat view"): a row with no style at all in a styled read is
+    // 2.2.15 (the user: a long question "didn't render in chat view"): a row with no style at all in a styled read is
     // either a wrapped label (drawn in the default colour) or a row the plain history read added above the styled
     // screen ([mergeHistoryReads]), whose grey is lost. A label wraps only when its next word did not fit on the
     // row above, so such a row continues the label only then; a description row taken for one swallowed half of
@@ -679,11 +756,13 @@ internal fun buildClaudeAskPrompt(
         writeInFocused = nativeEditor
         if (nativeEditor) writeInMax = (wrapWidth - 9).coerceAtLeast(1)
         if (!isClaudeTypeSomethingLabel(custom.label)) {
-            val checked = parts.tabs.any { it.current && it.done } && custom.label.endsWith(" ✔")
-            if ((!checked && !nativeEditor) || custom.descParts.isNotEmpty() ||
-                beforeRule.last().index != custom.rowIndex) return review()
-            val value = if (checked) custom.label.removeSuffix(" ✔").trimEnd() else custom.label
-            if (value.isBlank() || value.any(Char::isISOControl) || custom.lastLabelRowLen >= wrapWidth - 1) return review()
+            // 2.2.32: a long answer wraps, and Claude's tick stays at the end of its first row.
+            val first = CLAUDE_TABBED_CHOICE.matchEntire(beforeRule.first { it.index == custom.rowIndex }.value)!!.groupValues[3].trimEnd()
+            val checked = parts.tabs.any { it.current && it.done } && first.endsWith(" ✔")
+            if (!checked && !nativeEditor) return review()
+            val value = (listOf(if (checked) first.removeSuffix(" ✔").trimEnd() else first) +
+                beforeRule.filter { it.index > custom.rowIndex }.map { it.value.trim() }).joinToString(" ")
+            if (value.isBlank() || value.any(Char::isISOControl) || beforeRule.last().value.trimEnd().length >= wrapWidth - 1) return review()
             writeIn = value.takeUnless { isClaudeTypeSomethingLabel(it) && nativeEditor }
             writeInMax = (wrapWidth - 9).coerceAtLeast(1)
             custom.label = "Type something."
@@ -776,7 +855,13 @@ internal fun claudeGutteredTabAsk(
     if ((rule < 0 && (recovered || parsedTabs.isNotEmpty() && !plainAskBar(window[bar]))) ||
         options.let { if (rule >= 0) it.take(rule) else it }.any {
             CLAUDE_TABBED_CHECKBOX.containsMatchIn(it.value) || CLAUDE_CLIPPED_ACTION.matches(it.value)
-        }) return null
+        }) {
+        // 2.2.20: a lone multi-select ("Ask · Title") has no tab bar for that parser; it is read, and answered in the terminal.
+        if (recovered || singleHeaderMatch == null) return null
+        val asked = claudeAskQuestionLines(question)
+        return Prompt(asked.joinToString(" ") { it.text }.trim(), emptyList(), region = window.subList(bar, window.size), terminalReview = true,
+            parts = questionParts(asked).copy(tabs = listOf(QTab(singleTitle!!, done = false, current = true))), claudeAsk = true)
+    }
 
     val lines = claudeAskQuestionLines(question)
     val title = lines.joinToString(" ") { it.text }.trim()
@@ -899,7 +984,7 @@ private val CLAUDE_SMALL_CLIP_COUNT = Regex("""^↑ [1-3] more lines?$""")
 internal val CLAUDE_COMPACT_ASK_INDICATOR = Regex("""^(?:[↑↓] ([1-9][0-9]*) more lines?\s*·\s*)?\+[1-9][0-9]* more options?(?:\s*·\s*Options? .+ selected)?$""")
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
+ * 2.2.19 (the user, 2026-12-17: "ClAude says it can't read the pane screen and isn't rendering the question"): an Ask in
  * Claude's compact view (or its list with "↓ 4 more"), as a review card with the rows shown and the question's top marked as off screen. Its
  * [Prompt.topOffScreen] sends it to the tall-question recovery and the session-log question; it is never misread as
  * a numbered list and never ends as "couldn't read". Null when the screen is not that view.
@@ -1352,14 +1437,14 @@ internal fun claudeVisibleSubmitReview(text: String): Prompt? {
     return claudeRecoveredSubmitReview(rows.drop(bar).joinToString("\n"), recovered = false)
 }
 
-/** "Offload A:  Yes, move them (Recommended)": a step's title, a colon, two or more spaces, its answer. */
-private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S[^:]*):\s{2,}(\S.*)$""")
+/** "Offload A:  Yes, move them (Recommended)": a step's title, a colon, two or more spaces, its answer. The title may hold a colon ("Time: start"). */
+private val CLAUDE_PLAIN_REVIEW_ROW = Regex("""^(\S.*?):\s{2,}(\S.*)$""")
 
 /** What Claude's review step shows for a step left unanswered (an untouched multi-select); never in its result. */
 internal const val CLAUDE_NOT_ANSWERED = "Not answered"
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "The submit answers slide of a multi question card in Claude didn't render"):
+ * 2.2.19 (the user, 2026-12-17: "The submit answers slide of a multi question card in Claude didn't render"):
  * the review step under the plain bar, as Claude Code 2.1.351 draws it (captured at 60 and 134 columns):
  *
  *     Ask  Offload A ✔   Disk v4 ✔   Tooling ✔   Submit
@@ -1514,8 +1599,8 @@ internal fun claudeRecoveredSubmitReview(text: String, recovered: Boolean = true
     if (content.size < 3) return null
     val submitRow = content[content.lastIndex - 1]
     val cancelRow = content.last()
-    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value) ?: return null
-    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value) ?: return null
+    val submit = CLAUDE_SUBMIT_CHOICE.matchEntire(submitRow.value.trimEnd()) ?: return null
+    val cancel = CLAUDE_CANCEL_CHOICE.matchEntire(cancelRow.value.trimEnd()) ?: return null
     val focused = listOf("1" to submit.groupValues[1], "2" to cancel.groupValues[1])
         .singleOrNull { it.second.isNotEmpty() }?.first ?: return null
     val summary = content.dropLast(2).let {
@@ -1727,7 +1812,7 @@ internal fun claudeClippedAskReview(text: String): Prompt? {
 
 /** Keep an identifiable Claude dialog readable without making unconfirmed choices actionable. */
 /**
- * [claudeReviewPreviewDrawn], and 2.2.15 (Bill: "It still doesn't render all questions"): a review with no options of
+ * [claudeReviewPreviewDrawn], and 2.2.15 (the user: "It still doesn't render all questions"): a review with no options of
  * its own lists the numbered rows Claude draws under the question, so the question reads whole in the chat.
  */
 internal fun claudeReviewPreview(text: String, parsed: Prompt?, maxRows: Int = 80): Prompt? =

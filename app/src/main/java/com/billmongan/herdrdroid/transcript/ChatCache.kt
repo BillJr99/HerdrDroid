@@ -8,7 +8,7 @@ import java.io.File
 /**
  * One agent's chat kept on the phone: what it showed, where its log was read up to ([cursor]),
  * where the shown part begins ([start] in [file]) and which agent it belongs to. Going back to the
- * agent shows these items at once, then reads only what was added after [cursor] (1.2.9, Bill:
+ * agent shows these items at once, then reads only what was added after [cursor] (1.2.9, the user:
  * "Let's cache better so that we don't have to re-pull so much").
  */
 data class CachedChat(
@@ -27,7 +27,88 @@ data class CachedChat(
     val logTimes: Map<String, Long> = emptyMap(),
     /** The time shown on each item with no label of its own (2.1.4, [Transcript.stampShown]); kept so it doesn't change on reload. */
     val shown: Map<String, Long> = emptyMap(),
+    /** The session herdr named for the pane when this was kept (2.2.32); a copy for another one is not shown. */
+    val session: String? = null,
+    /** The pane's terminal and a digest of the computer it was read on (2.2.32); what tells it apart with no session. */
+    val terminal: String? = null,
+    val host: String? = null,
 )
+
+/** The open chat's generous in-memory limits (2.3.5 step 2): past these, older items leave memory. */
+const val OPEN_CHAT_MAX_ITEMS = 1200
+const val OPEN_CHAT_MAX_CHARS = 1_600_000
+
+/**
+ * Rough in-memory weight of one item (2.3.5 step 3 H3): its key plus its text fields, never JSON.
+ * A message still being sent and a question kept beside the chat report their text but are never
+ * counted against a limit (see [isUncounted]).
+ */
+fun Item.memSize(): Int = key.length + when (this) {
+    is UserItem -> text.length
+    is TextItem -> text.length
+    is ThinkItem -> text.length
+    is NoteItem -> text.length
+    is QuestionItem -> parts.sumOf { it.question.length + it.details.sumOf(String::length) +
+        (it.command?.length ?: 0) + it.options.sumOf(String::length) + (it.answer?.length ?: 0) +
+        it.descriptions.sumOf { d -> d?.length ?: 0 } }
+    is ImageItem -> (logFile?.length ?: 0) + (logIndex?.length ?: 0) + (path?.length ?: 0) + mime.length
+    is ToolItem -> name.length + title.length + kind.length + (id?.length ?: 0) + (input?.length ?: 0) +
+        (diff?.let { (it.path?.length ?: 0) + it.old.length + it.new.length } ?: 0) +
+        (patch?.length ?: 0) + (out?.length ?: 0) + (path?.length ?: 0) + (image?.length ?: 0) +
+        attach.sumOf(String::length) + (tests?.length ?: 0)
+}
+
+/** Items trimming must never drop even past a limit: a message still being sent, or a question. */
+private fun Item.isUncounted(): Boolean = (this is UserItem && sending) || this is QuestionItem
+
+/**
+ * The newest items within [maxItems] and [maxChars], weighed with [memSize] (2.3.5 step 3 H3:
+ * length fields only, no JSON). Uncounted items are always kept and never counted: trimming must
+ * not drop unsent text. Null when nothing was left out.
+ */
+fun takeNewestWithin(items: List<Item>, maxItems: Int, maxChars: Int): List<Item>? {
+    if (items.size <= maxItems) {
+        var chars = 0
+        for (it in items) chars += it.memSize()
+        if (chars <= maxChars) return null
+    }
+    val keep = ArrayList<Item>()
+    var count = 0
+    var chars = 0
+    // Once the first counted item is dropped, older counted items go too even if they fit:
+    // keeping them would leave a hole in the middle. Only uncounted items are still kept.
+    var full = false
+    for (it in items.asReversed()) {
+        if (it.isUncounted()) {
+            keep += it
+            continue
+        }
+        if (full) continue
+        val n = it.memSize()
+        if (count >= maxItems || (chars + n > maxChars && count > 0)) {
+            // Past the limit: this item goes, but the scan goes on for an older unsent
+            // message (2.3.5 review 2 L1); nothing older may fill its place (review 2 B).
+            full = true
+            continue
+        }
+        keep += it
+        chars += n
+        count++
+    }
+    keep.reverse()
+    return if (keep.size == items.size) null else keep
+}
+
+/**
+ * This chat held to the phone copy's limits (2.3.5 step 2): the newest items that fit
+ * [ChatCodec.MAX_ITEMS] and [ChatCodec.MAX_CHARS], with more set and the shown start forgotten,
+ * so "earlier" is never read across a gap. Every known time stays, like the phone copy, so an
+ * item trimmed here and read again later keeps its first-seen time.
+ */
+fun CachedChat.coercedToPhoneLimits(): CachedChat {
+    val kept = takeNewestWithin(items, ChatCodec.MAX_ITEMS, ChatCodec.MAX_CHARS) ?: return this
+    return copy(items = kept, more = true, start = -1L)
+}
 
 /**
  * This chat with one read of its log folded in: new items are added by key, so a read that
@@ -35,7 +116,7 @@ data class CachedChat(
  * replaces it all.
  */
 fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMillis()): CachedChat {
-    val cj = runCatching { JSONObject(r.cursor) }.getOrNull()
+    val (from, start) = Transcript.startOf(r.cursor)
     // Times are kept across a reset of the same session (1.4.3): an item seen before keeps the time it
     // was first seen. Another session or file starts afresh, since its keys start over (from review).
     val same = !r.reset || Transcript.sessionOf(cursor) == Transcript.sessionOf(r.cursor)
@@ -48,7 +129,7 @@ fun CachedChat.withRead(r: TranscriptRead, seenAt: Long = System.currentTimeMill
     val oldLogTimes = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(logTimes, items, fresh) else logTimes
     val oldShown = if (!same) emptyMap() else if (r.reset) Transcript.keptAcrossReset(shown, items, fresh) else shown
     val next = if (r.reset) CachedChat(Transcript.merge(emptyList(), r.items, true), r.cursor, r.more, r.title ?: title,
-        cj?.optLong("start", -1L) ?: -1L, cj?.optString("file")?.ifBlank { null }, agent, logged)
+        start, from, agent, logged, session = session, terminal = terminal, host = host)
     else copy(items = if (r.items.isEmpty()) items else Transcript.merge(items, r.items, false), cursor = r.cursor, title = r.title ?: title,
         times = logged)
     // A bulk read (from the start) makes up no times: only a live read's new items take the app's clock.
@@ -71,7 +152,7 @@ object ChatCodec {
     /** The raw item [Transcript.toItem] reads back as [item]. A message still being sent is not kept. */
     fun toJson(item: Item): JSONObject? = when (item) {
         is UserItem -> if (item.sending) null else JSONObject().put("t", "user").put("k", item.key).put("text", item.text)
-        is TextItem -> JSONObject().put("t", "text").put("k", item.key).put("text", item.text)
+        is TextItem -> JSONObject().put("t", "text").put("k", item.key).put("text", item.text).putOpt("ends", item.ends.takeIf { it })
         is NoteItem -> JSONObject().put("t", "note").put("k", item.key).put("text", item.text)
         // Questions are kept in their own file beside the chat (ChatStore.saveQuestions), not among the log's items.
         is QuestionItem -> null
@@ -89,14 +170,14 @@ object ChatCodec {
             .putOpt("patch", item.patch)
             .putOpt("out", item.out?.let { if (it.length > MAX_OUT) it.take(MAX_OUT) + "\n…" else it })
             .put("state", when (item.state) { ToolState.OK -> "ok"; ToolState.ERROR -> "err"; ToolState.RUNNING -> "run" })
-            .putOpt("path", item.path).putOpt("image", item.image)
+            .putOpt("path", item.path).putOpt("image", item.image).putOpt("tests", item.tests).putOpt("exit", item.exit)
             .putOpt("attach", item.attach.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
     }
 
     /**
      * The newest items that fit [MAX_ITEMS] and [MAX_CHARS]. When older ones are left out the copy
      * says there is more and forgets where the shown part began, so "earlier" is never read across
-     * a gap.
+     * a gap; [Transcript.earlierPoint] finds the place again.
      */
     fun encode(c: CachedChat): String {
         val keep = ArrayList<JSONObject>()
@@ -120,7 +201,8 @@ object ChatCodec {
         return JSONObject().put("v", 1).put("items", JSONArray(keep)).put("cursor", c.cursor).put("times", times).put("seen", seen)
             .put("shown", shown)
             .put("more", c.more || dropped).putOpt("title", c.title)
-            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).toString()
+            .put("start", if (dropped) -1L else c.start).putOpt("file", c.file).putOpt("agent", c.agent).putOpt("session", c.session)
+            .putOpt("terminal", c.terminal).putOpt("host", c.host).toString()
     }
 
     fun decode(s: String): CachedChat? = runCatching {
@@ -136,6 +218,9 @@ object ChatCodec {
             start = o.optLong("start", -1L),
             file = if (o.isNull("file")) null else o.optString("file").ifBlank { null },
             agent = if (o.isNull("agent")) null else o.optString("agent").ifBlank { null },
+            session = o.optString("session").ifBlank { null },
+            terminal = o.optString("terminal").ifBlank { null },
+            host = o.optString("host").ifBlank { null },
             times = o.optJSONObject("times")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             seen = o.optJSONObject("seen")?.let { t -> t.keys().asSequence().associateWith { t.optLong(it) }.filterValues { it > 0 } }.orEmpty(),
             logTimes = Transcript.timesOf(raw),
@@ -155,7 +240,10 @@ class ChatStore(
     private val open: (ByteArray, ByteArray?) -> ByteArray,
     /** True for a file already bound to its pane (ChatVault's "HDv3"); others are bound at their next load. */
     private val bound: (ByteArray) -> Boolean = { true },
-    private val maxTotal: Long = 8L * 1024 * 1024,
+    /** 2.2.33: 64 MB, from 8, so every agent's chat of several servers fits. */
+    private val maxTotal: Long = 64L * 1024 * 1024,
+    /** A chat not saved for this long is removed (2.2.32). Question histories are not. */
+    private val maxAgeMs: Long = 30L * 24 * 60 * 60 * 1000,
 ) {
     /** For callers (and tests) whose seal takes no associated data. */
     constructor(dir: File, seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray, maxTotal: Long = 8L * 1024 * 1024) :
@@ -317,8 +405,27 @@ class ChatStore(
         if (!f.renameTo(File(bin, f.name))) DiagLog.log("chat", "a file that can't be opened stays where it is")
     }
 
-    @Synchronized fun load(serverId: String, paneId: String): CachedChat? =
-        loadPane(serverId, paneId, "chat", ".chat", file(serverId, paneId)) { ChatCodec.decode(it) }
+    /** [taken]: whether the caller still waits for it. If not, the app has not seen this copy, and no save may go over it until [adopted]. */
+    @Synchronized fun load(serverId: String, paneId: String, taken: () -> Boolean = { true }): CachedChat? {
+        val f = file(serverId, paneId)
+        val names = listOf(f, oldFile(serverId, paneId, ".chat"))
+        names.forEach { if (it.isFile && tooOld(it)) it.delete() }
+        val had = names.map { it.name }.filter { it in trusted }.toSet()
+        val chat = loadPane(serverId, paneId, "chat", ".chat", f) { ChatCodec.decode(it) }
+        if (!taken()) {
+            unseen[f.name] = names.map { it.name }.filter { it in trusted && it !in had }.toSet()
+            trusted -= unseen.getValue(f.name)
+        }
+        return chat
+    }
+
+    /** By chat file: the names a load nobody waited for would have made [trusted]. */
+    private val unseen = HashMap<String, Set<String>>()
+
+    /** The app took what a late [load] gave. */
+    @Synchronized fun adopted(serverId: String, paneId: String) { unseen.remove(file(serverId, paneId).name)?.let { trusted += it } }
+
+    private fun tooOld(f: File) = System.currentTimeMillis() - f.lastModified() > maxAgeMs
 
     /** True when the pane has a question history on the phone, whether or not it can be opened now (1.3.2). */
     @Synchronized fun hasQuestions(serverId: String, paneId: String): Boolean =
@@ -345,6 +452,28 @@ class ChatStore(
         return chatGone
     }
 
+    /** The server's pane list and screens as last seen, in one file (2.2.33). They can always be read again, so a save writes over any copy. */
+    private fun screensFile(serverId: String) = File(dir, prefix(serverId) + "screens.scr")
+
+    @Synchronized fun saveScreens(serverId: String, json: String): Boolean =
+        runCatching { swapIn(screensFile(serverId), json.toByteArray(Charsets.UTF_8), aad(serverId, "", "screens")) }
+            .onFailure { DiagLog.log("chat", "the kept screens weren't saved (${it.javaClass.simpleName})") }.getOrDefault(false)
+
+    /** Null when there are none, when they can't be opened now, or when they are too old to be worth showing. */
+    @Synchronized fun loadScreens(serverId: String): String? {
+        val f = screensFile(serverId)
+        if (f.isFile && tooOld(f)) f.delete()
+        return if (!f.isFile) null else runCatching { String(open(f.readBytes(), aad(serverId, "", "screens")), Charsets.UTF_8) }.getOrNull()
+    }
+
+    private fun cached(f: File) = f.isFile && (f.name.endsWith(".chat") || f.name.endsWith(".scr"))
+
+    /** What [clearCache] would free. */
+    @Synchronized fun cacheBytes(): Long = dir.listFiles()?.filter(::cached)?.sumOf { it.length() } ?: 0L
+
+    /** Removes every kept chat and screen: all can be read again. Question histories are only on the phone, and stay. */
+    @Synchronized fun clearCache() { dir.listFiles()?.filter(::cached)?.forEach { it.delete() } }
+
     @Synchronized fun removeServer(serverId: String) {
         dir.listFiles()?.filter { ofServer(it, serverId) }?.forEach { it.delete() }
         File(dir, "unreadable").listFiles()?.filter { ofServer(it, serverId) }?.forEach { it.delete() }
@@ -367,7 +496,7 @@ class ChatStore(
         var total = 0L
         for (f in files) {
             total += f.length()
-            if (total > maxTotal && f.name.endsWith(".chat") && f.name != keep?.name && !isOldName(f.name)) f.delete()
+            if ((total > maxTotal && !isOldName(f.name) || tooOld(f)) && f.name.endsWith(".chat") && f.name != keep?.name) f.delete()
         }
     }
 

@@ -1,0 +1,4 @@
+Synthetic sanitized fixture for hd2220-menu-card-missing. Four single-select AskUserQuestion pages with
+option counts 3/3/3/2, question lengths 254/186/180/203 and option label/description lengths matching the
+reported public menu. Every word is invented (pseudo-words); no real capture text and no real menu text is
+copied. The menu shape, 133-column wrapping and footer follow the app's Claude AskUserQuestion screen format.

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
-import com.billmongan.herdrdroid.ui.QuotaHoldsSection
+import com.billmongan.herdrdroid.ui.QuotaReportNote
 import java.util.Locale
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,28 +25,28 @@ class QuotaReportAge2219UiTest {
     @get:Rule val rule = createComposeRule()
 
     private val sample = checkNotNull(javaClass.getResource("/quota/sample-report.json")).readText()
-    private val sampleAt = 1796915208350L
+    private val sampleAt = 1796915208351L
     private val minute = 60_000L
 
     private fun show(json: String, now: Long) {
         val report = parseQuotaReport(json)
-        rule.setContent { QuotaHoldsSection(report, now) }
+        rule.setContent { QuotaReportNote(report, now) }
     }
 
     private fun shows(text: String) = rule.onNodeWithText(text).assertExists()
 
-    /** The figures stay readable, but no row says whether the pane is held. */
+    /** The drawer reports problems without a separate list of agents. */
     private fun noCurrentHolds() {
-        shows("97.3%")
+        rule.onAllNodesWithText("Quota holds").assertCountEquals(0)
         rule.onAllNodesWithText("yes").assertCountEquals(0)
         rule.onAllNodesWithText("no").assertCountEquals(0)
     }
 
-    @Test fun aFreshReportShowsCurrentHoldsAndNoNote() {
+    @Test fun aFreshReportAddsNoSeparateList() {
         show(sample, sampleAt + 110 * minute)
-        rule.onAllNodesWithText("yes").assertCountEquals(3)
-        rule.onAllNodesWithText("no").assertCountEquals(5)
-        rule.onAllNodesWithText("ago", substring = true).assertCountEquals(0)
+        noCurrentHolds()
+        rule.onAllNodesWithText("97.3%").assertCountEquals(0)
+        rule.onAllNodesWithText("quota report", substring = true).assertCountEquals(0)
     }
 
     @Test fun anOldReportSaysItsAgeInsteadOfCurrentHolds() {
@@ -85,8 +85,7 @@ class QuotaReportAge2219UiTest {
         val before = Locale.getDefault()
         try {
             Locale.setDefault(Locale.GERMANY)
-            show(sample, sampleAt)
-            shows("97.3%")
+            org.junit.Assert.assertEquals("97.3%", com.billmongan.herdrdroid.ui.quotaPercent(97.3))
         } finally {
             Locale.setDefault(before)
         }

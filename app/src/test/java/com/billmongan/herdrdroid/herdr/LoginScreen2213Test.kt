@@ -43,6 +43,22 @@ class LoginScreen2213Test {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    @Test fun busyPanesKeepLinksAcrossSupportedHarnessesWithoutOfferingInput() {
+        for (shot in screens()) {
+            val screen = shot.readText()
+            val agent = harnessOf(shot)
+            val idle = detectLogin(agent, screen) ?: continue
+            if (idle.url == null) continue
+            val busy = checkNotNull(loginForCard(agent, screen, true))
+            assertEquals(idle.url, busy.url)
+            assertEquals(idle.deviceCode, busy.deviceCode)
+            assertTrue(busy.displayOnly)
+            assertFalse(idle.sameAs(busy))
+            assertNull(busy.cancelKey)
+            assertNull(busy.loginCommand)
+        }
+    }
+
     @Test fun fixtureCountAndEveryParsedHarnessHasAFlowFixture() {
         val shots = screens()
         assertEquals(20, shots.size)
@@ -292,5 +308,45 @@ class LoginScreen2213Test {
         // A blank row ends the run: half a notice and a separate half do not join.
         val (a, b) = wrapAt(notice, 60).lines().let { it.first() to it.drop(1).joinToString(" ") }
         assertNull(detectLogin("codex", "$a\n\n$b\n\n› next"))
+    }
+}
+
+class DeviceCard2231Test {
+    private val device = """
+        Welcome to Codex
+        Follow these steps to sign in with ChatGPT using
+        device code authorization:
+        1. Open this link in your browser and sign
+        in to your account
+        https://auth.openai.com/codex/device
+        2. Enter this one-time code
+        TEST-12345
+        Continue only if you started this login in Codex.
+    """.trimIndent()
+
+    @Test fun workingDeviceCardsFollowTheCurrentScreenWithoutEnablingTerminalActions() {
+        for (name in listOf("codex", "codex-tmp42", null)) {
+            val prompt = checkNotNull(loginForCard(name, device, true))
+            assertEquals(LoginFlow.DEVICE_CODE, prompt.flow)
+            assertEquals("TEST-12345", prompt.deviceCode)
+            assertEquals("https://auth.openai.com/codex/device", prompt.url)
+            assertNull(prompt.cancelKey)
+            assertNull(prompt.loginCommand)
+            assertFalse(prompt.toString().contains("TEST-12345"))
+            assertNull(loginForCard(name, device + "\nSuccessfully logged in", true))
+            assertNull(loginForCard(name, device + "\nCode expired", true))
+            assertNull(loginForCard(name, device + "\n^C", true))
+            assertNull(loginForCard(name, "", true))
+        }
+        assertNull(loginForCard("claude", device, true))
+        assertNull(loginForCard(null, device.replace("auth.openai.com","example.org"), true))
+    }
+
+    @Test fun workingCannotEnableLoginCommandsAndAdjacentCodeIsNotPartOfLink() {
+        val screen = "Open this page to sign in:\nhttps://example.org/test\nTEST-1234"
+        val card = checkNotNull(loginForCard("muse-tmp2", screen, true))
+        assertEquals("https://example.org/test",card.url)
+        assertEquals("TEST-1234",card.deviceCode)
+        assertNull(loginForCard("claude","Login expired · Please run /login",true))
     }
 }

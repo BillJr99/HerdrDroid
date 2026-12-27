@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions please fix 2.2.15"): Vibe's ask_user_question box on a
+ * 2.2.15 (the user: "It still doesn't render all questions please fix 2.2.15"): Vibe's ask_user_question box on a
  * pane too short for it. Vibe then scrolls inside the box (a scroll bar of "█" in its right column) and its
  * key hint row ("↑↓/jk navigate  Enter select  Esc cancel") is below the visible part, so no parser took it
  * and the chat showed nothing. This reads the box that shows "User input required" above it: its question and
@@ -18,7 +18,9 @@ internal fun vibeScrolledAsk(plain: String): Prompt? {
     if (framed.size < 3 || framed.any { !it.startsWith("│") || !it.endsWith("│") }) return null
     // The scroll bar column: "█" (thumb) or a blank track next to the right border.
     if (framed.none { it.dropLast(1).endsWith("█") }) return null
-    val body = framed.map { it.removePrefix("│").removeSuffix("│").trimEnd().removeSuffix("█").removeSuffix("▔").removeSuffix("▁").trimEnd().removePrefix(" ") }
+    // Keep the option's leading indent: [VIBE_OPTION] counts on it to tell an option row from prose,
+    // and a one-space row is real (a cut box at the pane's edge).
+    val body = framed.map { it.removePrefix("│").removeSuffix("│").trimEnd().removeSuffix("█").removeSuffix("▔").removeSuffix("▁").trimEnd() }
     // A hint row inside the box: the dialog is not scrolled; the ordinary parser reads it.
     if (body.any { VIBE_HINT.containsMatchIn(it) }) return null
     val firstOption = body.indexOfFirst { VIBE_OPTION.matches(it) }

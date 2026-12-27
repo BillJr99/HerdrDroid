@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,27 +26,30 @@ internal fun PromptRelayDialog(
     onDismiss: () -> Unit,
     onSend: suspend (String) -> RelayResult,
     onSent: () -> Unit,
+    /** 2.2.32: what the send waits for between two tries, or null. Cancel ends it. */
+    waiting: String? = null,
 ) {
     var draft by remember(destination) { mutableStateOf("") }
     var sending by remember(destination) { mutableStateOf(false) }
     var result by remember(destination) { mutableStateOf<RelayResult?>(null) }
     val scope = rememberCoroutineScope()
     val enabled = available && !sending && result != RelayResult.UNCERTAIN && draft.isNotBlank()
-    AlertDialog(
-        onDismissRequest = { if (!sending) onDismiss() },
+    FieldDialog(
+        onDismissRequest = { if (!sending || waiting != null) onDismiss() },
         title = { Text("Send prompt to $destination") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it }, enabled = !sending, label = { Text("Prompt") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
                 val feedback = when {
+                    sending && waiting != null -> waiting
                     sending -> "Checking the destination and sending…"
                     result == RelayResult.UNCERTAIN -> RelayResult.UNCERTAIN.feedback
                     checking -> "Checking the Fleet connection…"
                     !available -> "Destination unavailable. Check Fleet and reopen this dialog."
                     else -> result?.feedback
                 }
-                feedback?.let { Text(it) }
+                feedback?.let { Text(it); ReportButton(it) }
             }
         },
         confirmButton = {
@@ -66,6 +68,6 @@ internal fun PromptRelayDialog(
                 }
             }) { Text("Send prompt") }
         },
-        dismissButton = { TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !sending || waiting != null, onClick = onDismiss) { Text("Cancel") } },
     )
 }

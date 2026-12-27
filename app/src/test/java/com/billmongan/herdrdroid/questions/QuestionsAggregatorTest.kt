@@ -127,10 +127,31 @@ class QuestionsAggregatorTest {
         val s = src("open", "p1")
         agg.update(listOf(s))
         agg.applyRead(s, QuestionRead(null, null))
+        now += QuestionsAggregator.SETTLE_MS
+        agg.applyRead(s, QuestionRead(null, null))
         assertEquals(EntryState.UNREAD, agg.entry(s.key)?.state)
         // Never a question: when the pane stops needing you it simply goes.
         agg.update(emptyList())
         assertNull(agg.entry(s.key))
+    }
+
+    /** 2.2.33: an agent can say it waits for a few seconds and then work on, with nothing on its screen that asks. */
+    @Test fun aPaneThatWaitsOnlyForAMomentIsNeverCalledUnreadable() {
+        val s = src("open", "p1")
+        agg.update(listOf(s))
+        agg.applyRead(s, QuestionRead(null, null))
+        assertEquals(EntryState.READING, agg.entry(s.key)?.state)
+        assertTrue("not read again at once", agg.due(QuestionsFeed.REREAD_MS).isEmpty())
+        now += 3_000
+        agg.update(emptyList())
+        assertNull("working again: the row goes, with no \"Answered\"", agg.entry(s.key))
+        // It stays blocked: the next read, one wait later, says so.
+        agg.update(listOf(s))
+        agg.applyRead(s, QuestionRead(null, null))
+        now += QuestionsFeed.REREAD_MS
+        assertEquals(listOf(s), agg.due(QuestionsFeed.REREAD_MS))
+        agg.applyRead(s, QuestionRead(null, null))
+        assertEquals(EntryState.UNREAD, agg.entry(s.key)?.state)
     }
 
     @Test fun aFailedReadKeepsWhatIsShown() {

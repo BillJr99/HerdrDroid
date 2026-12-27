@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Muse Code's quota warning (2.1.0, Bill: "when muse pops up warnings like that present them as a
+ * Muse Code's quota warning (2.1.0, the user: "when muse pops up warnings like that present them as a
  * question card in herdrdroid ... so that I can dismiss it appropriately"). The strings are Muse
  * Code 1.4.24's own (muse-bin-1.4.24-R9131.1); "--" below stands for the em dash Muse draws:
  *

@@ -1,7 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -20,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.openIssue
 import com.billmongan.herdrdroid.diag.PaneScreenExport
 import com.billmongan.herdrdroid.diag.PaneScreenExports
 
@@ -106,31 +105,38 @@ internal fun ScreenFixtureDialog(vm: AppViewModel, session: AppViewModel.Session
             failed = true
         }
     }
-    ScreenFixturePreview(file, failed, onDone) {
+    ScreenFixturePreview(file, failed, onDone, onShare = {
         shareBytes(context, it.bytes, it.fileName, "text/plain", open = false)
-    }
+    }, onPost = { file?.let { vm.openIssue(session.server.id, session.pane, it.fileName, it.text) } })
 }
 
+/** The check before a report leaves the phone. [body] replaces the plain text where the report can be edited and saved. */
 @Composable
 internal fun ScreenFixturePreview(
     file: PaneScreenExport?, failed: Boolean, onDone: () -> Unit, onShare: (PaneScreenExport) -> Unit,
+    onSave: (() -> Unit)? = null, doneLabel: String = "Cancel",
+    /** 2.3.2: opens the page before a public issue; [postLabel] names what a tap does. */
+    onPost: (() -> Unit)? = null, postLabel: String = "Post to GitHub", body: (@Composable () -> Unit)? = null,
 ) {
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDone,
         title = { Text("Report a problem") },
         text = {
-            Column {
-                Text("Check the attachment for personal details before sharing. Cancel if anything private remains.")
+            Text(if (body == null) "Check the attachment for personal details before sharing. Cancel if anything private remains."
+                else "Check the report for personal details before you save or share it.")
+            if (body != null) body() else {
                 Text(file?.fileName ?: if (failed) "Could not read this session." else "Reading the screen…")
-                file?.let { Text(it.text, Modifier.verticalScroll(rememberScrollState())) }
+                file?.let { Text(it.text) }
             }
         },
         confirmButton = {
+            onSave?.let { TextButton(onClick = it) { Text("Save") } }
+            onPost?.let { TextButton(onClick = it, enabled = file != null) { Text(postLabel) } }
             TextButton(enabled = file != null, onClick = {
                 file?.let(onShare)
-                onDone()
+                if (body == null) onDone()
             }) { Text("Share report") }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDone) { Text(doneLabel) } },
     )
 }
