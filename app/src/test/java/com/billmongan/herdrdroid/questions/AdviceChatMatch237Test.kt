@@ -3,9 +3,11 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.partlyRead
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PiCall
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.withOmpLog
+import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,10 +28,14 @@ class AdviceChatMatch237Test {
     private fun cut(seconds: String, command: String = this.command, from: Int = 0) =
         box((("Command: $command").lines().drop(from).take(8)).mapIndexed { i, r -> r.padEnd(59) + if (i == 2) "█" else "│" }, seconds)
 
-    private fun card(screen: String, calls: List<PiCall> = emptyList()): com.billmongan.herdrdroid.herdr.Prompt {
+    private fun card(screen: String, calls: List<PiCall> = emptyList()): Prompt {
         val prompt = checkNotNull(detectPrompt(screen, true, "omp"))
         return if (calls.isEmpty()) prompt else checkNotNull(withOmpLog(prompt, calls))
     }
+
+    private fun adviceFile(q: AdviceQuestion): String =
+        "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
+            .put("answer", "Approve").put("reason", "It fits the plan.").put("by", "lead")
 
     private fun ask(prompt: com.billmongan.herdrdroid.herdr.Prompt): AdviceQuestion {
         val list = adviceForPrompt(server, pane, prompt)
@@ -67,5 +73,29 @@ class AdviceChatMatch237Test {
         val asked = ask(card(cut("2m"), listOf(PiCall("call-A", command))))
         val otherCard = card(cut("2m", other), listOf(PiCall("call-B", other)))
         assertFalse("advice for one call must never fit another: " + why(asked, otherCard), asked.matches(server, "p1", otherCard))
+    }
+
+    /** (e) the coordinator answered the id the list saw; the chat reads the same waiting prompt again. */
+    @Test fun theAnswerFollowsTheSamePromptWhenOnlyIdentityFieldsChange() {
+        val askedCard = card(cut("2m"))
+        val asked = ask(askedCard)
+        val variants = listOf(
+            "the whole command arrives from the log" to ask(card(cut("2m"), listOf(PiCall("call-1", command)))),
+            "another instance" to adviceForPrompt(server, pane, askedCard, emptyList(), "inst-B").single(),
+            "the terminal id fills in" to adviceForPrompt(server, pane.copy(terminalId = "term2"), askedCard).single(),
+            "the session fills in" to adviceForPrompt(server, pane.copy(sessionId = "sess2"), askedCard).single(),
+        )
+        variants.forEach { (name, q) ->
+            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead")
+            assertTrue("$name: the answer must reach the chat's question, asked=${asked.id.take(10)} chat=${q.id.take(10)}",
+                got.containsKey(q))
+        }
+    }
+
+    /** (f) a cut card was advised, it closed, and a new prompt with the same visible start opened: no advice may show. */
+    @Test fun adviceOnAClosedCutCardNeverFitsANewPromptWithTheSameVisibleStart() {
+        val asked = ask(card(cut("2m")))
+        assertFalse("a prompt that closed and reopened must not keep the old advice",
+            asked.matches(server, "p1", card(cut("9m"))))
     }
 }
