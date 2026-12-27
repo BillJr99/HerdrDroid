@@ -85,6 +85,15 @@ class PluginToggleFix236UiTest {
         quiet(a.server.id)
         rule.setContent { PluginsScreen(vm, Screen.Tabs) }
         rule.waitForIdle()
+        // Opening the list rechecks the server, which clears then refills the worker problem. Wait for
+        // that pass to finish, or the row is read mid-refresh without its suffix.
+        rule.waitUntil(10_000) {
+            rule.runOnIdle {
+                !vm.pluginChecks.recommendations.busy(a.server.id) &&
+                    vm.pluginChecks.recommendations.problem(a.server.id) != null
+            }
+        }
+        rule.waitForIdle()
         rule.onNodeWithTag("plugin-stands-${p.key}").assert(hasText("On, but not running", substring = true))
     }
 
