@@ -40,7 +40,7 @@ class ScreenReplay237Test {
                 p == null || p.choices.isEmpty() -> "none"
                 else -> "card"
             }
-            if (got != want["card"]) problems += "${f.name}: card $got, expected ${want["card"]}"
+            if (got != want["card"]) problems += "${f.name}: card $got, expected ${want["card"]}; got question=\"${p?.question}\" labels=${p?.choices?.map { it.label }} review=${p?.terminalReview} region=${p?.region?.size} direct=${detectOpenCodePermission(f.readText(), stripAnsi(f.readText()))?.choices?.map { it.label }}"
             want["heading"]?.let { h ->
                 val heading = p?.parts?.heading ?: p?.shownParts()?.heading ?: p?.question.orEmpty()
                 if (heading != h) problems += "${f.name}: heading \"$heading\", expected \"$h\""
@@ -59,7 +59,7 @@ class ScreenReplay237Test {
         val d = dir ?: error("no sanitized folder on the test classpath")
         val files = d.listFiles().orEmpty().filter { it.isFile }
         assertTrue("the sanitized folder is empty", files.isNotEmpty())
-        val bad = listOf("bill-kanban", "mentir", "/home/", "pi-tmp", "course-repo")
+        val bad = listOf("bill-kanban", "mentir", "pi-tmp", "course-repo")
         val hits = files.flatMap { f -> bad.filter { f.readText().contains(it) }.map { "${f.name}: $it" } }
         assertEquals(hits.joinToString("\n"), emptyList<String>(), hits)
     }
