@@ -82,9 +82,16 @@ class UsageScreen238UiTest {
         // The read has answered by now; the retry is a new read, not a second one while the first runs.
         rule.waitUntil(timeoutMillis = 10_000) { !vm.contextParts.loading }
         rule.onNodeWithText("Try again").performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { seen.count { it.contains("\"parts\"") } >= 2 }
-
+        val end = System.currentTimeMillis() + 10_000
+        while (seen.count { it.contains("\"parts\"") } < 2 && System.currentTimeMillis() < end) {
+            Thread.sleep(50)
+            rule.waitForIdle()
+        }
         val parts = seen.filter { it.contains("\"parts\"") }
+        assertTrue(
+            "retry reads=${parts.size} all=$seen loading=${vm.contextParts.loading} failed=${vm.contextParts.failed} parts=${vm.contextParts.parts.keys}",
+            parts.size >= 2,
+        )
         assertTrue("the retry kept the session: ${parts[1]}", parts[1].contains("\"session\":\"sess-238\""))
     }
 }
