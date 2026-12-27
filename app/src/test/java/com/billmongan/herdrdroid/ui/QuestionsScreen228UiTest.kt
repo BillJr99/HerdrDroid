@@ -70,6 +70,20 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
+    @Test fun aSavedQuestionHasNoAnswerControlsAndDisappearsWhenClosedElsewhere() {
+        val preview = entry("laptop", "claude-1", current = true, state = EntryState.READING).copy(prompt = approval)
+        var rows by mutableStateOf(listOf(preview))
+        rule.setContent { list(rows) }
+        rule.onNodeWithText("Run npm test?").assertIsDisplayed()
+        rule.onNodeWithText("Checking this question…").assertIsDisplayed()
+        rule.onNodeWithText("Yes, for this session", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("No").assertDoesNotExist()
+        rule.onNodeWithText("Esc").assertDoesNotExist()
+        rule.runOnIdle { rows = emptyList() }
+        rule.onNodeWithText("Run npm test?").assertDoesNotExist()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+    }
+
     @Test fun anEntryShowsItsAgentServerWaitAndTheCardsOwnAnswers() {
         val e = entry("laptop", "claude-1", current = true)
         rule.setContent { list(listOf(e)) }
