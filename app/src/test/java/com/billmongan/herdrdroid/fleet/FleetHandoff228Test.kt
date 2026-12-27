@@ -49,6 +49,7 @@ class FleetHandoff228Test {
     @Test fun tenSwitchesShareReadsAndOnePendingSend() = runBlocking {
         val endpoints = listOf(FakeEndpoint("east"), FakeEndpoint("west"))
         val fleet = Fleet(this, { error("Watcher started a second sign-in") }, { null }, {})
+        fleet.links = ServerLinks(this, clock = { System.nanoTime() / 1_000_000 })
         val links = fleet.links
         var signIns = 0
         fun open(e: FakeEndpoint) = links.acquire(e.server) { signIns++; e.ssh }.also { it.client = e.herdr }
