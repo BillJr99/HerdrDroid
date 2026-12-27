@@ -100,7 +100,8 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
 
 /** One request: its question, or the answer that waits for a connection, or its line after Not now. Not [open] any more: what came of it. */
 @Composable
-internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean) {
+internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean,
+    now: Long = System.currentTimeMillis(), onOpen: (() -> Unit)? = null) {
     val batch = vm.waiting.batch
     val chat = vm.waiting.chat
     val result = batch.resultsAt(place).firstOrNull { it.row.noteKey == row.noteKey }
@@ -120,7 +121,7 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp).testTag("ask-put-off"))
     else FormCard(row.key to vm.waiting.hintOf(row)) {
         // Of another text under the same id only the newest word counts.
-        QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text) { batch.choose(place, row, it) }
+        QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text, now, onOpen) { batch.choose(place, row, it) }
     }
 }
 
@@ -160,7 +161,8 @@ private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick: (AskPick) -> Unit) {
+private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Long = System.currentTimeMillis(),
+    onOpen: (() -> Unit)? = null, onPick: (AskPick) -> Unit) {
     val waiting = vm.waiting
     val item = row.item
     val name = waiting.chat.nameOf(row)
@@ -184,7 +186,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, onPick:
     /** Whether the answers go on under the edge; null until they were placed. */
     var below by remember { mutableStateOf<Boolean?>(null) }
     fun show() { open = true; if (item.cut && whole == null) waiting.openWhole(row) }
-    WaitingHead(name, row.serverLabel, row.since, System.currentTimeMillis())
+    WaitingHead(name, row.serverLabel, row.since, now, onOpen)
     // An agent's name can come from the request itself, so it is kept short here.
     Text("May ${if (name.length > NAME_MOST) name.take(NAME_MOST) + "…" else name} run this once on ${row.serverLabel}?", color = Palette.Ink, fontSize = 19.sp,
         fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-question"))

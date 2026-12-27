@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -151,15 +152,17 @@ fun QuestionsScreen(vm: AppViewModel) {
     if (history) return AnswerHistoryPage { history = false }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             BarTitle("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 10.dp))
-            TextButton(onClick = { history = true }, modifier = Modifier.testTag("answer-history-open")) { Text("History") }
             IconButton(onClick = { vm.openPart(SettingsPart.TIMED) }, modifier = Modifier.testTag("waiting-settings")) {
                 Icon(Icons.Filled.Settings, contentDescription = "Settings of Waiting on you", tint = Palette.Ink)
             }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { history = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("answer-history-open")) { Text("History") }
         }
         WaitingList(vm, "list", null, vm.waiting.place)
     }
@@ -305,7 +308,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         } },
         gatewaySince = vm.waiting::gatewaySince,
         asks = asks,
-        askCard = { row -> Box(Modifier.padding(horizontal = 12.dp)) { AskCard(vm, place, row, open = row in open) } },
+        askCard = { row ->
+            val pane = vm.waiting.chat.paneFor(row)
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                AskCard(vm, place, row, open = row in open, now = now,
+                    onOpen = pane?.let { p -> { vm.openFromWaiting(row.serverId, p.id) } })
+            }
+        },
         askOffer = {
             vm.waiting.chat.stalled().filterNot { own != null && it.serverId == own.serverId && it.item.namesPane(own.of) }
                 .forEach { r -> androidx.compose.runtime.key(r.key) { AskNudge(vm.waiting.chat, r) } }
@@ -338,7 +347,11 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         nothingText = if (own == null) NOTHING_WAITS else "Nothing else waits for you",
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
-    Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, open) }
+    if (vm.waiting.batch.pendingAt(place).isNotEmpty()) {
+        Box(Modifier.heightIn(max = formRoom() / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            AskCode(vm, place, open)
+        }
+    }
     // Over a chat too: PaneAskCards leaves it to the sheet.
     AskTerminalHost(vm)
     vm.approveAllPending?.takeIf {
@@ -725,7 +738,7 @@ private fun QuestionEntryCard(
                 AgentTile(pane.initial, if (e.state == EntryState.ANSWERED) Status.IDLE else Status.NEEDS_YOU, size = 30)
                 Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${pane.tabName} on ${e.source.serverLabel}" }) {
                     Text(pane.tabName, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${e.source.serverLabel} · ${waitedText(e.since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
+                    Text("${e.source.serverLabel} · ${waitedText(e.since, now)}", color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (e.state == EntryState.ANSWERED) Text("Answered", color = Palette.Green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("question-answered"))
