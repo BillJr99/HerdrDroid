@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.board.ReleasePlan
@@ -96,7 +97,9 @@ private fun ReleaseRowView(row: ReleaseRow, onOpen: (String, String) -> Unit) {
         Modifier.fillMaxWidth().clickable { onOpen(row.serverId, row.cardId) }.testTag("release-row-" + row.cardId)
             .semantics { contentDescription = "Release card " + row.title },
     ) {
-        Text(row.title, color = Palette.Ink, fontWeight = FontWeight.Bold,
+        // One line each, ellipsised: a long owner or path is a single word that must not break.
+        Text(row.title, color = Palette.Ink, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
         // One wrapped line, not a row of chips: at 320 dp a long owner must wrap, not push the state out.
         val meta = buildList {
@@ -105,14 +108,17 @@ private fun ReleaseRowView(row: ReleaseRow, onOpen: (String, String) -> Unit) {
             if (row.needsYou) add("Needs you")
         }.joinToString(" · ")
         Text(meta, color = if (row.needsYou) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 16.dp).testTag(
                 if (row.needsYou) "release-needs-you-" + row.cardId else "release-meta-" + row.cardId))
         row.blocker?.let {
-            Text("Blocked by $it", color = Palette.Red, fontSize = 12.sp,
+            Text("Blocked by $it", color = Palette.Red, fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("release-blocker-" + row.cardId))
         }
         row.build?.let {
-            Text("Build: $it", color = Palette.Muted, fontSize = 12.sp,
+            Text("Build: $it", color = Palette.Muted, fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("release-build-" + row.cardId))
         }
         HorizontalDivider()
