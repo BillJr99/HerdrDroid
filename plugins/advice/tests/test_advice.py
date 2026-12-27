@@ -832,9 +832,10 @@ class Advice(unittest.TestCase):
         self.assertIn("R-1", self.log())
 
     def test_command_as_listed(self):
+        # hd237-advice-approvals gap 2: a masked command never travels as text.
         for command in ("git show " + "1"*6, "fetch [masked]"):
             item = self.a.request(row(command=command, masked=True, summary="Enter a code", reason="OTP"))
-            self.assertEqual((command, "", ""), (item["command"], item["summary"], item["reason"]))
+            self.assertEqual(("the command is masked", "", ""), (item["command"], item["summary"], item["reason"]))
 
     def test_transitions(self):
         from unittest.mock import patch
