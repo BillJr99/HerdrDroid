@@ -112,6 +112,11 @@ fun UsageScreen(vm: AppViewModel) {
                                 QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                             }
                             quotaStatusDetail(r)?.let { Text(it.text, color = if (it.highlight) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp) }
+                            if (r.past) {
+                                Text("Current usage is unknown. These are the last readings.", color = Palette.Muted, fontSize = 12.sp)
+                            } else if (!r.estimated && System.currentTimeMillis() - r.at >= com.billmongan.herdrdroid.quota.ESTIMATE_MIN_AGE_MS) {
+                                Text("Showing the last reading. No newer estimate is available.", color = Palette.Muted, fontSize = 12.sp)
+                            }
                             r.items.forEach { i ->
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row {

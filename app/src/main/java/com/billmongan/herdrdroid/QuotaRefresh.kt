@@ -100,25 +100,23 @@ internal fun listedHold(pane: Pane): PaneQuotaHold? =
  * to share), else the newest current figure another saved server has for that kind of agent, named after that server.
  * Which account a pane is signed in to is not known, so such a figure never counts as the pane's own ([QuotaReading.own]).
  */
-internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaReading?): QuotaReading? {
+internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: SourcedQuota?): QuotaReading? {
     val key = QuotaProfiles.key(pane?.agent)
-    val base = shownQuotaBase(serverId, pane, own, key)
-    // A figure borrowed from another server is estimated from that server's own previous reading.
-    val source = base?.from?.let { label -> servers.firstOrNull { it.label == label }?.id } ?: serverId
+    val (source, base) = shownQuotaBase(serverId, pane, own, key) ?: return null
     val previous = quotaPrevious[source]?.get(key)
     val now = System.currentTimeMillis()
     return estimateQuota(previous, base, now) { item ->
-        if (previous == null || base == null) null else agentUse.samples.growth(source, key, item, previous.at, base.at, now)
+        if (previous == null) null else agentUse.samples.growth(source, key, item, previous.at, base.at, now)
     }
 }
 
 /** The real figure before any estimate: [shownQuota]'s old choice, plus the fallback to another saved server. */
-private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: QuotaReading?, key: String?): QuotaReading? {
-    if (!showQuotas || own?.plan != null) return own
+private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: SourcedQuota?, key: String?): SourcedQuota? {
+    if (!showQuotas || own?.reading?.plan != null) return own
     val agentKey = key?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
     val now = System.currentTimeMillis()
     return servers.filter { it.id != serverId }.mapNotNull { s ->
         val there = quotas[agentKey]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(agentKey)
-        there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label, offline = quotaOffline(s.id))
-    }.maxByOrNull { it.at } ?: own
+        there?.current(now)?.takeIf { it.plan != null }?.let { SourcedQuota(s.id, it.copy(from = s.label, offline = quotaOffline(s.id))) }
+    }.maxByOrNull { it.reading.at } ?: own
 }

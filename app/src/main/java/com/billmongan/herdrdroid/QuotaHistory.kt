@@ -112,9 +112,10 @@ internal fun buildUsageAccounts(
         val groups = accounts.map { g -> g.maxByOrNull { it.second.at }!! }
         // Each account estimates from its own server's previous reading, and charts only that account's servers.
         val readings = groups.map { g ->
-            val earlier = previous[g.first]?.get(agent)
+            val source = g.third.serverId
+            val earlier = previous[source]?.get(agent)
             val shown = estimateQuota(earlier, g.second, nowMs) { item ->
-                earlier?.let { samples?.growth(g.first, agent, item, it.at, g.second.at, nowMs) }
+                earlier?.let { samples?.growth(source, agent, item, it.at, g.second.at, nowMs) }
             }
             g.third.copy(reading = shown ?: g.second)
         }

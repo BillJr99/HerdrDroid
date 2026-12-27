@@ -135,7 +135,8 @@ class UsageAccounts230Test {
             samples.record("two", "/repo", AgentUse("codex", listOf(tokens("gpt", time * time)), true), time)
         }
         val accounts = buildUsageAccounts(
-            listOf("one" to mapOf("codex" to source("one", reading(907000, 21.0, "5-hour"))),
+            listOf("linked" to mapOf("codex" to source("one", reading(907000, 21.0, "5-hour"))),
+                "one" to mapOf("codex" to source("one", reading(907000, 21.0, "5-hour"))),
                 "two" to mapOf("codex" to source("two", reading(900000, 21.0, "5-hour")))),
             "", mapOf("one" to mapOf("codex" to reading(0, 20.0, "5-hour"))), 1211000, samples)
         val shown = accounts.single().readings.single().reading.items.single()
