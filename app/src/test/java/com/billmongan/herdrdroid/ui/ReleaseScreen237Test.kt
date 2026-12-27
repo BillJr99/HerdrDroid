@@ -48,9 +48,9 @@ class ReleaseScreen237Test {
         rule.onNodeWithTag("release-counts").assertIsDisplayed()
         rule.onNodeWithText("1 of 3 done - 1 blocked - 1 need you").assertIsDisplayed()
         rule.onNodeWithTag("release-row-c").assertIsDisplayed()
-        // The row is clickable, so its marks merge into the row's semantics node; existence is enough.
-        rule.onNodeWithTag("release-needs-you-c").assertExists()
-        rule.onNodeWithTag("release-blocker-b").assertExists()
+        // The row is clickable, so its marks merge into the row's semantics node; read the unmerged tree.
+        rule.onNodeWithTag("release-needs-you-c", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("release-blocker-b", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Needs you").assertIsDisplayed()
     }
 
