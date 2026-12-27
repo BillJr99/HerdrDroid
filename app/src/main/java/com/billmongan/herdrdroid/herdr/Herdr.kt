@@ -38,7 +38,7 @@ internal suspend fun <T> cancelPropagating(block: suspend () -> T, default: susp
         block()
     } catch (c: CancellationException) {
         throw c
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         default()
     }
 
