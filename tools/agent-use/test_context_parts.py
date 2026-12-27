@@ -32,7 +32,7 @@ with open(OPENCODE_USE) as fh:
 
 
 def write(path, rows):
-    os.makedirs(os.path.dirname(path))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
@@ -47,12 +47,12 @@ class PartsBase(unittest.TestCase):
 
     CWD = "/home/dev/work"
 
-    def parts(self, agent, cwd=CWD):
-        return use.read({"action": "parts", "agent": agent, "cwd": cwd})
+    def parts(self, agent, cwd=CWD, session="sess-alpha"):
+        return use.read({"action": "parts", "agent": agent, "cwd": cwd, "session": session})
 
 
 class ClaudeParts(PartsBase):
-    def log(self, name="session", slug="-home-dev-work"):
+    def log(self, name="sess-alpha.jsonl", slug="-home-dev-work"):
         d = os.path.join(self.home, ".claude", "projects", slug)
         p = os.path.join(d, name + ".jsonl")
         return p
@@ -109,6 +109,39 @@ class ClaudeParts(PartsBase):
         labels = {p["label"] for p in out["parts"]}
         self.assertFalse(any("sk-ant" in l for l in labels))
 
+    def test_only_the_live_log_and_unknown_session(self):
+        write(self.log("sess-old.jsonl"), [
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "old"}],
+                                            "usage": {"input_tokens": 7, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}},
+        ])
+        write(self.log("sess-new.jsonl"), [
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "new"}],
+                                            "usage": {"input_tokens": 9, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}},
+        ])
+        self.assertEqual(7, self.parts("claude", session="sess-old")["total"])
+        self.assertEqual(9, self.parts("claude", session="sess-new")["total"])
+        missing = self.parts("claude", session="nope")
+        self.assertIsNone(missing["total"])
+        self.assertIn("no log for this session", missing["why"])
+        no_session = use.read({"action": "parts", "agent": "claude", "cwd": self.CWD})
+        self.assertIsNone(no_session["total"])
+        self.assertIn("session is unknown", no_session["why"])
+
+    def test_a_long_log_is_walked_from_its_end(self):
+        old = use.PARTS_MAX_BYTES
+        use.PARTS_MAX_BYTES = 20 * 1024
+        self.addCleanup(lambda: setattr(use, "PARTS_MAX_BYTES", old))
+        rows = [{"type": "user", "message": {"role": "user", "content": "old news"}} for _ in range(600)]
+        rows.append({"type": "system", "subtype": "compact_boundary", "summary": "cut"})
+        rows.append({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "new"}],
+                                                "usage": {"input_tokens": 11, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}})
+        write(self.log(), rows)
+        out = self.parts("claude")
+        self.assertTrue(out["cut"])
+        self.assertEqual(11, out["total"])
+        self.assertIn("oldest", out["why"])
+        self.assertFalse(any(p["label"] == "Your messages" for p in out["parts"]))
+
     def test_cut_says_so(self):
         old = use.PARTS_MAX_BYTES
         use.PARTS_MAX_BYTES = 1
@@ -116,13 +149,13 @@ class ClaudeParts(PartsBase):
         write(self.log(), [{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "x" * 500}], "usage": {"input_tokens": 1}}}])
         out = self.parts("claude")
         self.assertTrue(out["cut"])
-        self.assertIn("cut", out["why"])
+        self.assertIn("oldest", out["why"])
 
 
 class CodexParts(PartsBase):
     def test_last_token_usage_not_the_session_sum(self):
         d = os.path.join(self.home, ".codex", "sessions", "2026", "01", "01")
-        write(os.path.join(d, "rollout.jsonl"), [
+        write(os.path.join(d, "sess-beta-rollout.jsonl"), [
             {"type": "event_msg", "payload": {"cwd": "/home/dev/work", "type": "token_count", "info": {
                 "total_token_usage": {"input_tokens": 9999, "cached_input_tokens": 8888, "cache_write_input_tokens": 7777, "output_tokens": 666},
                 "last_token_usage": {"input_tokens": 5, "cached_input_tokens": 50, "cache_write_input_tokens": 2, "output_tokens": 9}}},
@@ -130,8 +163,8 @@ class CodexParts(PartsBase):
             {"type": "response_item", "payload": {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{\"command\":\"ls\"}"}},
             {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "a\\nb\\n"}},
         ])
-        out = self.parts("codex")
-        self.assertEqual(57, out["total"])
+        out = self.parts("codex", session="sess-beta")
+        self.assertEqual(5, out["total"])  # input_tokens already holds cached tokens
         labels = {p["label"]: p for p in out["parts"]}
         self.assertEqual(len("a\\nb\\n"), labels["shell"]["chars"])
 
@@ -141,14 +174,14 @@ class PiParts(PartsBase):
         for agent, root in (("pi", ".pi"), ("omp", ".omp")):
             with self.subTest(agent=agent):
                 d = os.path.join(self.home, root, "agent", "sessions", "--home-dev-work--")
-                write(os.path.join(d, "s.jsonl"), [
+                write(os.path.join(d, "sess-gamma.jsonl"), [
                     {"type": "message", "id": "m1", "message": {"role": "user", "content": "hi there"}},
                     {"type": "message", "id": "m2", "message": {"role": "assistant", "content": [
                         {"type": "toolCall", "id": "t1", "name": "Read", "arguments": {"file_path": "/work/b.kt"}}],
                         "usage": {"input": 4, "cacheRead": 40, "cacheWrite": 1, "output": 2, "cost": {"total": 0.01}}}},
                     {"type": "message", "id": "m3", "message": {"role": "toolResult", "toolCallId": "t1", "content": "class B"}},
                 ])
-                out = self.parts(agent)
+                out = self.parts(agent, session="sess-gamma")
                 self.assertEqual(45, out["total"])
                 labels = {p["label"]: p for p in out["parts"]}
                 self.assertEqual(len("class B"), labels["/work/b.kt"]["chars"])
@@ -162,7 +195,7 @@ class OpenCodeParts(unittest.TestCase):
 
     def db(self):
         path = os.path.join(self.home, ".local", "share", "opencode", "opencode.db")
-        os.makedirs(os.path.dirname(path))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         c = sqlite3.connect(path)
         self.addCleanup(c.close)
         c.execute("create table session_v2 (id text, directory text, title text, time_updated integer)")
@@ -193,7 +226,7 @@ class OpenCodeParts(unittest.TestCase):
         self.assertEqual(1, labels["Pictures"]["count"])
         self.assertEqual(len("please read"), labels["Your messages"]["chars"])
         self.assertEqual(len("here"), labels["Agent's messages"]["chars"])
-        self.assertIn("compaction", out["why"])
+        self.assertIn("no compaction mark", out["why"])
 
     def test_file_names_are_redacted(self):
         c = self.db()

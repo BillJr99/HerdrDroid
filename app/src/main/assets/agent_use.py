@@ -484,8 +484,8 @@ def codex_parts(r, parts, state):
         last = info.get("last_token_usage")
         if isinstance(last, dict):
             # Never total_token_usage: that is the session sum, not this turn's memory.
-            state["total"] = (last.get("input_tokens") or 0) + (last.get("cached_input_tokens") or 0) + \
-                              (last.get("cache_write_input_tokens") or 0)
+            # In last_token_usage the cached tokens are already inside input_tokens.
+            state["total"] = last.get("input_tokens") or 0
         return
     if r.get("type") != "response_item":
         return
@@ -552,47 +552,67 @@ def pi_parts(r, parts, state):
 def read_parts(req):
     agent = str(req.get("agent") or "")
     cwd = str(req.get("cwd") or "").rstrip("/") or "/"
+    session = str(req.get("session") or "")
     try:
         budget = float(req.get("seconds") or PARTS_MAX_SECONDS)
     except Exception:
         budget = PARTS_MAX_SECONDS
     st = load_state(agent, cwd)
     files = [f for f in files_for(agent, cwd, st) if "/subagents/" not in f]
+    if not session:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    files = [f for f in files if session in os.path.basename(f)]
+    if not files:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "no log for this session"}
+    path = max(files, key=mtime)
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the live log could not be read"}
+    # Walk the END of the live log: what fills memory now, not days ago.
+    start = max(0, size - PARTS_MAX_BYTES)
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        data = b""
+    cut_old = start > 0
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if cut_old and lines:
+        lines = lines[1:]  # a partial first line from halfway through a record
     parts = Parts()
     state = {"total": None}
-    cut = False
-    read_bytes = 0
+    cut_late = False
     deadline = time.monotonic() + max(0.2, budget)
     parser = {"claude": claude_parts, "codex": codex_parts}.get(agent) or pi_parts
-    for path in files:
-        try:
-            fh = open(path, "rb")
-        except OSError:
-            continue
-        with fh:
-            for raw in fh:
-                read_bytes += len(raw)
-                if read_bytes > PARTS_MAX_BYTES or time.monotonic() >= deadline:
-                    cut = True
-                    break
-                if not raw.strip():
-                    continue
-                try:
-                    r = json.loads(raw)
-                except Exception:
-                    continue
-                if not isinstance(r, dict):
-                    continue
-                summary = compact_now(agent, r)
-                if summary is not None:
-                    parts.reset()
-                    parts.summary = summary
-                    continue
-                parser(r, parts, state)
-        if cut:
+    for line in lines:
+        if time.monotonic() >= deadline:
+            cut_late = True
             break
-    why = "cut at 60 MB or %ss" % int(PARTS_MAX_SECONDS) if cut else None
-    return {"ok": True, "agent": agent, "total": state["total"], "parts": parts.groups(), "cut": cut, "why": why}
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except Exception:
+            continue
+        if not isinstance(r, dict):
+            continue
+        summary = compact_now(agent, r)
+        if summary is not None:
+            parts.reset()
+            parts.summary = summary
+            continue
+        parser(r, parts, state)
+    why = None
+    if cut_old:
+        why = "the oldest lines were left out"
+    if cut_late:
+        why = "stopped at %ss; the newest lines may be missing" % int(PARTS_MAX_SECONDS)
+    return {"ok": True, "agent": agent, "total": state["total"], "parts": parts.groups(), "cut": cut_old or cut_late, "why": why}
 
 
 def read(req):

@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -101,6 +102,22 @@ class AgentUseViewsTest {
         rule.onNodeWithText("2 pictures").assertIsDisplayed()
     }
 
+    /** hd238 B: the sheet comes only from its tap, never from a cached answer. */
+    @Test fun theSheetNeedsTheTapNotJustACachedAnswer() {
+        val parts = ContextParts("claude", 100L, listOf(ContextPart("Your messages", 8)))
+        assertTrue(shouldShowPartsSheet(useOpen = true, parts = parts))
+        assertFalse(shouldShowPartsSheet(useOpen = false, parts = parts))
+        assertFalse(shouldShowPartsSheet(useOpen = true, parts = null))
+    }
+
+    /** hd238 B: estimates above the total say so instead of showing a negative rest. */
+    @Test fun estimatesAboveTheLastRequestSaySo() {
+        val parts = ContextParts("pi", 10L, listOf(ContextPart("Your messages", 8_000)))
+        rule.setContent { ContextPartsSheet(parts) {} }
+        rule.onNodeWithText("The parts are estimates and add up to more than the last request.").assertIsDisplayed()
+        rule.onNodeWithText("Instructions, tools and the rest", substring = true).assertDoesNotExist()
+    }
+
     /** hd238 B: the sheet still reads at the largest font in a narrow pane. */
     @Test fun the_sheet_fits_a_big_font_in_a_narrow_pane() {
         val parts = ContextParts(
@@ -115,6 +132,8 @@ class AgentUseViewsTest {
             }
         }
         rule.onNodeWithText("Last request: 4000 tokens").assertIsDisplayed()
-        rule.onNodeWithText("Stopped at 60 MB or 3 s; older lines were not counted.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Stopped at 60 MB or 3 s; the oldest lines were left out.", substring = true).assertIsDisplayed()
+        assertTrue("the sheet must scroll when the rows are taller than the dialog",
+            rule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty())
     }
 }

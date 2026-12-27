@@ -298,9 +298,6 @@ def read_parts(req, home, now=None):
             continue
         if typ == "user":
             parts["user"] += len(d.get("text") or "")
-            for f in d.get("files") or []:
-                if isinstance(f, dict) and (f.get("path") or f.get("filename")):
-                    parts["pics"] += 1
         elif typ == "assistant":
             nums = d.get("tokens") if isinstance(d.get("tokens"), dict) else {}
             if nums:
@@ -325,7 +322,7 @@ def read_parts(req, home, now=None):
     if parts["pics"]:
         groups.append({"label": "Pictures", "count": parts["pics"]})
     return {"ok": True, "agent": "opencode", "total": total, "parts": groups, "cut": cut,
-            "why": "compaction point unknown for OpenCode; whole session counted" if not cut else "cut at 60 MB or 3s"}
+            "why": "the whole session is counted: OpenCode keeps no compaction mark" if not cut else "stopped at 60 MB or 3 s; the oldest lines were left out"}
 
 
 def main():

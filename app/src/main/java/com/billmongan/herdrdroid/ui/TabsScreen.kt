@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.agentUseSummary
-import com.billmongan.herdrdroid.contextParts
 import com.billmongan.herdrdroid.openContextParts
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
@@ -303,7 +302,7 @@ fun TabsScreen(vm: AppViewModel) {
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(here)),
                         agentUse = p.agent?.let { vm.agentUseSummary(here, it, p.cwd) },
                         onUseTap = p.agent?.let { a -> {
-                            vm.openContextParts(here, a, p.cwd)
+                            vm.openContextParts(here, a, p.cwd, p.namedSession ?: p.sessionLog)
                             useOpen = true
                         } },
                         checking = false, warningCount = vm.warningFor(p),
@@ -323,12 +322,22 @@ fun TabsScreen(vm: AppViewModel) {
                             })
                     }
                     val useKey = "$here|${p.agent.orEmpty()}|${p.cwd}"
-                    contextParts.value[useKey]?.let { ContextPartsSheet(it) { useOpen = false } }
-                    if (useOpen && contextParts.value[useKey] == null) AlertDialog(
-                        onDismissRequest = { useOpen = false },
-                        confirmButton = { TextButton(onClick = { useOpen = false }) { Text("Close") } },
-                        text = { Text("Reading the log…") },
-                    )
+                    if (useOpen) when {
+                        shouldShowPartsSheet(true, vm.contextParts.parts[useKey]) ->
+                            ContextPartsSheet(vm.contextParts.parts[useKey]!!) { useOpen = false }
+                        vm.contextParts.loading -> AlertDialog(
+                            onDismissRequest = { useOpen = false },
+                            confirmButton = { TextButton(onClick = { useOpen = false }) { Text("Close") } },
+                            text = { Text("Reading the log…") },
+                        )
+                        vm.contextParts.failed[useKey] == true -> AlertDialog(
+                            onDismissRequest = { useOpen = false },
+                            confirmButton = { TextButton(onClick = {
+                                vm.openContextParts(here, p.agent.orEmpty(), p.cwd, p.namedSession ?: p.sessionLog)
+                            }) { Text("Try again") } },
+                            text = { Text("Could not read the log.") },
+                        )
+                    }
                 }
             }
             items(arranged.pinned, key = { it.id }) { card(it) }

@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.herdr
 
 import org.json.JSONObject
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * hd238 B: what fills an agent's memory now, read on tap from the agent's own log.
@@ -58,8 +61,24 @@ internal fun parseContextParts(reply: String): ContextParts? = runCatching {
  * One tap's read of the breakdown, from the same scripts the Usage screen uses. Never polled: the app
  * calls this only when the user opens the sheet.
  */
-internal suspend fun Herdr.readContextParts(program: ByteArray, agent: String, cwd: String, seconds: Long = 3L): ContextParts? {
-    val request = JSONObject().put("action", "parts").put("agent", agent).put("cwd", cwd).put("seconds", seconds.toDouble())
+internal suspend fun Herdr.readContextParts(program: ByteArray, agent: String, cwd: String, seconds: Long = 3L, session: String? = null): ContextParts? {
+    val request = JSONObject().put("action", "parts").put("agent", agent).put("cwd", cwd)
+        .put("seconds", seconds.toDouble()).put("session", session ?: "")
     val r = pollInput("$PY -I - ${shq(request.toString())}", program, timeoutSeconds = seconds + 30)
     return r.out.takeIf { r.exit == 0 }?.let(::parseContextParts)
+}
+
+/** hd238 B: the per-pane breakdown state, owned by the view model so it lives and clears with it. */
+internal class ContextPartsStore {
+    var parts by mutableStateOf<Map<String, ContextParts>>(emptyMap())
+        private set
+    var failed by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+
+    fun clear() {
+        parts = emptyMap()
+        failed = emptyMap()
+    }
 }

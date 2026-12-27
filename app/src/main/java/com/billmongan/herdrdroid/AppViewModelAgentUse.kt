@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.herdr.AgentUse
 import com.billmongan.herdrdroid.herdr.AgentUseSummary
 import com.billmongan.herdrdroid.herdr.ContextParts
+import com.billmongan.herdrdroid.herdr.ContextPartsStore
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.UseSettings
@@ -96,27 +97,32 @@ internal fun AppViewModel.agentUseEntries(): List<AgentUseEntry> =
     }.filter { it.summary.read }
         .sortedBy { it.agent }
 
-/** hd238 B: the tap-only breakdown, by server, agent and folder. Never polled. */
-internal val contextParts = mutableStateOf<Map<String, ContextParts>>(emptyMap())
-internal var contextPartsLoading by mutableStateOf(false)
+/** hd238 B: the tap-only breakdown, by server, agent and folder. Never polled; read on every tap. */
+internal fun AppViewModel.contextPartsAt(serverId: String, agent: String, cwd: String): ContextParts? =
+    contextParts.parts["$serverId|$agent|$cwd"]
 
-internal fun contextPartsAt(serverId: String, agent: String, cwd: String): ContextParts? = contextParts.value["$serverId|$agent|$cwd"]
+internal fun AppViewModel.contextPartsFailed(serverId: String, agent: String, cwd: String): Boolean =
+    contextParts.failed["$serverId|$agent|$cwd"] == true
 
-/** Reads the breakdown for one pane on tap. A second tap while it runs does nothing. */
-internal fun AppViewModel.openContextParts(serverId: String, agent: String, cwd: String) {
+/** Reads the breakdown for one pane on tap, again on every tap. While it runs an old answer may show. */
+internal fun AppViewModel.openContextParts(serverId: String, agent: String, cwd: String, session: String? = null) {
     val key = "$serverId|$agent|$cwd"
-    if (contextPartsLoading || contextParts.value[key] != null) return
-    val h = herdr ?: return
-    contextPartsLoading = true
+    if (contextParts.loading) return
+    val h = clientFor(serverId) ?: return
+    contextParts.loading = true
+    contextParts.failed = contextParts.failed - key
     viewModelScope.launch {
         try {
             val program = if (agent == "opencode") openCodeUseProgram else agentUseProgram
-            h.readContextParts(program, agent, cwd)?.let { parts -> contextParts.value = contextParts.value + (key to parts) }
+            val read = h.readContextParts(program, agent, cwd, session = session)
+            if (read == null) contextParts.failed = contextParts.failed + (key to true)
+            else contextParts.parts = contextParts.parts + (key to read)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
+            contextParts.failed = contextParts.failed + (key to true)
         } finally {
-            contextPartsLoading = false
+            contextParts.loading = false
         }
     }
 }

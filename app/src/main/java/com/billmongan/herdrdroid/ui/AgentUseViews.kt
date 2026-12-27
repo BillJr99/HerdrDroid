@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +59,9 @@ internal fun AgentUseLine(summary: AgentUseSummary, modifier: Modifier = Modifie
     )
 }
 
+/** hd238 B: the sheet is only on screen while its tap is open, never because an answer is already cached. */
+internal fun shouldShowPartsSheet(useOpen: Boolean, parts: ContextParts?): Boolean = useOpen && parts != null
+
 /**
  * hd238 B: what fills this agent's memory now. Numbers come from the agent's own log; anything the
  * log does not hold is left out or shown as unknown, never 0 and never invented.
@@ -68,7 +73,7 @@ internal fun ContextPartsSheet(parts: ContextParts, onDismiss: () -> Unit) {
         title = { Text("What fills this memory", fontWeight = FontWeight.SemiBold) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 if (parts.total == null) {
                     Text(ContextParts.NO_NUMBERS)
                     return@Column
@@ -92,8 +97,10 @@ internal fun ContextPartsSheet(parts: ContextParts, onDismiss: () -> Unit) {
                         Text("Instructions, tools and the rest", modifier = Modifier.weight(1f), fontSize = 13.sp)
                         Text("about $rest tokens estimated", color = Palette.Muted, fontSize = 12.sp)
                     }
+                } else {
+                    Text("The parts are estimates and add up to more than the last request.", color = Palette.OrangeInk, fontSize = 12.sp)
                 }
-                if (parts.cut) Text("Stopped at 60 MB or 3 s; older lines were not counted.", color = Palette.OrangeInk, fontSize = 12.sp)
+                if (parts.cut) Text("Stopped at 60 MB or 3 s; the oldest lines were left out.", color = Palette.OrangeInk, fontSize = 12.sp)
                 parts.why?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
             }
         },

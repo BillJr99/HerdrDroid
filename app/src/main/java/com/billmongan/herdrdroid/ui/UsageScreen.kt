@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
 import com.billmongan.herdrdroid.agentUseEntries
-import com.billmongan.herdrdroid.contextParts
 import com.billmongan.herdrdroid.contextPartsAt
 import com.billmongan.herdrdroid.openContextParts
 import com.billmongan.herdrdroid.providerUsageSections
@@ -59,6 +58,7 @@ import com.billmongan.herdrdroid.herdr.windowStart
 @Composable
 fun UsageScreen(vm: AppViewModel) {
     var partsKey by remember { mutableStateOf<String?>(null) }
+    var partsTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
@@ -154,7 +154,11 @@ fun UsageScreen(vm: AppViewModel) {
                         Text(vm.servers.firstOrNull { it.id == entry.serverId }?.label ?: entry.serverId, color = Palette.Muted, fontSize = 12.sp)
                         if (entry.cwd.isNotBlank()) Text(entry.cwd, color = Palette.Muted, fontSize = 12.sp)
                         AgentUseLine(entry.summary, onTap = {
-                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd)
+                            val pane = vm.sessions().firstOrNull {
+                                it.server.id == entry.serverId && it.pane.agent == entry.agent && it.pane.cwd == entry.cwd
+                            }?.pane
+                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd, pane?.namedSession ?: pane?.sessionLog)
+                            partsTarget = Triple(entry.serverId, entry.agent, entry.cwd)
                             partsKey = "${entry.serverId}|${entry.agent}|${entry.cwd}"
                         })
                     }
@@ -183,11 +187,23 @@ fun UsageScreen(vm: AppViewModel) {
             item { Spacer(Modifier.height(24.dp)) }
         }
         }
-        val open = partsKey?.let { contextParts.value[it] }
-        if (partsKey != null && open != null) ContextPartsSheet(open) { partsKey = null }
-        if (partsKey != null && open == null) AlertDialog(
-            onDismissRequest = { partsKey = null },
-            confirmButton = { TextButton(onClick = { partsKey = null }) { Text("Close") } },
+        val open = partsKey?.let { vm.contextParts.parts[it] }
+        if (shouldShowPartsSheet(partsKey != null, open)) ContextPartsSheet(open!!) { partsKey = null; partsTarget = null }
+        if (partsKey != null && open == null && vm.contextParts.failed[partsKey] == true) {
+            val t = partsTarget
+            AlertDialog(
+                onDismissRequest = { partsKey = null; partsTarget = null },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (t != null) vm.openContextParts(t.first, t.second, t.third)
+                    }) { Text("Try again") }
+                },
+                text = { Text("Could not read the log.") },
+            )
+        }
+        if (partsKey != null && open == null && vm.contextParts.failed[partsKey] != true) AlertDialog(
+            onDismissRequest = { partsKey = null; partsTarget = null },
+            confirmButton = { TextButton(onClick = { partsKey = null; partsTarget = null }) { Text("Close") } },
             text = { Text("Reading the log…") },
         )
     }
