@@ -533,7 +533,12 @@ class Advice(unittest.TestCase):
         folder.mkdir(parents=True)
         script = folder / "report.py"
         script.write_text("print('short report')")
-        req = self.a.request(row(cwd=str(folder), command="python3 report.py"))
+        # Oracle includes a six-digit clock in TMPDIR. Exercise redaction on the
+        # wire value, then point the script reader at the local fixture.
+        req = self.a.request(row(cwd="/work/project", command="python3 report.py"))
+        self.assertEqual("/work/project", req["cwd"])
+        self.assertEqual("", self.a.request(row(cwd="/work/123456/project"))["cwd"])
+        req["cwd"] = str(folder)
         dialog = dict(id="Dialog", question="Which?", pane="p", options=["Left"])
         prose = dict(id="Prose", question="When?", pane="q", options=[])
         body, batch = self.a.notice([prose, req, dialog], dict(self.panes[0], tab="lead"), priority=True)
