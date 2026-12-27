@@ -1638,11 +1638,19 @@ To keep a new test class safe:
 
 ### 2.3.6
 
+- **Answers feel immediate.** Tap an answer and it says **Sending**, then **Sent**. The app sends and checks it in the background and gives a slow agent time to redraw. It still refuses when the question or its command has changed, and says so on the card.
+- **Answered somewhere else.** A question you answer at the computer, on another phone or in Telegram leaves the chat and **Waiting on you** together. If you tap it first, the app says where it was decided and sends nothing. When the server still calls Oh My Pi blocked, the app goes by the agent's own status line and keeps the agent on the list whenever that line is not clear.
 - **Scroll the chat from a question card.** Drag on the text to move the chat. Tap **Show the whole question** or **Show the whole command** to read the rest.
-- **Hermes's cut-command approval is answerable.** A four-option Dangerous Command box whose command stays cut is a real card with Deny and Allow once; Allow once confirms once more, and the standing approvals stay withheld with the reason on the card.
-- **Slow Hermes redraws wait instead of failing.** After the arrow keys the app waits up to 90 seconds for the highlight, says "Waiting for Hermes" on the card, and never resends the keys; Enter goes only on a fresh read with the marker on the row.
-- **Deny still works while waiting.** Tapping Deny ends the wait and answers with a fresh check; a redraw that never comes sends nothing and offers the terminal.
-- **The command is compared on every send.** The countdown and spinner stay out of the check; a command that changes between tap and Enter is refused and the card says so.
+- **Switch servers without the wait.** The last pane of the other server shows at once. Messages, answers, keys and attachments wait until that server confirms which agent is in the pane. See [Staying connected](#staying-connected).
+- **Drafts go by themselves.** An ordinary draft that sits in an agent's input box is sent after 20 seconds. Turn this off with **Send stuck drafts** in **Settings › Chats**. Long-press a waiting message to send it now, change it or remove it.
+- **Fewer repeated messages.** The app checks the log of the agent that is running now before it offers to send a message again, also after the agent restarted in the same tab.
+- **Recommendations are there at once.** The app keeps what the coordinator recommended and shows it in the chat and in **Waiting on you**, also after a restart of the app. A recommendation counts only for the exact question or command it was made for.
+- **Private panes.** On the plugin's page, choose the panes the coordinator is never asked about. You can also turn recommendations off.
+- **A page for each plugin.** Each plugin has its own settings and server status, and each server remembers which plugins you turned on.
+- **More questions work in the chat.** New are Hermes commands that stay cut, Antigravity's request to create a file, one Claude question with checkboxes, and Oh My Pi approvals that arrive before their log. A Claude question shows once.
+- **Fewer false questions.** Command output, code and an agent's earlier session are not read as questions.
+- **One list of reports.** **Diagnostics › Reports** has problem, crash and freeze reports with the same buttons.
+- **Less work for your servers.** When a pane keeps changing with nothing new for you, the app waits longer between looks, up to four seconds. It still watches every pane.
 
 ### 2.3.5
 
