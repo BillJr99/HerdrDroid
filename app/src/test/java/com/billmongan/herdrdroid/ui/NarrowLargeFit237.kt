@@ -12,7 +12,7 @@ import java.util.HashSet
 import java.util.Locale
 
 /**
- * 2.3.7 (Bill, 2026-12-26: a price in Usage was squeezed into a sliver, letters under each other, and
+ * 2.3.7 (the user, 2026-12-26: a price in Usage was squeezed into a sliver, letters under each other, and
  * no test saw it): one shared narrow-and-large-text fit checker for the UI tests.
  *
  * It walks the whole semantics tree of one screen and reports, with the screen's name, every place
