@@ -453,4 +453,32 @@ class NarrowLarge237UiTest {
             rule.runOnUiThread { rig.close() }
         }
     }
+
+    /** hd237-needs-you: Waiting on you populated across two servers at 320 dp with 1.3x and 2.0x text. */
+    @Test fun waitingOnYouPopulatedTwoServersFitsAt320DpAndLargeText() {
+        val rig = longRig()
+        try {
+            rig.a.ask("Q-nl1", command = LONG_COMMAND, age = 300, tab = "tab", summary = LONG_QUESTION)
+            rig.b.ask("Q-nl2", command = "touch beta-check.txt", age = 60, tab = "tab", summary = "Checks second server fit.")
+            rig.read()
+            val cases = scales.map { (scale, name) -> Case("screen:QuestionsPopulated@$name", scale, Unit) }
+            var index by mutableStateOf(0)
+            rule.setContent {
+                val c = cases[index]
+                CompositionLocalProvider(
+                    LocalDensity provides Density(rule.density.density, c.scale),
+                    LocalVoiceUi provides VoiceUi(false, {}, {}, {}, {}, VoiceRoute.PHONE, {}),
+                ) { QuestionsScreen(rig.vm) }
+            }
+            val found = mutableListOf<NarrowLargeFit237.Fault>()
+            for (i in cases.indices) {
+                rule.runOnUiThread { index = i }
+                rule.waitForIdle()
+                found += faults(cases[i].label)
+            }
+            assertTrue("populated QuestionsScreen faults at 320 dp: $found", found.isEmpty())
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
+    }
 }
