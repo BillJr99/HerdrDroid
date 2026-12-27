@@ -164,7 +164,7 @@ cat <<'TEXT'
 ● Reading the sample file.
 
 ────────
-❯ 
+❯
 ────────
   claude-3.7 · 3 background tasks
 TEXT
