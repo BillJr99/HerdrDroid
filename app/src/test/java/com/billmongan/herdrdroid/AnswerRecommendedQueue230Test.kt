@@ -33,6 +33,7 @@ class AnswerRecommendedQueue230Test {
     }
 
     @Test fun coordinatorYesGoesWithOneTap() = rig {
+        coordinator("lead")
         a.suggest("Q-1", by = "lead")
         val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
         java.io.File(a.hints, "Q-1.json").copyTo(java.io.File(folder, "Q-1.json"))

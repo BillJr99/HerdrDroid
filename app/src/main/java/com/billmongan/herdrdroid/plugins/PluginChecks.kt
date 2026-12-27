@@ -422,6 +422,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             check(server)
             work[key] = when {
                 result == null -> PluginWork("The leftovers could not be removed: the server did not answer.", failed = true)
+                result.failure != null -> PluginWork(result.failure, failed = true)
                 result.kept.isNotEmpty() && result.removed.isEmpty() ->
                     PluginWork("Nothing removed. Still there: ${result.kept.joinToString(", ")}.", failed = true)
                 result.kept.isNotEmpty() ->
