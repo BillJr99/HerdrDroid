@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,7 +20,6 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.loop
 import com.billmongan.herdrdroid.plugins.pluginChecks
-import com.billmongan.herdrdroid.store.Vaults
 import com.billmongan.herdrdroid.store.Vaults
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,7 +85,7 @@ class LoopSettings237UiTest {
         keys[Vaults.CH_NEW] = SecretKeySpec(ByteArray(16) { 2.toByte() }, "AES")
         Vaults.thereForTest = true
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
-        Vaults.thereForTest = true
+        app.getSharedPreferences("loop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After fun close() {
