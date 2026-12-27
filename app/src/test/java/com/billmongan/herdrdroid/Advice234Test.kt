@@ -326,6 +326,9 @@ class Advice234Test {
         a.worker.status = "idle"
         a.worker.frame = "Done.\n❯ "
         look(); later()
+        // "Answered" stands for a moment by the real clock, which later() does not move.
+        val end = System.nanoTime() + 8_000_000_000L
+        while (vm.questionsFeed.entries.any { it.source.serverId == a.server.id && it.source.pane.id == "p1" } && System.nanoTime() < end) { Thread.sleep(100); look() }
         question(a, boxes.shortenedBox("9m"))
         look(); later(); later()
         assertNull(advice())
