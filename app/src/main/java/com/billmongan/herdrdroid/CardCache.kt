@@ -147,7 +147,15 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
     val blocked = pane.status == Status.NEEDS_YOU
     val screen = sanitizeLivePaneText(rows)
     val version = versionFor(server, pane.agent)
-    val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return questionClosed(server, pane, screen)
+    val detected = detectPrompt(screen, blocked, pane.agent, version)?.forCard()
+    if (detected == null) {
+        // hd237-advice-in-place: the typed request covers the dialog, so the read sees no question. The kept card
+        // stands while its recommendation is still out; anything else really closes it.
+        val kept = cardCache.peek(server, pane.id)?.takeIf { adviceRequestOut(server, pane.id, it.prompt) }
+        if (kept == null) questionClosed(server, pane, screen)
+        return
+    }
+    val prompt = detected
     val read = questionRead(screen, prompt, pane.agent, version, blocked)
     if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
 }
