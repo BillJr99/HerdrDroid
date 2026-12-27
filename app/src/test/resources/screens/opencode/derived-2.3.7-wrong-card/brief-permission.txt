@@ -6,4 +6,4 @@
   ┃  △ Permission required
   ┃  $ python3 tools/inline_changes.py --dry-run --input fixture.json
   ┃   Allow once   Always allow   Reject                                                 ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃                                                                       ~/work/fixture  13.9K (6%)  ctrl+p commands
+  ┃                                                                                                                                       ~/work/fixture  13.9K (6%)  ctrl+p commands
