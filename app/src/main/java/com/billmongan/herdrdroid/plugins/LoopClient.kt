@@ -45,7 +45,7 @@ internal class LoopClient(private val vm: AppViewModel) {
     fun problem(server: String): String? = errors[server]
     fun busy(server: String) = jobs[server]?.isActive == true
 
-    private fun root(client: Herdr, connection: Any): String? =
+    private suspend fun root(client: Herdr, connection: Any): String? =
         client.pluginInfo(AppPlugin.LOOP.id, connection)?.takeIf { it.installed && it.enabled }?.root
 
     /** The program's own reply, including its own refusal. Null when it could not be reached. */
@@ -92,7 +92,10 @@ internal class LoopClient(private val vm: AppViewModel) {
             return null
         }
         return try {
-            if (command == "start") ensureToken(server, client, connection)
+            if (command == "start" && ensureToken(server, client, connection) == null) {
+                errors[server] = "The start token could not be written. Unlock the app and try again."
+                return null
+            }
             val out = raw(server, command, body)
             when {
                 out == null -> { errors[server] = "The loop program did not answer."; null }

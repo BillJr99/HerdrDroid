@@ -31,6 +31,7 @@ import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.LoopRow
 import com.billmongan.herdrdroid.plugins.loop
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.Server
 
 /** The last round's reason as a person reads it. */
