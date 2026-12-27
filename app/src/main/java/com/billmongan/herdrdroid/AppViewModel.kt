@@ -1008,6 +1008,8 @@ class AppViewModel internal constructor(
         getApplication<Application>().assets.open("agent_use.py").use { it.readBytes() }
     }
     internal val agentUse = AgentUseStore()
+    /** hd238 B: the tap-only context breakdown, per server, agent and folder. */
+    internal val contextParts = com.billmongan.herdrdroid.herdr.ContextPartsStore()
     internal val paneStreamScript: ByteArray by lazy {
         getApplication<Application>().assets.open("pane_stream.py").use { it.readBytes() }
     }
@@ -1967,6 +1969,7 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock == true) {
             writeGate.revokeAll()
             locked = true
+            contextParts.clear()
             val countAtLock = waiting.locked()
             forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }

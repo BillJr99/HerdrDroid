@@ -19,6 +19,17 @@ import urllib.parse
 
 MAX_SERIES = 20000
 MAX_SECONDS = 15
+PARTS_MAX_BYTES = 60 * 1024 * 1024
+PARTS_MAX_SECONDS = 3.0
+SECRET_LABEL = re.compile(
+    r"(?is)(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|(?:token|secret|password|passwd|api[_-]?key|authorization|bearer)[ \t]*[:=]?[ \t]*[^\s,;\"']{4,})")
+
+
+def redact_label(s):
+    """A file name never leaves the computer with a secret-looking part (hd238 B)."""
+    return SECRET_LABEL.sub("•••", s) if isinstance(s, str) else s
 # The newest layout first. A database that was moved to a new layout can hold a reply in both: it counts once, by id.
 MESSAGE_TABLES = ("session_message", "message")
 SESSION_TABLES = ("session_v2", "session")
@@ -89,6 +100,8 @@ def matches(want, store, provider, model, folder):
 
 
 def read(req, home, now=None):
+    if str(req.get("action") or "") == "parts":
+        return read_parts(req, home)
     # The phone's clock can differ from this computer's.
     shift = int((time.time() * 1000 if now is None else now) - req["now"])
     windows = req.get("windows") or []
@@ -174,6 +187,155 @@ def read(req, home, now=None):
             "windows": {i: [list(k) + v for k, v in rows.items()] for i, rows in totals.items()},
             "series": [list(k) + v for k, v in reversed(kept)], "cut": len(points) > MAX_SERIES,
             "providers": [list(k) + v for k, v in state.items()]}
+
+
+def read_parts(req, home, now=None):
+    """Tap-only context breakdown from OpenCode's own database (hd238 B).
+
+    There is no repo fixture for an OpenCode compaction marker yet, so the whole session is
+    counted and `why` says the compaction point is unknown rather than inventing one.
+    """
+    cwd = str(req.get("cwd") or "")
+    session = str(req.get("session") or "")
+    deadline = time.monotonic() + PARTS_MAX_SECONDS
+    budget = PARTS_MAX_BYTES
+    parts = {"user": 0, "agent": 0, "pics": 0, "files": {}, "tools": {}}
+    total = None
+    cut = False
+    used = 0
+    if not session:
+        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    found = None
+    for store, path in databases(home):
+        try:
+            c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
+        except sqlite3.Error:
+            continue
+        try:
+            for table in SESSION_TABLES:
+                have = columns(c, table)
+                if not {"id", "directory"} <= have:
+                    continue
+                row = c.execute("select id from %s where directory = ? and id = ? limit 1" % table, (cwd, session)).fetchone()
+                if row:
+                    found = (c, row[0])
+                    break
+        except sqlite3.Error:
+            continue
+        if found:
+            break
+    if not found:
+        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
+                "why": "no log for this session"}
+    c, sid = found
+    try:
+        rows = c.execute("select id, type, seq, data, time_created from session_message where session_id = ? order by seq desc", (sid,)).fetchall()
+    except sqlite3.Error:
+        rows = []
+    # The newest rows are what fill memory now. Keep them up to the budget, then walk oldest-first.
+    kept = []
+    for row in rows:
+        if used + len(row[3] or "") > budget:
+            cut = True
+            break
+        used += len(row[3] or "")
+        kept.append(row)
+    kept.reverse()
+    parts_rows = {}
+    try:
+        for mid, data in c.execute("select message_id, data from session_part where session_id = ?", (sid,)):
+            try:
+                parts_rows.setdefault(mid, []).append(json.loads(data))
+            except Exception:
+                pass
+    except sqlite3.Error:
+        pass
+    try:
+        blobs = {}
+        for mid, size in c.execute(
+                "select r.message_id, b.bytes from blob_ref r join blob b on b.hash = r.hash where r.session_id = ?", (sid,)):
+            blobs[mid] = blobs.get(mid, 0) + int(size or 0)
+            parts["pics"] += 1
+    except sqlite3.Error:
+        blobs = {}
+    pending = {}
+
+    def add_result(name, path, out):
+        chars = len(out or "")
+        if not chars:
+            return
+        key = str(name or "tool").lower().replace("-", "_")
+        if key in ("read", "read_file", "readfile", "view", "cat"):
+            label = redact_label(path or name or "file")
+            parts["files"][label] = parts["files"].get(label, 0) + chars
+        else:
+            label = str(name or "tool")
+            parts["tools"][label] = parts["tools"].get(label, 0) + chars
+
+    def walk(blocks, role=None):
+        nonlocal total
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            t = b.get("type")
+            if t == "text" and isinstance(b.get("text"), str):
+                if role == "assistant":
+                    parts["agent"] += len(b["text"])
+                else:
+                    parts["user"] += len(b["text"])
+            elif t == "reasoning":
+                pass
+            elif t == "tool":
+                st = b.get("state") or {}
+                name = b.get("name") or "tool"
+                out = st.get("content") if st.get("content") is not None else st.get("error")
+                if isinstance(out, list):
+                    out = " ".join(x.get("text", "") for x in out if isinstance(x, dict))
+                args = st.get("input")
+                path = args.get("file_path") or args.get("path") or args.get("filename") if isinstance(args, dict) else None
+                if st.get("status") in ("completed", "error") or out:
+                    add_result(name, path, out if isinstance(out, str) else "")
+            elif "image" in str(t).lower():
+                parts["pics"] += 1
+
+    for mid, typ, seq, data, created in kept:
+        if time.monotonic() >= deadline:
+            cut = True
+            break
+        try:
+            d = json.loads(data)
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if typ == "user":
+            parts["user"] += len(d.get("text") or "")
+        elif typ == "assistant":
+            nums = d.get("tokens") if isinstance(d.get("tokens"), dict) else {}
+            if nums:
+                cache = nums.get("cache") if isinstance(nums.get("cache"), dict) else {}
+                total = (nums.get("input") or 0) + (cache.get("read") or 0) + (cache.get("write") or 0)
+            walk((d.get("content") or []) + (parts_rows.get(mid) or []), role="assistant")
+        if blobs.get(mid):
+            used += blobs[mid]
+    try:
+        c.close()
+    except Exception:
+        pass
+    groups = []
+    for label, chars in sorted(parts["files"].items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+        groups.append({"label": label, "chars": chars})
+    for label, chars in sorted(parts["tools"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]:
+        groups.append({"label": label, "chars": chars})
+    if parts["user"]:
+        groups.append({"label": "Your messages", "chars": parts["user"]})
+    if parts["agent"]:
+        groups.append({"label": "Agent's messages", "chars": parts["agent"]})
+    if parts["pics"]:
+        groups.append({"label": "Pictures", "count": parts["pics"]})
+    return {"ok": True, "agent": "opencode", "total": total, "parts": groups, "cut": cut,
+            "why": "the whole session is counted: OpenCode keeps no compaction mark" if not cut else "stopped at 60 MB or 3 s; the oldest lines were left out"}
 
 
 def main():

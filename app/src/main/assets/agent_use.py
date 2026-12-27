@@ -332,7 +332,298 @@ def prune(agent, st, files):
             del ids[rid]
 
 
+# ---- context breakdown (tap only, never polled) ---------------------------------------------
+# What fills an agent's memory now: the last request's tokens, and characters per group walked
+# from the last compaction to the end of the live log. Main chat only; subagents are not context.
+PARTS_MAX_BYTES = 60 * 1024 * 1024
+PARTS_MAX_SECONDS = 3.0
+FILE_TOOLS = {"read", "read_file", "readfile", "view", "cat"}
+SECRET_PART = re.compile(
+    r"(?is)(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|(?:token|secret|password|passwd|api[_-]?key|authorization|bearer)[ \t]*[:=]?[ \t]*[^\s,;\"']{4,})")
+
+
+def redact_name(s):
+    """A file or tool label never leaves the computer with a secret-looking part (hd238 B)."""
+    return SECRET_PART.sub("•••", s) if isinstance(s, str) else s
+
+
+def path_of(args):
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except Exception:
+            return None
+    if not isinstance(args, dict):
+        return None
+    for key in ("file_path", "path", "filename", "file", "notebook_path"):
+        v = args.get(key)
+        if isinstance(v, str) and v.strip():
+            return v
+    return None
+
+
+def text_chars(v):
+    """UTF-8 characters of a content field; images and other non-text count as no characters."""
+    if isinstance(v, str):
+        return len(v)
+    if isinstance(v, list):
+        return sum(text_chars(x) for x in v)
+    if isinstance(v, dict):
+        return len(v.get("text") or "") + sum(text_chars(b) for b in (v.get("content") or []) if isinstance(b, (dict, list)))
+    return 0
+
+
+def picture_block(b):
+    if not isinstance(b, dict):
+        return False
+    t = str(b.get("type") or "").lower()
+    return "image" in t or bool(b.get("image")) or bool(b.get("image_url"))
+
+
+class Parts:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.user = 0
+        self.agent = 0
+        self.pics = 0
+        self.files = {}
+        self.tools = {}
+        self.summary = None
+        self.pending = {}
+
+    def add_result(self, name, path, out):
+        chars = len(out or "")
+        if not chars:
+            return
+        if str(name or "").lower().replace("-", "_") in FILE_TOOLS:
+            label = redact_name(path or name or "file")
+            self.files[label] = self.files.get(label, 0) + chars
+        else:
+            label = str(name or "tool")
+            self.tools[label] = self.tools.get(label, 0) + chars
+
+    def groups(self):
+        out = []
+        for label, chars in sorted(self.files.items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+            out.append({"label": label, "chars": chars})
+        for label, chars in sorted(self.tools.items(), key=lambda kv: (-kv[1], kv[0]))[:5]:
+            out.append({"label": label, "chars": chars})
+        if self.summary:
+            out.append({"label": "Compaction summary", "chars": len(self.summary)})
+        if self.user:
+            out.append({"label": "Your messages", "chars": self.user})
+        if self.agent:
+            out.append({"label": "Agent's messages", "chars": self.agent})
+        if self.pics:
+            out.append({"label": "Pictures", "count": self.pics})
+        return out
+
+
+def compact_now(agent, r):
+    """The record that says everything before it is gone, and its summary when it carries one."""
+    if agent == "claude":
+        if r.get("type") == "system" and r.get("subtype") == "compact_boundary":
+            s = r.get("summary") or r.get("content") or ""
+            return s if isinstance(s, str) else ""
+        return None
+    p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+    for marker in ("context_compacted", "compaction", "compacted", "compact_boundary"):
+        if p.get("type") == marker or r.get("type") == marker:
+            s = p.get("summary") or p.get("text") or ""
+            return s if isinstance(s, str) else ""
+    return None
+
+
+def claude_parts(r, parts, state):
+    if r.get("isSidechain") or r.get("isMeta"):
+        return
+    m = r.get("message") if isinstance(r.get("message"), dict) else {}
+    c = m.get("content")
+    u = m.get("usage") if isinstance(m.get("usage"), dict) else None
+    if u:
+        state["total"] = (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + \
+                          (u.get("cache_creation_input_tokens") or 0)
+    blocks = c if isinstance(c, list) else ([{"type": "text", "text": c}] if isinstance(c, str) else [])
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "text" and isinstance(b.get("text"), str):
+            if r.get("type") == "assistant":
+                parts.agent += len(b["text"])
+            else:
+                parts.user += len(b["text"])
+        elif t == "thinking":
+            pass
+        elif t == "image" or picture_block(b):
+            parts.pics += 1
+        elif t == "tool_use":
+            parts.pending[b.get("id")] = (b.get("name"), path_of(b.get("input")))
+        elif t == "tool_result":
+            call = parts.pending.pop(b.get("tool_use_id"), None)
+            if call is not None:
+                parts.add_result(call[0], call[1], text_of_content(b.get("content")))
+
+
+def text_of_content(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(x.get("text") for x in c if isinstance(x, dict) and isinstance(x.get("text"), str))
+    return ""
+
+
+def codex_parts(r, parts, state):
+    if r.get("type") == "event_msg":
+        p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+        info = p.get("info") if isinstance(p.get("info"), dict) else {}
+        last = info.get("last_token_usage")
+        if isinstance(last, dict):
+            # Never total_token_usage: that is the session sum, not this turn's memory.
+            # In last_token_usage the cached tokens are already inside input_tokens.
+            state["total"] = last.get("input_tokens") or 0
+        return
+    if r.get("type") != "response_item":
+        return
+    p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+    pt = p.get("type")
+    if pt == "message":
+        txt = text_of_content(p.get("content"))
+        for b in p.get("content") or []:
+            if picture_block(b):
+                parts.pics += 1
+        if p.get("role") == "assistant":
+            parts.agent += len(txt)
+        else:
+            parts.user += len(txt)
+    elif pt in ("function_call", "custom_tool_call", "local_shell_call"):
+        name = p.get("name") or "shell"
+        args = p.get("arguments") if pt == "function_call" else (p.get("input") if pt == "custom_tool_call" else p.get("action"))
+        parts.pending[p.get("call_id") or p.get("id")] = (name, path_of(args))
+    elif pt in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
+        call = parts.pending.pop(p.get("call_id"), None)
+        if call is not None:
+            out = p.get("output")
+            if isinstance(out, str):
+                try:
+                    j = json.loads(out)
+                    if isinstance(j, dict) and j.get("output") is not None:
+                        out = j.get("output")
+                except Exception:
+                    pass
+            parts.add_result(call[0], call[1], out if isinstance(out, str) else text_of_content(out))
+
+
+def pi_parts(r, parts, state):
+    if r.get("type") != "message":
+        return
+    m = r.get("message") if isinstance(r.get("message"), dict) else {}
+    role = m.get("role")
+    c = m.get("content")
+    u = m.get("usage") if isinstance(m.get("usage"), dict) else None
+    if u:
+        state["total"] = (u.get("input") or 0) + (u.get("cacheRead") or 0) + (u.get("cacheWrite") or 0)
+    if role == "user":
+        parts.user += text_chars(c)
+        for b in c if isinstance(c, list) else []:
+            if picture_block(b):
+                parts.pics += 1
+    elif role == "assistant" and isinstance(c, list):
+        for b in c:
+            if not isinstance(b, dict):
+                continue
+            t = b.get("type")
+            if t == "text" and isinstance(b.get("text"), str):
+                parts.agent += len(b["text"])
+            elif t == "image" or picture_block(b):
+                parts.pics += 1
+            elif t == "toolCall":
+                parts.pending[b.get("id")] = (b.get("name"), path_of(b.get("arguments")))
+    elif role == "toolResult":
+        call = parts.pending.pop(m.get("toolCallId"), None)
+        if call is not None:
+            parts.add_result(call[0], call[1], text_of_content(c))
+
+
+def read_parts(req):
+    agent = str(req.get("agent") or "")
+    cwd = str(req.get("cwd") or "").rstrip("/") or "/"
+    session = str(req.get("session") or "")
+    try:
+        budget = float(req.get("seconds") or PARTS_MAX_SECONDS)
+    except Exception:
+        budget = PARTS_MAX_SECONDS
+    st = load_state(agent, cwd)
+    files = [f for f in files_for(agent, cwd, st) if "/subagents/" not in f]
+    if not session:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    # herdr may name the session by id or by the full path of its log; match either way, and only
+    # against the folder's own files (never the given path itself).
+    needle = os.path.basename(session) if "/" in session else session
+    if not needle:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    files = [f for f in files if needle in os.path.basename(f)]
+    if not files:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "no log for this session"}
+    path = max(files, key=mtime)
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the live log could not be read"}
+    # Walk the END of the live log: what fills memory now, not days ago.
+    start = max(0, size - PARTS_MAX_BYTES)
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        data = b""
+    cut_old = start > 0
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if cut_old and lines:
+        lines = lines[1:]  # a partial first line from halfway through a record
+    parts = Parts()
+    state = {"total": None}
+    cut_late = False
+    deadline = time.monotonic() + max(0.2, budget)
+    parser = {"claude": claude_parts, "codex": codex_parts}.get(agent) or pi_parts
+    for line in lines:
+        if time.monotonic() >= deadline:
+            cut_late = True
+            break
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except Exception:
+            continue
+        if not isinstance(r, dict):
+            continue
+        summary = compact_now(agent, r)
+        if summary is not None:
+            parts.reset()
+            parts.summary = summary
+            continue
+        parser(r, parts, state)
+    why = None
+    if cut_old:
+        why = "the oldest lines were left out"
+    if cut_late:
+        why = "stopped at %ss; the newest lines may be missing" % int(PARTS_MAX_SECONDS)
+    return {"ok": True, "agent": agent, "total": state["total"], "parts": parts.groups(), "cut": cut_old or cut_late, "why": why}
+
+
 def read(req):
+    if str(req.get("action") or "") == "parts":
+        return read_parts(req)
     agent = str(req.get("agent") or "")
     cwd = str(req.get("cwd") or "").rstrip("/") or "/"
     try:
