@@ -227,8 +227,9 @@ class Interval(Rig):
         loops[0]["next_round"] = 0
         loop.write_loop(loops[0])
         self.reset()
+        before = loop.time.time()
         self.once()
-        self.assertGreaterEqual(self.loops()[0]["next_round"], loop.time.time() + 5 * 60 - 5)
+        self.assertGreaterEqual(self.loops()[0]["next_round"], before + 5 * 60)
 
     def test_unclear_send_counts_as_one_round_and_is_not_retyped(self):
         self.screen()
