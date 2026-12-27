@@ -24,8 +24,9 @@ internal class UsagePoll {
     @Synchronized fun due(now: Long, request: UsageRequest, floor: Long = 0): Boolean {
         if (busy) return false
         val elapsed = now - (last ?: return true)
+        if (elapsed < 0) return true
         if (request == UsageRequest.PULL) return elapsed >= 15_000
-        if (failures > 0) return elapsed >= interval
+        if (interval == MINUTE || failures > 0) return elapsed >= interval
         if (request == UsageRequest.OPEN && elapsed > 2 * MINUTE) return true
         return reset?.let { now >= it } == true || elapsed >= if (nearLimit) 5 * MINUTE else maxOf(interval, floor)
     }
@@ -36,9 +37,13 @@ internal class UsagePoll {
         return true
     }
 
-    @Synchronized fun finish(now: Long, windows: List<UsageWindow>) {
+    @Synchronized fun finish(now: Long, windows: List<UsageWindow>, noChannel: Boolean = false) {
         busy = false
         last = now
+        if (noChannel) {
+            interval = MINUTE
+            return
+        }
         reset = windows.mapNotNull { it.reset }.filter { it > now }.minOrNull()
         nearLimit = windows.any { (it.percent ?: 0.0) >= 90 }
         failures = if (windows.isEmpty()) minOf(3, failures + 1) else 0
@@ -60,9 +65,9 @@ internal class UsagePolls {
     private val agents = java.util.concurrent.ConcurrentHashMap<QuotaProfile, UsagePoll>()
     fun agent(profile: QuotaProfile) = if (profile.reportOnly) report else agents.getOrPut(profile) { UsagePoll() }
 
-    fun reportRead(json: String?) {
+    fun reportRead(json: String?, noChannel: Boolean = false) {
         val time = now()
-        report.finish(time, json?.let { reportWindows(it, time) }.orEmpty())
+        report.finish(time, json?.let { reportWindows(it, time) }.orEmpty(), noChannel)
     }
 }
 
@@ -71,13 +76,20 @@ internal suspend fun Herdr.pollQuota(ids: List<String>, profile: QuotaProfile, f
     val poll = usagePolls.agent(profile)
     if (!poll.start(usagePolls.now(), request, profile.everyMs(front))) return null
     var reading: QuotaReading? = null
+    var noChannel = false
     try {
-        val live = liveQuota(ids, profile)
+        val live = try {
+            liveQuota(ids, profile)
+        } catch (e: HerdrError) {
+            if (e.exit != NO_CHANNEL) throw e
+            noChannel = true
+            null
+        }
         val result = withReportFallback(profile, live)
         // A cached report can fill the display but cannot make a failed command or footer a success.
         if (live != null) reading = result
         return result
     } finally {
-        poll.finish(usagePolls.now(), reading?.windows().orEmpty())
+        poll.finish(usagePolls.now(), reading?.windows().orEmpty(), noChannel)
     }
 }

@@ -10856,7 +10856,7 @@ class AppViewModel internal constructor(
         if (still != quotas) quotas = still
         val client = herdr ?: return
         val now = System.currentTimeMillis()
-        val reportEvery = now - (quotaReportReadAt[serverId] ?: 0L) >= REPORT_READ_EVERY_MS
+        val reportEvery = client.usagePolls.report.due(client.usagePolls.now(), UsageRequest.NORMAL)
         if (ask.only == null && canPoll && (reportEvery || reportDue(serverId, now, quotas))) {
             savedQuotaReport()
             if (herdr !== client || current?.id != serverId) return

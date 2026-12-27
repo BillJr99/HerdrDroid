@@ -60,6 +60,8 @@ internal class PaneQuotaSource(
         val connection: Any,
         val command: String,
         val poll: UsagePoll,
+        val at: Long,
+        val occupants: Set<Occupant>,
         val readings: Map<Occupant, PaneQuotaReading>,
     )
 
@@ -81,11 +83,16 @@ internal class PaneQuotaSource(
         val now = monotonicTime() / 1_000_000L
         val previous = cached?.takeIf { it.connection === connection && it.command == configured }
         val poll = previous?.poll ?: UsagePoll()
-        val sample = if (previous != null && !poll.due(now, request)) previous else {
+        val occupants = panes.asSequence().filterNot(Pane::isProbe).map(Occupant::of).filter { it.stable }.toSet()
+        val newOccupant = previous != null && now - previous.at >= 60_000L &&
+            occupants.any { it !in previous.occupants && it !in previous.readings }
+        val sample = if (previous != null && !newOccupant && !poll.due(now, request)) previous else {
             val last = previous?.readings.orEmpty()
             var failed = false
+            var noChannel = false
             val provenReadings = try {
                 val (exit, bytes) = read(configured, connection)
+                noChannel = exit == NO_CHANNEL
                 val readings = if (exit == 0 && bytes.size <= QUOTA_OUTPUT_LIMIT)
                     parsePaneQuotas(bytes.toString(Charsets.UTF_8), wallTime()) else emptyMap()
                 if (readings.isEmpty() || currentConnection() !== connection) last.also { failed = true }
@@ -105,8 +112,8 @@ internal class PaneQuotaSource(
             }
             poll.finish(now, if (failed) emptyList() else provenReadings.values.map {
                 UsageWindow(it.window?.let(::durationOf), it.usedPercent)
-            })
-            Sample(connection, configured, poll, provenReadings).also { cached = it }
+            }, noChannel)
+            Sample(connection, configured, poll, now, occupants, provenReadings).also { cached = it }
         }
         if (currentConnection() !== connection) return@withLock panes
         val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }

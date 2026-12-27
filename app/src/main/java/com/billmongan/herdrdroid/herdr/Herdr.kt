@@ -1834,7 +1834,8 @@ class Herdr internal constructor(
         return paneIds.firstNotNullOfOrNull { pane ->
             try {
                 parse(readVisible(pane)).takeIf { it.isNotEmpty() }?.let { QuotaReading(System.currentTimeMillis(), it) }
-            } catch (_: HerdrError) {
+            } catch (e: HerdrError) {
+                if (e.exit == NO_CHANNEL) throw e
                 null
             }
         }
@@ -1842,19 +1843,21 @@ class Herdr internal constructor(
 
     private val reportLock = kotlinx.coroutines.sync.Mutex()
     private val providerUsageLock = kotlinx.coroutines.sync.Mutex()
-    internal val usagePolls = UsagePolls()
+    internal var usagePolls = UsagePolls()
     private var lastReport: String? = null
 
-    /** Both the complete report and the per-agent fallback use this connection's schedule. */
+    /** Both the complete report and the per-agent fallback use this server's schedule. */
     internal suspend fun savedReport(request: UsageRequest = UsageRequest.NORMAL): String? = reportLock.withLock {
         if (!usagePolls.report.start(usagePolls.now(), request)) return@withLock lastReport
         lastReport = null
+        var noChannel = false
         try {
             val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+            noChannel = r.exit == NO_CHANNEL
             lastReport = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
             lastReport
         } finally {
-            usagePolls.reportRead(lastReport)
+            usagePolls.reportRead(lastReport, noChannel)
         }
     }
 
@@ -1864,6 +1867,7 @@ class Herdr internal constructor(
      */
     internal suspend fun readProviderUsageFile(): String? = providerUsageLock.withLock {
         val r = pollExec(PROVIDER_USAGE_READ_COMMAND, timeoutSeconds = 30)
+        if (r.exit == NO_CHANNEL) throw HerdrError(r.err, r.exit)
         if (r.exit != 0) return@withLock null
         r.out.takeIf { it.length <= PROVIDER_USAGE_MAX_BYTES }
     }
@@ -1879,6 +1883,7 @@ class Herdr internal constructor(
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
+        if (r.exit == NO_CHANNEL) throw HerdrError(r.err, r.exit)
         if (r.exit != 0) return null
         val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         return QuotaReading(System.currentTimeMillis(), items)

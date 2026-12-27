@@ -68,6 +68,18 @@ class UsagePoll238Test {
         assertTrue(poll.due(5 * minute, normal))
     }
 
+    @Test fun clockRollbackAndBusyChannelDoNotBlockLaterReads() {
+        val poll = UsagePoll()
+        poll.finish(minute, emptyList())
+        assertTrue(poll.due(0, normal))
+        poll.finish(6 * minute, emptyList(), noChannel = true)
+        assertFalse(poll.due(7 * minute - 1, normal))
+        assertTrue(poll.due(7 * minute, normal, 30 * minute))
+        poll.finish(7 * minute, emptyList())
+        assertFalse(poll.due(22 * minute - 1, normal))
+        assertTrue(poll.due(22 * minute, normal))
+    }
+
     @Test fun emptyAnswersBackOffUntilSuccessAndPullHasOnlyAFifteenSecondFloor() {
         val poll = UsagePoll()
         var now = 0L

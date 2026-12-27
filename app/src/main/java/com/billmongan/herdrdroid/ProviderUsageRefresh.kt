@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.HerdrError
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
 import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.durationOf
 import com.billmongan.herdrdroid.providerusage.ProviderUsage
@@ -38,13 +40,19 @@ internal fun AppViewModel.refreshProviderUsage(request: UsageRequest = UsageRequ
                     val h = clientFor(sid) ?: return@launch
                     val polls = h.usagePolls
                     if (!polls.provider.start(polls.now(), request)) return@launch
+                    var windows = emptyList<UsageWindow>()
+                    var noChannel = false
                     val usage = try {
                         h.readProviderUsageFile()?.let { parseProviderUsage(it, allowSynthetic = false) }
-                    } catch (_: Exception) {
-                        polls.provider.finish(polls.now(), emptyList())
+                            ?.also { windows = it.pollWindows() }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        noChannel = e is HerdrError && e.exit == NO_CHANNEL
                         return@launch
+                    } finally {
+                        polls.provider.finish(polls.now(), windows, noChannel)
                     }
-                    polls.provider.finish(polls.now(), usage?.pollWindows().orEmpty())
                     if (clientFor(sid) !== h) return@launch
                     if (usage == null || usage.refused || (usage.rows.isEmpty() && usage.needsUpdate.isEmpty())) {
                         providerUsages = providerUsages - sid
