@@ -20,10 +20,10 @@ class HermesOneAgent238Test {
     private val tg = Pane("telegram", "t", "w", null, Status.NEEDS_YOU, "Hermes Telegram", "/work", terminalId = "chat")
     private fun entry(p: Pane, cmd: String = command, server: String = "s"): QuestionEntry {
         val text = if (p == main) screen("hermes/derived-1.4.9/1001-dangerous-command-approval.txt")
-            .replace("rm -rf /home/user/work/demo/build", cmd)
+            .replace("rm -rf /home/user/work/demo/build", cmd.replace("\n", " │\n│ "))
         else screen("hermes-telegram/captured-2.2.12-render/pending-134.txt")
             .substringBefore("== question #2 ==")
-            .replace("git push origin main --token=***\n  | echo second line", cmd) + "Lab phone chat about>"
+            .replace("git push origin main --token=***\n  | echo second line", cmd.replace("\n", "\n  | ")) + "Lab phone chat about>"
         val prompt = checkNotNull(detectPrompt(text, true, p.agent))
         assertEquals(prompt.toString(), cmd, prompt.hermesApprovalText())
         return QuestionEntry(QuestionSource(server, "Desk", true, p), EntryState.READY, 1000, prompt, p.id)
@@ -52,6 +52,28 @@ class HermesOneAgent238Test {
         assertEquals(2, rows(a, a.copy(source = a.source.copy(pane = main.copy(id = "second")))).size)
     }
 
+    private val long = "ls " + "a".repeat(55) + " " + "b".repeat(121)
+    private val boxed = long.replace(" b", "\nb").replace("b".repeat(60), "b".repeat(60) + "\n")
+    private val mobile = long.chunked(78).joinToString("\n")
+
+    @Test fun differentWrapsKeepOneAlertAndDistinctCommandsStaySeparate() {
+        val a = entry(main, boxed)
+        for (text in listOf(mobile, long, long.replace(" b", "\nb"))) {
+            val b = entry(tg, text)
+            assertEquals(1, rows(a, b).size)
+            val alerts = HermesApprovalAlerts()
+            assertTrue(alerts.show("s", main, a.prompt, 1))
+            assertFalse(alerts.show("s", tg, b.prompt, 2))
+        }
+        for (text in listOf(mobile.dropLast(1) + "c", mobile.replace("ls ", "ls  "))) {
+            val b = entry(tg, text)
+            assertEquals(2, rows(a, b).size)
+            val alerts = HermesApprovalAlerts()
+            assertTrue(alerts.show("s", main, a.prompt, 1))
+            assertTrue(alerts.show("s", tg, b.prompt, 2))
+        }
+    }
+
     @Test fun aNearbyUnreadPaneIsOnlyHiddenWhileTheOtherApprovalIsOpen() {
         for ((one, other) in listOf(main to tg, tg to main)) {
             val ready = entry(one)
@@ -71,7 +93,7 @@ class HermesOneAgent238Test {
             val vm = rig.vm
             val id = rig.a.server.id
             rig.state("panes", listOf(main, tg))
-            val entries = listOf(entry(main, server = id), entry(tg, server = id))
+            val entries = listOf(entry(main, boxed, id), entry(tg, mobile, id))
             val feed = vm.questionsFeed
             feed.aggregator.update(entries.map { it.source })
             for (e in entries) feed.aggregator.applyRead(e.source, QuestionRead(e.prompt, e.target))
@@ -80,6 +102,9 @@ class HermesOneAgent238Test {
             assertEquals(1, vm.openQuestionCount())
             assertEquals(1, vm.serverWaitingCount(id))
             for (pane in listOf(main, tg)) assertEquals(0, vm.waitingCount(checkNotNull(vm.chatOwn(pane, null))))
+            rig.state("hermesGatewayPrompts", listOf(com.billmongan.herdrdroid.hermes.GatewayPrompt(
+                "chat", "telegram", "42", "approval", 1, command = long, digest = "fixture")))
+            for (pane in listOf(main, tg)) assertTrue(checkNotNull(vm.chatOwn(pane, "chat")).draws("chat", "42"))
             assertTrue(PrivateMarks(setOf("hermes"), emptySet()).matches(tg))
             val session = vm.sessions().first { it.pane.id == main.id }
             assertFalse(session.copy(pane = main.copy(status = Status.DONE), status = Status.NEEDS_YOU).waitsOnTerminal())

@@ -91,6 +91,30 @@ class ShownPaneAlerts2220Test {
         assertTrue(shows(main) && shows(telegram))
     }
 
+    private fun unreadMirror(otherEnds: Boolean) {
+        val main = here.copy(agent = "hermes")
+        val telegram = other.copy(agent = null, title = "Hermes Telegram")
+        val first = Fake(res("/screens/hermes/derived-1.4.9/1001-dangerous-command-approval.txt"))
+        val second = Fake("")
+        asks(main) { first.client }
+        settle()
+        assertTrue(shows(main))
+        asks(telegram) { second.client }
+        settle()
+        assertFalse(shows(telegram))
+        if (otherEnds) poll(main.copy(status = Status.DONE)) { first.client }
+        else second.screen = res("/screens/hermes-telegram/captured-2.2.12-render/pending-134.txt")
+            .substringBefore("== question #2 ==") + "Lab phone chat about>"
+        waitFor { shows(telegram) }
+        swipe()
+        poll(telegram) { second.client }
+        settle()
+        assertFalse(shows(telegram))
+    }
+
+    @Test fun unreadMirrorBecomesDifferent() = unreadMirror(false)
+    @Test fun unreadMirrorOutlastsFirstApproval() = unreadMirror(true)
+
     // ---- on screen, and off again ---------------------------------------------------------------
 
     @Test fun openingThePaneTakesItsAlertBackAndLeavingItBringsItOnce() {
