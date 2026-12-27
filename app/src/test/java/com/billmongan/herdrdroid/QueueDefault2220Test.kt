@@ -193,6 +193,36 @@ class QueueDefault2220Test {
         assertEquals(listOf("later on pi"), vm.queued.map { it.text })
     }
 
+    @Test fun waitingMessageOffersAccessibleActionsAndUndoKeepsNewTyping() = screen {
+        send("remember me")
+        type("new draft")
+        val actions = row("remember me").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Send immediately", "Edit", "Remove"), actions.map { it.label })
+        rule.runOnUiThread { assertTrue(actions.last().action()) }
+        rule.waitForIdle()
+        rule.onNodeWithText("remember me").assertDoesNotExist()
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals("new draft\nremember me", vm.composerDraft("p1"))
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(writes.isEmpty())
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test fun queueHintAppearsOnlyForTheFirstWait() = screen {
+        val prefs = ApplicationProvider.getApplicationContext<android.app.Application>()
+            .getSharedPreferences("queue-hints", 0)
+        prefs.edit().remove("longPress").apply()
+        send("first wait")
+        val hint = rule.onNodeWithText("Long-press a waiting message for options.")
+        hint.assertExists()
+        hold("first wait")
+        menu("Remove").performClick()
+        rule.waitForIdle()
+        send("another wait")
+        hint.assertDoesNotExist()
+    }
+
     @Test fun transcriptQueueIsPartOfChatAndRemoveKeepsTheOtherBubble() = screen {
         rule.runOnUiThread {
             vm.transcriptPane = "p1"
@@ -221,7 +251,7 @@ class QueueDefault2220Test {
         assertTrue("nothing typed while it works: $writes", writes.isEmpty())
         assertNull("no toast", vm.notice)
         assertEquals(0, rule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
-        rule.onNodeWithText("Queued").assertExists()
+        rule.onNodeWithText("Waiting").assertExists()
         assertEquals("the box is free for the next message", "", vm.composerDraft("p1"))
         passes(2)
         assertTrue(writes.isEmpty())
@@ -438,7 +468,9 @@ class QueueDefault2220Test {
             rule.onNode(hasSetTextAction() and hasText("Send after the question")).performTextInput("queued follow-up")
             tapSendButton()
             assertEquals("queued follow-up", vm.queued.single().text)
-            val sendNow = rule.onNodeWithText("Send immediately").assertIsEnabled()
+            rule.onNodeWithText("Send immediately").assertDoesNotExist()
+            hold("queued follow-up")
+            val sendNow = menu("Send immediately").assertIsEnabled()
             rule.onNodeWithText("Answer the question first", substring = true).assertExists()
             assertTrue(writes.isEmpty())
             frame = idle // Only the tap's fresh read sees this. Leave the displayed card and status alone.
@@ -454,7 +486,7 @@ class QueueDefault2220Test {
             state("pendingSends", listOf(AppViewModel.PendingSend(7, "p1", "held follow-up", System.currentTimeMillis(), 0,
                 waiting = true, held = "a draft is in the pane", serverId = "fixture", recipient = vm.pane("p1"))))
         }
-        rule.onNodeWithText("Force send immediately").assertIsEnabled()
+        rule.onNodeWithText("Force send immediately").assertDoesNotExist()
         rule.onNodeWithText("Answer the question first", substring = true).assertExists()
         hold("held follow-up")
         val sendNow = menu("Force send immediately").assertIsEnabled()
@@ -636,7 +668,7 @@ class QueueDefault2220Test {
         becomes(Status.WORKING, busy)
         passes()
         assertTrue("the agent works: $writes", writes.isEmpty())
-        rule.onNodeWithText("Queued").assertExists()
+        rule.onNodeWithText("Waiting").assertExists()
         becomes(Status.IDLE)
         until("once idle") { prompts().isNotEmpty() }
         assertEquals(listOf("prompt:not mid-turn"), prompts())
@@ -697,7 +729,9 @@ class QueueDefault2220Test {
         rule.onNodeWithText("Change the model to opus").assertExists()
         quiet()
         assertTrue(vm.menuActionWaiting("p1"))
-        rule.onNodeWithText("Remove").performClick()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        hold("Change the model to opus")
+        menu("Remove").performClick()
         rule.waitForIdle()
         assertFalse(vm.menuActionWaiting("p1"))
         rule.onNodeWithText("Change the model to opus").assertDoesNotExist()
@@ -712,7 +746,7 @@ class QueueDefault2220Test {
         screen(agent = "opencode", status = Status.IDLE, frame = drawer) {
             send("after the drawer")
             assertEquals(listOf("after the drawer"), vm.queued.map { it.text })
-            rule.onNodeWithText("Queued").assertExists()
+            rule.onNodeWithText("Waiting").assertExists()
             passes()
             assertTrue("never typed into the drawer: $writes", writes.isEmpty())
             assertNull(vm.notice)
@@ -741,7 +775,8 @@ class QueueDefault2220Test {
         }
         rule.waitForIdle()
         rule.onNodeWithText(TITLE).assertExists()
-        rule.onNodeWithText("Send immediately").assertExists()
+        rule.onNodeWithText("Send immediately").assertDoesNotExist()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
         hold("from terminal")
         listOf("Send immediately", "Edit", "Copy", "Remove").forEach { menu(it).assertExists() }
         menu("Edit").performClick()

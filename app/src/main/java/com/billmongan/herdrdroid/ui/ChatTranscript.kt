@@ -75,6 +75,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -737,6 +740,8 @@ fun UserBubble(
     val expanded = found || opened
     val shown = original ?: text
     val cut = remember(shown) { if (file == null) longMessage(shown) else null }
+    val actions = if (sending) Modifier.messageActions("Send immediately", onSendNow, null,
+        onRemove.takeIf { removeOff == null }, "Remove from queue") else Modifier
     Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
         Box {
             if (file != null) androidx.compose.foundation.layout.Column(
@@ -744,6 +749,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
+                    .then(actions)
                     .combinedClickable(onClick = { opened = !expanded }, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
@@ -761,6 +767,7 @@ fun UserBubble(
                     .alpha(if (sending) 0.55f else 1f)
                     .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(Palette.Bubble)
+                    .then(actions)
                     .combinedClickable(onClick = {}, onLongClickLabel = "Message options", onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
                     })
@@ -783,41 +790,58 @@ fun UserBubble(
     }
 }
 
+internal fun Modifier.messageActions(
+    sendLabel: String?, send: (() -> Unit)?, edit: (() -> Unit)?, remove: (() -> Unit)?, removeLabel: String = "Remove",
+) = semantics {
+    customActions = buildList {
+        if (sendLabel != null && send != null) add(CustomAccessibilityAction(sendLabel) { send(); true })
+        if (edit != null) add(CustomAccessibilityAction("Edit") { edit(); true })
+        if (remove != null) add(CustomAccessibilityAction(removeLabel) { remove(); true })
+    }
+}
+
 @Composable
-private fun MessageMenu(
-    open: Boolean, text: String, onDismiss: () -> Unit, onQuote: (String) -> Unit,
+internal fun MessageMenu(
+    open: Boolean, text: String, onDismiss: () -> Unit, onQuote: ((String) -> Unit)?,
     sendNow: (() -> Unit)? = null, sendNowOff: String? = null, sendNowNote: String? = null,
     remove: (() -> Unit)? = null, removeOff: String? = null, expanded: Boolean? = null, onExpand: (Boolean) -> Unit = {},
     undo: UndoOffer? = null,
     questionOpen: Boolean = false,
+    sendLabel: String? = if (sendNow != null) "Send immediately" else null,
+    showEdit: Boolean = false, edit: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val copy = rememberCopier()
     val boxes = remember(text) { BoxCopy.markdownBoxes(text) }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-        if (sendNow != null) DropdownMenuItem(
+        if (sendLabel != null) DropdownMenuItem(
+            enabled = sendNow != null,
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("Send immediately")
-                    Text(if (questionOpen) ANSWER_FIRST else sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
+                    Text(sendLabel)
+                    if (onQuote != null) Text(if (questionOpen) ANSWER_FIRST else sendNowOff ?: sendNowNote ?: com.billmongan.herdrdroid.herdr.sendImmediatelyNote(null), fontSize = 12.sp, color = Palette.Muted)
                 }
             },
             // A tap checks the pane again even when the last read showed a question.
-            onClick = { sendNow(); onDismiss() },
+            onClick = { sendNow?.invoke(); onDismiss() },
         )
+        if (showEdit) DropdownMenuItem(text = { Text("Edit") }, enabled = edit != null,
+            onClick = { edit?.invoke(); onDismiss() })
         if (expanded != null) ExpandItem(expanded, onDismiss, onExpand)
         DropdownMenuItem(text = { Text("Copy") }, onClick = { copy(text, "Copied"); onDismiss() })
         // 2.2.0: each box in the message too, by its first line.
         boxes.forEach { b -> DropdownMenuItem(text = { Text("Copy box: " + BoxCopy.label(b)) }, onClick = { copy(b, "Copied box"); onDismiss() }) }
         DropdownMenuItem(text = { Text("Share") }, onClick = { share(context, text); onDismiss() })
-        DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
-        SaveMessageItem(text, onDismiss)
+        if (onQuote != null) {
+            DropdownMenuItem(text = { Text("Quote in reply") }, onClick = { onQuote(text); onDismiss() })
+            SaveMessageItem(text, onDismiss)
+        }
         if (undo != null) UndoItems(undo, onDismiss)
         if (remove != null) DropdownMenuItem(
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("Remove from queue")
-                    Text(removeOff ?: "Takes it out of the agent's own queue, after you confirm", fontSize = 12.sp, color = Palette.Muted)
+                    Text(if (onQuote == null) "Remove" else "Remove from queue")
+                    if (onQuote != null) Text(removeOff ?: "Takes it out of the agent's own queue, after you confirm", fontSize = 12.sp, color = Palette.Muted)
                 }
             },
             enabled = removeOff == null,

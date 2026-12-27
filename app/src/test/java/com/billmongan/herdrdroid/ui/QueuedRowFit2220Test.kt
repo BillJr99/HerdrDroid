@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -25,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 2.2.20: a queued row's buttons stay whole and on screen on a 320 dp phone with text at 200%, in real font metrics. */
+/** 2.2.20: a queued message's menu items stay whole and on screen on a 320 dp phone with text at 200%, in real font metrics. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,15 +44,18 @@ class QueuedRowFit2220Test {
                     Box(Modifier.width(320.dp).padding(horizontal = 10.dp)) {
                         Box(Modifier.testTag("row")) {
                             PendingMessageRow(title = "Queued: sends when ready", text = "A queued message", onRemove = {},
-                                sendLabel = label, onSend = {}, forceSendMenu = true)
+                                sendLabel = label, onSend = {})
                         }
                     }
                 }
             }
         }
         val row = rule.onNodeWithTag("row").getUnclippedBoundsInRoot()
+        rule.onNodeWithText(label).assertDoesNotExist()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        rule.onNodeWithText("A queued message").performSemanticsAction(SemanticsActions.OnLongClick)
         for (name in listOf(label, "Remove")) {
-            val button = rule.onNodeWithText(name)
+            val button = rule.onNodeWithText(name).performScrollTo()
             val layouts = mutableListOf<TextLayoutResult>()
             button.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val text = layouts.single()
@@ -61,7 +66,7 @@ class QueuedRowFit2220Test {
             val needs = text.multiParagraph.minIntrinsicWidth
             assertTrue("$name is cut: needs $needs, got $got", needs <= got + 1f)
             val at = button.getUnclippedBoundsInRoot()
-            assertTrue("$name is inside the row: $at in $row", at.left >= row.left && at.right <= row.right && at.bottom <= row.bottom)
+            assertTrue("$name fits the phone: $at", at.width <= row.width)
         }
     }
 
@@ -76,7 +81,7 @@ class QueuedRowFit2220Test {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                 HerdrTheme(dark = false) {
                     Box(Modifier.width(320.dp)) {
-                        PendingMessageRow(title = "Not sent", text = "A queued message", note = why, onRemove = {}, sendLabel = "Send immediately", onSend = {}, forceSendMenu = true)
+                        PendingMessageRow(title = "Not sent", text = "A queued message", note = why, onRemove = {}, sendLabel = "Send immediately", onSend = {})
                     }
                 }
             }
