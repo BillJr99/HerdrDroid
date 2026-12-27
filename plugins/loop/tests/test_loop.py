@@ -466,7 +466,7 @@ class Shipped(Rig):
         digest = hashlib.sha256((PLUGIN / "loop.py").read_bytes()).hexdigest()
         self.assertIn(digest, manifest)
         shipped = (REPO / "plugins/shipped.sha256").read_text(encoding="utf-8")
-        self.assertIn(digest + "  loop/loop.py", shipped)
+        self.assertIn(digest + " loop/loop.py", shipped)
         self.assertIn("loop/plugin.toml", shipped)
 
     def test_no_stdin_name(self):
