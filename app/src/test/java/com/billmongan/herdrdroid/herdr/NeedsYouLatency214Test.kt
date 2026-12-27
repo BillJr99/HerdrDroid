@@ -419,6 +419,33 @@ class NeedsYouLatency214Test {
         assertEquals(Status.IDLE, list.single { it.id == "c1" }.status)
     }
 
+    @Test fun oneNoisyPaneDoesNotSlowAChangeOnAnother() = runBlocking {
+        val clock = Clock()
+        val f = Fake(clock)
+        f.status["a"] = "working"; f.status["b"] = "working"
+        f.flapping += "a"; f.waitOut = "@@chg a"; f.waitCostMs = 50
+        val push = StatusPush { clock.t }
+        var list = f.client.panes()
+        repeat(2) {
+            val r = push.round(f.client, list, NeedsYouCadence.PUSH_WAIT_MS) {
+                clock.t += 150; f.client.panes().also { list = it }
+            }
+            clock.t += r.delayMs
+        }
+        f.status["b"] = "idle"; f.flapping.clear(); f.flapping += "b"; f.waitOut = "@@chg b"
+        val r = push.round(f.client, list, NeedsYouCadence.PUSH_WAIT_MS) {
+            clock.t += 150; f.client.panes().also { list = it }
+        }
+        assertTrue("another pane's change must be back to 2 s, was ${r.delayMs}",
+            r.delayMs < NeedsYouCadence.EMPTY_WAKE_MAX_GAP_MS)
+    }
+
+    /** The background loop takes its pause from the round too, or a working pane keeps waking it. */
+    @Test fun theRoundDelayIsThePauseWhenThereIsOne() {
+        assertEquals(3_800L, NeedsYouCadence.pauseFromRound(StatusPush.Round(null, 200, 3_800), 10_000))
+        assertEquals(10_000L, NeedsYouCadence.pauseFromRound(null, 10_000))
+    }
+
     // ---- the fake ---------------------------------------------------------------------------------
 
     class Clock { var t = 1_000_000L }

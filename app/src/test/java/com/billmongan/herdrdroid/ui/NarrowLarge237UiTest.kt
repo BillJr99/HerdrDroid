@@ -37,6 +37,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppScreens
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.AskSide
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.board.buildReleasePlan
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
@@ -55,6 +58,8 @@ import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -452,5 +457,93 @@ class NarrowLarge237UiTest {
         } finally {
             rule.runOnUiThread { rig.close() }
         }
+    }
+
+    /** hd237-needs-you: Waiting on you populated across two servers at 320 dp with 1.3x and 2.0x text. */
+    @Test fun waitingOnYouPopulatedTwoServersFitsAt320DpAndLargeText() {
+        val rig = longRig()
+        try {
+            rig.a.ask("Q-nl1", command = "touch alpha-check.txt", age = 300, tab = "tab", summary = "Checks first server.")
+            rig.b.ask("Q-nl2", command = "touch beta-check.txt", age = 60, tab = "tab", summary = "Checks second server.")
+            rig.read()
+            val cases = scales.map { (scale, name) -> Case("screen:QuestionsPopulated@$name", scale, Unit) }
+            var index by mutableStateOf(0)
+            rule.setContent {
+                val c = cases[index]
+                CompositionLocalProvider(
+                    LocalDensity provides Density(rule.density.density, c.scale),
+                    LocalVoiceUi provides VoiceUi(false, {}, {}, {}, {}, VoiceRoute.PHONE, {}),
+                ) { QuestionsScreen(rig.vm) }
+            }
+            val found = mutableListOf<NarrowLargeFit237.Fault>()
+            for (i in cases.indices) {
+                rule.runOnUiThread { index = i }
+                rule.waitForIdle()
+                val r = root()
+                val viewportBottom = r.size.height.toFloat()
+                // A control straddling or below the LazyColumn bottom edge has clipped touchBoundsInRoot;
+                // verify its unclipped layout height directly and check every other control with NarrowLargeFit237.
+                val clippedNames = buildSet {
+                    val stack = ArrayDeque<SemanticsNode>()
+                    stack += r
+                    while (stack.isNotEmpty()) {
+                        val n = stack.removeLast()
+                        if (n.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            n.touchBoundsInRoot.height < n.size.height - 1f &&
+                            (n.touchBoundsInRoot.bottom >= viewportBottom - 2f || n.touchBoundsInRoot.height <= 1f)
+                        ) {
+                            val hDp = n.size.height / rule.density.density
+                            assertTrue("scroll-clipped control layout height under 48dp ($hDp dp)", hDp >= 48f)
+                            n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { add(it.take(40)) }
+                            n.config.getOrNull(SemanticsProperties.TestTag)?.let { add(it) }
+                        }
+                        for (j in n.children.indices.reversed()) stack += n.children[j]
+                    }
+                }
+                found += faults(cases[i].label).filterNot { f ->
+                    f.rule == "c" && ("(0px)" in f.detail || clippedNames.any { it.isNotEmpty() && it in f.detail })
+                }
+            }
+            assertTrue("populated QuestionsScreen faults at 320 dp: $found", found.isEmpty())
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
+    }
+
+    /** hd237-release-page: the release page at 320 dp with the two large font scales and long names. */
+    @Test fun releasePageAt320DpAndLargeText() {
+        val cards = mapOf(
+            "a" to BoardCard(JSONObject().put("id", "a").put("title", "[2.3.7] $LONG_QUESTION")
+                .put("status", "blocked").put("owner", LONG_AGENT)
+                .put("waiting_on", JSONArray(listOf("b")))),
+            "b" to BoardCard(JSONObject().put("id", "b").put("title", "[2.3.7] $LONG_FOLDER")
+                .put("status", "doing").put("owner", LONG_AGENT)),
+            "c" to BoardCard(JSONObject().put("id", "c").put("title", "[2.3.7] $LONG_SERVER")
+                .put("status", "done").put("owner", LONG_AGENT)),
+        )
+        val plan = buildReleasePlan("2.3.7",
+            mapOf(LONG_SERVER to BoardServer("store", cards = cards))) { _, _ -> false }
+        val found = mutableListOf<NarrowLargeFit237.Fault>()
+        val rows = mutableListOf("case\tstatus\tdetail")
+        var index by mutableStateOf(0)
+        rule.setContent {
+            val (scale, _) = scales[index]
+            CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",
+                        onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
+                        onOpen = { _, _ -> }, onBack = {})
+                }
+            }
+        }
+        for ((_, name) in scales) {
+            rule.runOnUiThread { index = scales.indexOfFirst { it.second == name } }
+            rule.waitForIdle()
+            val got = faults("release:$name")
+            found += got
+            rows += listOf("release:$name", if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ")).joinToString("\t")
+        }
+        write("narrow-large-237-release.tsv", rows)
+        checkKnown("release", found)
     }
 }

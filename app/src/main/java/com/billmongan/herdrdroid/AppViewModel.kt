@@ -2689,12 +2689,14 @@ class AppViewModel internal constructor(
 
     /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
     internal fun refreshWaitingSummaryAndTile() {
+        syncWidgetWaitingCounts()
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
-        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size)
+        val total = openQuestionCount()
+        com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.
         val hideWhileAway = !foreground && (appLock || Vaults.deviceSecure(app))
@@ -2702,7 +2704,7 @@ class AppViewModel internal constructor(
         com.billmongan.herdrdroid.notify.Notify.postWaiting(
             app, agg,
             locked = locked || hideWhileAway || Vaults.locked(),
-            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked,
+            originFor = ::waitingSummaryOrigin, queued = queued, asked = asked, totalCount = total,
         )
     }
 
@@ -8678,7 +8680,8 @@ class AppViewModel internal constructor(
             if (interrupted || e is CardChanged || e is CardCheckFailed ||
                 e is OccupantChanged || e is WriteRevoked ||
                 e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) before?.let(attempt::back)
-            if (remembered && (interrupted || e is CardChanged || e is CardCheckFailed) &&
+            if (remembered && (interrupted || e is CardChanged || e is CardCheckFailed ||
+                    e is HerdrError && e.exit == com.billmongan.herdrdroid.herdr.NO_CHANNEL) &&
                 answeredCards[server to paneId]?.first == fresh) answeredCards.remove(server to paneId)
             throw e
         } finally {
@@ -11292,7 +11295,7 @@ class AppViewModel internal constructor(
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                 // The wait itself says how long to pause: 2 s after a wake, 4 s after empty wakes (2.3.6, point 12).
-                delay(if (r == null) NeedsYouCadence.WAIT_RETRY_MS else r.delayMs)
+                delay(NeedsYouCadence.pauseFromRound(r, NeedsYouCadence.WAIT_RETRY_MS))
             }
         }
     }
@@ -11324,7 +11327,7 @@ class AppViewModel internal constructor(
                 if (r?.wake == null) {
                     delay(if (screenOn()) 3_000 else 12_000)
                     if (!foreground && herdr === h) runCatching { refreshPanes() }
-                } else delay(NeedsYouCadence.pauseAfter(true, r.elapsedMs, NeedsYouCadence.BACKGROUND_WAIT_MS))
+                } else delay(NeedsYouCadence.pauseFromRound(r, NeedsYouCadence.pauseAfter(true, r.elapsedMs, NeedsYouCadence.BACKGROUND_WAIT_MS)))
             }
         }
     }
