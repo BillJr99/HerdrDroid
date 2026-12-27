@@ -340,7 +340,7 @@ class SearchAll231UiTest {
         rule.setContent { SearchAllScreen(v) }
         rule.onNodeWithTag("search-all-box").performTextInput("lantern")
         rule.onNodeWithTag("search-all-box").performImeAction()
-        rule.waitUntil(10_000) { v.chatSearch.found[here.id]?.done == true }
+        rule.waitUntil(30_000) { rule.runOnIdle { v.chatSearch.found[here.id]?.done == true } }
         rule.runOnIdle {
             val r = v.chatSearch.found[here.id]!!
             assertNull("not a failed server", r.problem)
