@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangReceipt
 import com.billmongan.herdrdroid.questions.BangRun
 import com.billmongan.herdrdroid.questions.BangState
+import com.billmongan.herdrdroid.questions.ShellPart
 import com.billmongan.herdrdroid.questions.ShellRun
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangCardsShown
@@ -159,7 +160,7 @@ class BangDoneNote238Test {
         rule.setContent {
             androidx.compose.foundation.layout.Column {
                 BangCommandCard(card, BangRun(BangState.FAILED, note = "Not sent."), {}, {}, {})
-                BangCommandCard(card, BangRun(BangState.RAN), {}, {}, {}, shell = ShellRun(false, "ok", output = "hello"))
+                BangCommandCard(card, BangRun(BangState.RAN), {}, {}, {}, shell = ShellRun(false, "ok", listOf(ShellPart(0, "make check", "Done", "hello"))))
             }
         }
         rule.onNodeWithText("Not sent.").assertExists()
