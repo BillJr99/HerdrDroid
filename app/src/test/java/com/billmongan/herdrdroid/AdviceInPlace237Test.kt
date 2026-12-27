@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ADVICE_FROM
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.adviceForPrompt
+import com.billmongan.herdrdroid.questions.adviceRequestOut
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
@@ -110,12 +111,14 @@ class AdviceInPlace237Test {
         val asked = adviceForPrompt(a.server.id, a.panes().single { it.id == "p9" }, checkNotNull(before.prompt)).single()
         val prefs = vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
         prefs.edit().putStringSet(a.server.id, setOf("${asked.id}:${asked.digest}")).putString("${a.server.id}:${asked.id}:${asked.digest}", "lead").apply()
+        assertTrue("prefs hold the key", "${asked.id}:${asked.digest}" in prefs.getStringSet(a.server.id, null).orEmpty())
+        assertTrue("the question is pending before the flip", vm.adviceRequestOut(a.server.id, "p9", before.prompt))
         // The request goes into the very pane whose question it is about; herdr then says it works.
         a.lead.status = "working"
         a.lead.frame = "❯ [FROM:herdrdroid] $notice"
         look()
         val after = vm.questionsFeed.entries.filter { it.source.pane.id == "p9" }
-        assertEquals("states after the request: ${after.map { it.state }}", 1, after.size)
+        assertEquals("states after the request: ${after.map { it.state }}, pending=${after.map { it.source.advicePending }}", 1, after.size)
         assertEquals(EntryState.READY, after.single().state)
         assertEquals("same card", before.generation, after.single().generation)
         // Its reply repeats the question word for word: the same card, now with the suggestion in place.
