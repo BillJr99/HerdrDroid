@@ -3,6 +3,7 @@
 
     python3 -I tools/test-shards/shards.py list --shard 2 --of 8   # shard 2's classes, one per line
     python3 -I tools/test-shards/shards.py check --of 8            # every class lands in exactly one shard
+    python3 -I tools/test-shards/shards.py measure DIR             # the lines of seconds.txt, from a green run
     python3 -I tools/test-shards/shards.py aggregate DIR --of 8    # add up DIR/test-results-shard-N/**/TEST-*.xml
 
 The classes are dealt out slowest first, each to the shard with the least time so far, so that every shard
@@ -62,6 +63,20 @@ def split(names, n, slow=None):
         shards[i].append(c)
         load[i] += slow.get(c, 1)
     return [sorted(s) for s in shards]
+
+
+def measured(xml_dir):
+    """{class: whole seconds} of every class that took 2 seconds or more, from the TEST-*.xml under xml_dir."""
+    out = {}
+    for dirpath, _, files in os.walk(xml_dir):
+        for f in files:
+            if f.startswith("TEST-") and f.endswith(".xml"):
+                root = ET.parse(os.path.join(dirpath, f)).getroot()
+                for s in ([root] if root.tag == "testsuite" else root.iter("testsuite")):
+                    took = round(float(s.get("time") or 0))
+                    if took >= 2:
+                        out[s.get("name")] = took
+    return out
 
 
 def check(root, n):
@@ -132,8 +147,8 @@ def aggregate(d, n):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("list", "check", "aggregate"))
-    ap.add_argument("dir", nargs="?", help="aggregate: the folder holding test-results-shard-N")
+    ap.add_argument("cmd", choices=("list", "check", "aggregate", "measure"))
+    ap.add_argument("dir", nargs="?", help="aggregate, measure: the folder holding test-results-shard-N")
     ap.add_argument("--shard", type=int)
     ap.add_argument("--of", type=int, default=8)
     ap.add_argument("--root", default=ROOT)
@@ -153,7 +168,10 @@ def main(argv=None):
             print(f"FAILED {p}")
         return 1 if problems else 0
     if not a.dir:
-        ap.error("aggregate needs DIR")
+        ap.error(f"{a.cmd} needs DIR")
+    if a.cmd == "measure":
+        print("\n".join(f"{c} {t}" for c, t in sorted(measured(a.dir).items())))
+        return 0
     lines, rc = aggregate(a.dir, a.of)
     print("\n".join(lines))
     return rc
