@@ -115,12 +115,12 @@ class LoopSettings237UiTest {
     }
 
     /** The shipped program, run as the server would run it, in the temp folder. Returns its exit code and output. */
-    private fun startRealProgram(root: File, fakeHerdr: File, command: String, input: ByteArray): Pair<Int, String> {
+    private fun startRealProgram(fakeHerdr: File, command: String, input: ByteArray, folder: File = state): Pair<Int, String> {
         val pb = ProcessBuilder("bash", "-c", command.replace("/fixture/herdr", fakeHerdr.absolutePath))
         pb.environment().apply {
             put("HOME", home.absolutePath)
             put("HERDR_BIN_PATH", fakeHerdr.absolutePath)
-            put("HERDR_PLUGIN_STATE_DIR", state.absolutePath)
+            put("HERDR_PLUGIN_STATE_DIR", folder.absolutePath)
             put("PATH", dir.absolutePath + ":" + getOrDefault("PATH", "/usr/bin:/bin"))
             put("LANG", "C.UTF-8")
         }
@@ -185,7 +185,7 @@ fi
                     val body = runCatching { JSONObject(String(input)) }.getOrNull()
                     if (body?.has("token") == true) assertFalse("token in command", command.contains(body.getString("token")))
                     if (body != null) requests += command.substringAfterLast(' ') to body
-                    val (code, out) = startRealProgram(root, fakeHerdr, command, input)
+                    val (code, out) = startRealProgram(fakeHerdr, command, input)
                     com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
                 }
                 command.startsWith("install -d -m 700 ") ->
@@ -269,6 +269,31 @@ fi
                 .joinToString("") { "%02x".format(it) }, verifier)
         val perms = Files.getPosixFilePermissions(File(state, "token").toPath())
         assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
+    }
+
+    @Test fun stoppingP1OnTheOtherServerLeavesThisP1Running() = rig {
+        writeRow()
+        val other = File(dir, "other")
+        val row = File(other, "loops/p1.json")
+        row.parentFile!!.mkdirs()
+        row.writeText(rowFile().readText().replace("row-1", "row-2"))
+        b.plugins.listWorks = true
+        b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, File(dir, "root").absolutePath)
+        b.plugins.links += AppPlugin.LOOP.links.map { it.name }
+        b.plugins.real = { command, input ->
+            if ("loop.py" !in command) null else {
+                val (code, out) = startRealProgram(File(dir, "herdr"), command, input, other)
+                com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
+            }
+        }
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        settled(b.server.id)
+        rule.onNodeWithTag("loop-stop-${a.server.id}-p1").assertExists()
+        rule.onNodeWithTag("loop-stop-${b.server.id}-p1").performClick()
+        rule.waitUntil(10_000) { !row.exists() }
+        assertTrue(rowFile().exists())
+        assertFalse(requests.any { it.first == "stop" })
     }
 
     @Test fun stopAllNamesOnlyTheLoopsOnThisServerAtDoubleFont() = rig {

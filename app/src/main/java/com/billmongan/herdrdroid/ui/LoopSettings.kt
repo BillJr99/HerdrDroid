@@ -165,8 +165,8 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
         if (existing != null) TextButton(
             onClick = { replace = !replace; summary = false },
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-replace-${server.id}")
-                .semantics { contentDescription = "Replace the loop on ${existing.pane}" },
-        ) { Text(if (replace) "Replace its loop, said above." else "Replace the loop on ${existing.pane}") }
+                .semantics { contentDescription = if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}" },
+        ) { Text(if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}") }
         val canStart = chosen != null && !vm.loop.busy(server.id) && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
             (roundsOk || phrase.isNotBlank()) && (existing == null || replace)
         if (summary && chosen != null) {
