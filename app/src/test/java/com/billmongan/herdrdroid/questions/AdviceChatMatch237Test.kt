@@ -85,11 +85,12 @@ class AdviceChatMatch237Test {
             "the terminal id fills in" to adviceForPrompt(server, pane.copy(terminalId = "term2"), askedCard).single(),
             "the session fills in" to adviceForPrompt(server, pane.copy(sessionId = "sess2"), askedCard).single(),
         )
+        val bad = mutableListOf<String>()
         variants.forEach { (name, q) ->
             val got = readQuestionHints(adviceFile(asked), listOf(q), "lead")
-            assertTrue("$name: the answer must reach the chat's question, asked=${asked.id.take(10)} chat=${q.id.take(10)}",
-                got.containsKey(q))
+            if (!got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
         }
+        assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
     }
 
     /** (f) a cut card was advised, it closed, and a new prompt with the same visible start opened: no advice may show. */
