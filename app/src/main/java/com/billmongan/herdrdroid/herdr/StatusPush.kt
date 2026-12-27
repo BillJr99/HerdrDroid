@@ -21,10 +21,10 @@ internal object NeedsYouCadence {
     const val WAIT_RETRY_MS = 10_000L
     /** A screen that matched a dialog footer but showed nothing that needs you isn't watched again for this long. */
     const val SCREEN_QUIET_MS = 60_000L
-    /** One watch pass per pane at most this often while it is not the pane on screen (2.3.6, point 12). */
-    const val PANE_WATCH_GAP_MS = 2_000L
-    /** The pane on screen is watched twice as often, so a question there still shows as fast as now. */
-    const val OPEN_PANE_WATCH_GAP_MS = 1_000L
+    /** The next round after a wake that brought nothing new (2.3.6, point 12). */
+    const val EMPTY_WAKE_GAP_MS = 2_000L
+    /** Two empty wakes in a row back off to this, and no further: the open server's list poll runs every 4 s anyway. */
+    const val EMPTY_WAKE_MAX_GAP_MS = 4_000L
     /** The other servers while the drawer is out in front, and otherwise (as before 2.1.4). */
     const val FLEET_DRAWER_GAP_MS = 3_000L
     const val FLEET_WATCHING_GAP_MS = 5_000L
@@ -37,9 +37,6 @@ internal object NeedsYouCadence {
         watching -> FLEET_WATCHING_GAP_MS
         else -> FLEET_GAP_MS
     }
-
-    /** How often one pane may be waited again: tighter for the pane the user is looking at. */
-    fun watchGapMs(onScreen: Boolean): Long = if (onScreen) OPEN_PANE_WATCH_GAP_MS else PANE_WATCH_GAP_MS
 
     /**
      * The pause before the next wait, from when the last one started ([elapsedMs]): after a wake, the
@@ -60,24 +57,39 @@ internal object NeedsYouCadence {
  * the same read. A screen wake whose read shows nothing that needs you leaves that pane's screen
  * unwatched for [NeedsYouCadence.SCREEN_QUIET_MS], or until herdr's state for it changes, so a
  * footer-like line in old output can't wake the wait over and over.
+ *
+ * 2.3.6 (point 12): every round still waits on every pane, so a change anywhere is seen as fast as
+ * before. Only a wake that brought nothing new backs the next round off, 2 s then 4 s, and a pane
+ * whose screen wakes twice with nothing new loses just its screen wait for a minute.
  */
 internal class StatusPush(private val now: () -> Long) {
     data class Round(val wake: Herdr.Wake?, val elapsedMs: Long, val delayMs: Long)
 
     private data class Quiet(val occupant: Occupant, val state: Status?, val until: Long)
+    private data class EmptyWake(val occupant: Occupant, val state: Status?, val count: Int)
+
+    /** What a read showed for one pane, to tell a wake that changed something from one that did not. */
+    private data class Seen(val status: Status, val occupant: Occupant, val note: Boolean)
 
     private var owner: Herdr? = null
     private var connection: Any? = null
     private val quiet = mutableMapOf<String, Quiet>()
-    /** When each pane's last pass started, set only when that pass returned early (2.3.6, point 12). */
-    private val early = mutableMapOf<String, Long>()
+    private val empty = mutableMapOf<String, EmptyWake>()
+    private var emptyStreak = 0
+    private var lastWakeLog = 0L
 
     private fun adopt(h: Herdr) {
         if (owner === h && connection === h.connectionIdentity) return
         quiet.clear()
-        early.clear()
+        empty.clear()
+        emptyStreak = 0
         owner = h
         connection = h.connectionIdentity
+    }
+
+    private fun seen(list: List<Pane>): Map<String, Seen> = list.associate {
+        it.id to Seen(it.screenNeedsYouFrom ?: it.status, Occupant.of(it),
+            it.updatePrompt || it.openCodeStaleBlock || it.stale)
     }
 
     /** The panes whose screens the next wait watches. */
@@ -89,34 +101,32 @@ internal class StatusPush(private val now: () -> Long) {
         quiet.entries.removeAll { (id, q) ->
             t >= q.until || states[id] != q.state || panes[id]?.let(Occupant::of) != q.occupant
         }
+        empty.entries.removeAll { (id, e) ->
+            panes[id]?.let(Occupant::of) != e.occupant || states[id] != e.state
+        }
         return screenWatchPanes(list, states).filter { it.id !in quiet }
     }
 
     /**
-     * The panes a wait may start for now: one pass per pane every [NeedsYouCadence.watchGapMs], counted
-     * from the last pass that returned early. A quiet pane (a pass that ran its time) is waited again at
-     * once, and a first pass always runs (2.3.6, point 12).
+     * Waits up to [waitMs] on [h] for [list]; on a wake, reads the list at once with [refresh], which
+     * gives the panes as now shown, or null when it didn't read. [Round.delayMs] is the pause before
+     * the next round.
      */
-    private fun due(list: List<Pane>, onScreen: Set<String>, t: Long): List<Pane> =
-        list.filter { p -> early[p.id]?.let { t - it >= NeedsYouCadence.watchGapMs(p.id in onScreen) } ?: true }
-
-    /**
-     * Waits up to [waitMs] on [h] for the panes due now; on a wake, reads the list at once with [refresh],
-     * which gives the panes as now shown, or null when it didn't read. [onScreen] names the pane the user
-     * is looking at, which is waited twice as often. [Round.delayMs] is the pause before the next round.
-     */
-    suspend fun round(h: Herdr, list: List<Pane>, waitMs: Long, onScreen: Set<String> = emptySet(),
-                      refresh: suspend () -> List<Pane>?): Round {
+    suspend fun round(h: Herdr, list: List<Pane>, waitMs: Long, refresh: suspend () -> List<Pane>?): Round {
         val start = now()
         adopt(h)
-        val started = due(list, onScreen, start)
-        val startedIds = started.map { it.id }.toSet()
-        val watched = screens(h, list).filter { it.id in startedIds }
+        val before = seen(list)
+        val watched = screens(h, list)
         val pinned = connection
-        val wake = h.waitForWake(started, waitMs, watched)
+        val wake = h.waitForWake(list, waitMs, watched)
         var delay = if (wake != null) {
-            for (p in started) early[p.id] = start
+            logWake(wake)
             val fresh = refresh()
+            if (fresh != null) {
+                val changed = seen(fresh) != before
+                emptyStreak = if (changed) 0 else emptyStreak + 1
+                list.firstOrNull { it.id == wake.paneId }?.let { noteEmptyWake(it, changed, h) }
+            }
             val watchedPane = watched.firstOrNull { it.id == wake.paneId }
             val currentPane = fresh?.firstOrNull { it.id == wake.paneId }
             if (wake.screen && owner === h && pinned === connection && pinned === h.connectionIdentity &&
@@ -126,20 +136,37 @@ internal class StatusPush(private val now: () -> Long) {
                     now() + NeedsYouCadence.SCREEN_QUIET_MS)
                 com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: its screen matched a dialog footer, but nothing needs you; not watching its screen for a minute")
             }
-            // The next round when the most watched pane is due again: 1 s with the pane on screen.
-            val soonest = started.minOf { NeedsYouCadence.watchGapMs(it.id in onScreen) }
-            (soonest - (now() - start)).coerceAtLeast(0L)
+            // A wake that brought nothing new backs off; any real change is back to 2 s at once.
+            val gap = if (emptyStreak >= 2) NeedsYouCadence.EMPTY_WAKE_MAX_GAP_MS else NeedsYouCadence.EMPTY_WAKE_GAP_MS
+            (gap - (now() - start)).coerceAtLeast(0L)
         } else {
             // A pass that ran its time rearms at once; one that couldn't run backs off.
             if (now() - start >= waitMs / 2) 0L else NeedsYouCadence.WAIT_RETRY_MS
         }
-        if (started.isEmpty()) {
-            // Every pane is inside its gap: sleep until the first one is due, never a long retry.
-            delay = list.minOfOrNull { p ->
-                val at = early[p.id] ?: return@minOfOrNull 0L
-                (at + NeedsYouCadence.watchGapMs(p.id in onScreen) - now()).coerceAtLeast(0L)
-            } ?: NeedsYouCadence.WAIT_RETRY_MS
-        }
         return Round(wake, now() - start, delay)
+    }
+
+    /**
+     * Counts a wake that brought nothing new for its pane. Two in a row leave only its screen wait out
+     * for [NeedsYouCadence.SCREEN_QUIET_MS]; its state wait stays. A state or occupant change resets it.
+     */
+    private fun noteEmptyWake(pane: Pane, changed: Boolean, h: Herdr) {
+        val id = pane.id
+        val occupant = Occupant.of(pane)
+        val state = h.herdrStates[id]
+        val e = empty[id]
+        val count = if (changed) 0 else if (e == null || e.occupant != occupant || e.state != state) 1 else e.count + 1
+        if (count == 0) empty.remove(id) else empty[id] = EmptyWake(occupant, state, count)
+        if (count >= 2) {
+            quiet[id] = Quiet(occupant, state, now() + NeedsYouCadence.SCREEN_QUIET_MS)
+            com.billmongan.herdrdroid.diag.DiagLog.log("watch", "$id: its screen woke twice with nothing new; not watching its screen for a minute")
+        }
+    }
+
+    /** Names what woke the wait, at most one line a minute (2.3.6, point 12). */
+    private fun logWake(wake: Herdr.Wake) {
+        if (now() - lastWakeLog < 60_000L) return
+        lastWakeLog = now()
+        com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: ${if (wake.screen) "@@scr" else "@@chg"}")
     }
 }
