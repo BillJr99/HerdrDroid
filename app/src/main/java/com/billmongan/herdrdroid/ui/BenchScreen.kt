@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -65,7 +67,7 @@ internal data class BenchRunState(
 /**
  * Phone bench mode (2.2.20, hd2220-bench-report): preloaded release-acceptance/manual checks plus safe
  * automated diagnostics. No pane reads, no commands, no approvals, no network. Report is redacted and
- * leaves the phone only by explicit Share action.
+ * leaves the phone only when the user shares or sends it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -138,12 +140,16 @@ internal fun BenchScreen(
         note = "Safe diagnostics finished. No pane reads, commands, approvals, or network actions were run."
     }
 
-    fun shareReport() {
+    fun reportText(): String {
         val marks = benchChecks.associate { it.id to (state[it.id]?.mark ?: BenchMark.Unrun) }
         val seconds = benchChecks.associate { it.id to (state[it.id]?.seconds ?: 0L) }
         val evidence = benchChecks.associate { it.id to (state[it.id]?.evidence.orEmpty()) }
         val totalElapsed = elapsed + ((runStartedAt?.let { ((clock() - it) / 1000L).coerceAtLeast(0L) }) ?: 0L)
-        val report = benchReport(BuildConfig.VERSION_NAME, BuildConfig.DEBUG, marks, seconds, evidence, totalElapsed)
+        return benchReport(BuildConfig.VERSION_NAME, BuildConfig.DEBUG, marks, seconds, evidence, totalElapsed)
+    }
+
+    fun shareReport() {
+        val report = reportText()
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "HerdrDroid bench report ${BuildConfig.VERSION_NAME}")
@@ -171,6 +177,7 @@ internal fun BenchScreen(
                 OutlinedButton(onClick = ::runBench, enabled = !running, modifier = Modifier.testTag("bench-run")) { Text(if (running) "Running..." else "Run bench tests") }
                 OutlinedButton(onClick = ::shareReport, modifier = Modifier.testTag("bench-share")) { Text("Share report") }
             }
+            ReportActions(vm, server, share = false) { PhoneReport("bench", reportText(), server) }
             Text("Build: ${if (BuildConfig.DEBUG) "local safe build" else "release build"} ${BuildConfig.VERSION_NAME}", color = Palette.Muted, fontSize = 13.sp)
             Text(note, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("bench-note"))
             Text("Pass $pass · Fail $fail · Unavailable $unavailable · Unrun $unrun · Time ${totalSeconds}s · Elapsed ${elapsed}s", color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("bench-summary"))

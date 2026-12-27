@@ -569,7 +569,7 @@ private fun SubagentView(vm: AppViewModel, s: Screen.Work) {
     val title = s.title ?: "Subagent"
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
         WorkHeader(title, "Subagent of ${pane?.agentName ?: "the agent"} · read-only", onBack = { vm.screen = Screen.Work(s.paneId) }) {
-            if (items.isNotEmpty()) TextButton(onClick = { vm.exportMarkdown(context, title, "Subagent", items) }) { Text("Export", softWrap = false) }
+            if (items.isNotEmpty()) TextButton(onClick = { vm.exportMarkdown(s.paneId, title, "Subagent", items) }) { Text("Export", softWrap = false) }
         }
         when {
             problem != null && items.isEmpty() -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))

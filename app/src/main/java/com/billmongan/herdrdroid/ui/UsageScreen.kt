@@ -1,5 +1,9 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+import com.billmongan.herdrdroid.providerusage.providerSections
+import com.billmongan.herdrdroid.shownProviders
+
 import com.billmongan.herdrdroid.usageAccounts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -171,6 +175,32 @@ fun UsageScreen(vm: AppViewModel) {
                 if (section.needsUpdate > 0) {
                     item(key = "provider-newer-${section.group.name}") {
                         Text("${section.needsUpdate} figures need a newer app", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            val sources = all.flatMap { it.readings }.map { it.serverId } + agentTokens.map { it.serverId } +
+                openCode.map { it.id } + vm.providerUsages.keys
+            for (server in sources.distinct()) {
+                item(key = "export-$server") {
+                    Text("Usage on " + (vm.servers.firstOrNull { it.id == server }?.label ?: server))
+                    ReportActions(vm, server) {
+                        val sections = providerSections(listOfNotNull(vm.providerUsages[server]), System.currentTimeMillis(), vm.shownProviders())
+                        PhoneReport("usage", buildString {
+                            appendLine("HerdrDroid usage")
+                            for (entry in agentTokens.filter { it.serverId == server && it.summary.read }) {
+                                appendLine("${entry.agent} tokens today ${entry.summary.today}, week ${entry.summary.week}")
+                            }
+                            for ((window, rows) in vm.openCodeUsage.of(server)?.windows.orEmpty()) {
+                                appendLine("OpenCode $window: ${rows.sumOf { it.tokens }} tokens")
+                            }
+                            for (card in sections.flatMap { it.cards }) for (line in card.lines) {
+                                appendLine("${card.name} ${line.label}: ${line.valueText ?: "unavailable"}")
+                            }
+                            for (account in all) for (source in account.readings.filter { it.serverId == server }) {
+                                appendLine("${account.agent} at ${java.time.Instant.ofEpochMilli(source.reading.at)}")
+                                for (i in source.reading.items) appendLine("${i.label}: ${quotaPercent(i.usedPercent)} used")
+                            }
+                        }, server)
                     }
                 }
             }

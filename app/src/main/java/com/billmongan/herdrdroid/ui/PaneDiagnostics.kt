@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -53,7 +55,7 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
 
     SettingNoteInfo("One agent's state for a bug report, with secrets taken out.",
         "The debug bundle has the parser's decision, the chat's cursor, this agent's " +
-        "log lines and its last screen, with secrets taken out. It goes only to this phone's clipboard or share sheet.", "agent debug tools")
+        "log lines and its last screen, with secrets taken out. Check the preview before sending it to the coordinator.", "agent debug tools")
     if (paneId == null) {
         Text("No agent to report on. Open an agent, then come back here.", color = Palette.Muted, fontSize = 13.sp)
     } else androidx.compose.foundation.layout.Box {
@@ -86,6 +88,9 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
                 .putExtra(android.content.Intent.EXTRA_TEXT, vm.debugBundle(id))
             runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share debug bundle")) }
         }) { Text("Share bundle") }
+    }
+    if (paneId != null) ReportActions(vm, vm.current?.id, copy = false, share = false) {
+        PhoneReport("debug", vm.debugBundle(paneId), vm.current?.id, paneId)
     }
     var tools by rememberSaveable { mutableStateOf(false) }
     androidx.compose.material3.TextButton(

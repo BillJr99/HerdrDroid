@@ -153,8 +153,9 @@ class CrashReportOfferUiTest {
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
             // F1: a crash row's review carries every action a problem report's does. The row stays in the tree
             // behind the dialog, so each shared action reads twice: once on the row, once on the review.
-            rule.onNodeWithText("Send to coordinator").assertExists()
-            for (what in listOf("Share", "Save…", "Delete")) {
+            rule.onNodeWithText("Send to coordinator").assertDoesNotExist()
+            rule.onNodeWithText("Save to phone").assertExists()
+            for (what in listOf("Share", "Delete")) {
                 val described = rule.onAllNodesWithContentDescription(
                     "$what report: thread main: IllegalStateException", useUnmergedTree = true,
                 ).fetchSemanticsNodes()
@@ -187,14 +188,14 @@ class CrashReportOfferUiTest {
     }
 
     /** F2: with no coordinator the button is still there, off, and says why. */
-    @Test fun withNoCoordinatorTheButtonIsOffAndSaysWhy() {
+    @Test fun withNoCoordinatorTheButtonIsHiddenAndSaysWhy() {
         one()
         val vm = AppViewModel(app)
         try {
             rule.setContent { Column { ReportsSetting(vm) } }
             rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
-            rule.onNodeWithText("Send to coordinator").assertExists().assertIsNotEnabled()
+            rule.onNodeWithText("Send to coordinator").assertDoesNotExist()
             // No coordinator file, so the reason names it in plain words.
             rule.onNodeWithTag("crash-destination").assertTextContains("No coordinator", substring = true)
         } finally {
@@ -203,6 +204,54 @@ class CrashReportOfferUiTest {
     }
 
     /** F4: two taps make one ticket; the second finds the button off. */
+    // Robolectric #8460 spins layout for a dialog text field at 420dp.
+    @Config(qualifiers = "w320dp-h1000dp")
+    @Test fun everyExportOpensThePhonePickerAndReviewsBeforeQueueing() {
+        val vm = AppViewModel(app)
+        try {
+            val kinds = listOf("debug", "screen", "diagnostics", "crash", "freeze", "problem", "chat", "bench", "usage", "issue")
+            val picker = com.billmongan.herdrdroid.SettingsDiagnosticLog2216UiTest.DocumentPicker()
+            val selected = androidx.compose.runtime.mutableStateOf(kinds.first())
+            com.billmongan.herdrdroid.DraftSeal.seal = { it }
+            rule.runOnIdle {
+                state(vm, "servers", listOf(Server(id = "fixture", name = "Fixture", host = "fixture", port = 1,
+                    user = "fixture", herdrPath = "/fixture/herdr")))
+                state(vm, "current", vm.servers.single())
+                state(vm, "panes", listOf(Pane("p1", "tab", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "lead")))
+                val file = CoordinatorFile("lead", "p1")
+                vm.coordinatorSync.files["fixture"] = file
+                vm.crashDelivery.checked("fixture", vm.panes, file, Any())
+            }
+            rule.setContent {
+                val kind = selected.value
+                androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides picker) {
+                    androidx.compose.runtime.key(kind) {
+                        Column { ReportActions(vm, "fixture", "export-$kind") {
+                            com.billmongan.herdrdroid.PhoneReport(kind, "$kind content", "fixture")
+                        } }
+                    }
+                }
+            }
+            for ((index, kind) in kinds.withIndex()) {
+                rule.runOnIdle { selected.value = kind }
+                val destination = android.net.Uri.parse("content://report-test/$kind.txt")
+                val output = java.io.ByteArrayOutputStream()
+                shadowOf(app.contentResolver).registerOutputStream(destination, output)
+                picker.prefix = "herdrdroid-$kind.txt"
+                rule.onNodeWithText("Save to phone").performClick()
+                rule.runOnIdle { picker.complete(destination) }
+                assertEquals("$kind content", output.toString("UTF-8"))
+                rule.onNodeWithText("Send to coordinator").performClick()
+                rule.onNodeWithTag("report-preview").assertTextContains(if (kind == "diagnostics") "[omitted]" else "$kind content")
+                rule.runOnIdle { assertEquals(index, vm.crashDelivery.ticketsForTest()) }
+                rule.onNodeWithTag("confirm-report").performClick()
+                rule.waitUntil(10_000) { rule.runOnIdle { vm.crashDelivery.ticketsForTest() == index + 1 } }
+            }
+        } finally { vm.clearForTest() }
+    }
+
+    // Robolectric #8460 spins layout for a dialog text field at 420dp.
+    @Config(qualifiers = "w320dp-h1000dp")
     @Test fun twoTapsMakeOneTicketAndTheSecondIsOff() {
         one()
         val vm = AppViewModel(app)
@@ -221,7 +270,11 @@ class CrashReportOfferUiTest {
             rule.onNodeWithTag("reports").performClick()
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
             rule.onNodeWithTag("crash-coordinator").performScrollTo().performClick()
-            assertEquals(1, vm.crashDelivery.ticketsForTest())
+            assertEquals(0, vm.crashDelivery.ticketsForTest())
+            rule.onNodeWithTag("report-preview").assertExists()
+            com.billmongan.herdrdroid.DraftSeal.seal = { it }
+            rule.onNodeWithTag("confirm-report").performClick()
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.crashDelivery.ticketsForTest() == 1 } }
             rule.onNodeWithTag("crash-coordinator").assertExists().assertIsNotEnabled()
         } finally {
             vm.clearForTest()

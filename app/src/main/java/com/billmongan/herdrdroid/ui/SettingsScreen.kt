@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -146,7 +148,7 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
                 SettingsPart.DIAGNOSTICS -> {
                     Section("Reports") { ReportsSetting(vm) }
                     Section("Agent debug tools") { PaneDiagnostics(vm, page.back) }
-                    Section("Connection log") { Diagnostics() }
+                    Section("Connection log") { Diagnostics(vm) }
                     Section("Bench mode") {
                         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { vm.screen = Screen.Bench(page) }) { Text("Bench mode…") }
                         SettingNote("The checks on a real phone before a release.")
@@ -420,7 +422,7 @@ internal fun rememberTextSave(say: (String) -> Unit, text: (String) -> String?):
         if (uri != null) {
             say(runCatching {
                 val body = checkNotNull(text(asked)) { "it is no longer on this phone" }
-                context.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
+                checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(body.toByteArray()) }
                 "Saved."
             }.getOrElse { "Couldn't save: ${it.message}" })
         }
@@ -434,7 +436,7 @@ internal fun rememberTextSave(say: (String) -> Unit, text: (String) -> String?):
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun Diagnostics() {
+private fun Diagnostics(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var hasEntries by remember { mutableStateOf(DiagLog.size() > 0) }
@@ -445,7 +447,7 @@ private fun Diagnostics() {
             kotlinx.coroutines.delay(1_000)
         }
     }
-    val save = rememberTextSave({ note = it }) { DiagLog.text() }
+
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             // 2.2.7: the newest lines, whole, with a note when the oldest were left out.
@@ -454,14 +456,14 @@ private fun Diagnostics() {
             note = if (copy.startsWith("(trimmed:")) "Copied the newest lines; use Save for the full log." else "Copied."
         }) { Text("Copy") }
         androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
-            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
-            save("herdrdroid-diagnostics-$stamp.txt")
-        }) { Text("Save…") }
-        androidx.compose.material3.OutlinedButton(enabled = hasEntries, onClick = {
             DiagLog.clear()
             hasEntries = false
             note = null
         }) { Text("Clear") }
+    }
+    ReportActions(vm, vm.current?.id, copy = false, enabled = hasEntries) {
+        PhoneReport("diagnostics", DiagLog.text(), vm.current?.id,
+            filename = "herdrdroid-diagnostics-${System.currentTimeMillis()}.txt")
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
 }

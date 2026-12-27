@@ -250,11 +250,15 @@ class ReportThis2233UiTest {
             ReportReviewDialog(sample(), null, "Desk", saving = false, result = null,
                 onSave = { _, _ -> }, onShare = { _, _ -> }, onDone = {},
                 onCopy = { lines, note -> clip = copyOf(lines, note) },
-                deliveryLine = "Goes to lead on Desk.", onSend = { lines, note -> sent += lines to note })
+                actions = { lines, note ->
+                    androidx.compose.material3.Button(onClick = { sent += lines to note }) {
+                        androidx.compose.material3.Text("Review file")
+                    }
+                })
         }
         rule.onNodeWithText("Allow this action?").performScrollTo().performClick()
         rule.onNodeWithTag("report-note").performScrollTo().performTextInput("Idle.")
-        rule.onNodeWithTag("report-coordinator").performClick()
+        rule.onNodeWithText("Review file").performScrollTo().performClick()
         rule.runOnIdle {
             val (lines, note) = sent.single()
             assertFalse("the taken-out line went", "Allow this action?" in lines)
@@ -295,7 +299,8 @@ class ReportThis2233UiTest {
             rule.runOnIdle { assertEquals(crash.text, clipBoard()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
             // Every row opens the same review: a crash file's carries the actions a problem report's does.
-            rule.onNodeWithText("Send to coordinator").assertExists()
+            rule.onNodeWithText("Send to coordinator").assertDoesNotExist()
+            rule.onNodeWithText("Save to phone").assertExists()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
@@ -328,6 +333,11 @@ class ReportThis2233UiTest {
             rule.onNodeWithContentDescription("View report: ${r.title}").performScrollTo().performClick()
             assertEquals(null, vm.crashDelivery.status(r.id))
             rule.onNodeWithTag("report-coordinator").performScrollTo().performClick()
+            rule.runOnIdle { assertEquals(0, vm.crashDelivery.ticketsForTest()) }
+            rule.onNodeWithTag("report-preview").assertExists()
+            com.billmongan.herdrdroid.DraftSeal.seal = { it }
+            rule.onNodeWithTag("confirm-report").performClick()
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.crashDelivery.ticketsForTest() == 1 } }
             rule.runOnIdle {
                 assertEquals(1, vm.crashDelivery.ticketsForTest())
                 assertTrue(checkNotNull(vm.crashDelivery.status(r.id)).startsWith("Waiting"))
