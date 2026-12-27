@@ -220,8 +220,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (row.item.command.isBlank()) return hint.local
         val lead = vm.adviceLead(row.serverId) ?: return hint.local
         if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
-        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
-                !row.item.approveCanBeMarked())) return hint.local
+        // A request that can't be undone keeps the coordinator's words on its card; only answering all at once leaves it out.
+        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked)) return hint.local
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return hint.local
         return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
