@@ -143,7 +143,13 @@ class ChangesScreen231UiTest {
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             show(v)
-            waitForText("a b.txt")
+            try {
+                waitForText("a b.txt")
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                // Seen once on a busy machine: say which threads wait, and for what.
+                val waiting = Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "key-store" in it.name || it === Looper.getMainLooper().thread }
+                throw AssertionError("The files did not appear.\n" + waiting.entries.joinToString("\n\n") { (t, at) -> t.name + " " + t.state + "\n" + at.take(25).joinToString("\n") }, e)
+            }
             rule.onNodeWithText("a b.txt").assertIsDisplayed()
             assertEquals(false, held.isCompleted)
         } finally {
