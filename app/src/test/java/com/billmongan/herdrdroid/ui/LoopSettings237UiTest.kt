@@ -112,7 +112,7 @@ class LoopSettings237UiTest {
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
 
-    private fun settled(id: String = a.server.id) {
+    private fun AskRig.settled(id: String = a.server.id) {
         rule.waitUntil(10_000) {
             rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } }
         }
