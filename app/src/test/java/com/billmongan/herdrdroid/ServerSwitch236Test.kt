@@ -463,7 +463,7 @@ class ServerSwitch236Test {
         }
     }
 
-    @Test fun rememberedBackendSkipsDetectionAndFallsBackWhenWrong() {
+    @Test fun rememberedBackendChecksRunningServiceAndFallsBackWhenWrong() {
         SlowHerdr(10).use { far ->
             val autoServer = far.server.copy(id = "auto-srv", name = "Auto", backend = null, passwordCipher = "x")
             val vm = model(withStore = true)
@@ -482,11 +482,12 @@ class ServerSwitch236Test {
             far.commands.clear()
             val accepts1 = far.accepts.get()
 
-            // Second connect: remembered backend skips detectBackend even on a fresh SSH link.
+            // Second connect: a fresh link checks the running service behind the opened chat.
             vm.connect(autoServer, "fixture", remember = false, openAgent = true)
             until("second connect") { vm.current?.id == autoServer.id && !vm.connecting }
             assertTrue("second connect opened fresh SSH link", far.accepts.get() > accepts1)
-            assertEquals("remembered backend skips detectBackend", 0, far.commands.count { "@@detect" in it })
+            until("background detection") { far.commands.any { "@@detect" in it } }
+            assertEquals("one background check", 1, far.commands.count { "@@detect" in it })
 
             // Now simulate wrong remembered backend: fail the remembered TUI --version once,
             // then report core running in @@detect and answer hc --version.
@@ -721,7 +722,7 @@ class ServerSwitch236Test {
                 val keyCmd: (String) -> Boolean = { "'pane' 'send-keys'" in it }
                 val uploadCmd: (String) -> Boolean = { ".herdrdroid/inbox" in it }
                 val cardWriteCmd: (String) -> Boolean = { "'pane' 'send-keys'" in it || "'pane' 'send-text'" in it }
-                val dummyPrompt = Prompt("Proceed?", listOf(Choice("1", "Yes"), Choice("2", "No")))
+                val dummyPrompt = Prompt("Proceed?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)))
 
                 fun prepareBlockedSwitch(failInventory: Boolean, swapOccupant: Boolean): CountDownLatch {
                     vm.switchTo(serverA.id, "w1:p1")
