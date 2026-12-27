@@ -255,7 +255,7 @@ class AnswerNote238Test {
             f.afterTextFn = { claudeNotes(it) }
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals("frames=$frames checks=$checks sent=${f.sent}", listOf("down", "n", "enter"), frames)
+            assertEquals("frames=$frames checks=$checks sent=${f.sent} debug=${f.vm.answerNoteDebug}", listOf("down", "n", "enter"), frames)
         }
     }
 }
