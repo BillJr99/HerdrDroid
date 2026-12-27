@@ -1968,6 +1968,8 @@ class AppViewModel internal constructor(
             waiting.code.locked()
             forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }
+            // Steps still queued never go by themselves after the unlock; the card lists them.
+            tickCards.values.toList().forEach { it.stop(LOCKED_BEFORE_SENT) }
             summaryOrigins.clear()
             cardCache.clear()
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()

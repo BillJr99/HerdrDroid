@@ -429,8 +429,12 @@ internal class QuestionHints(private val vm: AppViewModel) {
     }
 }
 
+/** The coordinator's words show only for a pane known to be public; one that can't be told is treated as private. */
+private fun AppViewModel.adviceHidden(serverId: String, paneId: String): Boolean =
+    paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it, pluginChecks.recommendations.probe(serverId)) != false } == true
+
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, prompt: Prompt): QuestionAdvice? {
-    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
+    if (adviceHidden(serverId, paneId)) return null
     if (!locked && coordinatorAdviceEnabled(serverId) && adviceLead(serverId)?.id == paneId) {
         ownRecommendation(prompt)?.let { return it }
     }
@@ -446,7 +450,7 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
 }
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? {
-    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
+    if (adviceHidden(serverId, paneId)) return null
     return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForProse(serverId, pane, question).singleOrNull() }
 }
@@ -455,7 +459,6 @@ private fun AppViewModel.keptRecommendation(server: String, paneId: String, card
     if (locked || !coordinatorAdviceEnabled(server)) return null
     val lead = adviceLead(server) ?: return null
     val pane = paneOn(server, paneId) ?: return null
-    if (paneIsPrivate(server, pane) == true) return null
     val q = card(pane)?.takeUnless { it.shortened } ?: return null
     return waiting.keptAdvice.question(q.keptKey(lead.coordinatorTab))
 }
