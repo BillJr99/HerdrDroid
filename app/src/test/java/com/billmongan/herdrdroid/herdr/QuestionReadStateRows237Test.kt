@@ -13,7 +13,7 @@ class QuestionReadStateRows237Test {
 
     @Test fun theSharedRowsMatchThePublicReaders() {
         val screen = "out\u001B[31m red \u001B[0m\n\n────\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend\n\n"
-        assertEquals(QuestionReadState.questionRows(screen), QuestionReadState.questionRowsOf(stripped(screen)))
-        assertEquals(QuestionReadState.wholeDialog(screen, "claude"), QuestionReadState.wholeDialogRows(stripped(screen), "claude"))
+        assertEquals(QuestionReads.questionRows(screen), QuestionReads.questionRowsOf(stripped(screen)))
+        assertEquals(QuestionReads.wholeDialog(screen, "claude"), QuestionReads.wholeDialogRows(stripped(screen), "claude"))
     }
 }
