@@ -152,18 +152,22 @@ fun QuestionsScreen(vm: AppViewModel) {
     if (history) return AnswerHistoryPage { history = false }
     BackHandler(enabled = !vm.drawerOpen) { vm.goHome() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+        val historyButton: @Composable () -> Unit = {
+            TextButton(onClick = { history = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("answer-history-open")) { Text("History") }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = if (largeText) 0.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.drawerOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink) }
             BarTitle("Waiting on you", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 10.dp))
+            if (!largeText) historyButton()
             IconButton(onClick = { vm.openPart(SettingsPart.TIMED) }, modifier = Modifier.testTag("waiting-settings")) {
                 Icon(Icons.Filled.Settings, contentDescription = "Settings of Waiting on you", tint = Palette.Ink)
             }
             IconButton(onClick = { feed.poke(); vm.waiting.poke() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh the list", tint = Palette.Ink) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { history = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("answer-history-open")) { Text("History") }
-        }
+        // Large text leaves the title no room beside it.
+        if (largeText) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) { historyButton() }
         WaitingList(vm, "list", null, vm.waiting.place)
     }
 }

@@ -106,15 +106,14 @@ class NeedsYou237Test {
             undo = Undo.NO,
         )
         val row = AskRow("srv-a", "Alpha", item, skew = 0L)
-        // Dialog card whose command sits in a TEXT block (or mentions Q-7a1b) rather than QKind.COMMAND.
         val dialog = Prompt(
             question = "Approve tool call?",
             choices = listOf(Choice("Yes", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
             selected = "1",
-            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, "Queued as Q-7a1b: $cmd"))),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, cmd))),
         )
         val shown = ShownCard("srv-a", pane, dialog)
-        assertTrue("AskRow matching dialog text/id must deduplicate via shownAs", row.shownAs(shown))
+        assertTrue("the dialog asks for the command of the request", row.shownAs(shown))
 
         val entry = QuestionEntry(
             source = QuestionSource("srv-a", "Alpha", current = true, pane = pane, connection = Any()),
@@ -125,6 +124,13 @@ class NeedsYou237Test {
         val ordered = waitingOrder(listOf(Waiting.Question(entry), Waiting.Approval(row)))
         assertEquals("waitingOrder must list the dialog/request pair only once", 1, ordered.size)
         assertTrue("blocking dialog entry is kept when deduplicated", ordered.single() is Waiting.Question)
+
+        // Another question that only mentions the request, or quotes its command, never hides it.
+        for (words in listOf("Q-7a1b waits in the approval queue.", "Queued as Q-7a1b: $cmd")) {
+            val other = dialog.copy(question = "Go on with the rest?", parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, words))))
+            assertTrue(words, !row.shownAs(ShownCard("srv-a", pane, other)))
+            assertEquals(words, 2, waitingOrder(listOf(Waiting.Question(entry.copy(prompt = other)), Waiting.Approval(row))).size)
+        }
     }
 
     /** Gap G4: recommendations are never shown for a private pane, neither on approval queue cards nor on dialog cards. */
