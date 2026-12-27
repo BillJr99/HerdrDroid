@@ -1969,7 +1969,7 @@ class AppViewModel internal constructor(
         if (!locked && needsUnlock == true) {
             writeGate.revokeAll()
             locked = true
-            waiting.locked()
+            val countAtLock = waiting.locked()
             forgetTyped()
             heldAnswers.values.forEach { it.crossedLock = true }
             // Steps still queued never go by themselves after the unlock; the card lists them.
@@ -1989,7 +1989,7 @@ class AppViewModel internal constructor(
             // 2.3.2: the scroll places survive the lock, so unlocking stays where each chat was left.
             // The question cache and the pane reader above still go: the scroll index is not the question text.
             terminalHistoryState = null
-            refreshWaitingSummaryAndTile()
+            refreshWaitingSummaryAndTile(countAtLock)
         }
         return needsUnlock != null
     }
@@ -2694,14 +2694,13 @@ class AppViewModel internal constructor(
     }
 
     /** Keep the quick-settings tile and the waiting summary notification current across feed and lock transitions. */
-    internal fun refreshWaitingSummaryAndTile() {
+    internal fun refreshWaitingSummaryAndTile(total: Int = openQuestionCount()) {
         syncWidgetWaitingCounts()
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
         val queued = waiting.open().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
-        val total = openQuestionCount()
         com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body
         // before leaving and keep it hidden on feed updates until an unlocked return.

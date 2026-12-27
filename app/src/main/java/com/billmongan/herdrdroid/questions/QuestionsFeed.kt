@@ -63,7 +63,7 @@ class QuestionsFeed(
         private set
 
     fun show() {
-        if (!visible) entries.forEach { checking[it.key] = true; aggregator.reread(it.key) }
+        if (!visible) entries.forEach { aggregator.reread(it.key) }
         visible = true
         if (job?.isActive != true) job = scope.launch {
             // A previous visit can still be unwinding a cancelled read. This loop must

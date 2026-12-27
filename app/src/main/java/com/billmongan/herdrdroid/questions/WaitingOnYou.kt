@@ -200,7 +200,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val preview = com.billmongan.herdrdroid.WaitingPreview(vm)
     private var visit = 0L
 
-    fun locked() {
+    /** Keep just the count for the public notification that replaces the private one. */
+    fun locked(): Int {
+        val count = vm.openQuestionCount()
         code.locked()
         vm.questionsFeed.hide(forget = true)
         visit++
@@ -211,6 +213,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         notes.clear()
         whole.clear()
         masked.clear()
+        return count
     }
 
     internal val keptAdvice = KeptAdvice(vm)
