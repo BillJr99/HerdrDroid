@@ -105,8 +105,10 @@ object NarrowLargeFit237 {
         for (line in 0 until r.lineCount - 1) {
             val end = r.getLineEnd(line, true)
             val next = r.getLineStart(line + 1)
-            if (end in 1 until text.length && next < text.length &&
-                !text[end - 1].isWhitespace() && !text[next].isWhitespace()
+            // A normal wrap leaves the space between the two lines, so the next line starts after it
+            // (next > end). Only a break with no such gap is a word split across two lines.
+            if (end in 1 until text.length && next == end &&
+                !text[end - 1].isWhitespace() && !text[end].isWhitespace()
             ) {
                 var start = end - 1
                 while (start > 0 && !text[start - 1].isWhitespace()) start--
