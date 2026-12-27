@@ -77,12 +77,13 @@ class WaitingHasQueue238Test {
         try {
             rig.a.ask("Q-out", summary = "Expiring marker.")
             rig.read()
+            val outKey = rig.row("Q-out").noteKey
             rig.a.items.getValue("Q-out").put("expires", System.currentTimeMillis() / 1000 - 1)
             rig.read()
             rule.setContent { QuestionsScreen(rig.vm) }
             rule.waitForIdle()
             assertTrue(hasTextShown("Ran out: Expiring marker."))
-            rule.onNodeWithTag("ran-out-dismiss-${rig.row("Q-out").noteKey}", useUnmergedTree = true).performClick()
+            rule.onNodeWithTag("ran-out-dismiss-$outKey", useUnmergedTree = true).performClick()
             rule.waitForIdle()
             assertFalse(hasTextShown("Ran out: Expiring marker."))
         } finally {

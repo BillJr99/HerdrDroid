@@ -543,7 +543,7 @@ internal fun QuestionsList(
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
         if (top != null && topFirst) add(Slot("recommended") { top() })
         // hd238-waiting-has-queue: what the page holds before anything is listed, and why a server is not counted.
-        statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s, queueRetry) }) } }
+        statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s, queueRetry) }) }
         var lastHeader: String? = null
         rows.forEachIndexed { index, w ->
             val header = when (w) {
@@ -612,7 +612,7 @@ internal fun QuestionsList(
             })
         }
         if (top != null && !topFirst) add(Slot("recommended") { top() })
-        expired.forEach { r -> add(Slot("ran-out:" + r.noteKey) { RanOutRow(r, onDismissExpired) }) } }
+        expired.forEach { r -> add(Slot("ran-out:" + r.noteKey) { RanOutRow(r, onDismissExpired) }) }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })
     }
