@@ -1,8 +1,13 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -306,14 +311,16 @@ class AnswerNote238Test {
         val p = card("codex", codexOpen)
         val got = mutableListOf<Pair<Choice, String>>()
         rule.setContent {
-            PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
-                onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
-                onChoice = {}, onKey = {}, onTypeAnswer = {})
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
+                    onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
+                    onChoice = {}, onKey = {}, onTypeAnswer = {})
+            }
         }
-        rule.onNodeWithTag("question-add-note").performClick()
-        rule.onNodeWithTag("question-note-option-2").performClick()
-        rule.onNodeWithTag("question-note-send").performClick()
-        assertEquals(listOf(p.choices[1] to "a tiger"), got)
+        rule.onNodeWithTag("question-add-note").performScrollTo().performClick()
+        rule.onNodeWithTag("question-note-option-2").performScrollTo().performClick()
+        rule.onNodeWithTag("question-note-send").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(p.choices[1] to "a tiger"), got) }
     }
 
     @Test fun museTypesNoNoteWhenAnotherQuestionTakesOverAfterTheText() {
