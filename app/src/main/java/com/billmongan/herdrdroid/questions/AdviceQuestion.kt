@@ -177,12 +177,11 @@ internal fun adviceForPrompt(
         p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
     val context = shareable(turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty())
-    if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
-        p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
-
     if (asksPermission(p)) {
         // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
         // one command never fits the next.
+        // A secret question or choice cannot be shown at all; a secret command still asks, masked.
+        if (unsafe(p.question) || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
         val raw = permissionText(p) ?: return emptyList()
         // Secret words never travel: the masked form says what happened instead of the text.
         val asked = if (unsafe(raw)) MASKED_COMMAND else raw
@@ -191,6 +190,8 @@ internal fun adviceForPrompt(
         return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked$incomplete",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
     }
+    if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
+        p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
     val tool = turn.filterIsInstance<ToolItem>()
         .firstOrNull { it.name in askTools }?.takeIf { it.state == ToolState.RUNNING || it.name.endsWith("_async") }
     val options = shownChoices(p.choices, p.copilotAsk).filterNot { isTypedAnswerChoice(it.label) || it.keys == OmpAsk.SUBMIT || it.label == OmpAsk.CANCEL_LABEL }

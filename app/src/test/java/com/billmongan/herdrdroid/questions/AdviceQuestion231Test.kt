@@ -29,7 +29,7 @@ class AdviceQuestion231Test {
         assertFalse(pane.copy(tabLabel = "unsafe label").canShareAdvice(target, false))
         assertFalse(target.canShareAdvice(target, false))
         assertFalse(pane.copy(serverTabLabel = "lead").canShareAdvice(target, false))
-        assertFalse(pane.copy(agent = "hermes").canShareAdvice(target, false))
+        assertTrue("a non-private hermes pane shares", pane.copy(agent = "hermes").canShareAdvice(target, false))
         assertFalse(pane.copy(serverTabLabel = "Hermes-Telegram").canShareAdvice(target, false))
     }
 
@@ -41,7 +41,7 @@ class AdviceQuestion231Test {
             val around = adviceForProse("a", pane, prose.copy(message = text + prose.message)).single()
             assertEquals(text, "" to "Should I wait?", around.context to around.question)
         }
-        assertTrue(adviceForPrompt("a", pane, menu.copy(hermesClarify = true)).isEmpty())
+        assertTrue("hermes clarify asks", adviceForPrompt("a", pane, menu.copy(hermesClarify = true)).isNotEmpty())
         assertTrue(adviceForPrompt("a", pane, menu.copy(hermesTelegram = true)).isEmpty())
         assertTrue(adviceForPrompt("a", pane, menu.copy(readingQuestion = true)).isEmpty())
     }
@@ -55,8 +55,10 @@ class AdviceQuestion231Test {
         val next = permission.copy(approvalIdentity = "rm -r old")
         assertFalse(q.matches("a", "p", next))
         assertNotEquals(q.digest, adviceForPrompt("a", pane, next).single().digest)
-        assertTrue(adviceForPrompt("a", pane, permission.copy(topOffScreen = true)).isEmpty())
-        assertTrue(adviceForPrompt("a", pane, permission.copy(approvalIdentity = "login --password abc")).isEmpty())
+        val cut = adviceForPrompt("a", pane, permission.copy(topOffScreen = true)).single()
+        assertTrue("says not complete", "not complete" in cut.question)
+        val masked = adviceForPrompt("a", pane, permission.copy(approvalIdentity = "login --password abc")).single()
+        assertEquals("Permission required\nthe command is masked", masked.question)
         assertTrue("a hash says nothing", adviceForPrompt("a", pane, permission.copy(approvalIdentity = "a".repeat(64))).isEmpty())
         assertTrue(adviceForPrompt("a", pane, permission.copy(openCodePermission = false, approvalIdentity = null)).isEmpty())
     }

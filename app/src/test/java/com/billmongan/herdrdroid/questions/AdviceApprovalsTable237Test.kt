@@ -41,23 +41,31 @@ class AdviceApprovalsTable237Test {
         assertEquals(setOf("server|q1|" + "q1".repeat(32)), asked(row("q1"), row("q1", command = "ls /tmp")))
     }
 
-    @Test fun `a command over 8192 characters is left out today`() {
-        // Step 2 gap: send its start with cut true, or in the next notice. Never drop it silently.
-        assertTrue(asked(row("q1", command = "x".repeat(8193))).isEmpty())
+    @Test fun `a command over 8192 characters is sent cut`() {
+        // Step 2 gap 3: send its start with cut true instead of dropping it silently.
+        val long = "x".repeat(9000)
+        val batch = checkNotNull(requestNotice(target, listOf(row("q1", command = long))))
+        assertEquals(setOf("server|q1|" + "q1".repeat(32)), batch.keys)
+        val line = batch.notice.lines().single { it.startsWith("{") }
+        assertTrue("cut flag is set", "\"cut\":true" in line.replace(" ", ""))
+        assertTrue("start is sent", long.take(100) in line)
+        assertTrue("whole text is not sent", long !in line)
     }
 
-    @Test fun `a masked command still carries its text today`() {
-        // Step 2 gap: ask with "the command is masked", never the text.
+    @Test fun `a masked command is replaced`() {
+        // Step 2 gap 2: ask with "the command is masked", never the text.
         val batch = requestNotice(target, listOf(row("q1", command = "deploy --token s3cret", masked = true)))
         val line = checkNotNull(batch).notice.lines().single { it.startsWith("{") }
-        assertTrue("masked text reaches the notice today", "s3cret" in line)
+        assertTrue("masked command replaced", "the command is masked" in line)
+        assertTrue("secret never reaches the notice", "s3cret" !in line)
     }
 
-    @Test fun `a secret word in the command reaches the notice today`() {
-        // Step 2 gap: same rule as masked, both sides.
+    @Test fun `a secret word in the command is replaced`() {
+        // Step 2 gap 2: same rule as masked, both sides.
         val batch = requestNotice(target, listOf(row("q1", command = "login --password hunter2")))
         val line = checkNotNull(batch).notice.lines().single { it.startsWith("{") }
-        assertTrue("secret word reaches the notice today", "hunter2" in line)
+        assertTrue("secret command replaced", "the command is masked" in line)
+        assertTrue("secret never reaches the notice", "hunter2" !in line)
     }
 
     @Test fun `a cut row keeps its flag`() {

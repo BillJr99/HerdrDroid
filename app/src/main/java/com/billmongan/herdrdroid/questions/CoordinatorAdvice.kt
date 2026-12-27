@@ -69,9 +69,8 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
             "Recommend no if unsure, masked or cut. Create the folder if needed. For each ID write ~/.local/share/user-suggestions/coordinator/ID.json " +
             "using the exact id and digest, answer yes or no, and one plain sentence for the person. " +
             """{"v":1,"id":"ID","digest":"DIGEST","answer":"no","reason":"One short sentence.","by":"${target.coordinatorTab}"}""" + "\n```json\n")
-    fun lineFor(item: AskItem, note: String?): String = JSONObject().put("id", item.id).put("digest", item.digest).put("pane", item.pane).put("tab", item.tab).put("agent", item.agent)
+    fun lineFor(item: AskItem): String = JSONObject().put("id", item.id).put("digest", item.digest).put("pane", item.pane).put("tab", item.tab).put("agent", item.agent)
         .put("cwd", item.cwd).put("reason", item.reason).put("summary", item.summary).put("command", item.command)
-        .apply { if (note != null) put("note", note) }
         .apply { if (item.asksAs(target)) put("note", "This is your own request") }
         .put("masked", item.masked).put("cut", item.cut).toString()
         // No field may close the fence or pass for another sender's words.
@@ -81,13 +80,13 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
         if (row.item.command.isBlank() || row.key in keys) continue
         // Masked commands and secret words never travel as text.
         var shown = shareableCommand(row.item)
-        var line = lineFor(shown, if (shown.command == MASKED_COMMAND) "the command is masked" else null)
+        var line = lineFor(shown)
         // A row that fits no notice sends its start with cut true instead of vanishing silently.
         while (notice.length + line.length + 3 > NOTICE_MOST) {
             val shorter = shown.command.dropLast((notice.length + line.length + 3 - NOTICE_MOST + 2).coerceAtLeast(3)).trimEnd() + " …"
             if (shorter.length >= shown.command.length) break
             shown = shown.copy(command = shorter, cut = true)
-            line = lineFor(shown, if (shown.command == MASKED_COMMAND) "the command is masked" else null)
+            line = lineFor(shown)
         }
         if (notice.length + line.length + 3 > NOTICE_MOST) continue
         notice.append(line)

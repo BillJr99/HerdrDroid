@@ -422,7 +422,7 @@ class Advice234Test {
         a.ask("Q-2", tab = "t9")
         look(); later()
         val line = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-1\"") })
-        assertEquals("tool --key [masked] run", line.getString("command"))
+        assertEquals("the command is masked", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
         assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
         assertFalse(line.has("note"))
