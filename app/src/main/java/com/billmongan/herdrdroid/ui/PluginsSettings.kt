@@ -166,7 +166,7 @@ internal fun pluginStands(all: List<Pair<String, String>>): String {
 }
 
 /** 2.3.6: whether the plugin's settings show for [id]. The plugin's own page uses this for its list of servers. */
-internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p) != false && has(id, p)
+internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p) ?: has(id, p)
 
 /**
  * 2.3.6: the short row of the Plugins screen: the name, one sentence, how it stands and each server's state. A tap
@@ -205,7 +205,9 @@ internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
     if (servers.isEmpty()) { SettingNote("Add a server first."); return }
     servers.forEach { s -> key(s.id) {
         // The server's own file is the source, so a visit reads it; a failure keeps the last list and says so.
-        PrivatePanesServer(vm, s)
+        if (vm.pluginChecks.off(s.id, AppPlugin.ADVICE))
+            SettingNote("Turn on Coordinator recommendations for ${s.label} to edit private panes.")
+        else PrivatePanesServer(vm, s)
     } }
     SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
 }

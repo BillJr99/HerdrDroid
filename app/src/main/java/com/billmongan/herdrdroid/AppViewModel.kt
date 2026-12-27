@@ -1785,24 +1785,6 @@ class AppViewModel internal constructor(
         connect(saved, p.password, p.remember)
     }
 
-    /**
-     * Both: the server stays as the herdr (TUI) entry, and a second entry for the same computer
-     * shows its Herdr App (herdr-core) agents. Each keeps its own agents; the drawer lists both.
-     */
-    fun chooseBothBackends() {
-        val p = pendingBackendChoice ?: return
-        pendingBackendChoice = null
-        val tui = p.server.copy(backend = "tui", name = p.server.name.ifBlank { p.server.host })
-        val core = tui.copy(
-            id = java.util.UUID.randomUUID().toString(), backend = "core",
-            name = tui.name.removeSuffix(" (herdr)") + " (Herdr App)",
-        )
-        store.save(tui)
-        store.save(core)
-        reloadServers()
-        connect(tui, p.password, p.remember)
-    }
-
     fun dismissBackendChoice() { pendingBackendChoice = null }
 
     /** Shown while a sleeping server is being retried. */
@@ -3196,16 +3178,6 @@ class AppViewModel internal constructor(
 
     internal fun updateNoticeDismissed(paneId: String, notice: AgentUpdates.Notice): Boolean =
         current?.id?.let { Triple(it, paneId, notice.row) in updateNoticesDismissed } == true
-
-    /**
-     * 2.2.15: the update notice the chat shows for [paneId] from [screenText] (the open pane's live read), or null:
-     * only with no update followed there, the read current, the agent idle or done, and the notice not set aside.
-     */
-    internal fun updateNoticeFor(paneId: String, screenText: String, status: Status): AgentUpdates.Notice? {
-        if (updateRunFor(paneId) != null || paneReadProblem != null || (status != Status.IDLE && status != Status.DONE)) return null
-        val notice = AgentUpdates.notice(pane(paneId)?.agent, screenText) ?: return null
-        return notice.takeUnless { updateNoticeDismissed(paneId, it) }
-    }
 
     internal fun dismissUpdateNotice(paneId: String, notice: AgentUpdates.Notice) {
         val server = current?.id ?: return
@@ -5626,21 +5598,6 @@ class AppViewModel internal constructor(
             appendLine(screenText.lines().takeLast(60).joinToString("\n"))
         }
         return com.billmongan.herdrdroid.diag.Redact.text(raw)
-    }
-
-    /**
-     * 2.2.7: Export pane screen, read fresh after the tap (see diag/PaneScreenExport.kt). Builds the
-     * file's text only; sharing it is a second tap in the dialog. Null without a connected client.
-     */
-    internal suspend fun paneScreenExport(paneId: String): com.billmongan.herdrdroid.diag.PaneScreenExport? {
-        val h = herdr ?: return null
-        val p = pane(paneId)
-        val (plain, ansi) = h.exportScreens(paneId)
-        val prompt = com.billmongan.herdrdroid.herdr.detectPrompt(
-            com.billmongan.herdrdroid.herdr.forPhone(ansi), p?.status == Status.NEEDS_YOU, p?.agent, versionOf(paneId))
-        return com.billmongan.herdrdroid.diag.PaneScreenExports.build(
-            com.billmongan.herdrdroid.BuildConfig.VERSION_NAME, current?.label.orEmpty(), paneId, p, versionOf(paneId),
-            plain, ansi, prompt, System.currentTimeMillis())
     }
 
     /** When each open pane's input line last held typing (1.4.0, the send guard). */
@@ -8318,25 +8275,6 @@ class AppViewModel internal constructor(
         return cardItems(serverId, paneId)?.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && (!menu || it.name == "AskUserQuestion") }
             ?.let { (it as ToolItem).id }
     }
-    /**
-     * The whole of the question the live [screen] shows a part of, from the pane's log as the chat last read it
-     * (2.2.20). To read only. A null [screen] means the pane's latest one from [paneReader]. Only the
-     * rows of the visible screen prove a question: one above them may be answered already.
-     */
-    internal fun wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
-        val items = cardItems(serverId, paneId) ?: return null
-        val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
-        val call = items.getOrNull(at) as? ToolItem ?: return null
-        // Codex logs a result for its asking call before the answer; your next message ends it.
-        val open = call.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING ||
-            call.name.endsWith("_async") && items.drop(at + 1).none { it is com.billmongan.herdrdroid.transcript.UserItem }
-        val ask = com.billmongan.herdrdroid.herdr.loggedAskOf(call.input)?.takeIf { open } ?: return null
-        if (serverId != current?.id) return null
-        val provingRows = if (screen == null) heldScreen(paneId) ?: return null
-            else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
-        return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
-    }
-
     internal fun pendingClaudeToolUse(serverId: String?, paneId: String): com.billmongan.herdrdroid.herdr.LoggedToolUse? {
         val items = cardItems(serverId, paneId) ?: return null
         val call = items.lastOrNull { it is ToolItem && it.state == com.billmongan.herdrdroid.transcript.ToolState.RUNNING && it.name != "AskUserQuestion" }
@@ -11149,18 +11087,6 @@ class AppViewModel internal constructor(
         return buildUsageOverview(effectiveReadings(id, quotas, System.currentTimeMillis()), prefs.quotaHistory)
     }
 
-    /** 2.3.0: one entry per agent across every saved server, one per account when they differ. */
-    internal fun usageAccounts(): List<UsageAccount> {
-        if (!showQuotas) return emptyList()
-        val now = System.currentTimeMillis()
-        val ids = servers.map { it.id }.ifEmpty { listOfNotNull(current?.id) }
-        val perServer = ids.map { sid ->
-            val own = if (sid == current?.id) quotas else serverQuotas[sid].orEmpty()
-            sid to effectiveReadings(sid, own, now)
-        }
-        return buildUsageAccounts(perServer, prefs.quotaHistory, quotaPrevious, now)
-    }
-
     /** 2.3.0: the Usage screen reads every connected server at once; a slow or dead one never holds up the rest. */
     fun refreshUsageServers() {
         if (!showQuotas || herdr == null) return
@@ -11262,24 +11188,6 @@ class AppViewModel internal constructor(
     }
 
     fun discardShare() { pendingShare = null }
-
-    /** Puts the shared text (and a shared file, uploaded first) into [pane]'s message box. */
-    fun sendShareTo(pane: Pane) {
-        val s = pendingShare ?: return
-        pendingShare = null
-        val text = s.text.orEmpty()
-        // The server the pane was chosen on, fixed before the upload (2.1.1).
-        val serverId = current?.id
-        if (s.uri == null) {
-            prefills[prefillKey(serverId, pane.id)] = text + "\n"
-            openPane(pane.id)
-            return
-        }
-        attach(s.uri) { path ->
-            prefills[prefillKey(serverId, pane.id)] = if (text.isNotBlank()) "$text\n\n$path " else com.billmongan.herdrdroid.herdr.withAttachment("", path)
-            openPane(pane.id)
-        }
-    }
 
     /** Where each settings page was scrolled to, kept across the rebuild a theme change causes. */
     internal val pagePlaces = HashMap<String, Int>()
@@ -11901,20 +11809,6 @@ class AppViewModel internal constructor(
     fun dismissWhatsNew() {
         whatsNewStore.markSeen(BuildConfig.VERSION_NAME)
         whatsNewOffer = false
-    }
-
-    /** 2.3.1: a What's new button opens its feature's screen. */
-    fun openWhatsNewTarget(target: WhatsNewTarget) {
-        val back = screen
-        when (target) {
-            WhatsNewTarget.QUESTIONS -> screen = Screen.Questions
-            WhatsNewTarget.USAGE -> openFrom(Screen.Usage)
-            WhatsNewTarget.PLUGINS -> screen = Screen.Plugins(back)
-            WhatsNewTarget.ADVICE -> openPlugin(AppPlugin.ADVICE)
-            WhatsNewTarget.APPROVAL_CODE -> openPlugin(AppPlugin.APPROVAL_CODE)
-            WhatsNewTarget.SETTINGS -> screen = Screen.Settings(back)
-            WhatsNewTarget.COORDINATOR -> openFrom(Screen.Cogload)
-        }
     }
 
     internal class AlertOrigin(val token: String, val pane: Pane, val client: Herdr, val connection: Any,
@@ -14551,18 +14445,6 @@ class AppViewModel internal constructor(
     suspend fun searchSessions(query: String): Result<List<com.billmongan.herdrdroid.herdr.SearchHit>> {
         val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
         return runCatching { h.search(query, transcriptScript) }
-    }
-
-    /** One past session found by search, read through the pinned reader (any folder will do). */
-    suspend fun readHit(hit: com.billmongan.herdrdroid.herdr.SearchHit): Result<TranscriptRead> {
-        val h = herdr ?: return Result.failure(IllegalStateException("Not connected."))
-        val pane = Pane(id = "search", tabId = "", workspaceId = "", agent = hit.agent, status = Status.UNKNOWN, title = "", cwd = "/")
-        val s = PastSession(hit.ref, hit.db, hit.whenSec, hit.title, 0)
-        return runCatching {
-            val r = h.transcript(pane, s.pinCursor(), transcriptScript) ?: throw IllegalStateException("No reader for ${hit.agent}.")
-            if (!r.ok) throw IllegalStateException(r.why ?: "That session couldn't be read.")
-            r
-        }
     }
 
     suspend fun refreshWorkCounts() {
