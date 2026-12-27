@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Hooks need review 2 hooks are new or changed. Hooks can run outside the sandbox after you trust them.
+options: Review | Trust all and continue | Continue without trusting
+source: Codex 0.172.0 startup hooks-review menu, derived from the fixture, read from the screen.

@@ -249,19 +249,106 @@ class LoneCheckbox236Test {
         drainWithTime { vm.tickCards.isEmpty() }
     }
 
+    @Test fun stoppingBeforeQueuedTextRestoresTheDraftAndExplainsWhy() = fixture(0) {
+        queueFirst()
+        val p = card(0)
+        val words = "Peas and a row of dill"
+        vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Typed(p.choices.last(), words), words)
+        val queue = vm.tickCards.values.single()
+        queue.stop()
+        assertTrue(queue.display.note.orEmpty().contains(CURRENT_CARD_NOTE))
+        assertEquals(words, vm.chatAnswerDraft(vm.current?.id, "p1")?.text)
+    }
+
+    private fun garden(focus: Int, ticks: Set<Int>, swapped: Boolean = false): String {
+        var screen = stripAnsi(raw(0)).replace("❯ 1.", "  1.")
+        if (swapped) {
+            val beans = screen.substringAfter("    2. ").substringBefore("    3. ")
+            val pumpkins = screen.substringAfter("    3. ").substringBefore("    4. ")
+            screen = screen.replace("    2. ${beans}    3. $pumpkins", "    2. ${pumpkins}    3. $beans")
+        }
+        for (row in ticks) screen = screen.replace("$row. [ ]", "$row. [✔]")
+        return when (focus) {
+            6 -> screen.replace("       Submit", "  ❯    Submit").replace("space to toggle", "enter to confirm")
+            5 -> screen.replace("    5.", "  ❯ 5.").replace("space to toggle", "enter to confirm · ctrl+g to edit in Vim")
+            else -> screen.replace("    $focus.", "  ❯ $focus.")
+        }
+    }
+
+    private fun receipt() = stripAnsi(raw(7)).replace(", Peas and a row of dill", "")
+
     @Test fun movingFiveRowsToSubmitCostsOneFocusCheckLikeOneRow() {
         val counts = mutableListOf<Int>()
-        for (distance in listOf(1, 5)) fixture(5) {
-            if (distance == 5) frame = stripAnsi(raw(5)).replace("❯ 5.", "  5.").replace("  1. [✔]", "❯ 1. [✔]")
-            val p = checkNotNull(parse(frame))
-            assertEquals((6 - distance).toString(), p.selected)
-            afterKeys = { if (it == "enter") raw(7) else raw(6) }
+        for (distance in listOf(1, 5)) fixture(0) {
+            val p = card(0)
+            val tapped = setOf(1)
+            val ticked = garden(6 - distance, tapped)
+            assertEquals((6 - distance).toString(), parse(ticked)?.selected)
+            afterKeys = {
+                when (it) {
+                    "space" -> ticked
+                    "enter" -> receipt().replace(", Pumpkins near the gate, Beans", "")
+                    else -> garden(6, tapped)
+                }
+            }
             val before = guardedVisibleReads
+            queueFirst()
             vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(checkNotNull(p.claudeCheckboxAction)), "Submit")
-            drainWithTime { vm.tickCards.values.none { it.display.sending.isNotEmpty() } }
-            assertEquals(listOf(List(distance) { "down" }.joinToString(" "), "enter"), sent)
+            val queue = vm.tickCards.values.single()
+            drainWithTime { queue.display.sending.isEmpty() }
+            assertNull(queue.display.note)
+            assertEquals(listOf("space", List(distance) { "down" }.joinToString(" "), "enter"), sent)
             counts += guardedVisibleReads - before
         }
         assertEquals(counts.first(), counts.last())
     }
+
+    private enum class Interruption { UNREADABLE, BUSY, MOVED }
+
+    private fun threeTicks(interruption: Interruption) = fixture(0) {
+        val p = card(0)
+        var focus = 1
+        val ticks = mutableSetOf<Int>()
+        var swapped = false
+        var pauses = 0
+        vm.heldAnswerPause = {
+            pauses++
+            if (readFails && pauses >= 2) {
+                readFails = false
+                frame = garden(focus, ticks)
+            }
+        }
+        afterKeys = { keys ->
+            when (keys) {
+                "space" -> {
+                    ticks.add(focus)
+                    if (ticks.size == 1) beforeCheck = {
+                        beforeCheck = null
+                        when (interruption) {
+                            Interruption.UNREADABLE -> { frame = ""; readFails = true }
+                            Interruption.BUSY -> throw HerdrError("The computer is busy.", NO_CHANNEL)
+                            Interruption.MOVED -> { swapped = true; frame = garden(focus, ticks, swapped) }
+                        }
+                    }
+                }
+                "enter" -> Unit
+                else -> focus += keys.split(" ").fold(0) { n, key -> n + if (key == "down") 1 else -1 }
+            }
+            if (keys == "enter") receipt() else garden(focus, ticks, swapped)
+        }
+        for (row in p.choices.take(3) + checkNotNull(p.claudeCheckboxAction)) {
+            vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
+        }
+        val queue = vm.tickCards.values.single()
+        drainWithTime { queue.display.sending.isEmpty() }
+        assertNull(queue.display.note)
+        val arrows = if (interruption == Interruption.MOVED) listOf("down down", "up", "down down down down")
+            else listOf("down", "down", "down down down")
+        assertEquals(listOf("space", arrows[0], "space", arrows[1], "space", arrows[2], "enter"), sent)
+        if (interruption != Interruption.MOVED) assertTrue(pauses > 0)
+    }
+
+    @Test fun unreadablePaneBetweenTicksKeepsAllThreeAndSubmit() = threeTicks(Interruption.UNREADABLE)
+    @Test fun noPlaceBetweenTicksKeepsAllThreeAndSubmit() = threeTicks(Interruption.BUSY)
+    @Test fun movedRowBetweenTicksKeepsAllThreeAndSubmit() = threeTicks(Interruption.MOVED)
 }

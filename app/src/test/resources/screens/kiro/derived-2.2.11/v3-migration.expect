@@ -1,0 +1,4 @@
+card: options
+blocked: true
+options: Continue with V3 | Stay on V2, remind me later | Stay on V2, don't ask again
+source: Kiro CLI 3.0 migration picker, derived from the 2.2.11 fixture, read from the screen.
