@@ -33,9 +33,10 @@ internal fun hasUnansweredSubmitQuestions(p: Prompt): Boolean {
  * said "Not sent".
  */
 fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason(c) ?: when {
-    // delta2 N1 & 2.3.8: a row naming Upgrade, Buy or Add AI credits is never pressed, whichever parser made it.
-    Regex("""(?i)^(upgrade(?:\s+tier)?|buy more credits|add ai credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
-    p.limitNotice && c.keys != "X" && !c.label.trim().equals("Switch model", true) && !c.label.trim().equals("Not now", true) -> LIMIT_NOTICE_REASON
+    // delta2 N1: a row naming Upgrade tier or Buy more credits is never pressed, whichever parser made it.
+    Regex("""(?i)^(upgrade tier|buy more credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
+    // 2.3.8: on a usage-limit notice, only Grok's Dismiss ("X") or Antigravity's whole-label Switch model / Not now may be pressed.
+    p.limitNotice && c.keys != "X" && !isAgyLimitSafeLabel(c.label) -> LIMIT_NOTICE_REASON
     c.label.trim().equals("Submit answers", ignoreCase = true) && hasUnansweredSubmitQuestions(p) -> UNANSWERED_SUBMIT_REASON
     p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
     p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON
