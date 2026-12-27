@@ -225,6 +225,8 @@ import com.billmongan.herdrdroid.herdr.recoverPaneRead
 import com.billmongan.herdrdroid.herdr.QuotaProfile
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UsageRequest
+import com.billmongan.herdrdroid.herdr.pollQuota
 import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.lastKnown
 import com.billmongan.herdrdroid.herdr.withNewest
@@ -1090,9 +1092,6 @@ class AppViewModel internal constructor(
     internal var budgetJob: Job? = null
     internal val budgetSending = mutableSetOf<String>()
     private val queue = ArrayDeque<Queued>()
-    private val lastQuotaTry = mutableMapOf<String, Long>()
-    /** When an agent's source last answered without a reading (no account, no report), by "server/agent". */
-    private val lastQuotaEmpty = mutableMapOf<String, Long>()
     /** The connection whose usage round is running; a round left behind by a server switch holds up nothing. */
     private var quotaRunning: Herdr? = null
     /** What the round that waits behind the running one is to ask for; never more than one. */
@@ -1369,7 +1368,6 @@ class AppViewModel internal constructor(
                 models = modelCache[saved.id].orEmpty()
                 restoreServerState(saved.id)
                 quotas = prefs.quotas(saved.id).withNewest(serverQuotas[saved.id].orEmpty(), System.currentTimeMillis())
-                lastQuotaTry.clear()
                 unlockedThisSession += saved.id
                 lastStatus.clear()
                 transcriptPane = null
@@ -1702,7 +1700,6 @@ class AppViewModel internal constructor(
     /** The usage readings saved for each server, for the server list. */
     var serverQuotas by mutableStateOf<Map<String, Map<String, QuotaReading>>>(emptyMap())
         internal set
-    internal var lastProviderUsageRefresh = 0L
     /** 2.3.5: each server's parsed provider-usage file, by server id; absent when the server has none or refused it. */
     internal var providerUsages by mutableStateOf<Map<String, com.billmongan.herdrdroid.providerusage.SourcedUsage>>(emptyMap())
     private val startupQuotasDone = mutableSetOf<String>()
@@ -2488,13 +2485,7 @@ class AppViewModel internal constructor(
                         appliedPaneInventorySequence == sequence && !locked
                     if (!currentRead()) return@launch
                     val readings = client.paneQuotas(snapshot.panes, quotaCommand, readConnection)
-                        .filter { it.quotaReading != null }.associateBy { it.id }
-                    if (!currentRead() || readings.isEmpty()) return@launch
-                    fun attach(p: Pane): Pane = readings[p.id]?.takeIf { sameOccupant(p, it) }
-                        ?.let { p.copy(quotaReading = it.quotaReading) } ?: p
-                    rawWorkPanes = rawWorkPanes.map(::attach)
-                    panes = panes.map(::attach)
-                    serverPanes = serverPanes + (seenServer to panes)
+                    if (currentRead()) attachPaneQuotas(seenServer, readings)
                 }
             }
             paneListRead.value = PaneListRead(sequence, begun)
@@ -10758,25 +10749,17 @@ class AppViewModel internal constructor(
         viewModelScope.launch { runCatching { quotaRound(QuotaAsk(force)) } }
     }
 
-    /**
-     * 2.3.0: opening the app, a pane or the agent menu reads the server's saved quota report again when the
-     * figure on screen is over two minutes old; the screen shows what it has and never waits for this.
-     */
+    /** A stale display asks the shared report schedule without overriding it. */
     internal fun refreshQuotaReportIfStale(force: Boolean = false) {
         if (!showQuotas || herdr == null || current?.id == null) return
         val now = System.currentTimeMillis()
         val newest = quotas.values.maxOfOrNull { it.at } ?: 0L
         val read = quotaReportReadAt[current?.id] ?: 0L
-        // One saved-report read serves every place for two minutes; after that, a stale shown figure asks again.
         if (!force && (read > 0 && now - read <= 2 * 60_000L || newest == 0L || now - newest <= 2 * 60_000L)) return
         viewModelScope.launch { runCatching { savedQuotaReport() } }
     }
 
-    /**
-     * The agent in [paneId] was opened, or with null the app came back to the front: usage last asked for over two
-     * minutes ago is due again. The screen shows what is in memory and never waits for this: it starts once the open
-     * chat's first read is done, asks only for the opened agent, and gives up when that read takes too long.
-     */
+    /** Check due sources after the first chat read, only for the opened agent when given. */
     internal fun refreshQuotasOnReturn(paneId: String? = null) {
         refreshQuotaReportIfStale()
         quotaReturnJob?.cancel()
@@ -10859,14 +10842,11 @@ class AppViewModel internal constructor(
         operator fun plus(o: QuotaAsk) = QuotaAsk(force || o.force, soon || o.soon, if (only == null || o.only == null) null else only + o.only)
     }
 
-    /** Due by the newest of the last try and the shown reading (a startup check or an earlier session counts). */
-    private fun quotaDue(agentKey: String, agent: String?, ask: QuotaAsk, now: Long): Boolean {
-        val profile = QuotaProfiles.forAgent(agent)?.takeIf { it.hasPassiveSource } ?: return false
+    private fun quotaDue(agentKey: String, agent: String?, ask: QuotaAsk): Boolean {
         if (ask.only != null && agentKey !in ask.only) return false
-        // A source without an answer for this account is not asked again on every open.
-        if (ask.soon && !ask.force && now - (lastQuotaEmpty["${current?.id}/$agentKey"] ?: 0L) < 30 * 60_000L) return false
-        val last = maxOf(lastQuotaTry[agentKey] ?: 0L, quotas[agentKey]?.at ?: 0L)
-        return now - last > if (ask.force || ask.soon) 2 * 60_000L else profile.everyMs(foreground)
+        val profile = QuotaProfiles.forAgent(agent)?.takeIf { it.hasPassiveSource } ?: return false
+        val polls = herdr?.usagePolls ?: return false
+        return polls.agent(profile).due(polls.now(), UsageRequest.NORMAL, if (profile.reportOnly) 0L else profile.everyMs(foreground))
     }
 
     private suspend fun runQuotaRound(ask: QuotaAsk) {
@@ -10883,7 +10863,7 @@ class AppViewModel internal constructor(
         }
         // The panes in memory say whether anything is due, before any read. A round for an opened agent goes by them
         // alone; the others read the list again first.
-        val due = panes.isEmpty() || panes.any { p -> QuotaProfiles.key(p.agent)?.let { quotaDue(it, p.agent, ask, now) } == true }
+        val due = panes.isEmpty() || panes.any { p -> QuotaProfiles.key(p.agent)?.let { quotaDue(it, p.agent, ask) } == true }
         val fresh = if (!due || ask.soon && !ask.force) panes.takeIf { due }.orEmpty() else {
             val readConnection = client.connectionIdentity
             val pending = switchCache.inventory
@@ -10906,14 +10886,9 @@ class AppViewModel internal constructor(
         for ((agentKey, list) in byAgent) {
             jobs += viewModelScope.launch {
                 val profile = QuotaProfiles.forAgent(list.first().agent) ?: return@launch
-                if (!quotaDue(agentKey, list.first().agent, ask, now) || !canPoll || herdr !== client) return@launch
-                val unanswered = client.pollsWithoutAnswer
-                val reading = quietly { it.readQuota(list.map { pane -> pane.id }, profile) }
-                if (current?.id != serverId) return@launch
-                lastQuotaTry[agentKey] = now
-                if (reading != null) { lastQuotaEmpty.remove("$serverId/$agentKey"); takeQuotas(serverId, mapOf(agentKey to reading)) }
-                else if (client.pollsWithoutAnswer == unanswered) lastQuotaEmpty["$serverId/$agentKey"] = now
-                else lastQuotaTry[agentKey] = now - profile.everyMs(foreground) + 60_000L // no answer: again in a minute
+                if (!quotaDue(agentKey, list.first().agent, ask) || !canPoll || herdr !== client) return@launch
+                val reading = quietly { it.pollQuota(list.map { pane -> pane.id }, profile, foreground, UsageRequest.NORMAL) }
+                if (reading != null && herdr === client && current?.id == serverId) takeQuotas(serverId, mapOf(agentKey to reading))
             }
         }
         jobs.joinAll()
@@ -11079,16 +11054,35 @@ class AppViewModel internal constructor(
         return buildUsageOverview(effectiveReadings(id, quotas, System.currentTimeMillis()), prefs.quotaHistory)
     }
 
+    private fun attachPaneQuotas(id: String, fresh: List<Pane>) {
+        val readings = fresh.filter { it.quotaReading != null }.associateBy { it.id }
+        if (readings.isEmpty()) return
+        fun attach(p: Pane): Pane = readings[p.id]?.takeIf { sameOccupant(p, it) }
+            ?.let { p.copy(quotaReading = it.quotaReading) } ?: p
+        if (id == current?.id) {
+            rawWorkPanes = rawWorkPanes.map(::attach)
+            panes = panes.map(::attach)
+            serverPanes = serverPanes + (id to panes)
+        } else serverPanes[id]?.let { serverPanes = serverPanes + (id to it.map(::attach)) }
+    }
+
     /** 2.3.0: the Usage screen reads every connected server at once; a slow or dead one never holds up the rest. */
-    fun refreshUsageServers() {
-        if (!showQuotas || herdr == null) return
+    internal fun refreshUsageServers(request: UsageRequest = UsageRequest.NORMAL) {
+        if (!showQuotas) return
         refreshOpenCodeUse(current?.id)
-        viewModelScope.launch {
-            servers.filter { s -> s.id != current?.id }.map { s ->
-                launch { runCatching { fleet?.herdr(s.id)?.takeIf { it.connectionIdentity != null }?.let { h ->
-                    readServerQuotas(s, h, serverPanes[s.id].orEmpty(), soon = true)
-                } } }
-            }.joinAll()
+        servers.filter { serverLive(it.id) }.forEach { s ->
+            viewModelScope.launch {
+                val h = clientFor(s.id) ?: return@launch
+                val fresh = if (s.id == current?.id) panes else serverPanes[s.id].orEmpty()
+                val command = s.paneQuotaCommand
+                if (command != null && fresh.isNotEmpty() && request != UsageRequest.NORMAL && !locked) launch {
+                    val connection = h.connectionIdentity
+                    val read = h.paneQuotas(fresh.map { it.copy(quotaReading = null) }, command, connection, request)
+                    if (!locked && clientFor(s.id) === h && h.connectionIdentity === connection &&
+                        servers.firstOrNull { it.id == s.id }?.paneQuotaCommand == command) attachPaneQuotas(s.id, read)
+                }
+                runCatching { readServerQuotas(s, h, fresh, soon = true, request = request) }
+            }
         }
     }
 

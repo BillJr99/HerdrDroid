@@ -335,10 +335,10 @@ class QuotaTruth2220Test {
 
     /** Moves every quota check and reading [minutes] back, as if that long had passed. */
     private fun age(fake: Fake, minutes: Long) {
-        @Suppress("UNCHECKED_CAST") val tries = field("lastQuotaTry").get(vm) as MutableMap<String, Long>
-        tries.keys.toList().forEach { tries[it] = tries.getValue(it) - minutes * 60_000L }
+        val polls = fake.client.usagePolls
+        val then = polls.now() + minutes * 60_000L
+        polls.now = { then }
         state("quotas", vm.quotas.mapValues { (_, r) -> r.copy(at = r.at - minutes * 60_000L) })
-        fake.client.javaClass.getDeclaredField("lastReport").apply { isAccessible = true }.set(fake.client, null)
     }
 
     private fun settle(ms: Long) = repeat((ms / 50).toInt()) {
@@ -383,22 +383,19 @@ class QuotaTruth2220Test {
     @Test fun anAgentWithoutAnAccountIsNotAskedAgainOnEveryOpen() {
         val fake = round()
         assertTrue("the round must have asked once", "omp" in fake.sent)
-        age(fake, 5)
+        age(fake, 4)
         open(fake, "omp", 2_500)
         assertEquals("${fake.sent}", emptyList<String>(), fake.quotaReads)
     }
 
     @Test fun aReadThatFailedIsNotTakenForAnAgentWithoutAnAccount() {
         val fake = round()
-        // The answer without an account is older than half an hour; the last try failed.
-        @Suppress("UNCHECKED_CAST") val empty = field("lastQuotaEmpty").get(vm) as MutableMap<String, Long>
-        empty.clear()
         age(fake, 5)
         fake.ompAnswer = ExecResult(-3, "", "The computer has no free channel.")
         vm.refreshQuotasSoon(force = true)
         settle(500)
         fake.ompAnswer = null
-        age(fake, 5)
+        age(fake, 15)
         open(fake, "omp", 2_500)
         assertEquals("${fake.sent}", listOf("omp"), fake.quotaReads)
     }
@@ -412,7 +409,6 @@ class QuotaTruth2220Test {
         val other = server.copy(id = "other", name = "Other")
         val fresh = Fake(report())
         state("servers", listOf(server, other)); state("current", other); state("quotas", emptyMap<String, QuotaReading>())
-        @Suppress("UNCHECKED_CAST") (field("lastQuotaTry").get(vm) as MutableMap<String, Long>).clear()
         field("herdr").set(vm, fresh.client)
         vm.refreshQuotasSoon(force = true)
         settle(1_000)
@@ -424,7 +420,7 @@ class QuotaTruth2220Test {
 
     @Test fun roundsNeverQueueUp() {
         val fake = round()
-        age(fake, 5)
+        age(fake, 30)
         state("foreground", true); state("locked", false)
         fake.sent.clear()
         fake.reportGate = CompletableDeferred()

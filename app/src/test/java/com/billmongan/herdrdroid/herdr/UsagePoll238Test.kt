@@ -1,0 +1,75 @@
+package com.billmongan.herdrdroid.herdr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UsagePoll238Test {
+    private val minute = 60_000L
+    private val normal = UsageRequest.NORMAL
+    private val weekly = UsageWindow(604_800, 40.0)
+
+    @Test fun dayOfHalfMinuteTicksBeforeAndAfter() {
+        for ((seconds, expected) in listOf(18_000L to 288, 86_400L to 96, 604_800L to 48, 2_592_000L to 24)) {
+            val poll = UsagePoll()
+            var last = -minute
+            var before = 0
+            var after = 0
+            repeat(24 * 120) { tick ->
+                val now = tick * 30_000L
+                if (now - last >= minute) {
+                    before++
+                    last = now
+                }
+                if (poll.start(now, normal)) {
+                    after++
+                    poll.finish(now, listOf(UsageWindow(seconds, 50.0)))
+                }
+            }
+            assertEquals(1440, before)
+            assertEquals(expected, after)
+        }
+    }
+
+    @Test fun shortestWindowAndLongerSourceFloor() {
+        val poll = UsagePoll()
+        poll.finish(0, listOf(weekly, UsageWindow(18_000, 1.0)))
+        assertFalse(poll.due(5 * minute - 1, normal))
+        assertTrue(poll.due(5 * minute, normal))
+        assertFalse(poll.due(5 * minute, normal, 30 * minute))
+        assertTrue(poll.due(30 * minute, normal, 30 * minute))
+        assertFalse(poll.due(2 * minute, UsageRequest.OPEN))
+        assertTrue(poll.due(2 * minute + 1, UsageRequest.OPEN))
+    }
+
+    @Test fun aResetOnlyTriggersOnceAndNinetyPercentSpeedsUpAWeeklyRead() {
+        val poll = UsagePoll()
+        val reset = weekly.copy(reset = minute)
+        poll.finish(0, listOf(reset))
+        assertFalse(poll.due(minute - 1, normal))
+        assertTrue(poll.start(minute, normal))
+        assertFalse(poll.start(minute, UsageRequest.PULL))
+        poll.finish(minute, listOf(reset))
+        assertFalse(poll.due(2 * minute, normal))
+        poll.finish(0, listOf(weekly.copy(percent = 90.0)))
+        assertFalse(poll.due(5 * minute - 1, normal))
+        assertTrue(poll.due(5 * minute, normal))
+    }
+
+    @Test fun emptyAnswersBackOffUntilSuccessAndPullHasOnlyAFifteenSecondFloor() {
+        val poll = UsagePoll()
+        var now = 0L
+        for (minutes in listOf(5, 15, 30, 30)) {
+            poll.finish(now, emptyList())
+            assertFalse(poll.due(now + 14_999, UsageRequest.PULL))
+            assertTrue(poll.due(now + 15_000, UsageRequest.PULL))
+            now += minutes * minute
+            assertFalse(poll.due(now - 1, UsageRequest.OPEN))
+            assertTrue(poll.due(now, normal))
+        }
+        poll.finish(now, listOf(weekly))
+        poll.finish(now + 30 * minute, emptyList())
+        assertTrue(poll.due(now + 35 * minute, normal))
+    }
+}

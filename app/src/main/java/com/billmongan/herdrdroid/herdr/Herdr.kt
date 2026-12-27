@@ -1841,15 +1841,20 @@ class Herdr internal constructor(
 
     private val reportLock = kotlinx.coroutines.sync.Mutex()
     private val providerUsageLock = kotlinx.coroutines.sync.Mutex()
-    private var lastReport: Pair<Long, String?>? = null
+    internal val usagePolls = UsagePolls()
+    private var lastReport: String? = null
 
-    /** The server's saved quota report, read at most once a minute for every agent and the drawer together; null without one. */
-    internal suspend fun savedReport(): String? = reportLock.withLock {
-        lastReport?.takeIf { System.nanoTime() - it.first < 60_000_000_000L }?.let { return@withLock it.second }
-        val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
-        val json = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
-        if (r.exit != NO_CHANNEL) lastReport = System.nanoTime() to json
-        json
+    /** Both the complete report and the per-agent fallback use this connection's schedule. */
+    internal suspend fun savedReport(request: UsageRequest = UsageRequest.NORMAL): String? = reportLock.withLock {
+        if (!usagePolls.report.start(usagePolls.now(), request)) return@withLock lastReport
+        lastReport = null
+        try {
+            val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+            lastReport = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
+            lastReport
+        } finally {
+            usagePolls.reportRead(lastReport)
+        }
     }
 
     /**

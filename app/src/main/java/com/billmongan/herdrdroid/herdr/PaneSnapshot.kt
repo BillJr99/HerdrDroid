@@ -10,8 +10,8 @@ internal suspend fun Herdr.paneSnapshot(quotaCommand: String? = null): PaneSnaps
         else snapshot.copy(panes = paneQuotas(snapshot.panes, quotaCommand, connection))
     }
 
-internal suspend fun Herdr.paneQuotas(panes: List<Pane>, command: String, connection: Any?) =
-    paneQuotaSource.decorate(panes, command, connection) {
+internal suspend fun Herdr.paneQuotas(panes: List<Pane>, command: String, connection: Any?, request: UsageRequest = UsageRequest.NORMAL) =
+    paneQuotaSource.decorate(panes, command, connection, request) {
         kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
             tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
         }.orEmpty()

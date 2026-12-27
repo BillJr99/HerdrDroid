@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.quota
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.isEstimableWindow
 import com.billmongan.herdrdroid.herdr.realUsedPercent
@@ -221,9 +222,9 @@ private fun quotaHolds(root: JSONObject): List<QuotaHold> {
 }
 
 /** Reads and parses the report over the server's SSH connection; empty when it is unavailable. */
-internal suspend fun Herdr.readQuotaReport(): QuotaReport {
+internal suspend fun Herdr.readQuotaReport(request: UsageRequest = UsageRequest.NORMAL): QuotaReport {
     val json = try {
-        savedReport()
+        savedReport(request)
     } catch (c: CancellationException) {
         throw c
     } catch (_: Exception) {
