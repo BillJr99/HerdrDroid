@@ -1788,4 +1788,4 @@ When you change the Robolectric version in `app/build.gradle.kts`, the cache key
 
 ## License
 
-HerdrDroid is experimental software, released under the MIT License. It is not warranted for any purpose, you use it at your own risk, and the author accepts no liability for its use. See [LICENSE](LICENSE). The bundled fonts are under the SIL Open Font License; their texts are in `app/src/main/assets/licenses/`.
+HerdrDroid is experimental software, released under the MIT License. It is not warranted for any purpose, you use it at your own risk, and the author accepts no liability for its use. See [LICENSE](LICENSE). The bundled fonts are under the SIL Open Font License; their texts are in `app/src/main/assets/licenses/`. The idea for a note beside a picked option (2.3.8) came from [Juggler](https://github.com/juggler-ai/juggler) (AGPL-3.0-or-later); the code here is original, and nothing was copied.
