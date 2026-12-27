@@ -77,7 +77,7 @@ class ContextPartsStoreTest {
             waitDone(v)
             assertTrue("the other server's log was read", b.seen.isNotEmpty())
             assertTrue("the open server was not read", a.seen.isEmpty())
-            assertEquals(2, v.contextPartsAt(sb.id, "claude", "/work")?.total)
+            assertEquals(2L, v.contextPartsAt(sb.id, "claude", "/work")?.total)
         } finally {
         }
     }
@@ -96,7 +96,7 @@ class ContextPartsStoreTest {
             state(v, "servers", listOf(sa))
             v.openContextParts(sa.id, "claude", "/work", "sess")
             waitDone(v)
-            assertEquals(1, v.contextPartsAt(sa.id, "claude", "/work")?.total)
+            assertEquals(1L, v.contextPartsAt(sa.id, "claude", "/work")?.total)
             v.openContextParts(sa.id, "claude", "/work", "sess")
             waitDone(v)
             assertEquals("every tap reads again", 2, a.seen.size)
