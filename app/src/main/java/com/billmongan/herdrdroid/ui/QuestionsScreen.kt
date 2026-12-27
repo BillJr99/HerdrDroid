@@ -203,11 +203,13 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val open = vm.waiting.open().filter { own == null || it.noteKey !in own.asks }
+    val listed = vm.waiting.listed().filter { (own == null || it.noteKey !in own.asks) &&
+        !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
+    val open = listed.filter { vm.waiting.fresh(it.serverId) }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
     val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> (own == null || h.noteKey !in own.asks) && h.noteKey !in openKeys }
     // Also those that are gone, for as long as the page says what came of them.
-    val asks = (open + held).let { it + vm.waiting.batch.leftOver(place, it) }
+    val asks = (listed.filterNot { r -> held.any { it.noteKey == r.noteKey } } + held).let { it + vm.waiting.batch.leftOver(place, it) }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
     // What the chat shows itself is left to the chat.
     val leftOut: ((String, String, String?) -> Boolean)? = own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } }
@@ -750,6 +752,10 @@ private fun QuestionEntryCard(
             val p = e.prompt
             when {
                 e.state == EntryState.ANSWERED -> Unit
+                e.state == EntryState.READING && p != null -> {
+                    PromptQuestion(p, pane.agentName)
+                    Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
+                }
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {
                     Text("The app couldn't read a question on this pane's screen.", color = Palette.Muted, fontSize = 13.sp)

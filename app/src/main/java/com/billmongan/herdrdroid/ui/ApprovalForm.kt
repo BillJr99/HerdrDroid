@@ -113,6 +113,9 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
             else "Not connected. $yours when the app is connected again, if the request is still the same.",
             color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.polite().testTag("ask-held"))
         OutlinedButton(onClick = { chat.cancelHold(row) }, modifier = Modifier.testTag("ask-cancel")) { Text("Take it back") }
+    } else if (!open && result == null && vm.waiting.current(row)?.key == row.key && !vm.waiting.fresh(row.serverId)) FormCard(null) {
+        Text("${row.agentName} on ${row.serverLabel}: ${inertLine(row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
+        Text("Checking this request…", color = Palette.Muted, fontSize = 13.sp)
     } else if (!open) result?.let { r -> FormCard(null) {
         Text("${chat.nameOf(row)} on ${row.serverLabel}: ${inertLine(row.item.summary)}", color = Palette.Muted, fontSize = 13.sp)
         ResultText(r.text)

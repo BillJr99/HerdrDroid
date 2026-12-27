@@ -1976,6 +1976,8 @@ class AppViewModel internal constructor(
             tickCards.values.toList().forEach { it.stop(LOCKED_BEFORE_SENT) }
             summaryOrigins.clear()
             cardCache.clear()
+            waiting.locked()
+            questionsFeed.hide(forget = true)
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             failureReports.forgetScreens()
             issues.draft = null
@@ -7922,7 +7924,7 @@ class AppViewModel internal constructor(
      * and, as candidates, Oh My Pi and pi panes herdr calls working, whose approval or Ask dialog
      * waits while herdr says so (the pane's card shows them whatever herdr reports).
      */
-    private fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
+    internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.status == Status.NEEDS_YOU
             val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
@@ -8151,7 +8153,7 @@ class AppViewModel internal constructor(
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
-    internal fun visibleInboxQuestions() = com.billmongan.herdrdroid.questions.inboxOrdered(visibleQuestions())
+    internal fun visibleInboxQuestions() = waiting.preview.entries()
 
     /** 2.3.0: what came of the last "Answer as recommended". */
     internal val recommendedRun by lazy { com.billmongan.herdrdroid.questions.RecommendedRun(viewModelScope) }

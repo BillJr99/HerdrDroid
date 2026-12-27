@@ -197,6 +197,20 @@ internal class WaitingPlace {
  * opened again, and no decision is ever repeated by itself.
  */
 internal class WaitingOnYou(private val vm: AppViewModel) {
+    val preview = com.billmongan.herdrdroid.WaitingPreview(vm)
+    private var visit = 0L
+
+    fun locked() {
+        visit++
+        preview.clear()
+        rows = emptyMap()
+        reads.clear()
+        hints.clear()
+        notes.clear()
+        whole.clear()
+        masked.clear()
+    }
+
     internal val keptAdvice = KeptAdvice(vm)
     /** The same requests as cards in the chats. */
     val chat = QueueCards(vm, this)
@@ -268,6 +282,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * open, or while the app is behind and watches, and once a minute and on a new connection otherwise.
      */
     fun watch() {
+        preview.warm()
         if (!vm.locked) vm.viewModelScope.launch { keptAdvice.load() }
         if (job?.isActive == true) return
         job = vm.viewModelScope.launch {
@@ -318,6 +333,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val last = reads[serverId]?.takeIf { it.connection === connection }
         // A server without the tool is asked once on each connection.
         if (last != null && (last.without || !now && !chat.near(serverId) && clock() - last.at < QUIET_MS)) return
+        val began = visit
         val asOf = decisions[serverId] ?: 0
         suspend fun ask() = try { client.askQueueList(connection) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         fun ExecResult?.list() = this?.takeIf { it.exit == 0 }?.let { parseAskList(it.out) }
@@ -336,7 +352,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
             vm.pluginChecks.recommendations.refreshPrivacy(serverId, client, connection)
         // A decision went out meanwhile: this list may still have its row.
-        if (asOf != (decisions[serverId] ?: 0)) return poke()
+        if (began != visit || asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
         val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis()) }
         // While the app is locked a read only tells that something waits: nothing of it is kept.
