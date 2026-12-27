@@ -255,7 +255,7 @@ class QuestionsAggregator internal constructor(
             read.unreadable != null -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = read.unreadable)
             // The dialog never read the same twice: not a sign it's gone. A question shown stays; one never
             // shown says it kept changing, with Open pane; either is read again after the usual wait.
-            // hd236-gone-elsewhere: a pane that stopped blocking cannot still be asking; a screen that keeps
+            // 2.3.6: a pane that stopped blocking cannot still be asking; a screen that keeps
             // changing is no reason to hold its old question. A candidate (an omp/pi/agy dialog while it works)
             // still waits for its second read.
             read.timedOut -> when {
