@@ -6726,8 +6726,8 @@ private fun detectPlainPrompt(
             // fall through as a generic actionable menu based on its numbered rows.
             if (newer != null) return detectPlainPrompt(rows.drop(newer).joinToString("\n"), false, agent, version)
             if (footer < 0 && !confirmation) return null
-            // 2.3.8: the notes box opens as a "› Add notes" selector row above the numbered options;
-            // it is not an option, so the first option is the first numbered row.
+            // 2.3.8: the notes box opens as a "› Add notes" selector row beside the options; it is not
+            // an option, so the first option is the first numbered row.
             val firstOpt = if (confirmation || head < 0) footer
                 else (head + 1 until footer).firstOrNull { CODEX_QUESTION_NUMBERED.matches(rows[it].trim()) } ?: footer
             val question = when {
