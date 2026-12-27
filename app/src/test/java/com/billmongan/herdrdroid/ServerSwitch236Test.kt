@@ -137,6 +137,8 @@ class ServerSwitch236Test {
             SlowHerdr(rtt).use { farB ->
                 setupMetadataAnswers(farA, "2.1.100", 25, "tab-w1:p1")
                 setupMetadataAnswers(farB, "2.1.200", 55, "tab-w1:p5")
+                val trace = java.util.concurrent.CopyOnWriteArrayList<Pair<Any, String>>()
+                farB.onCommand = { session, command -> trace.add(session to commandTag(command)) }
                 val serverA = farA.server.copy(id = "srv-a", name = "Alpha", passwordCipher = "x", backend = null)
                 val serverB = farB.server.copy(id = "srv-b", name = "Beta", passwordCipher = "x", backend = null)
                 val vm = model(withStore = true)
@@ -163,11 +165,17 @@ class ServerSwitch236Test {
                 report.append("|---|---|---|---|---|---|---|---|---|---|\n")
 
                 fun measureSwitch(label: String, paneId: String?, expectedKeptPane: String): Map<String, Any> {
-                    val cmdStart = farB.commands.size
+                    // A retired session can finish a background read while the next one signs in.
+                    val cmdStart = trace.size
+                    fun switchCommands(): List<String> {
+                        val observed = trace.drop(cmdStart)
+                        val session = observed.firstOrNull { it.second == "check" }?.first ?: return emptyList()
+                        return observed.filter { it.first === session }.map { it.second }
+                    }
                     val acceptStart = farB.accepts.get()
                     val t0 = System.nanoTime()
                     fun ms() = (System.nanoTime() - t0) / 1_000_000L
-                    fun cmds() = farB.commands.size - cmdStart
+                    fun cmds() = switchCommands().size
 
                     vm.switchTo(serverB.id, paneId)
                     val syncKept = showsKept(vm, serverB.id, expectedKeptPane)
@@ -211,7 +219,8 @@ class ServerSwitch236Test {
                     // Allow any parallel post-connect commands to land briefly for accurate breakdown.
                     val settled = System.nanoTime() + 400_000_000L
                     while (System.nanoTime() < settled) { idle(10); Thread.sleep(2) }
-                    val allCmds = farB.commands.subList(cmdStart, farB.commands.size).map(::commandTag)
+                    val allCmds = switchCommands()
+                    assertEquals("first command on the switching session ($label): $allCmds", "check", allCmds.firstOrNull())
                     val newAccepts = farB.accepts.get() - acceptStart
                     val row = "| $label | $openedPane | $keptCmds | $keptMs | $usableCmds | $usableMs | $freshCmds | $freshMs | $glanceGap | accepts=$newAccepts ${allCmds.joinToString(",")} |"
                     println("SWITCH_ROW: $row")
@@ -258,7 +267,7 @@ class ServerSwitch236Test {
                 // Red-first assertions:
                 assertEquals("warm switch must show kept screen synchronously (0 RTT)\n$table", 0, warmPane["keptCmds"])
                 assertEquals("warm switch must not drop glance before opening agent\n$table", false, warmPane["glanceGap"])
-                assertTrue("warm switch usable chat should take at most 1 command (check before inventory)\n$table", (warmPane["usableCmds"] as Int) <= 1)
+                assertTrue("warm switch usable chat should take exactly 1 command (check before inventory)\n$table", warmPane["usableCmds"] == 1)
                 @Suppress("UNCHECKED_CAST")
                 assertFalse("warm switch must not re-fetch cached agentVersions\n$table", "agent-versions" in (warmPane["allCmds"] as List<String>))
 
@@ -269,7 +278,7 @@ class ServerSwitch236Test {
                 assertTrue("expired switch must open a new SSH connection\n$table", (expiredPane["accepts"] as Int) >= 1)
                 assertEquals("expired switch must show kept screen at 0 RTT\n$table", 0, expiredPane["keptCmds"])
                 assertEquals("expired switch must not drop glance before opening agent\n$table", false, expiredPane["glanceGap"])
-                assertTrue("expired switch usable chat should take at most 1 command (check before inventory, no blocking detect)\n$table", (expiredPane["usableCmds"] as Int) <= 1)
+                assertTrue("expired switch usable chat should take exactly 1 command (check before inventory, no blocking detect)\n$table", expiredPane["usableCmds"] == 1)
             }
         }
     }

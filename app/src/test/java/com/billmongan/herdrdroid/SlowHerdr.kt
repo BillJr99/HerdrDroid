@@ -42,6 +42,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
     @Volatile var extraAnswer: ((String) -> Pair<Int, String>?)? = null
     val accepts = java.util.concurrent.atomic.AtomicInteger()
     val commands = CopyOnWriteArrayList<String>()
+    @Volatile var onCommand: ((Any, String) -> Unit)? = null
     /** Every byte the phone was sent, with SSH's own. */
     val toPhone = AtomicLong()
     val fromPhone = AtomicLong()
@@ -117,6 +118,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         override fun setExitCallback(callback: ExitCallback) { exit = callback }
         override fun destroy(channel: ChannelSession) { over = true; synchronized(lock) { lock.notifyAll() } }
         override fun start(channel: ChannelSession, env: Environment) {
+            onCommand?.invoke(channel.session, command)
             commands += command
             pool.execute {
                 val status = runCatching { answer() }.getOrDefault(1)
