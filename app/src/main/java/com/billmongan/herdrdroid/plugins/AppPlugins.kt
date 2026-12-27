@@ -778,7 +778,10 @@ internal fun removeLeftoverCommand(path: String): String {
  * What removing a plugin's `leaves` left behind: [kept] names every path still there and counts as a failure;
  * [leftAlone] names links that were deliberately left alone and said, which does not.
  */
-internal data class LeftoverResult(val removed: List<String>, val kept: List<String>, val leftAlone: List<String> = emptyList())
+internal data class LeftoverResult(
+    val removed: List<String>, val kept: List<String>, val leftAlone: List<String> = emptyList(),
+    val failure: String? = null,
+)
 
 /**
  * Deletes every `leaves` path of an uninstalled [plugin], one quoted word per command, never a glob, never
@@ -789,6 +792,10 @@ internal suspend fun removeLeftovers(
     plugin: AppPlugin, herdr: Herdr, connection: Any,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit,
 ): LeftoverResult {
+    // Unlinking Loop outside the app can leave its worker running without an installed plugin.
+    if (plugin == AppPlugin.LOOP) {
+        stopLoops(herdr, connection, stillCurrent)?.let { return LeftoverResult(emptyList(), emptyList(), failure = it) }
+    }
     val removed = mutableListOf<String>()
     val kept = mutableListOf<String>()
     val leftAlone = mutableListOf<String>()
