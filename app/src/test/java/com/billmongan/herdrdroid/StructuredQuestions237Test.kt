@@ -420,12 +420,13 @@ class StructuredQuestions237Test {
 
             // Once the live screen shows the matching question, a fresh read verifies it and sends the answer.
             frame = matchingScreen
-            afterSend = unrelatedScreen
+            afterSend = "● Answered Claude's questions:\n  ⎿  · Which color should the status badge use? → Blue (Recommended)\n\n❯ "
             rule.runOnUiThread { vm.putState("paneReadProblem", null) }
             readSelectedPane()
             val liveCard = checkNotNull(vm.cardParse("p1", vm.paneText))
             assertFalse(liveCard.logChecking)
-            answer(liveCard, index = 0)
+            vm.answerChoice("p1", liveCard, liveCard.choices[0], target = checkNotNull(vm.cardTarget("p1")))
+            drainWithTime { !vm.answerInFlight("p1") }
             assertEquals("live matching screen allows verified key send", listOf("enter"), sent)
         }
     }
