@@ -194,13 +194,30 @@ internal fun chatFooterKey(prompt: com.billmongan.herdrdroid.herdr.Prompt?): Str
 internal const val TO_ITS_END = 1_000_000
 
 /**
- * Brings the end of the last item, [index], into view. Straight there when some of that item is in view already: 2.3.5 (reported:
- * "the screen jerks back and forth ... while a question card is visible"), by way of its start, a card taller than the screen
- * went up to its top and down again each time the agent wrote something.
+ * Brings the last item, [index], into view. When [hasCard] is true (a question card sits in the last item) and that
+ * item is taller than the viewport, stops at its top so the first lines of the question are visible and the options
+ * are reached by scrolling (2.3.8, hd238-question-top). Shorter cards and plain chats still land at their end.
+ * Returns true when the card was taller than the viewport and stayed at its top.
  */
-private suspend fun LazyListState.toTheEnd(index: Int) {
+internal suspend fun LazyListState.scrollToTail(index: Int, hasCard: Boolean): Boolean {
+    if (!hasCard) {
+        scrollToItem(index, TO_ITS_END)
+        return false
+    }
+    scrollToItem(index, 0)
+    val info = layoutInfo
+    val viewport = info.viewportEndOffset - info.viewportStartOffset - info.afterContentPadding
+    val tail = info.visibleItemsInfo.firstOrNull { it.index == index }
+    if (tail != null && viewport > 0 && tail.size > viewport) return true
+    scrollToItem(index, TO_ITS_END)
+    return false
+}
+
+private suspend fun LazyListState.toTheEnd(index: Int, hasCard: Boolean = false): Boolean {
+    if (hasCard) return scrollToTail(index, hasCard = true)
     if (layoutInfo.visibleItemsInfo.lastOrNull()?.index != layoutInfo.totalItemsCount - 1) animateScrollToItem(index)
     scrollToItem(index, TO_ITS_END)
+    return false
 }
 
 @Composable
@@ -261,6 +278,7 @@ fun TranscriptChat(
     // below grows (the fresh read after the cached chat, images, a long reply), until the user drags
     // it up. Dragging back down to the bottom sticks it again. The app's own jumps never count.
     var stick by follow.stick
+    val hasCard by androidx.compose.runtime.rememberUpdatedState(footerKey != null)
     // 2.2.20: while a question card stands in the chat, nothing scrolls it but the user ([CardPlace.stands]).
     val place = rememberCardPlace(state)
     // 2.3.1: a search result's message wins over the New line and the end: the chat stays where Find puts it.
@@ -281,7 +299,7 @@ fun TranscriptChat(
         androidx.compose.runtime.snapshotFlow { Triple(state.layoutInfo.totalItemsCount, state.canScrollForward, stick && !place.stands) }
             .collect { (count, more, s) ->
                 if (s && count > 0 && more && !state.isScrollInProgress) {
-                    state.scrollToItem(count - 1, TO_ITS_END)
+                    if (state.scrollToTail(count - 1, hasCard = hasCard)) stick = false
                     unseen = 0
                 }
             }
@@ -292,7 +310,10 @@ fun TranscriptChat(
     androidx.compose.runtime.DisposableEffect(lifecycle, state) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stick && !place.stands) {
-                scope.launch { val n = state.layoutInfo.totalItemsCount; if (n > 0) state.scrollToItem(n - 1, TO_ITS_END) }
+                scope.launch {
+                    val n = state.layoutInfo.totalItemsCount
+                    if (n > 0 && state.scrollToTail(n - 1, hasCard = hasCard)) stick = false
+                }
             }
         }
         lifecycle.addObserver(obs)
@@ -337,10 +358,10 @@ fun TranscriptChat(
         }
         if (first) {
             first = false
-            state.scrollToItem(total - 1, TO_ITS_END)
+            if (state.scrollToTail(total - 1, hasCard = footerKey != null)) stick = false
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
-            state.toTheEnd(total - 1)
+            if (state.toTheEnd(total - 1, hasCard = footerKey != null && !pendingGrew)) stick = false
             unseen = 0
         } else if (rows.size > lastCount) {
             unseen += rows.size - lastCount
@@ -364,11 +385,11 @@ fun TranscriptChat(
             // Item 10 (2.3.2): remember the row on screen before the jump, unless already at the bottom.
             // If its row is gone when Back is tapped, the chip stays off.
             if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
-            stick = true
-            state.toTheEnd(total - 1)
-            // What is laid out only now, too: the end of the card, with its answers, must come into view.
+            val tallCard = state.scrollToTail(total - 1, hasCard = true)
+            // Re-check once the new card finishes laying out so a tall card stays at its first line.
             androidx.compose.runtime.withFrameNanos { }
-            if (state.canScrollForward) state.scrollToItem(total - 1, TO_ITS_END)
+            val stillTall = state.scrollToTail(total - 1, hasCard = true)
+            stick = !(tallCard || stillTall)
             unseen = 0
         }
     }

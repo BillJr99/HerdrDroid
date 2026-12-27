@@ -118,7 +118,8 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
         // A command already has its own preview. A second cut would hide the expanded script.
         val command = blocks.singleOrNull() as? CardBlock.Code
         if (!raw && command != null) CardCode(command)
-        else CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more", more = "Show the whole question", words = parts.blocks.joinToString("\n") { it.text }) {
+        // 2.3.8 (hd238-question-top): show a long question from its first line so the top is never clipped off.
+        else CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more", more = "Show the whole question", fromEnd = false, words = parts.blocks.joinToString("\n") { it.text }) {
             SelectionContainer {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (raw) parts.blocks.forEach { b ->

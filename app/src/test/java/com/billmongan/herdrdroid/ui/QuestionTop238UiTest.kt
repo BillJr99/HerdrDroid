@@ -59,12 +59,12 @@ class QuestionTop238UiTest {
     private fun longQuestionAnsi(): String {
         val base = maskedAnsi()
         val extraGutter = listOf(
-            "   \u001b[0m\u001b[2m│\u001b[0m First lead line alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi",
-            "   \u001b[0m\u001b[2m│\u001b[0m Second lead line omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta",
-            "   \u001b[0m\u001b[2m│\u001b[0m Third lead line reviewing every constraint and branch before the release train moves ahead",
-            "   \u001b[0m\u001b[2m│\u001b[0m Fourth lead line confirming how the server and phone agree on the exact options shown here",
+            "  \u001b[0m\u001b[2m│\u001b[0m First lead line alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi",
+            "  \u001b[0m\u001b[2m│\u001b[0m Second lead line omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta",
+            "  \u001b[0m\u001b[2m│\u001b[0m Third lead line reviewing every constraint and branch before the release train moves ahead",
+            "  \u001b[0m\u001b[2m│\u001b[0m Fourth lead line confirming how the server and phone agree on the exact options shown here",
         ).joinToString("\n")
-        val target = "   \u001b[0m\u001b[2m│\u001b[0m Lo'rs itam"
+        val target = "  \u001b[0m\u001b[2m│\u001b[0m Lo'rs itam"
         assertTrue("capture contains expected gutter anchor", target in base)
         return base.replace(target, "$extraGutter\n$target")
     }
