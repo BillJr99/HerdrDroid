@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
@@ -145,6 +146,9 @@ open class ChangesScreen231UiTest {
     private fun waitFor(tag: String) = awaitReply { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitForText(text: String) = awaitReply { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
+    /** On the screen within the next frames: a change made by the test is laid out one frame after it is composed. */
+    private fun shown(tag: String) = rule.waitUntil(5_000) { rule.onNodeWithTag(tag).isDisplayed() }
+
     @Test fun filesAppearWhileTheKeyStoreIsStillBusy() {
         val v = vm(repo())
         val entered = CountDownLatch(1)
@@ -255,8 +259,8 @@ open class ChangesScreen231UiTest {
         rule.onNodeWithTag("diff-cut").assertIsDisplayed()
         rule.onNodeWithText("Git LFS", substring = true).assertIsDisplayed()
         rule.runOnIdle { d = FileDiff(emptyList(), binary = true) }
-        rule.onNodeWithTag("diff-binary").assertIsDisplayed()
+        shown("diff-binary")
         rule.runOnIdle { d = FileDiff(emptyList(), secret = true) }
-        rule.onNodeWithTag("diff-secret").assertIsDisplayed()
+        shown("diff-secret")
     }
 }
