@@ -23,6 +23,35 @@ class DialogId(unittest.TestCase):
     def pane(self, status="blocked", agent="opencode"):
         return dict(agent=agent, tab_id="t", pane_id="p", agent_status=status, revision=1)
 
+    def test_omp_scrollbar(self):
+        pane = self.pane(agent="omp")
+
+        def read(width, thumb, cursor, partial=False, choice="Keep", ask="Which"):
+            import textwrap
+            rows = textwrap.wrap(ask + " " + "sample " * 14 + "fits?", width - 5)
+            for i, label in enumerate([choice + " █ " + "blue " * 17 + "sky", "Skip"]):
+                rows.extend(textwrap.wrap(label, width - 5, initial_indent=("❯ " if cursor == i else "  ") + "○ ",
+                                          subsequent_indent="    "))
+            if not partial:
+                rows.extend(["", "  Submit"])
+            body = ["│ " + row.ljust(width - 5) + (" █│" if i == thumb % len(rows) else " ││")
+                    for i, row in enumerate(rows)]
+            return self.a.question(pane, "\n".join(["╭─ Ask ─╮", *body, "╰───────╯"]))
+
+        first = read(80, 0, 0)
+        self.assertEqual(first["options"][:2], ["Keep █ " + "blue " * 17 + "sky", "Skip"])
+        self.assertEqual(first["question"], "Which " + "sample " * 14 + "fits?")
+        for width, thumb, cursor in [(120, 2, 1), (80, -1, 0)]:
+            other = read(width, thumb, cursor)
+            self.assertEqual(first["digest"], other["digest"])
+            self.assertEqual(first["id"], other["id"])
+        self.assertNotEqual(first["id"], read(80, 0, 0, choice="Save")["id"])
+        self.assertNotEqual(first["id"], read(80, 0, 0, ask="What")["id"])
+        partial = read(80, 1, 1, partial=True)
+        self.assertEqual(first["options"], partial["options"])
+        self.assertEqual(first["id"], partial["id"])
+        self.assertIn("part of the question is not on screen", partial["context"])
+
     # --- H1: the id must name the command ------------------------------------
 
     def test_two_different_commands_get_different_ids(self):

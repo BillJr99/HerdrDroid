@@ -248,6 +248,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun of(serverId: String, p: Pane): ProseWait? {
         val w = held[key(serverId, p.id)] ?: return null
         if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark)) return null
+        if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         return w.copy(moved = w.moved || working, working = working).takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
     }
@@ -319,7 +320,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The log of [p] was just read: [items], with their [times] on the computer's clock, which is [offset] ms behind this phone's. */
     suspend fun logged(serverId: String, p: Pane, items: List<Item>, times: Map<String, Long>, offset: Long) {
         if (p.agent == null || items.isEmpty()) return
-        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt) }.getOrNull() }
+        val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt, p.agent) }.getOrNull() }
         val key = key(serverId, p.id)
         val was = held[key]?.takeIf { same(serverId, it.pane, p) }
         val at = open?.let { times[it.item] }?.plus(offset)
@@ -518,7 +519,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             if (items.isNullOrEmpty()) return drawn to null
             // The log goes further back than the screen: you may have written in this session.
             val yours = drawn?.let { q -> if (q.forAgent && items.any(TextQuestion::saidByYou)) q.copy(forAgent = false) else q }
-            val logged = TextQuestion.inLog(items)
+            val logged = TextQuestion.inLog(items, agent)
             if (logged != null) {
                 // The kept log of a pane that was not open may be old: its question counts while the screen has it.
                 val tail = TextQuestion.key(logged.question).takeLast(40)
