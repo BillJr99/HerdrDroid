@@ -176,6 +176,12 @@ fi
         rig.a.plugins.real = { command, input ->
             when {
                 command.contains("loop.py") -> {
+                    if (command.endsWith(" start")) {
+                        val current = com.billmongan.herdrdroid.plugins.sha256(File(repo, "plugins/loop/loop.py").readBytes())
+                        assertTrue(current in command)
+                        val old = com.billmongan.herdrdroid.plugins.ShippedPlugins.of("loop.py") - current
+                        assertTrue("no launcher fallback to a previous start protocol", old.none { it in command })
+                    }
                     val body = runCatching { JSONObject(String(input)) }.getOrNull()
                     if (body?.has("token") == true) assertFalse("token in command", command.contains(body.getString("token")))
                     if (body != null) requests += command.substringAfterLast(' ') to body

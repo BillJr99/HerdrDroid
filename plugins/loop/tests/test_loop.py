@@ -594,9 +594,12 @@ class ReviewSafety(Rig):
             self.start()
 
     def test_shutdown_does_not_claim_success_without_a_runner_lock(self):
+        self.screen()
+        self.start()
         (loop.STATE / "lock").symlink_to(self.home / "nowhere")
         with mock.patch.object(loop.time, "sleep"), self.assertRaises(loop.Failure):
             loop.execute("shutdown", {})
+        self.assertEqual(1, len(loop.read_loops()))
 
     def test_loop_directory_link_refused(self):
         self.screen()
