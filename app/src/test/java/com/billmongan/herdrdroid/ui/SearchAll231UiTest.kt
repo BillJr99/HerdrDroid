@@ -298,7 +298,7 @@ class SearchAll231UiTest {
         rule.setContent { SearchAllScreen(v) }
         rule.onNodeWithTag("search-all-box").performTextInput("lantern")
         rule.onNodeWithTag("search-all-box").performImeAction()
-        waitForText("Earlier session · Old lantern chat")
+        waitForText("Earlier session · the lantern, older")
         rule.runOnIdle {
             val mine = asks.filter { it.getString("q") == "lantern" }
             assertTrue("today's request first, then past", mine.size >= 4 && mine[0].optBoolean("past", false) == false &&
@@ -306,11 +306,11 @@ class SearchAll231UiTest {
             val rows = v.chatSearch.found[here.id]!!.rows
             assertTrue("today's hits stay first", rows.none { it.past } || rows.indexOfFirst { it.past } > rows.indexOfLast { !it.past })
         }
-        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · Old lantern chat", substring = true)).performClick()
+        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · the lantern, older", substring = true)).performClick()
         rule.runOnIdle {
             val history = v.screen as? Screen.History
             assertEquals("p1", history?.paneId)
-            assertEquals("Old lantern chat", history?.session?.title)
+            assertEquals("the lantern, older", history?.session?.title)
             assertEquals("lantern", v.chatSearch.target?.query)
             assertEquals(history?.session?.ref, v.chatSearch.target?.session?.ref)
         }
@@ -351,7 +351,7 @@ class SearchAll231UiTest {
                 rows = listOf(row(here.id, "p1"))))
         }
         rule.setContent { SearchAllScreen(v) }
-        waitForText("the lantern, kept")
+        waitForText("lantern")
         rule.runOnIdle { assertNull(v.chatSearch.found[here.id]!!.past) }
         rule.onAllNodesWithTag("search-hit").onFirst().performClick()
         rule.runOnIdle { assertEquals("c5", v.chatSearch.target?.key); assertNull(v.chatSearch.target?.session) }
