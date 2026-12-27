@@ -117,7 +117,7 @@ class AgyCreateFile2213Test {
     @Test fun twoRowCreateDialogIsACardWithDigitKeys() {
         val card = checkNotNull(agyFileAccess(twoRowCreateScreen()))
         assertFalse(card.terminalReview)
-        assertTrue(card.question, card.question.startsWith("Create file Allow creation of this file?"))
+        assertEquals("Allow creation of this file?", card.question)
         assertEquals(listOf("Yes, allow creation", "No, deny creation", "Cancel"), card.choices.map { it.label })
         assertEquals(listOf("1", "2", "esc"), card.choices.map { it.keys })
         assertEquals("1", card.selected)
