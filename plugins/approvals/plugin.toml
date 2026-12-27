@@ -1,6 +1,6 @@
 id = "herdrdroid.approvals"
 name = "Approvals"
-version = "1.1.0"
+version = "1.1.1"
 runs = "herdr"
 description = "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you."
 min_herdr_version = "0.9.5"

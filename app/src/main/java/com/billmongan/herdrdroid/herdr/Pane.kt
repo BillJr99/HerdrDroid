@@ -59,6 +59,7 @@ data class Pane(
     val sessionLog: String? = null,
     /** 2.2.32: the sessions herdr named for this pane, oldest first; set only on the copy a chat read is made with. */
     val chain: List<String> = emptyList(),
+    val stateChangeSeq: Long? = null,
 ) {
     /** The session herdr names for this pane: its id, or the one a pi or Oh My Pi log's file name ends in. */
     val namedSession: String? get() =

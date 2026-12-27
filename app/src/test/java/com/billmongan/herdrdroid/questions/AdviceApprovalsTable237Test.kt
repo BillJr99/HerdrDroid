@@ -8,6 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
+import com.billmongan.herdrdroid.ui.marks
 
 /**
  * 2.3.7 (hd237-advice-approvals, step 1): every queue request kind through the app's own notice.
@@ -109,5 +112,74 @@ class AdviceApprovalsTable237Test {
             else dropped += "$agent (prompt=${prompt != null}, asked=${got.size})"
         }
         assertTrue("asked: $asked; dropped (step 2 gaps): $dropped", dropped.isEmpty())
+    }
+
+    private fun dialog(agent: String, path: String, start: Long = 1000L): AdviceQuestion {
+        val text = checkNotNull(javaClass.getResource("/$path")).readText()
+        val prompt = checkNotNull(detectPrompt(forPhone(text), true, agent))
+        val pane = paneFor(agent).copy(id = "worker", tabId = "t2", terminalId = "term")
+        return adviceForPrompt("server", pane, prompt, instance = "feed:$start:1").first()
+    }
+
+    @Test fun noticesRoundTrip() {
+        val paths = agents.toList() + ("agy" to "screens/agy/captured-2.2.13-live/file-access.txt")
+        for ((agent, path) in paths) {
+            val q = dialog(agent, path)
+            val batch = questionNotice(target, listOf(q), emptySet())
+            if (q.permission && !q.boundPermission) {
+                assertNull(path, batch)
+                continue
+            }
+            val line = JSONObject(checkNotNull(batch) { path }.notice.lines().last())
+            val label = line.getJSONArray("options").getString(0)
+            for (version in 1..2) {
+                line.put("v", version).put("by", "lead").put("answer", label).put("reason", "One use.")
+                val file = "coordinator/" + line.getString("id") + " 1200 " + line
+                val reopened = dialog(agent, path)
+                assertTrue(path, readQuestionHints(file, listOf(reopened), "lead")[reopened].marks(label))
+            }
+        }
+    }
+
+    @Test fun savedBeforeAndAfterCard() {
+        val q = dialog("agy", "screens/agy/captured-2.2.13-live/file-access.txt")
+        assertTrue(q.boundPermission)
+        val lead = CoordinatorFile(name = "new", previous = "lead", sinceMs = 1500)
+        val label = q.options.first()
+        for (suffix in listOf("9218b00f222ec119", "ce500d908b787a73")) for (version in 1..2) {
+            val id = if (version == 2) "P-$suffix" else suffix.repeat(2)
+            val o = JSONObject().put("id", id).put("v", version).put("digest", suffix + "a".repeat(48))
+                .put("pane", q.pane.id).put("question", q.heading).put("answer", label)
+                .put("reason", "One use.").put("by", "lead")
+            fun read(time: Long, current: AdviceQuestion = q, seen: Long? = null) =
+                readQuestionHints("coordinator/$id $time $o", listOf(current), "new", coordinator = lead,
+                    observed = { _, _ -> seen })[current]
+            assertTrue(read(1100).marks(label))
+            assertTrue(read(900, seen = 800).marks(label))
+            assertNull(read(900))
+            assertNull(read(1600))
+            assertNull(read(1100, q.copy(options = listOf(label, label))))
+            assertNull(read(1100, q.copy(openedMs = 1200)))
+            o.put("pane", "wrong")
+            assertNull(read(1100))
+            o.put("pane", q.pane.id).put("question", "Another file?")
+            assertNull(read(1100))
+        }
+    }
+
+    @Test fun onlyFinishedTurnsOfferRetry() {
+        val batch = checkNotNull(requestNotice(target, listOf(row("q1"))))
+        val key = batch.keys.single()
+        val turns = AdviceTurns()
+        turns.sent("server", batch)
+        turns.observe("server", batch.keys, listOf(target))
+        assertTrue(!turns.ended("server", key))
+        turns.observe("server", batch.keys, listOf(target.copy(status = Status.WORKING)))
+        turns.observe("server", batch.keys, listOf(target))
+        assertTrue(turns.ended("server", key))
+        turns.retry("server", key)
+        assertTrue(turns.requested("server", key))
+        turns.sent("server", batch)
+        assertTrue(!turns.requested("server", key))
     }
 }

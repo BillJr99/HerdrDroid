@@ -110,14 +110,16 @@ class AdviceApprovalsGaps237Test {
         }
     }
 
-    @Test fun permissionsNeedAnOccurrenceAndCannotUseLegacyFiles() {
+    @Test fun permissionsNeedAnOccurrenceEvenWhenLegacyTextMatches() {
         val source = pane().copy(terminalId = "term")
         fun ask(agent: String, instance: String) =
             adviceForPrompt("server", source.copy(agent = agent), permission(), instance = instance).single()
         val q = ask("claude", "first")
         val legacy = org.json.JSONObject().put("question", q.question).put("pane", source.id)
             .put("digest", "a".repeat(64)).put("id", "P-" + "a".repeat(16))
-        assertEquals(null, serverQuestion(legacy, "coordinator/" + legacy.getString("id"), listOf(q)))
+        assertEquals(q, serverQuestion(legacy, "coordinator/" + legacy.getString("id"), listOf(q)))
+        legacy.put("v", 2).put("by", "lead").put("answer", q.options.first()).put("reason", "Example")
+        assertTrue(readQuestionHints("coordinator/" + legacy.getString("id") + " " + legacy, listOf(q), "lead").isEmpty())
         assertTrue(q.id != ask("other", "first").id)
         assertTrue(q.id != ask("claude", "next").id)
         assertTrue(questionNotice(pane("lead", "other", "lead"), listOf(ask("claude", "")), emptySet()) == null)

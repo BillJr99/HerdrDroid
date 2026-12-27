@@ -11,7 +11,7 @@ if not os.path.isdir(folder) or os.path.islink(folder) or os.path.islink(os.path
     raise SystemExit
 def files():
     for f in os.scandir(folder):
-        if not re.fullmatch(r"P-[0-9a-f]{16}[.]json", f.name):
+        if not re.fullmatch(r"(?:P-[0-9a-f]{16}|[0-9a-f]{32})[.]json", f.name):
             continue
         try:
             s = f.stat(follow_symlinks=False)
@@ -25,7 +25,7 @@ for _, path in heapq.nlargest(80, files()):
             if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 data = f.read(8193)
                 if len(data) <= 8192:
-                    print("coordinator/" + os.path.basename(path)[:-5], data.decode().replace(chr(10), "").replace(chr(13), ""))
+                    print("coordinator/" + os.path.basename(path)[:-5], os.fstat(f.fileno()).st_mtime_ns // 1000000, data.decode().replace(chr(10), "").replace(chr(13), ""))
     except (OSError, UnicodeError):
         pass
 """.trimIndent())
@@ -35,12 +35,20 @@ internal val AdviceQuestion.sourceKey get() = pane.id + ":" + question.foldSpace
 
 private fun String.foldSpaces() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 
+/** File times come from the reader, never a claim inside the recommendation. */
+internal fun String.hintTime() = substringAfter(' ').substringBefore(' ').toLongOrNull() ?: 0L
+internal fun String.hintJson() = substringAfter(' ').let { if (hintTime() > 0) it.substringAfter(' ') else it }
+
 internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuestion>): AdviceQuestion? {
     val digest = o.opt("digest") as? String ?: return null
     val question = o.opt("question") as? String ?: return null
-    val id = "P-" + digest.take(16)
-    if (!hash.matches(digest) || file != "coordinator/$id" || o.opt("id") != id) return null
-    return open.singleOrNull { !it.permission && it.pane.id == o.opt("pane") && it.question.foldSpaces() == question.foldSpaces() }
+    val id = o.opt("id") as? String ?: return null
+    if (!hash.matches(digest) || file != "coordinator/$id" ||
+        id != "P-" + digest.take(16) && !id.matches(Regex("[a-f0-9]{32}"))) return null
+    return open.singleOrNull { q ->
+        q.pane.id == o.opt("pane") && (q.question.foldSpaces() == question.foldSpaces() ||
+            q.permission && q.heading.foldSpaces() == question.foldSpaces())
+    }
 }
 
 /** A wrapped label can end at the right edge. Never guess between similar choices. */

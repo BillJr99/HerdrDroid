@@ -9,6 +9,15 @@ import org.junit.Test
 
 /** The strict reader: the fixed format parses, anything unexpected throws. */
 class PluginTomlTest {
+    @Test fun allNoticesRequireSavingFirst() {
+        val words = "The app shows only what is saved in that file. A reply in chat does not reach the button. Save the file first, then answer in chat."
+        val src = "app/src/main/java/com/billmongan/herdrdroid/questions"
+        for (path in listOf("plugins/advice/advice.py", "plugins/approvals/approvals.py",
+                "$src/QuestionHints.kt", "$src/CoordinatorAdvice.kt")) {
+            assertTrue(path, words in File(repo, path).readText())
+        }
+    }
+
     private val repo: File by lazy {
         generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
     }
@@ -182,9 +191,9 @@ class PluginTomlTest {
         val expected = mapOf(
             "board" to Triple("herdrdroid.board", "Board", "1.2.0"),
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
-            "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.4.0"),
+            "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.4.1"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.2"),
-            "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.0"),
+            "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.1"),
             "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.1.0"),
             "approval-queue" to Triple("herdrdroid.approval-queue", "Approval queue", "1.0.0"),
             "herdr-bridge" to Triple("herdr-bridge", "Hermes bridge", "1.0.0"),

@@ -14,28 +14,28 @@ import org.json.JSONObject
  */
 
 /** One suggestion, for the request with exactly [digest]. [by] and [reason] are drawn as they are here: plain characters, on one line, and cut. */
-internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean, val coordinator: Boolean = false, val local: AskHint? = null)
+internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean, val coordinator: Boolean = false, val local: AskHint? = null, val writtenMs: Long = 0L)
 
 /** Prints "ID file" for each of [ids] that has a plain file, each on one line. It writes nothing. */
 internal fun hintsCommand(ids: List<String>): String = "sh -c " + shq(
     """cd "${'$'}HOME/.local/share/user-suggestions" 2>/dev/null || exit 0; for id; do for i in "${'$'}id" "coordinator/${'$'}id"; do """ +
         """case "${'$'}i" in coordinator/*) [ ! -L coordinator ] || continue;; esac; [ -f "${'$'}i.json" ] && [ ! -L "${'$'}i.json" ] || continue; """ +
-        """printf '%s ' "${'$'}i"; head -c $HINT_BYTES "${'$'}i.json" | tr -d '\000\r\n'; echo; done; done""",
+        """printf '%s ' "${'$'}i"; case "${'$'}i" in coordinator/*) t=$(stat -c %Y "${'$'}i.json" 2>/dev/null || stat -f %m "${'$'}i.json" 2>/dev/null); [ -z "${'$'}t" ] || printf '%s000 ' "${'$'}t";; esac; head -c $HINT_BYTES "${'$'}i.json" | tr -d '\000\r\n'; echo; done; done""",
 ) + " suggestions " + ids.joinToString(" ", transform = ::shq)
 
 /** The suggestions in what [hintsCommand] printed, by request. A file that is not exactly as described counts for nothing. */
-internal fun parseHints(out: String, expected: Map<String, String>): Map<String, AskHint> = out.lineSequence().mapNotNull { line ->
+internal fun parseHints(out: String, expected: Map<String, String>, invalid: (String) -> Unit = {}): Map<String, AskHint> = out.lineSequence().mapNotNull { line ->
     val file = line.substringBefore(' ')
     val id = file.removePrefix("coordinator/")
     runCatching {
-        val o = JSONObject(line.substringAfter(' '))
+        val o = JSONObject(line.hintJson())
         fun text(name: String) = (o.opt(name) as? String)?.takeIf { it.isNotBlank() }
         val by = text("by") ?: return@runCatching null
         val reason = text("reason") ?: return@runCatching null
         val approve = when (text("answer")) { "yes" -> true; "no" -> false; else -> return@runCatching null }
-        if (o.opt("v") != 1 || text("id") != id || text("digest") != expected[id]) null
-        else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), short(reason, 200), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) }, coordinator = file != id)
-    }.getOrNull()?.let { id to it }
+        if ((o.opt("v") != 1 && !(file != id && o.opt("v") == 2)) || text("id") != id || text("digest") != expected[id]) null
+        else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), short(reason, 200), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) }, coordinator = file != id, writtenMs = line.hintTime())
+    }.getOrNull().also { if (it == null && file != id && id in expected) invalid(id) }?.let { id to it }
 }.fold(mutableMapOf<String, AskHint>()) { hints, (id, hint) ->
     // The reader prints the local file first. Keep it if the coordinator file cannot be shown.
     hints[id] = if (hint.coordinator) hint.copy(local = hints[id]?.takeUnless { it.coordinator }) else hint
@@ -45,11 +45,11 @@ internal fun parseHints(out: String, expected: Map<String, String>): Map<String,
 private fun short(text: String, most: Int): String = inertLine(text).let { if (it.length <= most) it else it.take(most - 1).trimEnd(Char::isHighSurrogate) + "…" }
 
 /** The suggestions for [items], or null when they could not be read. */
-internal suspend fun Herdr.askHints(connection: Any, items: List<AskItem>): Map<String, AskHint>? {
+internal suspend fun Herdr.askHints(connection: Any, items: List<AskItem>, invalid: (String) -> Unit = {}): Map<String, AskHint>? {
     if (items.isEmpty()) return emptyMap()
     val command = hintsCommand(items.take(HINTS_MOST).map { it.id })
     val r = commands?.immediate(command, HINT_SECONDS, connection) ?: ssh.execNow(command, HINT_SECONDS, connection)
-    return if (r.exit == 0) parseHints(r.out, items.associate { it.id to it.digest }) else null
+    return if (r.exit == 0) parseHints(r.out, items.associate { it.id to it.digest }, invalid) else null
 }
 
 /**

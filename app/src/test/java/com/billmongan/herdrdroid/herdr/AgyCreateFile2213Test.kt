@@ -20,6 +20,20 @@ class AgyCreateFile2213Test {
         assertTrue(prompt.choices.toString(), prompt.choices.isEmpty())
     }
 
+    @Test fun tasksChipCanStandAloneOrPrecedeNeedsYou() {
+        val footer = "esc to cancel   Gemini Neon · high · 1 task(s) · /tasks"
+        for (screen in listOf(create, access)) {
+            val body = screen.substringBeforeLast("esc to cancel").replace("/home/user/scratch/probe-other", "/work/example")
+            for (tail in listOf("", " · ⚑ 1 needs you · alt+[ agents")) {
+                val p = checkNotNull(detectPrompt(body + footer + tail, true, "agy"))
+                assertEquals(listOf("1", "2", "3", "esc"), p.choices.map { it.keys })
+                assertFalse(p.terminalReview)
+            }
+            assertTerminalFileReview(body + footer.dropLast(1))
+            assertTerminalFileReview(body + footer + " from a quoted dialog")
+        }
+    }
+
     @Test fun createFileDialogHasThreeOptionsAndKeys() {
         val prompt = checkNotNull(detectPrompt(create, true, "agy"))
         assertEquals("Allow creation of this file?", prompt.question)

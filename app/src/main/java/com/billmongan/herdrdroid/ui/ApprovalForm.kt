@@ -215,7 +215,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     // Its room is there while the advice is on its way, so the answers stay where they are when it comes.
     if (hint != null) Recommendation(hint, own) else advice?.let {
         Box(Modifier.fillMaxWidth().heightIn(min = adviceRoom()), contentAlignment = Alignment.CenterStart) {
-            AdviceNote({ com.billmongan.herdrdroid.questions.onCard(waiting.batch.advice.note(row)) }, "ask-advice") { vm.openAdviceSettings(row.serverId) }
+            AdviceNote({ com.billmongan.herdrdroid.questions.onCard(waiting.batch.advice.note(row)) }, "ask-advice", { waiting.batch.advice.askAgain(row) }) { vm.openAdviceSettings(row.serverId) }
         }
     }
     // Clipped by the screen or by what scrolls around the card: the line above says that they are there.

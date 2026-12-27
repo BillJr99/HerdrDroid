@@ -210,6 +210,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** Rows whose whole command came with a part of it hidden. */
     private val masked = mutableStateMapOf<String, Boolean>()
     /** What agents suggest, by row key, so only for the exact text each one is about. */
+    private val adviceErrors = mutableStateMapOf<String, String>()
+    internal fun adviceError(row: AskRow) = adviceErrors[row.key]
     private val hints = mutableStateMapOf<String, AskHint>()
     /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
     fun hintOf(row: AskRow): AskHint? {
@@ -219,7 +221,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (hint?.coordinator != true) return hint
         if (row.item.command.isBlank()) return hint.local
         val lead = vm.adviceLead(row.serverId) ?: return hint.local
-        if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
+        if (!vm.shareRequest(row, lead)) return hint.local
         // A request that can't be undone keeps the coordinator's words on its card; only answering all at once leaves it out.
         if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked)) return hint.local
         // Recommendations switched off: nothing of the coordinator's shows.
@@ -229,13 +231,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /**
      * Any agent can write into the coordinator's folder, so the name in the file must be the tab of the coordinator named
-     * now, even for its own filed request. The name is still a label and no proof.
+     * at the time of the write, even for its own filed request. The name is still a label and no proof.
      */
     private fun fromCoordinator(row: AskRow, hint: AskHint): Boolean {
         val panes = vm.sessions().filter { it.server.id == row.serverId }.map { it.pane }
         val lead = vm.coordinatorSync.files[row.serverId]?.target(panes) ?: return false
-        if (hint.by == lead.coordinatorTab) return true
         val file = vm.coordinatorSync.files[row.serverId] ?: return false
+        if (hint.by == file.authorAt(hint.writtenMs)) return true
         return vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS && hint.by in file.order && hint.by !in file.publicOnly &&
             vm.pluginChecks.recommendations.asked(row.serverId, row.sourceKey, hint.by)
     }
@@ -329,8 +331,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             r = ask()
         }
         val list = r.list()
+        val invalid = mutableSetOf<String>()
         val suggested = if (list == null || !withHints || vm.locked) null else
-            try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            try { client.askHints(connection, list.items) { invalid.add(it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
         // The list never waits for this. Until it is known, and after a read that failed, no coordinator hint shows.
         if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
@@ -351,6 +354,17 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             val hint = first?.takeIf { it.coordinator && !it.odd && fromCoordinator(row, it) }
                 ?.copy(local = if (received?.coordinator == true) received.local else received)
                 ?: received?.takeIf { it.digest == row.item.digest }
+            val issue = when {
+                row.item.id in invalid -> "The recommendation file does not match this request."
+                hint?.coordinator != true -> null
+                !fromCoordinator(row, hint) -> "The recommendation is from a different tab."
+                hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked) ->
+                    "The command is hidden or incomplete."
+                else -> null
+            }
+            if (issue == null) adviceErrors.remove(row.key)
+            else if (adviceErrors.put(row.key, issue) != issue)
+                com.billmongan.herdrdroid.diag.DiagLog.log("advice", "${row.item.id} $issue", serverId)
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)

@@ -214,6 +214,23 @@ class Advice(unittest.TestCase):
         self.addCleanup(owner.stop)
         return owner.start()
 
+    def test_chat_only_needs_a_finished_turn_and_retry_matches_attempt(self):
+        self.live_worker()
+        self.step(0, 60)
+        self.assertFalse(self.w.chat_only)
+        self.panes[0]["agent_status"] = "working"
+        self.publish()
+        self.step(70)
+        self.panes[0]["agent_status"] = "idle"
+        self.publish()
+        self.step(90)
+        key, sent = next(iter(self.w.chat_only.items()))
+        self.assertFalse(self.a.execute("now", dict(again=key, sent=sent-1))["ok"])
+        self.assertTrue(self.a.execute("now", dict(again=key, sent=sent))["ok"])
+        self.step(121)
+        self.assertEqual(["lead"] * 3, self.log("targets").split())
+        self.assertFalse(self.w.chat_only)
+
     def test_waiting_and_now(self):
         live = self.live_worker()
         self.step(0, 60, 118)
