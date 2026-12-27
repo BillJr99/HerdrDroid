@@ -6072,7 +6072,7 @@ private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = nu
     // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
     if (agent.equals("grok", true) && grokLimitOffersShown(stripAnsi(text))) return grokLimitNotice(stripAnsi(text), agent)
     // 2.3.8: Antigravity Google AI Pro/Ultra quota-limit menu: Switch model and Not now only, never Upgrade or credits.
-    if (canonicalAgent(agent) == "agy" && agyLimitOffersShown(stripAnsi(text))) return agyLimitNotice(stripAnsi(text), agent)
+    if (agent?.let(::canonicalAgent) == "agy" && agyLimitOffersShown(stripAnsi(text))) return agyLimitNotice(stripAnsi(text), agent)
     if (agent.equals("vibe", true)) {
         // 2.2.15 (the user, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
         // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user

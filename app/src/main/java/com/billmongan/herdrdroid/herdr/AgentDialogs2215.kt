@@ -178,7 +178,7 @@ internal fun agyLimitOffersShown(plain: String): Boolean {
  * Offers only Switch model and Not now with their real row numbers and captured cursor, never Upgrade or Add AI credits.
  */
 internal fun agyLimitNotice(plain: String, agent: String?): Prompt? {
-    if (canonicalAgent(agent) != "agy") return null
+    if (agent?.let(::canonicalAgent) != "agy") return null
     val rows = agyLimitTail(plain)
     val headIdx = rows.indexOfLast { AGY_PRO_LIMIT_HEAD.containsMatchIn(it) }
     val headMatch = if (headIdx >= 0) AGY_PRO_LIMIT_HEAD.find(rows[headIdx]) else null

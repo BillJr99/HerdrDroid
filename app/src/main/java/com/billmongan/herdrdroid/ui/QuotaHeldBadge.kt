@@ -143,7 +143,7 @@ internal data class PaceDetail(val text: String, val highlight: Boolean)
 
 internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
     if (reading?.plan == null) return null
-    val pace = paceStatus(reading.itemsForModel(model), now.toEpochMilli(), reading.estimated) ?: return null
+    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated) ?: return null
     val stale = reading.past || reading.offline ||
         now.toEpochMilli() - reading.at > QUOTA_REPORT_MAX_AGE_MS
     val est = if (pace.estimated) " (estimated)" else ""
