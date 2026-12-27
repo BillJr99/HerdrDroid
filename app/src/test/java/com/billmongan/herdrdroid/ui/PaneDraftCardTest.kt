@@ -184,13 +184,21 @@ class PaneDraftCardTest {
         rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
     }
 
-    @Test fun aHeldSendShowsActionsDisabledWhileTheDraftIsUnverified() {
-        show(verified = false, holdNote = "A held message is waiting for this draft.")
+    /** 2.3.6: nothing was verified, so there is no text to act on and both buttons stay off. */
+    @Test fun aHeldSendOffersNoActionsWhileNothingIsVerified() {
+        show(verified = false, canAct = true, canClear = true, holdNote = "A held message is waiting for this draft.")
         rule.onNodeWithText("A held message is waiting for this draft.").assertIsDisplayed()
         rule.onNodeWithText("Waiting for a verified view of the draft.").assertIsDisplayed()
         rule.onNodeWithText("There may be unsent text in Hermes's input box at the computer.").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
-        rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
+        rule.onAllNodesWithTag("pane-draft-send").assertCountEquals(0)
+        rule.onAllNodesWithTag("pane-draft-clear").assertCountEquals(0)
+        assertEquals(0, sends + clears)
+    }
+
+    /** A verified draft with no stable occupant has no text either, so neither button shows. */
+    @Test fun noTextMeansNoButtonsEvenWhenTheCardShows() {
+        show(verified = false, canAct = false, canClear = true)
+        rule.onAllNodesWithTag("pane-draft-send").assertCountEquals(0)
     }
 
     @Test fun aQueuedMessageOffersTheVerifiedDraftActions() {
@@ -204,14 +212,14 @@ class PaneDraftCardTest {
         assertEquals(1, clears)
     }
 
-    /** 2.3.6: a real question on the screen is the one state that holds the tap. */
+    /** 2.3.6: a real question on the screen is named on the card; the tap itself opens its confirmation. */
     @Test fun anOpenQuestionHoldsTheTapUntilItIsAnswered() {
         // What AgentScreen passes for a draft held under an open question: [lastVerified] is its own display-only state.
         show(verified = false, lastVerified = true, canAct = true, canClear = true,
             blockedNote = "Answer the open question before sending or clearing the draft.")
         rule.onNodeWithText("Last verified draft. The open question covers the input box.").assertIsDisplayed()
-        rule.onNodeWithTag("pane-draft-send").assertIsNotEnabled()
-        rule.onNodeWithTag("pane-draft-clear").assertIsNotEnabled()
+        rule.onNodeWithTag("pane-draft-send").assertIsEnabled()
+        rule.onNodeWithTag("pane-draft-clear").assertIsEnabled()
         rule.onNodeWithTag("pane-draft-blocked-note").assertIsDisplayed()
         rule.onAllNodesWithText("Clear the draft?").assertCountEquals(0)
         assertEquals(0, sends + clears)
