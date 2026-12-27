@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -308,6 +311,21 @@ class NarrowLarge237UiTest {
         assertTrue("rule a missing: $got", got.any { it.rule == "a" })
     }
 
+    @Test fun trailingSpacesAreNotMissingText() {
+        rule.setContent { Text("Agent · ", maxLines = 1) }
+        rule.waitForIdle()
+        val got = faults("trailing-space")
+        assertTrue("reported a missing space as cut text: $got", got.none { it.rule == "d" })
+    }
+
+    @Test fun onlyVersionLabelsChangeInFaultKeys() {
+        val version = com.billmongan.herdrdroid.BuildConfig.VERSION_NAME
+        fun label(text: String) = key(NarrowLargeFit237.Fault("sample", "a", "\"$text\"")).substringAfterLast('\t')
+        assertTrue(label(version) == "VERSION")
+        assertTrue(label("HerdrDroid $version") == "HerdrDroid VERSION")
+        assertTrue(label("Cost 2.50") == "Cost 2.50")
+    }
+
     /** H3: a plain clickable card is not an "open the whole thing" control, so cut text is still a fault. */
     @Test fun aPlainClickableAncestorDoesNotOpenTheWholeText() {
         val cut = "A very long line of text that cannot fit on one line and is clipped without any ellipsis at all"
@@ -370,6 +388,21 @@ class NarrowLarge237UiTest {
         rule.waitForIdle()
         val got = faults("expanded-and-scrolled")
         assertTrue("reported a full touch target as short: $got", got.none { it.rule == "c" })
+    }
+
+    @Test fun aRealShortTouchTargetStillFails() {
+        rule.setContent {
+            val view = LocalViewConfiguration.current
+            val small = object : ViewConfiguration by view {
+                override val minimumTouchTargetSize = DpSize(32.dp, 32.dp)
+            }
+            CompositionLocalProvider(LocalViewConfiguration provides small) {
+                Box(Modifier.width(120.dp).height(32.dp).clickable { })
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("short-target")
+        assertTrue("missed a short target: $got", got.any { it.rule == "c" && "under 48dp" in it.detail })
     }
 
     /** M2: the touch target, not the layout box, is what a finger reaches; past the window is a fault. */

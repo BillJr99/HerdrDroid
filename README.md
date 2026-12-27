@@ -1649,6 +1649,8 @@ To keep a new test class safe:
 
 ### 2.3.7
 
+- **Large text on narrow phones.** The version number moves below the app name when it needs more room. In **Diagnostics**, the buttons wrap so you can still read each label.
+
 - **One waiting count everywhere.** **Waiting on you**, the left menu badge, the home-screen widget, the quick-settings tile and the waiting notification now agree across all connected servers; approval request headers open their chat, duplicate dialog/request pairs show once, and private panes show no recommendation.
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.

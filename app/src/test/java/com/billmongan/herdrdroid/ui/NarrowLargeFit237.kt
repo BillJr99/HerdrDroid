@@ -91,7 +91,8 @@ object NarrowLargeFit237 {
         // d) the text does not all fit, has no ellipsis, and nothing opens the whole of it.
         val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
         val pastTheBox = (0 until r.lineCount).any { r.getLineRight(it) > width + 1f }
-        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.length
+        // A visible line end excludes trailing spaces even when every glyph fits.
+        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.trimEnd().length
         if ((pastTheBox || omitted) && !ellipsized && !opensWhole(n)) {
             out += Fault(screen, "d", "$name is cut (box ${width.toInt()}px, last line ends at " +
                 "${r.getLineEnd(r.lineCount - 1, true)} of ${text.length}) with no ellipsis and nothing to open it")
@@ -140,11 +141,11 @@ object NarrowLargeFit237 {
         val name = nameOf(n)
         val height = when {
             n.size.height == 0 -> 0f
-            touch.isEmpty || n.boundsInRoot.isEmpty -> return
+            touch.isEmpty || n.boundsInRoot.isEmpty -> null
             scrollParent(n) && n.boundsInRoot.height < n.size.height - 1f -> n.size.height.toFloat()
             else -> touch.height
         }
-        if (height < 48f * density) {
+        if (height != null && height < 48f * density) {
             out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.1f", height / density)}dp high " +
                 "(${height.toInt()}px), under 48dp")
         }
@@ -204,7 +205,7 @@ object NarrowLargeFit237 {
         var at: SemanticsNode? = n
         var up = 0
         while (at != null && up < 6) {
-            if (at.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange) != null) return true
+            if ((at.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 0f) return true
             val click = at.config.getOrNull(SemanticsActions.OnClick) != null ||
                 at.config.getOrNull(SemanticsActions.OnLongClick) != null
             if (click && opensWholeLabel(at)) return true
