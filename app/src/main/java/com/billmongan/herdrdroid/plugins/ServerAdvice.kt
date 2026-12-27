@@ -69,10 +69,11 @@ internal class ServerAdvice(private val vm: AppViewModel) {
      * is ignored. The plugin knows a question by its own id, so its `waiting` list supplies it.
      */
     fun pull(server: String, paneId: String, question: String) {
+        val now = SystemClock.elapsedRealtime()
+        pulled.entries.removeAll { now - it.value >= 60_000 }
         if (vm.locked || !vm.serverLive(server)) return
         val wanted = question.norm()
         val key = "$server|$paneId|$wanted"
-        val now = SystemClock.elapsedRealtime()
         if (now - (pulled[key] ?: -60_000L) < 60_000L) return
         pulled[key] = now
         val client = vm.clientFor(server) ?: return

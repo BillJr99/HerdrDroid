@@ -2512,19 +2512,26 @@ def live_session(agent, cwd, pane, hsid):
                 own = {"ref": logs[0], "sid": "-".join(os.path.basename(logs[0])[:-6].split("-")[-5:]), "how": "codex-open"}
         elif agent in ("pi", "omp"):
             # hd236 B4/B6: herdr's path can name a session this pane's process outlived (a restart in
-            # the same pane). The log the running process really writes is the newest session for
-            # this folder that began after the pane's process started; an older one is the stale
-            # log herdr still names, and following it showed its last sentence as a question.
+            # the same pane), and several pi panes share one folder (~/agents/pi). Keep herdr's path
+            # unless it really is stale: it began before this pane's process and was not written since.
+            # Otherwise take a log only when exactly one began after the process started, never a
+            # guess between two, so an older pane cannot follow a newer pane's chat.
             root = (".pi", "agent") if agent == "pi" else (".omp", "agent")
             logs = []
             for d in pi_folder_names(cwd):
                 logs += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
             started = pane_process_start(procs)
             if started:
-                live = [f for f in logs if (log_head(f)[1] or 0) >= started * 1000 - STALE_SESSION_MS]
-                pick = newest(live)
-                if pick:
-                    own = {"ref": pick, "sid": log_sid(pick), "how": "pi-live"}
+                named = newest([f for f in logs if hsid and log_sid(f) == hsid]) if hsid else None
+                def began_after(f):
+                    return (log_head(f)[1] or 0) >= started * 1000 - STALE_SESSION_MS
+                if named and (began_after(named) or mtime(named) >= started):
+                    own = {"ref": named, "sid": log_sid(named), "how": "pi-live"}
+                else:
+                    live = [f for f in logs if began_after(f)]
+                    if len(live) == 1:
+                        pick = live[0]
+                        own = {"ref": pick, "sid": log_sid(pick), "how": "pi-live"}
     except Exception:
         own = None
     if own and own.get("ref") and (own.get("db") or os.path.isfile(own["ref"])):
