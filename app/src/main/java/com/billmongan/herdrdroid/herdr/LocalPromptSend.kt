@@ -90,8 +90,11 @@ internal class LocalPromptSend(private val dispatch: PaneDispatch, private val g
             if (shellModeText(visible, fresh.agent) != null) return refused(Stop.SHELL)
             if (!ready(fresh) && inputStatus(fresh, visible) != Status.IDLE) return refused(Stop.WORKING)
             // The occupant may have been replaced while the screen was read.
+            // A screen read while idle cannot clear a later transition to working.
             val last = port.pane(expected.pane)
-            if (!valid() || last == null || !ready(last) && !(screenDecides(last) && inputStatus(last, visible) == Status.IDLE)) return refused(stop(last))
+            if (!valid() || last == null) return refused(stop(last))
+            if (!ready(last) && !(screenDecides(fresh) && screenDecides(last) && inputStatus(last, visible) == Status.IDLE))
+                return refused(stop(last))
             port.send(if (ready(last)) last else last.copy(status = Status.IDLE), outgoing, permit)
             return Result(Outcome.SENT)
         } catch (c: CancellationException) {

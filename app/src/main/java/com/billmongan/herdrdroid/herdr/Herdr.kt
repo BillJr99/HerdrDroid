@@ -6199,6 +6199,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
             return permission
         }
         if (openCodePermissionRan(plain)) return null
+        detectOpenCodeWebSearch(plain)?.let { return it }
     }
     // 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok working under its own rows.
     // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
@@ -6229,6 +6230,14 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         version,
         styled = if (agent.equals("claude", true)) text else null,
     )
+    if (p != null && isOpenCode(agent) && !p.terminalReview && p.choices.isNotEmpty() && openCodeFrame(plain) != null) {
+        // Older dialogs show the focused row and take arrows and Enter. A generic
+        // letter or digit in a framed dialog could instead edit the answer.
+        if (p.choices.any { choice ->
+            val keys = menuKeys(p, choice)
+            keys == null || keys.lastOrNull() != "enter" || keys.dropLast(1).any { it != "up" && it != "down" }
+        }) return null
+    }
     if (p != null && agent.equals("grok", true)) return grokApproval(plain, p)
     if (p != null && agent.equals("agy", true) && !p.terminalReview) agyClippedQuestion(plain)?.let { return it }
     if (p != null && agent.equals("vibe", true) && !p.vibeRelease) return vibeStyledSelection(text, p)
@@ -6802,9 +6811,6 @@ private fun detectPlainPrompt(
         detectClippedCodexQuestion(rows)?.let { return it }
     }
     val openCode = isOpenCode(agent)
-    if (openCode) {
-        detectOpenCodeWebSearch(text)?.let { return it }
-    }
     if (agent.equals("hermes", true)) {
         // 2.2.18: a clarify panel stacked under a live approval (HermesClarify.kt): the approval is the card, with
         // the waiting question shown in it; the clarify gets its own card once the approval closes.

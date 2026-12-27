@@ -105,6 +105,8 @@ internal object HermesTelegramPrompt {
         val header = rows.indexOfLast { HEADER.matches(it) }
         if (header < 0) return null
         val h = HEADER.matchEntire(rows[header])!!
+        // The pane also prints transcript turns as "user> " and "hermes> ".
+        if (h.groupValues[1].trim() + ">" in BOT_HEADERS) return null
         val kind = h.groupValues[2]
         val number = h.groupValues[3]
         // The block's rows, then its end row (a hint hard-wrapped at the pane's edge joined back: [joinWrapped]), then
