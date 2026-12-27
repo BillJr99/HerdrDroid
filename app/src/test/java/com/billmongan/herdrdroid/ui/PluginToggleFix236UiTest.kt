@@ -92,7 +92,7 @@ class PluginToggleFix236UiTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("plugin-stands-${p.key}").assert(hasText("On, but not running", substring = true))
+        rule.onNodeWithTag("plugin-stands-${p.key}", useUnmergedTree = true).assert(hasText("On, but not running", substring = true))
     }
 
     /** M2: the code card says the plugin is off and carries the way back. */
