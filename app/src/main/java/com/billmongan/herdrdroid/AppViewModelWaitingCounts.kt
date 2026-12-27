@@ -5,7 +5,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.notify.WidgetState
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.Waiting
-import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangCardsWaiting
 import com.billmongan.herdrdroid.questions.distinctWaitingRows
 import com.billmongan.herdrdroid.store.AppPrefs
 
@@ -25,7 +25,7 @@ internal fun AppViewModel.serverWaitingCount(serverId: String): Int {
         }
     }
     val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && it.status == Status.NEEDS_YOU }
-    val bang = if (onOpen) bangCardsShown().count { !bangRun(it).tapped } else 0
+    val bang = if (onOpen) bangCardsWaiting() else 0
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size + bang +
         waiting.open().count { it.serverId == serverId } +
         waiting.messages().count { it.serverId == serverId } +
