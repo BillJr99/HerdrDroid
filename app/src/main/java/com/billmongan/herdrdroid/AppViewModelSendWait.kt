@@ -167,7 +167,7 @@ internal fun AppViewModel.pressClaudeSendNow(asked: AppViewModel.ClaudeSendNowAs
                 val first = CompletableDeferred<String>()
                 claudeTaskKey(asked.paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER, { true }, queuedOnly = true,
                     ask = asked.copy(connection = herdr?.connectionIdentity), expect = asked.occupant) { said ->
-                    if (said !in PASSING_KEYS) paneFlash(asked.serverId, asked.paneId, said, null)
+                    if (said !in PASSING_KEYS) com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let { paneFlash(asked.serverId, asked.paneId, it, null) }
                     first.complete(said)
                 }
                 why = first.await()

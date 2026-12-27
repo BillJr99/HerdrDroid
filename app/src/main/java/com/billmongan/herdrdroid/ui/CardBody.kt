@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuestionParts
 
-/** A folded question leaves room for its answers. */
+/** A folded raw view leaves room for its answers. */
 internal const val CARD_BODY_MAX_FRACTION = 0.6f
 
 @Composable
@@ -50,12 +50,12 @@ private fun cardBodyMax(): androidx.compose.ui.unit.Dp {
 }
 
 /**
- * 2.3.6: a card's body that is taller than [cap] is cut there, with one line that opens all of it
- * in place. There is no scroll box of its own, so a drag on the text moves the chat around the card.
+ * 2.3.6: a command or raw screen preview taller than [cap] is cut there, with one line that opens
+ * all of it in place. There is no scroll box of its own, so a drag on it moves the chat around the
+ * card. Question prose is never cut (2.3.8): all of it draws in the card and scrolls with the chat.
  *
  * The content lays out whole and is cut by a box of the cap's height, so a screen reader and a test
- * reach all of it. [fromEnd] says which side shows: a question its END next to its answers, a
- * command its START, beside the button that runs it.
+ * reach all of it. [fromEnd] says which side shows.
  */
 @Composable
 internal fun CutBody(
@@ -118,14 +118,27 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
         // A command already has its own preview. A second cut would hide the expanded script.
         val command = blocks.singleOrNull() as? CardBlock.Code
         if (!raw && command != null) CardCode(command)
-        else CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more", more = "Show the whole question", words = parts.blocks.joinToString("\n") { it.text }) {
+        else if (raw) CutBody(
+            cap = cardBodyMax(),
+            tag = "card-body",
+            moreTag = "card-body-more",
+            more = "Show the whole raw view",
+            fromEnd = false,
+            words = parts.blocks.joinToString("\n") { it.text },
+        ) {
             SelectionContainer {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (raw) parts.blocks.forEach { b ->
+                    parts.blocks.forEach { b ->
                         Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                             modifier = Modifier.testTag("card-raw"))
-                    } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
+                    }
                 }
+            }
+        }
+        else SelectionContainer {
+            // 2.3.8 (hd238-question-top): question prose is never cut or capped; the chat scrolls through all of it.
+            Column(Modifier.fillMaxWidth().testTag("card-body"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
             }
         }
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {

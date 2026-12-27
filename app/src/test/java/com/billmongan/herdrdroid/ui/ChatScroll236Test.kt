@@ -88,12 +88,14 @@ class ChatScroll236Test {
         MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardBody(parts, null) } }
     }
 
-    private fun checkEnd() {
-        val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+    private fun checkFullQuestion() {
+        val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
         val text = rule.onNodeWithTag("card-headline").getUnclippedBoundsInRoot()
-        assertTrue("the first line is above the preview", text.top < preview.top)
-        assertEquals("the final line is visible", preview.bottom, text.bottom)
+        assertEquals("the first line starts at the top of card-body", body.top, text.top)
+        assertEquals("the final line ends at the bottom of card-body", body.bottom, text.bottom)
         rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
+        rule.onNodeWithTag("card-body-more").assertDoesNotExist()
+        rule.onAllNodesWithText("Show the whole question").assertCountEquals(0)
     }
 
     /** A @Test body is not a composable context, so every setContent goes through these. */
@@ -133,24 +135,25 @@ class ChatScroll236Test {
 
     }
 
-    /** A tall question is cut at the cap, shows its end, and has one line to open it. */
+    /** 2.3.8: a tall question draws in full with no cut; its raw screen view keeps its own preview. */
     @Test
-    fun aLongQuestionIsCutAtTheEndAndHasOneLineToOpenIt() {
+    fun aLongQuestionDrawsInFullAndRawViewKeepsItsPreview() {
         question(questionParts())
-        rule.onNodeWithTag("card-body-more").assertIsDisplayed()
-        checkEnd()
-        rule.onNodeWithText("Show the whole question").performClick()
+        checkFullQuestion()
+        rule.onNodeWithTag("card-raw-toggle").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
+        rule.onNodeWithTag("card-body-more").assertIsDisplayed()
+        rule.onNodeWithText("Show the whole raw view").performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
     }
 
-    /** Opening and closing holds the place: the chat does not move, and the same line is there. */
+    /** Opening and closing a command preview holds the place: the chat does not move. */
     @Test
     fun openingAndClosingHoldsThePlace() {
-        chat(questionParts())
+        chat(questionParts(text = script, kind = QKind.COMMAND))
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
-        rule.onNodeWithText("Show the whole question").performClick()
+        rule.onNodeWithText("Show the whole command").performClick()
         rule.waitForIdle()
         assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
         // The expanded text puts the button below the viewport. Invoke its action without
@@ -158,20 +161,20 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show less").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
-        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
+        rule.onNodeWithText("Show the whole command").assertIsDisplayed()
     }
 
 
-    /** A new question starts shut, even when the one above it was left open. */
+    /** A new command starts shut, even when the one above it was left open. */
     @Test
-    fun anotherQuestionStartsShut() {
-        val current = mutableStateOf(questionParts())
+    fun anotherCommandStartsShut() {
+        val current = mutableStateOf(questionParts(text = script, kind = QKind.COMMAND))
         rule.setContent { Question(current.value) }
-        rule.onNodeWithText("Show the whole question").performClick()
-        rule.runOnIdle { current.value = questionParts(longQuestion + "\nMore") }
+        rule.onNodeWithText("Show the whole command").performClick()
+        rule.runOnIdle { current.value = questionParts(text = script + "\necho more", kind = QKind.COMMAND) }
         rule.onNodeWithText("Show less").assertExists()
-        rule.runOnIdle { current.value = questionParts("Another question? ".repeat(100)) }
-        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
+        rule.runOnIdle { current.value = questionParts(text = (1..60).joinToString("\n") { "echo other$it" }, kind = QKind.COMMAND) }
+        rule.onNodeWithText("Show the whole command").assertIsDisplayed()
         rule.onAllNodesWithText("Show less").assertCountEquals(0)
     }
 
@@ -206,17 +209,16 @@ class ChatScroll236Test {
         assertTrue("the sideways scroll moved: $before -> $after", after != null && after.value() > 0f)
     }
 
-    /** At 360 dp with a large font, the cut still shows its end and one line. */
+    /** At 360 dp with a large font, question text still draws in full without a cut. */
     @Test
-    fun aLargeFontStillCutsAtTheEndWithOneLine() {
+    fun aLargeFontStillDrawsTheFullQuestion() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
                 Question(questionParts())
             }
         }
         rule.waitForIdle()
-        checkEnd()
-        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
+        checkFullQuestion()
     }
 
     /** A card that fits has no edge and no line. */
@@ -238,17 +240,13 @@ class ChatScroll236Test {
         rule.onNodeWithTag("card-body-more").assertDoesNotExist()
     }
 
-    /** The keyboard up shrinks the window: the cut follows it and the card still opens. */
+    /** The keyboard up shrinks the window: question text still draws in full without a cut. */
     @Test
     @Config(qualifiers = "w360dp-h320dp")
-    fun withTheKeyboardUpTheCutStillShowsTheEnd() {
+    fun withTheKeyboardUpTheQuestionStillDrawsInFull() {
         question(questionParts())
-        checkEnd()
+        checkFullQuestion()
         rule.onNodeWithTag("card-body").assertHeightIsAtLeast(1.dp)
-        rule.onNodeWithTag("card-body-more").assertIsDisplayed()
-        rule.onNodeWithTag("card-body-more").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
     }
 
     companion object {

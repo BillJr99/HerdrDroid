@@ -298,6 +298,12 @@ internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: 
 /** What the app says right after the one key: no claim that anything moved. */
 internal fun claudeKeySentText(key: ClaudeTaskKey) = "Sent ${key.label}; check the pane"
 
+/** 2.3.8: what of [said] is shown. A send-now key that went shows nothing; a queue Claude still holds, or one that can't be read, does. */
+internal fun claudeKeyShown(said: String): String? {
+    val sent = ClaudeTaskKey.entries.filter { it != ClaudeTaskKey.CTRL_B }.map(::claudeKeySentText).firstOrNull(said::startsWith) ?: return said
+    return said.removePrefix("$sent. ").takeIf { it.startsWith("Claude still") || it.startsWith("The app could not") }
+}
+
 /**
  * What a later read shows, said neutrally: a count is mentioned only when it went up from a count the app
  * had read before the key. A missing count, or the same one, is "No change seen yet". Nothing here says the

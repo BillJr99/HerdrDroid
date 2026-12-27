@@ -62,6 +62,13 @@ class ClaudeBackground2213Test {
     @Test fun theTextNeverClaimsAMove() {
         assertEquals("Sent Ctrl+B; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_B))
         assertEquals("Sent Ctrl+Enter; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_ENTER))
+        for (key in listOf(ClaudeTaskKey.CTRL_ENTER, ClaudeTaskKey.CTRL_X_CTRL_S)) {
+            assertEquals(null, claudeKeyShown(claudeKeySentText(key)))
+            assertEquals(null, claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, 0)))
+            assertEquals(claudeSendNowAfterText(2, 1), claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, 1)))
+            assertEquals(claudeSendNowAfterText(2, null), claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, null)))
+        }
+        for (said in listOf("Sent Ctrl+B; check the pane", "Not sent: this pane is closing.")) assertEquals(said, claudeKeyShown(said))
         assertEquals("No change seen yet.", claudeKeyAfterText(1, 1))
         assertEquals("No change seen yet.", claudeKeyAfterText(null, 2))
         assertEquals("Claude now shows 2 background tasks (it showed 1).", claudeKeyAfterText(1, 2))

@@ -13838,7 +13838,7 @@ class AppViewModel internal constructor(
                 val done = kotlinx.coroutines.CompletableDeferred<Unit>()
                 claudeTaskKey(p.id, o.sendKey, { true }, queuedOnly = true, expect = p,
                     ask = ClaudeSendNowAsk(p.id, server, connection, p, queue, o.sendKey, o.queued.size),
-                    tell = { say(it); done.complete(Unit) })
+                    tell = { said -> com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let(::say); done.complete(Unit) })
                 done.await()
             }
             when {
@@ -14031,7 +14031,8 @@ class AppViewModel internal constructor(
         if (paneId in backgroundingPanes) return tell?.invoke(KEY_STILL_CHECKING) ?: Unit
         val server = current?.id
         // 2.2.20: what a queued message's Send now comes to is said in its own pane, whichever pane is open by then.
-        fun say(why: String, was: Pane? = pane(paneId)) = tell?.invoke(why) ?: if (queuedOnly) paneFlash(server, paneId, why, was) else flash(why)
+        fun say(why: String, was: Pane? = pane(paneId)) = tell?.invoke(why) ?: com.billmongan.herdrdroid.herdr.claudeKeyShown(why)?.let {
+            if (queuedOnly) paneFlash(server, paneId, it, was) else flash(it) } ?: Unit
         // 2.2.18: the key that goes; a queued Send now uses the key Claude's screen names on the fresh read.
         var sent = key
         backgroundingPanes = backgroundingPanes + paneId
@@ -14134,9 +14135,7 @@ class AppViewModel internal constructor(
                 } finally {
                     release()
                 }
-                // 2.3.8: Ctrl+Enter that went says nothing; only a queue Claude still holds, or one that couldn't be read, does.
-                val quiet = tell == null && sent != ClaudeTaskKey.CTRL_B
-                if (!quiet) say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
+                say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
                 // Read-only: never a second key. Ends on "Claude now/no longer".
                 fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueueHeld(it) })
                     else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
@@ -14148,8 +14147,7 @@ class AppViewModel internal constructor(
                     text = after(now)
                     if (text.startsWith("Claude no")) break
                 }
-                if (!quiet) say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
-                else if (queuedOnly && !text.startsWith("Claude no")) say(text)
+                say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkDown) {

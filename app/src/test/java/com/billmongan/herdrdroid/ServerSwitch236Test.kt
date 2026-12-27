@@ -137,7 +137,8 @@ class ServerSwitch236Test {
                 setupMetadataAnswers(farA, "2.1.100", 25, "tab-w1:p1")
                 setupMetadataAnswers(farB, "2.1.200", 55, "tab-w1:p5")
                 val trace = java.util.concurrent.CopyOnWriteArrayList<Pair<Any, String>>()
-                farB.onCommand = { session, command -> trace.add(session to commandTag(command)) }
+                val sentToB = java.util.concurrent.CopyOnWriteArrayList<String>()
+                farB.onCommand = { session, command -> trace.add(session to commandTag(command)); sentToB.add(command) }
                 val serverA = farA.server.copy(id = "srv-a", name = "Alpha", passwordCipher = "x", backend = null)
                 val serverB = farB.server.copy(id = "srv-b", name = "Beta", passwordCipher = "x", backend = null)
                 val vm = model(withStore = true)
@@ -221,7 +222,7 @@ class ServerSwitch236Test {
                     val settled = System.nanoTime() + 400_000_000L
                     while (System.nanoTime() < settled) { idle(10); Thread.sleep(2) }
                     val allCmds = switchCommands()
-                    assertEquals("first command on the switching session ($label): $allCmds", "check", allCmds.firstOrNull())
+                    assertEquals("first command on the switching session ($label): $allCmds; ${sentToB.drop(cmdStart).take(2).map { it.takeLast(300) }}", "check", allCmds.firstOrNull())
                     val newAccepts = farB.accepts.get() - acceptStart
                     val row = "| $label | $openedPane | $keptCmds | $keptMs | $usableCmds | $usableMs | $freshCmds | $freshMs | $glanceGap | accepts=$newAccepts ${allCmds.joinToString(",")} |"
                     println("SWITCH_ROW: $row")
