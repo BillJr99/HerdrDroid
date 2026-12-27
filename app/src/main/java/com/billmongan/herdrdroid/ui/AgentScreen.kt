@@ -35,6 +35,9 @@ import com.billmongan.herdrdroid.heldCard
 import com.billmongan.herdrdroid.heldRowsAreOld
 import com.billmongan.herdrdroid.heldRowsMark
 import com.billmongan.herdrdroid.instantCard
+import com.billmongan.herdrdroid.herdr.displayChoiceLabel
+import com.billmongan.herdrdroid.herdr.displayChoiceNote
+import com.billmongan.herdrdroid.herdr.displayParts
 import com.billmongan.herdrdroid.structuredCheckingCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
@@ -2424,16 +2427,16 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
     Column(Modifier.fillMaxWidth().pressGuarded(pressIdentity(p)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("$agent asks", color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
-        val parts = p.shownParts()
+        val parts = p.displayParts()
         if (parts.tabs.isNotEmpty()) QuestionSteps(parts, onStep)
         // The question first, then paragraphs, lists, commands and diffs laid out for the phone
         // (2.1.1); Show raw gives the parser's text as before (1.2.9).
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review })
+        CardBody(parts, screen.takeUnless { review || p.logDisplay != null })
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
-            val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.label
+            val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.let { p.displayChoiceLabel(it) }
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     focusedLabel?.let { "Preview · $it" } ?: "Preview",
@@ -2915,7 +2918,7 @@ internal fun PromptCard(
                             modifier = Modifier.optionHeight(guard, c.keys to c.label).fillMaxWidth().heightIn(min = 52.dp).testTag("choice-blocked"),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
-                                Text(c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, color = Palette.Muted)
+                                Text(p.displayChoiceLabel(c), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, color = Palette.Muted)
                                 Text(blocked, fontSize = 12.sp, color = Palette.Muted)
                             }
                         }
@@ -2965,7 +2968,13 @@ internal fun PromptCard(
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
                     val first = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
-                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(allRows, c, p.copilotAsk || p.codexQueued)
+                    val displayLabel = p.displayChoiceLabel(c)
+                    val displayRows = if (p.logDisplay == null) allRows else allRows.map { row -> row.copy(label = p.displayChoiceLabel(row)) }
+                    val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(
+                        displayRows,
+                        if (displayLabel == c.label) c else c.copy(label = displayLabel),
+                        p.copilotAsk || p.codexQueued,
+                    )
                     val option = if (hasAdviceSource) shownLabel.withoutRecommendation() else shownLabel
                     val wanted = ticks?.wanted?.get(c.keys)
                     val nativeBox = (p.claudeCheckboxAction != null || wanted != null) &&
@@ -2977,7 +2986,7 @@ internal fun PromptCard(
                     val withdraw = ticks?.submit == c.keys
                     val pending = withdraw || ticks?.sending?.contains(c.keys) == true
                     val label = when {
-                        withdraw -> "Withdraw ${c.label}"
+                        withdraw -> "Withdraw $displayLabel"
                         nativeBox -> option.trimStart().let { it.drop(if (it.startsWith("[")) 3 else 1).trimStart() }
                         else -> option
                     }
@@ -3003,7 +3012,7 @@ internal fun PromptCard(
                                         modifier = Modifier.testTag(if (first) "choice-label-focused" else "choice-label"))
                                 }
                                 // The button under a row to type in is no description of it.
-                                (c.description ?: optionNotes[c.keys])?.takeUnless { typed && it.trim() == p.claudeCheckboxAction?.label }?.let { note ->
+                                (p.displayChoiceNote(c) ?: optionNotes[c.keys])?.takeUnless { typed && it.trim() == p.claudeCheckboxAction?.label }?.let { note ->
                                     // 2.2.2: the description under its label, smaller and quieter, one paragraph.
                                     OptionNote(note, if (first) Palette.OnBlue.copy(alpha = 0.9f) else Palette.Muted)
                                 }

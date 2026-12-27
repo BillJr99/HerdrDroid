@@ -3,12 +3,13 @@ package com.billmongan.herdrdroid
 import com.billmongan.herdrdroid.herdr.LogQuestionState
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
 
 /**
  * 2.3.7 slice 1: connects [StructuredQuestions] to the open pane's live session log (and Claude's
- * isolated ask-tail cache) so cards come from the agent's own record when available, while keeping
- * screen fallback when the log is missing or unreadable.
+ * isolated ask-tail cache) so cards show words from the agent's own record when available, while
+ * keeping screen fallback when the log is missing or unreadable.
  */
 internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, agent: String?): LogQuestionState {
     if (!StructuredQuestions.isStructuredAgent(agent)) return LogQuestionState.Unavailable
@@ -23,7 +24,10 @@ internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, ag
             // fall back to the isolated ask-tail read when the log has no newer answered call.
             if (agent.equals("claude", true) && (state as? LogQuestionState.Clear)?.lastAnswered == null) {
                 cachedClaudeAskTail(serverId, paneId)?.let { ask ->
-                    return LogQuestionState.Open(StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true))
+                    return LogQuestionState.Open(
+                        StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true),
+                        atSessionEnd = true,
+                    )
                 }
             }
             return state
@@ -31,7 +35,10 @@ internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, ag
     }
     if (agent.equals("claude", true)) {
         cachedClaudeAskTail(serverId, paneId)?.let { ask ->
-            return LogQuestionState.Open(StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true))
+            return LogQuestionState.Open(
+                StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true),
+                atSessionEnd = true,
+            )
         }
     }
     return LogQuestionState.Unavailable
@@ -44,17 +51,21 @@ internal fun AppViewModel.applyStructuredCard(
     pane: Pane,
     card: Prompt?,
     blocked: Boolean,
+    screen: String? = null,
 ): Prompt? {
     val state = logQuestionState(serverId, paneId, pane.agent)
-    return StructuredQuestions.resolve(card, state, pane.agent, blocked)?.forCard()
+    return StructuredQuestions.resolve(card, state, pane.agent, blocked, screen)?.forCard()
 }
 
 /**
- * Point 3: returns a log-backed Checking card when an open question call exists in the session log
- * while the terminal screen is temporarily unreadable.
+ * Point 3 + M1/M2: returns a log-backed Checking card when a single-step open question call exists
+ * in the session log while the terminal screen is temporarily unreadable, provided the pane is
+ * waiting (NEEDS_YOU) or the open call is the last item of the session.
  */
 internal fun AppViewModel.structuredCheckingCard(paneId: String): Prompt? {
     val pane = pane(paneId) ?: return null
-    val open = (logQuestionState(current?.id, paneId, pane.agent) as? LogQuestionState.Open)?.question ?: return null
-    return StructuredQuestions.toCheckingCard(open, pane.agent).forCard()
+    val state = logQuestionState(current?.id, paneId, pane.agent) as? LogQuestionState.Open ?: return null
+    val blocked = shownStatus(pane) == Status.NEEDS_YOU
+    if (!blocked && !state.atSessionEnd) return null
+    return StructuredQuestions.toCheckingCard(state.question, pane.agent)?.forCard()
 }

@@ -8396,14 +8396,13 @@ class AppViewModel internal constructor(
             detectPrompt(recovered, blocked, currentPane.agent, versionFor(server, pane.agent))?.takeIf { it.recoveredClippedApproval }
         } else {
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
-            val evaluated0 = if (currentPane.agent.equals("claude", true)) {
+            val evaluated = if (currentPane.agent.equals("claude", true)) {
                 com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
             } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) {
                 // 2.3.1: a card that shows only the part in the box is answered for that box, whatever the log says by now.
                 if (!shown.ompFromLog) com.billmongan.herdrdroid.herdr.withOmpLog(detected, emptyList())
                 else withPiLogNow(h, detected, currentPane).also { p -> if (!isCurrent(h) || p?.ompFromLog != true) return null }
             } else detected
-            val evaluated = if (detected != null) applyStructuredCard(server, pane.id, currentPane, evaluated0, currentPane.status == Status.NEEDS_YOU) else evaluated0
             evaluated ?: if (currentPane.status == Status.NEEDS_YOU &&
                 (shown.topOffScreen || shown.rebuiltTallDialog) &&
                 !shown.recoveredClaudeAsk && !shown.recoveredClippedApproval) {

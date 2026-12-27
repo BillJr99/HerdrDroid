@@ -1127,7 +1127,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
     val raw = if (pane.agent.equals("claude", true))
         com.billmongan.herdrdroid.herdr.withLoggedAskReview(card, parseText, pendingClaudeAsk(current?.id, paneId), clippedClaudeAsk(current?.id, paneId))?.forCard()
     else if (pane.agent in OMP_ASK_AGENTS) withPiLogRead(card, current?.id, paneId) else card
-    return applyStructuredCard(current?.id, paneId, pane, raw, cardStatus(pane) == Status.NEEDS_YOU)
+    return applyStructuredCard(current?.id, paneId, pane, raw, cardStatus(pane) == Status.NEEDS_YOU, parseText)
 }
 
 internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, agent: String, screenText: String? = null): Prompt? {
