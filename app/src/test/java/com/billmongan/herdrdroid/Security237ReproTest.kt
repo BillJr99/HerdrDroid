@@ -82,7 +82,7 @@ class Security237ReproTest {
                 // Wait until tick 1 finishes and tick 2 triggers app lock while tick 2 and Submit remain queued.
                 drainWithTime { vm.locked }
                 assertTrue("app should be locked while tick 2 and Submit are queued", vm.locked)
-                assertEquals(2, card.display.sending.size)
+                assertTrue("the lock stops every queued step", card.display.sending.isEmpty())
                 val sentAtLock = sent.toList()
                 // Unlock the app; queued ticks and Submit tapped before lock must NOT fire automatically.
                 vm.opened()
