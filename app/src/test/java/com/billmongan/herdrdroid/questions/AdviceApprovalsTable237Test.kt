@@ -154,8 +154,12 @@ class AdviceApprovalsTable237Test {
             fun read(time: Long, current: AdviceQuestion = q, seen: Long? = null) =
                 readQuestionHints("coordinator/$id $time $o", listOf(current), "new", coordinator = lead,
                     observed = { _, _ -> seen })[current]
-            assertTrue(read(1100).marks(label))
+            assertNull(read(1100))
+            assertTrue(read(1100, seen = 1000).marks(label))
             assertTrue(read(900, seen = 800).marks(label))
+            assertNull(read(1100, seen = 1200))
+            o.put("question", q.question)
+            assertTrue(read(1100).marks(label))
             assertNull(read(900))
             assertNull(read(1600))
             assertNull(read(1100, q.copy(options = listOf(label, label))))

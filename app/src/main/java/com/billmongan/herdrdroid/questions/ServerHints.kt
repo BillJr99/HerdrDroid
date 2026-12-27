@@ -39,6 +39,9 @@ private fun String.foldSpaces() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 internal fun String.hintTime() = substringAfter(' ').substringBefore(' ').toLongOrNull() ?: 0L
 internal fun String.hintJson() = substringAfter(' ').let { if (hintTime() > 0) it.substringAfter(' ') else it }
 
+internal fun AdviceQuestion.matchesWholeQuestion(words: String) = question.foldSpaces() == words.foldSpaces()
+
+/** Find a candidate. A permission heading alone still needs live occurrence proof in readQuestionHints. */
 internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuestion>): AdviceQuestion? {
     val digest = o.opt("digest") as? String ?: return null
     val question = o.opt("question") as? String ?: return null
@@ -46,7 +49,7 @@ internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuesti
     if (!hash.matches(digest) || file != "coordinator/$id" ||
         id != "P-" + digest.take(16) && !id.matches(Regex("[a-f0-9]{32}"))) return null
     return open.singleOrNull { q ->
-        q.pane.id == o.opt("pane") && (q.question.foldSpaces() == question.foldSpaces() ||
+        q.pane.id == o.opt("pane") && (q.matchesWholeQuestion(question) ||
             q.permission && q.heading.foldSpaces() == question.foldSpaces())
     }
 }

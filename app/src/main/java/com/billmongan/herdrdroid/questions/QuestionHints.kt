@@ -140,7 +140,12 @@ internal fun readQuestionHints(
                 continue
             }
             if (q.permission && direct == null) {
-                val start = observed(q, o.optString("digest")) ?: q.openedMs
+                val seen = observed(q, o.optString("digest"))
+                if (seen == null && !q.matchesWholeQuestion(o.optString("question"))) {
+                    reject("The recommendation does not identify this command.")
+                    continue
+                }
+                val start = seen ?: q.openedMs
                 if (start <= 0 || written < start) {
                     reject("The recommendation predates this permission or has no verified time.")
                     continue
