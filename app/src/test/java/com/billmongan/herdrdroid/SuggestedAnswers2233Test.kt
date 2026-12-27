@@ -61,6 +61,7 @@ class SuggestedAnswers2233Test {
     private fun checkAdvice(mode: AdviceMode) = rig {
         vm.changeCoordinatorAdvice(a.server.id, mode)
         coordinator()
+        adviceChecked()
         a.ask("Q-1")
         a.suggest("Q-1", "no", by = "lead", reason = "It is not needed.")
         val directory = File(a.hints, "coordinator").apply { mkdirs() }
