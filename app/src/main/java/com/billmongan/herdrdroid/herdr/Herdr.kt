@@ -5541,9 +5541,12 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
     if (action == "submit") {
         val summaries = body.filter { it != "┃" }.map { it.removePrefix("┃  ") }
         if (summaries.size != titles.size - 1 || summaries.indices.any { !summaries[it].startsWith(titles[it] + ": ") }) return null
-        val ready = summaries.none { it.endsWith("(not answered)") }
+        val reviewTabs = tabs.mapIndexed { i, tab ->
+            if (tab.submit) tab else tab.copy(done = !summaries[i].endsWith("(not answered)"))
+        }
+        val ready = reviewTabs.all { it.submit || it.done }
         return Prompt("Review answers", if (ready) listOf(Choice("Submit answers", "enter", false)) else emptyList(),
-            region = summaries, parts = QuestionParts(tabs, summaries.map { QBlock(QKind.TEXT, it) }),
+            region = summaries, parts = QuestionParts(reviewTabs, summaries.map { QBlock(QKind.TEXT, it) }),
             openCodeForm = true, openCodeQuestionFrame = identity)
     }
     val split = (bar + 2 until footer - 1).firstOrNull { rows[it] == "┃" } ?: return null

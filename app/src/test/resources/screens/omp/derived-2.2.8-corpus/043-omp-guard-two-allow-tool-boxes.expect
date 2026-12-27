@@ -1,3 +1,5 @@
 card: options
 blocked: true
+heading: Allow tool: bash
+options: Approve | Approve bash for this session | Deny | Type to deny and steer
 source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)

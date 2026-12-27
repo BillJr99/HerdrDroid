@@ -1,3 +1,5 @@
 card: options
 blocked: true
-source: Claude AskUserQuestion dialog from the 2.x captures, read from the screen.
+heading: What should happen if the sample task still has work left to do after the current step finishes?
+options: Wait for completion | Try again | Type something. | Chat about this
+source: Claude AskUserQuestion dialog from the captured multi-question flow, read from the screen.
