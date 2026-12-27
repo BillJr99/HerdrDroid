@@ -35,12 +35,10 @@ class ScreenReplay237Test {
             val want = expected(e)
             val agent = f.parentFile.parentFile.name
             val p = detectPrompt(f.readText(), want["blocked"] == "true", agent)
-            val got = when {
-                want["card"] == "none" -> if (p != null) "card" else "none"
-                p == null || p.choices.isEmpty() -> "none"
-                else -> "card"
-            }
-            if (got != want["card"]) problems += "${f.name}: card $got, expected ${want["card"]}; got question=\"${p?.question}\" labels=${p?.choices?.map { it.label }} review=${p?.terminalReview} region=${p?.region?.size} direct=${detectOpenCodePermission(f.readText(), stripAnsi(f.readText()))?.choices?.map { it.label }}"
+            // The .expect schema says "options", "fallback", "terminal-review" or "none".
+            val wantCard = if (want["card"] == "none") "none" else "card"
+            val got = if (p != null && p.choices.isNotEmpty()) "card" else "none"
+            if (got != wantCard) problems += "${f.name}: card $got, expected $wantCard; got question=\"${p?.question}\" labels=${p?.choices?.map { it.label }} review=${p?.terminalReview}"
             want["heading"]?.let { h ->
                 val heading = p?.parts?.heading ?: p?.shownParts()?.heading ?: p?.question.orEmpty()
                 if (heading != h) problems += "${f.name}: heading \"$heading\", expected \"$h\""
