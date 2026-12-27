@@ -79,18 +79,16 @@ class PluginToggleFix236UiTest {
     @Test fun l3PluginsRowFlagsAStoppedAdviceWorker() = rig {
         val p = AppPlugin.ADVICE
         a.plugins.herdr[p.id] = entry(p)
-        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("running", false).put("last_error", "it stopped") }
+        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("running", false).put("stopped_by", "command") }
         done(vm.pluginChecks.check(a.server.id))
-        vm.pluginChecks.recommendations.refresh(a.server.id, force = true)
-        quiet(a.server.id)
         rule.setContent { PluginsScreen(vm, Screen.Tabs) }
         rule.waitForIdle()
-        // Opening the list rechecks the server, which clears then refills the worker problem. Wait for
-        // that pass to finish, or the row is read mid-refresh without its suffix.
+        // A stop command says the worker stopped for a reason that is not a failed check.
+        vm.pluginChecks.recommendations.refresh(a.server.id, force = true, command = "stop")
         rule.waitUntil(10_000) {
             rule.runOnIdle {
                 !vm.pluginChecks.recommendations.busy(a.server.id) &&
-                    vm.pluginChecks.recommendations.problem(a.server.id) != null
+                    vm.pluginChecks.recommendations.problem(a.server.id) == "A command stopped the worker."
             }
         }
         rule.waitForIdle()
