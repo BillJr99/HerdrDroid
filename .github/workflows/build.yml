@@ -17,7 +17,8 @@ name: build
 
 on:
   push:
-    branches: ["**"]
+    # A try/ branch only carries a commit for quick-tests.yml, which runs a few named test classes.
+    branches: ["**", "!try/**"]
     tags: ["v*"]
     paths-ignore:
       - "release/*.apk"
@@ -27,7 +28,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -41,6 +42,7 @@ jobs:
   # Read-only (PR #31 review 8): it runs Python from the candidate tree, so it gets no write token and the
   # checkout keeps no credentials.
   repo-checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -92,10 +94,52 @@ jobs:
       - name: Robolectric prefetch tests
         run: python3 -I tools/test_prefetch_robolectric.py
 
+  # Compiles the app and its tests once. The jobs below wait for it, so a compile error costs one machine
+  # instead of eleven, and they take the compiled code from it instead of compiling again.
+  compile:
+    # A branch of this repository already had its run when it was pushed. Its pull request would run the same
+    # commit again, so only a pull request from a fork runs here. The jobs that need this one follow it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile the app and its tests
+        run: |
+          rm -rf ~/.gradle/caches/build-cache-1
+          ./gradlew --no-daemon --console=plain --build-cache compileDebugUnitTestSources
+
+      - name: Compiled code
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled
+          path: ~/.gradle/caches/build-cache-1
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
   # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
   # rises above it. Runs in parallel with the build job.
   lint:
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -116,8 +160,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # What the compile job built, as Gradle build cache entries. Without it the job only compiles again.
+      - name: Compiled code
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compiled
+          path: ~/.gradle/caches/build-cache-1
+
       - name: lintDebug
-        run: ./gradlew --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" lintDebug || true
+        run: ./gradlew --no-daemon --console=plain --build-cache "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" lintDebug || true
 
       - name: Lint error count against the baseline
         run: python3 -I tools/ci/lint_gate.py app/build/reports/lint-results-debug.txt
@@ -132,6 +184,7 @@ jobs:
           overwrite: true
 
   build:
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -192,6 +245,15 @@ jobs:
       - name: Approval queue plugin tests
         run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
 
+      - name: Recommendation, board, load and bridge plugin tests
+        run: |
+          pids=(); bad=0
+          for f in plugins/{advice,board,cogload,herdr-bridge}/tests/test_*.py; do
+            (cd "$(dirname "$f")" && timeout 300 python3 -I -m unittest discover -s . -p "$(basename "$f")") & pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p" || bad=1; done
+          exit $bad
+
       - name: Changes program tests
         run: |
           python3 -I tools/changes/test_changes.py
@@ -241,6 +303,7 @@ jobs:
   # the shard count, change the matrix and SHARDS in both jobs.
   unit-tests:
     name: unit tests shard ${{ matrix.shard }}
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -267,9 +330,29 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # What the compile job built, as Gradle build cache entries. Without it the job only compiles again.
+      - name: Compiled code
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compiled
+          path: ~/.gradle/caches/build-cache-1
+
+      # Two test classes talk to a real server. Only the shard that holds one of them starts its server.
+      - name: This shard's test classes
+        id: classes
+        run: |
+          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
+          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
+          for need in ws=WsBridgeTest herdr=BackendE2ETest; do
+            grep -q "[.]${need#*=}$" shard-classes.txt && echo "${need%%=*}=true" >> "$GITHUB_OUTPUT"
+          done
+          true
+
       # Docker Hub rate-limits the official Debian and Ubuntu base image pulls for the fixture
       # images; the Google mirror caches them and misses fall back to Docker Hub.
       - name: Docker Hub registry mirror
+        if: steps.classes.outputs.ws == 'true' || steps.classes.outputs.herdr == 'true'
         uses: docker/setup-docker-action@v5
         with:
           daemon-config: |
@@ -279,6 +362,7 @@ jobs:
 
       # A throwaway sshd behind websockify, for the SSH-over-WebSocket end-to-end test.
       - name: WebSocket test server
+        if: steps.classes.outputs.ws == 'true'
         run: |
           docker build -q -t hdws-test tools/ws-test-server
           docker run -d --name hdws-srv -p 8080:8080 hdws-test
@@ -296,6 +380,7 @@ jobs:
       # A throwaway SSH server running both the herdr TUI and herdr-core (the Herdr App's server),
       # for the backend end-to-end test.
       - name: herdr test server
+        if: steps.classes.outputs.herdr == 'true'
         run: |
           docker build -q -t hc-e2e tools/hc-e2e
           mkdir -p e2e/hckeys && chmod 777 e2e/hckeys
@@ -306,45 +391,6 @@ jobs:
           echo "HD_HC_PORT=2222" >> "$GITHUB_ENV"
           echo "HD_HC_KEY=$PWD/e2e/hckeys/id" >> "$GITHUB_ENV"
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
-
-      - name: Transcript reader tests
-        run: |
-          python3 -I tools/transcript-tests/test_vibe_reader.py
-          python3 -I tools/transcript-tests/test_claude_questions.py
-          python3 -I tools/transcript-tests/test_bg_task_viewer.py
-          python3 -I tools/transcript-tests/test_test_results.py
-          python3 -I tools/transcript-tests/test_find_chats.py
-
-      - name: Hermes Telegram plugin tests
-        working-directory: plugins/hermes-telegram/tests
-        run: python3 -I -m unittest discover -s . -p 'test_*.py'
-
-      - name: Approvals plugin tests
-        working-directory: plugins/approvals/tests
-        run: python3 -I -m unittest discover -s . -p 'test_*.py'
-
-      - name: Approval code plugin tests
-        run: python3 -I plugins/approval-code/tests/test_user_totp.py
-
-      - name: Approval queue plugin tests
-        run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
-
-      - name: Changes program tests
-        run: |
-          python3 -I tools/changes/test_changes.py
-          python3 -I tools/changes/test_secret_names.py
-          python3 -I tools/changes/test_proof.py
-
-      - name: Run as me program tests
-        run: python3 -I tools/run-as-me/test_run_as_me.py
-
-      - name: Undo to here program tests
-        run: |
-          python3 -I tools/checkpoint/test_checkpoint.py
-          python3 -I tools/checkpoint/test_checkpoint_secrets.py
-
-      - name: OpenCode use reader tests
-        run: python3 -I tools/opencode-use/test_opencode_use.py
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
       # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,
@@ -383,13 +429,11 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail
-          python3 -I tools/test-shards/shards.py list --shard ${{ matrix.shard }} --of "$SHARDS" > shard-classes.txt
-          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < shard-classes.txt) test classes"
           args=()
           while read -r c; do args+=(--tests "$c"); done < shard-classes.txt
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          if ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
+          if ./gradlew --no-daemon --console=plain --build-cache -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}" 2>&1 | tee "$log"; then
             exit 0
           else
             status=$?
@@ -418,7 +462,7 @@ jobs:
 
           echo "::warning::Retrying testDebugUnitTest once after a transient dependency download failure"
           sleep 20
-          ./gradlew --no-daemon --console=plain -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
+          ./gradlew --no-daemon --console=plain --build-cache -Proborazzi.test.verify=true testDebugUnitTest "${args[@]}"
 
       - name: Test results
         if: always()
@@ -451,7 +495,7 @@ jobs:
   unit-tests-summary:
     name: unit tests summary
     needs: unit-tests
-    if: always()
+    if: always() && (needs.unit-tests.result != 'skipped' || github.event_name != 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -521,6 +565,7 @@ jobs:
 
   # The Compose UI tests again, on a real Android emulator (instrumented).
   ui-emulator:
+    needs: compile
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -532,6 +577,14 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # What the compile job built, as Gradle build cache entries. Without it the job only compiles again.
+      - name: Compiled code
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compiled
+          path: ~/.gradle/caches/build-cache-1
 
       # The emulator's data partition needs several GB; the runner's preinstalled toolchains it
       # doesn't use are removed first.
@@ -557,7 +610,7 @@ jobs:
           disable-animations: true
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+          script: bash tools/ci/emulator_boot.sh ./gradlew --no-daemon --console=plain --build-cache connectedDebugAndroidTest
 
       - name: Emulator test reports
         if: always()
