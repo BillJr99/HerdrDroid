@@ -42,7 +42,8 @@ internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: Tm
     return false.takeIf { answer?.privateAgents != null || probe == null && current }
 }
 
-private fun Pane.matchesName(name: String) = listOf(agent, tabLabel, serverTabLabel).any {
+private fun Pane.matchesName(name: String) =
+    (name.equals("hermes", true) && com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(this)) || listOf(agent, tabLabel, serverTabLabel).any {
     it.equals(name, true) || it?.startsWith("$name-", true) == true
 }
 

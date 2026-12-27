@@ -6,6 +6,8 @@ import com.billmongan.herdrdroid.notify.WidgetState
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.Waiting
 import com.billmongan.herdrdroid.questions.bangCardsWaiting
+import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.distinctWaitingRows
 import com.billmongan.herdrdroid.store.AppPrefs
 
@@ -24,7 +26,7 @@ internal fun AppViewModel.serverWaitingCount(serverId: String): Int {
             additionalGatewayPrompts.forEach { add(Waiting.Gateway(it, 0L)) }
         }
     }
-    val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && it.status == Status.NEEDS_YOU }
+    val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && it.waitsOnTerminal() }
     val bang = if (onOpen) bangCardsWaiting() else 0
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size + bang +
         waiting.open().count { it.serverId == serverId } +
@@ -47,4 +49,24 @@ internal fun AppViewModel.syncWidgetWaitingCounts() {
     if (updated != before.servers) {
         prefs.widgetState = before.copy(servers = updated).save()
     }
+}
+
+/** A gateway wait can promote a finished Hermes session in the drawer. Its terminal has no question to read. */
+internal fun AppViewModel.Session.waitsOnTerminal() = status == Status.NEEDS_YOU &&
+    !(pane.agent == "hermes" && pane.status != Status.NEEDS_YOU)
+
+internal fun AppViewModel.countWaiting(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
+    fun mine(server: String, pane: String) = own?.pane(server, pane) == true
+    val entries = visibleQuestions().filter { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
+    val rows = buildList<Waiting> {
+        entries.forEach { add(Waiting.Question(it)) }
+        hermesPromptCards.filterNot { own?.draws(it.key.sessionId, it.key.promptId) == true }
+            .forEach { add(Waiting.Hermes(it)) }
+        additionalGatewayPrompts.filterNot { own?.draws(it.sessionId, it.promptId) == true }
+            .forEach { add(Waiting.Gateway(it, 0L)) }
+    }
+    val blocked = sessions().count { !it.pane.isProbe && it.waitsOnTerminal() && !mine(it.server.id, it.pane.id) }
+    return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size +
+        bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
+        waiting.count(own)
 }

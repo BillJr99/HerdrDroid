@@ -40,8 +40,9 @@ internal class ChatOwn(
     val asks: Set<String>,
     /** The Hermes prompts in the chat, as session and prompt id. */
     private val hermes: Set<Pair<String, String>>,
+    private val mirror: String? = null,
 ) {
-    fun pane(server: String, pane: String) = server == serverId && pane == of.id
+    fun pane(server: String, pane: String) = server == serverId && (pane == of.id || pane == mirror)
     fun draws(session: String, prompt: String) = session to prompt in hermes
 }
 
@@ -54,7 +55,13 @@ internal fun AppViewModel.chatOwn(pane: Pane, liveSession: String?): ChatOwn? {
         else -> hermesGatewayPrompts.map { it.sessionId to it.promptId }
     }
     val asks = waiting.chat.rows(server, pane, newestText(pane)).map { it.noteKey }
-    return ChatOwn(server, pane, asks.toSet(), hermes.toSet())
+    val entries = visibleQuestions()
+    val key = "$server|${pane.id}"
+    val other = if (entries.any { it.key == key && it.state == com.billmongan.herdrdroid.questions.EntryState.READY }) {
+        val pairs = com.billmongan.herdrdroid.questions.hermesCopies(entries)
+        (pairs[key] ?: pairs.entries.firstOrNull { it.value == key }?.key)?.removePrefix("$server|")
+    } else null
+    return ChatOwn(server, pane, asks.toSet(), hermes.toSet(), other)
 }
 
 /**

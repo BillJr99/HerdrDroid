@@ -17,8 +17,10 @@ internal data class PromptWait(
     val state: EntryState = EntryState.READY,
     val attached: Boolean = false,
     val index: Int = -1,
+    val paneId: String? = null,
 )
 
+private fun PromptWait.identity() = if (kind == "approval") words else fold(words)
 private fun fold(words: String): String = words.trim().lowercase().replace(Regex("\\s+"), " ")
 
 /** Prefer an attached chat over a gateway prompt, then a gateway prompt over a summary. */
@@ -28,18 +30,20 @@ internal fun distinctWaits(copies: List<PromptWait>): List<PromptWait> {
     val best = named.groupBy { Triple(it.serverId, it.sessionId, it.promptId) }.values.map { group ->
         group.maxBy { if (!it.answerable) 0 else if (it.attached) 2 else 1 }
     }
-    val summaries = unnamed.distinctBy { Triple(it.serverId to it.sessionId, it.kind, fold(it.words)) }
+    val summaries = unnamed.distinctBy { Triple(it.serverId to it.sessionId, it.kind to it.paneId, it.identity()) }
     return best + summaries.filterNot { summary ->
         named.any {
             it.serverId == summary.serverId && (summary.kind.isEmpty() || it.kind == summary.kind) &&
-                if (summary.sessionId.isNullOrBlank()) fold(it.words) == fold(summary.words)
+                if (summary.sessionId.isNullOrBlank()) it.identity() == summary.identity()
                 else it.sessionId == summary.sessionId
         }
     }
 }
 
 /** Gateway snapshots belong to the open server. Only compare pane text for Hermes prompts without a gateway id. */
-internal fun distinctWaitingRows(rows: List<Waiting>, gatewayServer: String?): List<Waiting> {
+internal fun distinctWaitingRows(all: List<Waiting>, gatewayServer: String?): List<Waiting> {
+    val copiesByKey = hermesCopies(all.filterIsInstance<Waiting.Question>().map { it.entry })
+    val rows = all.filterNot { it is Waiting.Question && it.entry.key in copiesByKey }
     val server = gatewayServer ?: rows.filterIsInstance<Waiting.Hermes>().firstOrNull()?.card?.serverId.orEmpty()
     val copies = rows.mapIndexedNotNull { index, row ->
         when (row) {
@@ -55,11 +59,11 @@ internal fun distinctWaitingRows(rows: List<Waiting>, gatewayServer: String?): L
             is Waiting.Question -> with(row.entry) {
                 val p = prompt ?: return@mapIndexedNotNull null
                 if (!p.hermesTelegram && source.pane.agent != "hermes") return@mapIndexedNotNull null
-                val command = p.parts?.command
+                val command = p.hermesApprovalText()
                 val words = command ?: if (p.hermesTelegram) p.parts?.details?.firstOrNull() else p.question
                 if (words.isNullOrBlank() || state == EntryState.ANSWERED) null else
                     PromptWait(source.serverId, kind = if (command == null) "clarify" else "approval",
-                        words = words, state = state, index = index)
+                        words = words, state = state, index = index, paneId = source.pane.id.takeIf { command != null })
             }
             else -> null
         }
