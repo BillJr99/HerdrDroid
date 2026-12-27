@@ -159,7 +159,7 @@ class AdviceInPlace237Test {
             val after = f.vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
             assertTrue("prefs hold after the flip",
                 "${asked.id}:${asked.digest}" in after.getStringSet(f.vm.current!!.id, null).orEmpty())
-            val again = adviceForPrompt(f.vm.current!!.id, f.vm.pane("p1"), prompt).single()
+            val again = adviceForPrompt(f.vm.current!!.id, checkNotNull(f.vm.pane("p1")), prompt).single()
             assertEquals("same key after the flip", "${asked.id}:${asked.digest}", "${again.id}:${again.digest}")
             assertTrue("pending with the original prompt",
                 f.vm.adviceRequestOut(f.vm.current!!.id, "p1", prompt))
