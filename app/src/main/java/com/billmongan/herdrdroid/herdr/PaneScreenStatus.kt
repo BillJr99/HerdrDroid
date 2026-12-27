@@ -84,6 +84,13 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
 internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): List<Pane> {
     val askable = screenAskable(list).map { it.id }.toSet()
     return list.map { p ->
+        // hd236-gone-elsewhere: a blocked pane whose full, settled screen shows an empty composer and no
+        // dialog asks nothing (the question was answered elsewhere, or herdr never cleared its status). The
+        // display-only flag makes the drawer and badge show idle until the next list that proves otherwise.
+        if (p.status == Status.NEEDS_YOU && !p.isProbe && isStaleBlockedStatus(p.agent, p.status, tails[p.id])) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: herdr says blocked, but its screen shows an empty composer and no dialog; showing it as idle")
+            return@map p.copy(openCodeStaleBlock = true)
+        }
         // 2.2.0: herdr's "blocked" on OpenCode with its normal input box on screen and no dialog
         // (after an error, or after /new) is not a question: shown idle, sends unchanged.
         if (isOpenCode(p.agent) && p.status == Status.NEEDS_YOU) {

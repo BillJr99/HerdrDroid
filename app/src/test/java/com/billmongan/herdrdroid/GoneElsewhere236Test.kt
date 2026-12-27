@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.questions.QuestionsAggregator
 import com.billmongan.herdrdroid.ui.AgentScreen
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -78,6 +79,22 @@ class GoneElsewhere236Test {
         now += 2_000
         agg.update(emptyList())
         assertNull("gone within two seconds of the server showing no question", agg.entry(src.key))
+    }
+
+    /** Point 10 in the drawer too: a stale blocked pane shows idle, not a red question mark. */
+    @Test fun aStaleBlockedPaneShowsIdleAndCountsForNothing() {
+        val rig = QuestionsAllServers2215Test.Rig("claude", cleanupMenu)
+        try {
+            rig.read()
+            assertEquals(EntryState.READY, rig.entry(rig.a)?.state)
+            rig.a.frame = resource("/screens/claude/live-2026-11-30-empty/empty.ansi")
+            runBlocking { rig.vm.refreshPanes() }
+            assertEquals(Status.IDLE, rig.vm.sessions().single { it.server.id == rig.a.id }.status)
+            rig.read()
+            assertEquals(0, rig.vm.openQuestionCount())
+        } finally {
+            rig.close()
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
