@@ -8353,7 +8353,7 @@ class AppViewModel internal constructor(
      * send"): the occupant and screen digests of the very reads the card was checked against.
      * The guard is null on herdr-core, which has no such reads.
      */
-    private suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
+    internal suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
@@ -8476,14 +8476,27 @@ class AppViewModel internal constructor(
     @Volatile internal var answerRereadMs = 250L
 
     /**
+     * hd236 B: Hermes redraws up to a minute late, so a cut approval's moves wait up to 90 s for the
+     * highlight, polling every step. Test knobs; production stays at 45 steps of 2 s.
+     */
+    @Volatile internal var hermesCutWaitTries = 45
+    @Volatile internal var hermesCutWaitPollMs = 2000L
+
+    /** hd236 H1/H2: one cut-approval wait for each pane; the state lives in HermesCutWait.kt. */
+    internal val hermesCutStates =
+        java.util.concurrent.ConcurrentHashMap<Pair<String, String>, HermesCutState>()
+
+    /**
      * 2.2.20: sends [moves] and reads the screen until it shows [shown]'s dialog with the focus on [choice]. Returns the
      * guard of that read for the Enter, or null when no read showed it: then nothing more is sent.
      */
     private suspend fun CardTarget.moveToChoice(h: Herdr, shown: Prompt, choice: com.billmongan.herdrdroid.herdr.Choice,
-        moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit): CardGuard? {
+        moves: List<String>, guard: CardGuard, onViewport: (String) -> Unit,
+        waitPollMs: Long = answerRereadMs, waitTries: Int = 3,
+    ): CardGuard? {
         sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
-        repeat(3) {
-            withContext(Dispatchers.Default) { delay(answerRereadMs) }
+        repeat(waitTries) { _ ->
+            withContext(Dispatchers.Default) { delay(waitPollMs) }
             if (locked || !isCurrent(h)) return null
             freshAnswerGuarded(h, shown, onViewport = onViewport,
                 fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
@@ -8673,7 +8686,7 @@ class AppViewModel internal constructor(
      * the check on the computer typed nothing, the card is no longer held as answered (a new tap on
      * the same question can go), and the error says so: [answerOnce] reports it and reads the card again.
      */
-    private suspend fun sendCheckedCardInput(
+    internal suspend fun sendCheckedCardInput(
         h: Herdr, server: String, paneId: String, fresh: Prompt?, input: CardInput,
         guard: CardGuard?, connection: Any, permit: WritePermit? = null,
         remembered: Boolean = true,
@@ -9495,8 +9508,16 @@ class AppViewModel internal constructor(
             return
         }
         fun report(message: String) { flash(message); feedback?.invoke(message) }
+        // hd236 H1/H2: the cut wait's tap side lives in HermesCutWait.kt ([noteCutTap]).
+        if (noteCutTap(target, prompt, choice, paneId) { report(it) }) return
         // Require explicit confirmation for standing permissions. Never grant them by voice.
-        val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice)
+        // hd236: Allow once on a cut command asks once more: the rest of the command is not shown.
+        val cutAsk = if (prompt.hermesCutApproval && choice.label == "Allow once" && !confirmed) {
+            val k = com.billmongan.herdrdroid.herdr.menuKeys(prompt, choice)
+            com.billmongan.herdrdroid.herdr.ApproveAllAsk(choice.label, k,
+                if (k == null) "Not sent: the app can't tell which keys pick this option. Use the terminal." else null)
+        } else null
+        val ask = com.billmongan.herdrdroid.herdr.approveAllAsk(prompt, choice) ?: cutAsk
         if (ask != null && (!confirmed || voiceAllowed != null)) {
             if (voiceAllowed != null) { report(ask.reason ?: if (choice.changes) "Not sent by voice: it changes or deletes something. Use the card." else "Not sent by voice: it approves from now on. Use the card."); return }
             approveAllPending = ApproveAllPending(paneId, target?.server ?: current?.id, prompt, choice, target, ask, feedback)
@@ -9685,8 +9706,24 @@ class AppViewModel internal constructor(
                 }
             } else {
                 // 2.2.20: the arrows first, then Enter under the check of a read that shows the chosen row focused.
-                val focused = if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
-                    else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard)) { priorViewport = it } ?: run {
+                // hd236 H1/H2: a cut approval's wait sends arrows once and Enters only on a fresh-seen
+                // highlight; taps meanwhile only retarget it. Its nulls are already reported.
+                val cutWait = fresh.hermesCutApproval
+                val focused = if (cutWait) {
+                    try {
+                        cutApprovalWait(h, target, fresh, choice, keys, checkNotNull(guard), { priorViewport = it }, { report(it) })
+                            ?: return@answerOnce
+                    } catch (e: CardChanged) {
+                        // hd236: the box changed under the cut wait's send. The wait's keys are
+                        // stale: never send them, drop the pane's state, and say what changed.
+                        hermesCutStates.remove(target.server to paneId)
+                        readAfter(target.server, paneId)
+                        report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
+                        return@answerOnce
+                    }
+                } else if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
+                else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it })
+                    ?: run {
                         reread(ROW_NOT_FOCUSED_NOTE)
                         return@answerOnce
                     }
