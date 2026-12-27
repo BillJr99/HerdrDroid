@@ -10101,7 +10101,7 @@ class AppViewModel internal constructor(
             suspend fun send(input: CardInput, permit: WritePermit = WritePermit { current() }) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection, permit, remembered = false)
             }
-            // H1 (claude review): every read between the keys must still be the card's own question.
+            // Every read between the keys must still be the card's own question.
             // A new question with the same option keys would otherwise take the note and the Enter.
             fun sameQuestion(live: Prompt): Boolean {
                 if (live.codexQuestion != prompt.codexQuestion || live.claudeAsk != prompt.claudeAsk ||

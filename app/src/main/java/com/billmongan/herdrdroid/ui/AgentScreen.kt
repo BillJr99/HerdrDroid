@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.billmongan.herdrdroid.quotaOffline
@@ -3092,12 +3093,13 @@ internal fun PromptCard(
                 } else {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Note for \"${picked.label}\"", color = Palette.Muted, fontSize = 13.sp)
-                        // M1 (claude review): the note belongs to one option; pick which, the highlighted one first.
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            p.choices.forEach { c ->
+                        // The note belongs to one option: pick which, the highlighted one first. One below the other, labels can be long.
+                        p.choices.forEach { c ->
+                            androidx.compose.runtime.key(c.keys) {
                                 TextButton(
                                     onClick = { picked = c }, enabled = !sending,
-                                    modifier = Modifier.testTag("question-note-option-${c.keys}"),
+                                    modifier = Modifier.fillMaxWidth().testTag("question-note-option-${c.keys}")
+                                        .semantics { this.selected = c == picked },
                                 ) {
                                     Text(c.label, fontSize = 12.sp,
                                         fontWeight = if (c == picked) FontWeight.SemiBold else FontWeight.Normal)
