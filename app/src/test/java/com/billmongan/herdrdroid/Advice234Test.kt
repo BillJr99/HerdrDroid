@@ -328,7 +328,9 @@ class Advice234Test {
         look(); later(); later()
         assertNull(advice())
         val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
-        assertEquals(2, requests.map { JSONObject(it).getString("id") }.distinct().size)
+        val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
+        assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
+            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
