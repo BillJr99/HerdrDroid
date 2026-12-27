@@ -155,7 +155,7 @@ class SubmitReceipt2232Test {
             drainUntil { !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING }
             assertNull("${vm.heldAnswer("fixture", "p1")?.note}", vm.heldAnswer("fixture", "p1"))
             assertTrue("it waited", android.os.SystemClock.elapsedRealtime() - began > 20_000)
-            assertEquals("$sent", 1, sent.count { it == "enter" })
+            assertEquals("one command, one Enter: $sent", 1, sent.sumOf { Regex("\\benter\\b").findAll(it).count() })
         } } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
