@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 internal class WaitingPreview(private val vm: AppViewModel) {
     private var saved by mutableStateOf<List<QuestionEntry>>(emptyList())
     private var load: Job? = null
+    private val loaded = mutableSetOf<String>()
 
     private val readDuringLoad = mutableSetOf<String>()
 
@@ -30,14 +31,20 @@ internal class WaitingPreview(private val vm: AppViewModel) {
         readDuringLoad.clear()
         load?.cancel()
         load = null
+        loaded.clear()
         saved = emptyList()
     }
 
     fun warm() {
-        if (vm.locked || load != null) return
+        if (vm.locked) return
         val servers = vm.servers
+        val ids = servers.mapTo(mutableSetOf()) { it.id }
+        if (ids == loaded) return
+        load?.cancel()
+        loaded.retainAll(ids)
+        saved = saved.filter { it.source.serverId in ids }
         load = vm.viewModelScope.launch {
-            for (server in servers) {
+            for (server in servers.filterNot { it.id in loaded }) {
                 val entries = withContext(Dispatchers.IO) {
                     val raw = vm.chatStore?.loadScreens(server.id) ?: return@withContext emptyList()
                     val kept = KeptScreens.decode(raw, System.currentTimeMillis(), SystemClock.elapsedRealtime())
@@ -45,7 +52,10 @@ internal class WaitingPreview(private val vm: AppViewModel) {
                     previews(server.id, server.label, kept)
                 }
                 if (vm.locked) return@launch
-                if (server in vm.servers) saved += entries.filterNot { it.key in readDuringLoad }
+                if (server in vm.servers) {
+                    loaded += server.id
+                    saved += entries.filterNot { it.key in readDuringLoad }
+                }
             }
             readDuringLoad.clear()
         }

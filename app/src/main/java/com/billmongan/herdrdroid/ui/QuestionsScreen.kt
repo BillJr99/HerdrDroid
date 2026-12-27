@@ -541,7 +541,16 @@ internal fun QuestionsList(
                 })
             }
             add(Slot(w.key) { when (w) {
-                is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
+                is Waiting.Question -> if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
+                    // Plain text only. A saved command cannot offer actions, hints or reminders.
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(w.entry.source.pane.tabName, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                            Text(w.entry.prompt.reminderQuestion(), color = Palette.Ink)
+                            Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
+                        }
+                    }
+                } else KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), ticks = e.prompt?.let { ticks(e, it) },
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
@@ -568,7 +577,7 @@ internal fun QuestionsList(
                     onOpen = { onMessageOpen(w.message) })
                 is Waiting.Command -> bangCard(w.card)
             }
-                remind(w)
+                if (w !is Waiting.Question || w.entry.state != EntryState.READING) remind(w)
             })
         }
         if (top != null && !topFirst) add(Slot("recommended") { top() })
@@ -752,10 +761,6 @@ private fun QuestionEntryCard(
             val p = e.prompt
             when {
                 e.state == EntryState.ANSWERED -> Unit
-                e.state == EntryState.READING && p != null -> {
-                    PromptQuestion(p, pane.agentName)
-                    Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
-                }
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {
                     Text("The app couldn't read a question on this pane's screen.", color = Palette.Muted, fontSize = 13.sp)
