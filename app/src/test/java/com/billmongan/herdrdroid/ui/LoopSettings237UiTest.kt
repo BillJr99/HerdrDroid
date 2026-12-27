@@ -178,7 +178,7 @@ fi
                     val (code, out) = startRealProgram(root, fakeHerdr, command, input)
                     com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
                 }
-                command.startsWith("install -d -m 700 ") ->
+                command.startsWith("install -d -m 700 ") || command.contains(".token.XXXXXX") ->
                     com.billmongan.herdrdroid.ssh.ExecResult(runShell(command, input), "", "")
                 else -> null
             }
