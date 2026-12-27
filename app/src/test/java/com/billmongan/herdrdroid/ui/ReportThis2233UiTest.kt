@@ -299,7 +299,8 @@ class ReportThis2233UiTest {
             rule.runOnIdle { assertEquals(crash.text, clipBoard()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performScrollTo().performClick()
             // Every row opens the same review: a crash file's carries the actions a problem report's does.
-            rule.onNodeWithText("Send to coordinator").assertExists()
+            rule.onNodeWithText("Send to coordinator").assertDoesNotExist()
+            rule.onNodeWithText("Save to phone").assertExists()
             rule.onNodeWithTag("report-text").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)

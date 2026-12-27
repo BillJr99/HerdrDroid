@@ -372,6 +372,8 @@ class SendNowVm227Test {
         assertEquals(0, lists)
         assertTrue(writes.isEmpty())
         vm.foreground = true
+        // There is no Activity frame in this fixture to publish the foreground change to snapshotFlow.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         drainUntil { vm.queued.isEmpty() && writes.isNotEmpty() }
         assertEquals(listOf("prompt:After reconnect"), writes)
     }
@@ -384,6 +386,8 @@ class SendNowVm227Test {
         assertEquals(0, lists)
         assertTrue(writes.isEmpty())
         vm.foreground = true
+        // There is no Activity frame in this fixture to publish the foreground change to snapshotFlow.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         frame = working.replace("esc to interrupt", "")
         status(Status.IDLE)
         drainUntil { writes.isNotEmpty() }
