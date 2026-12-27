@@ -23,8 +23,10 @@ import time
 import unicodedata
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import private_panes
+# Maintenance runs the bundled script on stdin, independent of any files in the installed folder.
+if sys.argv[1:] != ["shutdown"]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import private_panes
 
 VERSION = "1.0.1"
 PLUGIN_ID = "herdrdroid.loop"

@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "loop.py"
-sha256 = "215087abb1a65cc20fd919f90450e73cf2b9e1f81f3ad2d463407b13fa583d55"
+sha256 = "09138e734cd6a2a03c897b6c54b996793a21844bf8fa3c76f04a5ea670303737"
 
 [[files]]
 path = "private_panes.py"
