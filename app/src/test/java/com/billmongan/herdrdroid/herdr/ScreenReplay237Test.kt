@@ -52,6 +52,22 @@ class ScreenReplay237Test {
         if (problems.isNotEmpty()) fail(problems.joinToString("\n"))
     }
 
+    /** The same dialog with a blank line more above it, or its first context line gone, keeps its card. */
+    @Test fun aLineMoreOrFewerAboveKeepsTheCard() {
+        val d = dir ?: error("no sanitized folder on the test classpath")
+        for (f in d.listFiles().orEmpty().filter { it.name.endsWith(".txt") }.sortedBy { it.name }) {
+            val lines = f.readText().lines()
+            val title = lines.indexOfFirst { it.contains("Permission required") }
+            assertTrue("${f.name}: no dialog title", title > 0)
+            val base = detectPrompt(f.readText(), false, "opencode")?.choices?.map { it.label }
+            assertTrue("${f.name}: no baseline card", !base.isNullOrEmpty())
+            val more = lines.toMutableList().also { it.add(title, "") }
+            val fewer = lines.filterIndexed { i, _ -> i != 0 }
+            assertEquals("${f.name}: one line more above", base, detectPrompt(more.joinToString("\n"), false, "opencode")?.choices?.map { it.label })
+            assertEquals("${f.name}: one line fewer above", base, detectPrompt(fewer.joinToString("\n"), false, "opencode")?.choices?.map { it.label })
+        }
+    }
+
     /** The repo copies carry invented text only: no host, user, pane or private project word. */
     @Test fun noPrivateWordIsInASanitizedFixture() {
         val d = dir ?: error("no sanitized folder on the test classpath")
